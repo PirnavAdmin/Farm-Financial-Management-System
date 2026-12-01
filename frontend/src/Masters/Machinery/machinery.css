@@ -3608,3 +3608,55 @@ select.mch-select::-ms-expand {
     grid-template-columns: 1fr;
   }
 }
+
+.mch-title {
+  font-size: 24px;
+}
+
+.mch-table th,
+.mch-rentals-table th {
+  color: #0f172a;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+
+.mch-table td,
+.mch-rentals-table td {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.mch-table td.mch-td-name {
+  text-align: center !important;
+}
+
+.mch-name-cell,
+.mch-machine-cell {
+  justify-content: center;
+  text-align: center;
+}
+
+.mch-name-info,
+.mch-machine-info,
+.mch-farmer-cell {
+  text-align: center;
+}
+
+.mch-name-info strong,
+.mch-machine-name,
+.mch-farmer-name {
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.mch-name-sub,
+.mch-machine-sub,
+.mch-farmer-sub {
+  font-size: 11px;
+}
+
+.mch-schedule-row {
+  justify-content: center;
+}

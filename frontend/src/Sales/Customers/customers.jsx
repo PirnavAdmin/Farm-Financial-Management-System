@@ -267,7 +267,24 @@ export default function Customers({ onNavigate }) {
         </article>
 
         <article className="sales-stat-card">
-          <span className="sales-stat-icon sales-icon-amber">₹</span>
+          <span className="sales-stat-icon sales-icon-amber" aria-label="Indian Rupee">
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6 3h12" />
+              <path d="M6 8h12" />
+              <path d="M6 13l8.5 8" />
+              <path d="M6 13h3a4 4 0 0 0 0-8" />
+            </svg>
+          </span>
           <div className="sales-stat-info">
             <small>OPENING BALANCES</small>
             <strong>{formatCurrency(totalOpeningBalance)}</strong>
@@ -313,17 +330,7 @@ export default function Customers({ onNavigate }) {
             />
           </div>
 
-          <div className="sales-toolbar-filters">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              title="Filter by status"
-            >
-              <option value="All">All Statuses</option>
-              <option value="Active">Active</option>
-              <option value="Inactive">Inactive</option>
-            </select>
-          </div>
+
         </div>
 
         {/* Data Table */}
@@ -331,14 +338,14 @@ export default function Customers({ onNavigate }) {
           <table className="sales-table customers-table">
             <thead>
               <tr>
-                <th style={{ width: '8%' }}>BUYER CODE</th>
+                <th style={{ width: '10%' }}>BUYER CODE</th>
                 <th style={{ width: '16%' }}>BUYER NAME</th>
                 <th style={{ width: '10%' }}>MOBILE</th>
-                <th style={{ width: '22%' }}>ADDRESS</th>
+                <th style={{ width: '20%' }}>ADDRESS</th>
                 <th style={{ width: '15%' }}>BUSINESS NAME</th>
                 <th style={{ width: '11%' }}>GSTIN</th>
-                <th style={{ width: '10%' }} className="opening-balance-col">OPENING BALANCE</th>
-                <th style={{ width: '8%', textAlign: 'center' }} className="actions-col">ACTIONS</th>
+                <th style={{ width: '11%' }} className="opening-balance-col">OPENING BALANCE</th>
+                <th style={{ width: '7%', textAlign: 'center' }} className="actions-col">ACTIONS</th>
               </tr>
             </thead>
             <tbody>

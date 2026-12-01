@@ -2174,3 +2174,37 @@
   .fm-tenant-fields, .fm-tenant-charts { grid-template-columns: 1fr; }
   .fm-tenant-detail-foot { justify-content: space-between; }
 }
+
+.fm-table:not(.fm-rental-table) th {
+  font-size: 10.5px;
+  color: #0f172a;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  text-align: center;
+}
+
+.fm-table:not(.fm-rental-table) td {
+  font-size: 12px;
+  text-align: center;
+}
+
+.fm-table.fm-rental-table th,
+.fm-rental-table th {
+  color: #0f172a;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+
+.fm-table.fm-rental-table td,
+.fm-rental-table td {
+  font-size: 12px;
+}
+
+.fm-name-cell {
+  justify-content: center;
+}
+
+.fm-name-info {
+  text-align: center;
+}

@@ -4,6 +4,7 @@ import './index.css'
 import './theme.css'
 import { ThemeProvider } from './ThemeContext.jsx'
 import App from './App.jsx'
+import './Masters/master-search.css'
 
 class RootErrorBoundary extends Component {
   constructor(props) {
