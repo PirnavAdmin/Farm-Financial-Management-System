@@ -3,7 +3,7 @@
 .income-breadcrumb { margin-bottom: 8px; color: #87948a; font-size: 10px; }
 .income-breadcrumb span { margin: 0 7px; color: #bac3bb; }
 .income-breadcrumb strong { color: #52685a; font-weight: 600; }
-.income-page h1, .income-form-screen h1, .income-details-screen h1 { margin: 0; color: #203b2a; font: 650 26px/1.25 var(--sans, sans-serif); letter-spacing: -.55px; }
+.income-page h1, .income-form-screen h1, .income-details-screen h1 { margin: 0; color: #203b2a; font: 650 24px/1.25 var(--sans, sans-serif); letter-spacing: -.55px; }
 .income-page-heading p, .income-form-heading p, .income-details-heading p { margin: 6px 0 0; color: #79867d; font-size: 12px; }
 .income-primary-button, .income-secondary-button, .income-danger-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 9px 15px; border: 0; border-radius: 7px; font: 600 11px var(--sans, sans-serif); text-decoration: none; cursor: pointer; transition: background .15s, border-color .15s, box-shadow .15s; }
 .income-primary-button { background: #245a36; color: #fff; box-shadow: 0 3px 8px #245a3620; }
@@ -47,26 +47,26 @@
 .income-error { border: 1px solid #f0cbc6; background: #fdf3f2; color: #a93226; }
 .income-error button { border: 0; background: transparent; color: #a93226; font: 700 10px var(--sans, sans-serif); cursor: pointer; text-decoration: underline; }
 .income-table-wrap { width: 100%; overflow-x: auto; }
-.income-table { width: 100%; min-width: 1190px; border-collapse: collapse; font-size: 10px; }
+.income-table { width: 100%; min-width: 1190px; border-collapse: collapse; font-size: 12px; }
 .income-table thead { background: #f6f9f6; }
-.income-table th { padding: 11px 11px; border-bottom: 1px solid #e7ede7; color: #76847a; font-size: 8px; font-weight: 700; letter-spacing: .5px; text-align: left; white-space: nowrap; }
-.income-table td { padding: 11px; border-top: 1px solid #edf1ed; color: #536057; vertical-align: middle; }
+.income-table th { padding: 11px 11px; border-bottom: 1px solid #e7ede7; color: #0f172a; font-size: 10.5px; font-weight: 800; letter-spacing: .3px; text-align: center; white-space: nowrap; }
+.income-table td { padding: 11px; border-top: 1px solid #edf1ed; color: #1e293b; font-size: 12px; text-align: center; vertical-align: middle; }
 .income-table tbody tr:first-child td { border-top: 0; }
 .income-table tbody tr:hover td { background: #fafcf9; }
 .income-table th:first-child, .income-table td:first-child { padding-left: 16px; }
 .income-table th:last-child, .income-table td:last-child { padding-right: 15px; }
 .income-nowrap { white-space: nowrap; }
-.income-number-cell { text-align: right !important; }
-.income-id-link { padding: 0; border: 0; background: transparent; color: #347249; font: 700 9px var(--sans, sans-serif); cursor: pointer; white-space: nowrap; }
+.income-number-cell { text-align: center !important; }
+.income-id-link { padding: 0; border: 0; background: transparent; color: #347249; font: 700 11px var(--sans, sans-serif); cursor: pointer; white-space: nowrap; }
 .income-id-link:hover { text-decoration: underline; }
-.income-type-tag { display: inline-block; padding: 4px 7px; border-radius: 5px; background: #edf5ee; color: #477551; font-size: 9px; font-weight: 600; white-space: nowrap; }
+.income-type-tag { display: inline-block; padding: 4px 7px; border-radius: 5px; background: #edf5ee; color: #477551; font-size: 10.5px; font-weight: 600; white-space: nowrap; }
 .income-amount { color: #287143 !important; font-weight: 700; white-space: nowrap; }
-.income-status { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 20px; font-size: 9px; font-weight: 650; white-space: nowrap; }
+.income-status { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 20px; font-size: 10px; font-weight: 650; white-space: nowrap; }
 .income-status i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .income-status.is-received { background: #e9f6ec; color: #2e7d47; }
 .income-status.is-pending { background: #fff4df; color: #9b6d22; }
 .income-status.is-cancelled { background: #fbeeed; color: #a83e34; }
-.income-row-actions { display: flex; justify-content: flex-end; gap: 4px; }
+.income-row-actions { display: flex; justify-content: center; gap: 4px; }
 .income-row-actions button { display: grid; width: 28px; height: 28px; place-items: center; border: 1px solid #e5ebe4; border-radius: 6px; background: #fff; color: #738177; cursor: pointer; }
 .income-row-actions button:hover { border-color: #b4ccb8; background: #f2f8f3; color: #287143; }
 .income-row-actions button:last-child:hover { border-color: #e8b8b2; background: #fdf5f4; color: #b83d32; }

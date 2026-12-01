@@ -509,56 +509,7 @@
 .prd-name-cell {
   display: flex;
   align-items: center;
-  gap: 12px;
   min-width: 0;
-}
-
-.prd-avatar {
-  width: 38px;
-  height: 38px;
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  font-weight: 700;
-  font-size: 14px;
-}
-
-.prd-avatar.seeds {
-  background: #f0fdf4;
-  color: #166534;
-  border: 1px solid #bbf7d0;
-}
-
-.prd-avatar.fertilizers {
-  background: #ecfeff;
-  color: #0891b2;
-  border: 1px solid #a5f3fc;
-}
-
-.prd-avatar.pesticides {
-  background: #fef2f2;
-  color: #dc2626;
-  border: 1px solid #fecaca;
-}
-
-.prd-avatar.sprayer-chemicals {
-  background: #fffbeb;
-  color: #d97706;
-  border: 1px solid #fde68a;
-}
-
-.prd-avatar.spare-parts {
-  background: #faf5ff;
-  color: #7e22ce;
-  border: 1px solid #e9d5ff;
-}
-
-.prd-avatar.other-consumables {
-  background: #f1f5f9;
-  color: #475569;
-  border: 1px solid #cbd5e1;
 }
 
 .prd-name-info {
@@ -939,6 +890,19 @@
   }
 }
 
+.prd-title {
+  font-size: 24px;
+}
+
+.prd-table th {
+  font-size: 10.5px;
+  vertical-align: middle;
+}
+
+.prd-table td {
+  font-size: 12px;
+}
+
 .prd-field {
   display: flex;
   flex-direction: column;
@@ -1152,4 +1116,39 @@
     transform: translateY(0);
     opacity: 1;
   }
+}
+
+.prd-table th {
+  height: 48px;
+  padding: 10px 14px;
+  color: #0f172a;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: center;
+}
+
+.prd-table td {
+  height: 64px;
+  padding: 12px 14px;
+  color: #1e293b;
+  font-size: 12px;
+  text-align: center;
+}
+
+.prd-name-cell { justify-content: center; }
+.prd-name-info { text-align: center; }
+
+.prd-code-chip {
+  color: #15803d;
+  background: #f0fdf4;
+  border: 0;
+  border-radius: 5px;
+}
+
+.prd-status-pill.active {
+  background: #dcfce7;
+  color: #15803d;
+  border: 0;
 }
