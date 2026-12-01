@@ -230,9 +230,9 @@ export default function Dashboard({ onNavigate, userName }) {
       </div>
 
       {/* =========================================================================
-          2. MAIN 3-COLUMN DASHBOARD LAYOUT
+          2. MAIN 2-COLUMN DASHBOARD LAYOUT
           ========================================================================= */}
-      <section className="dashboard-3col-grid">
+      <section className="dashboard-summary-grid">
         {/* COLUMN 1: Clean Enterprise Net Profit KPI Card */}
         <div
           className="net-profit-panel"
@@ -325,7 +325,7 @@ export default function Dashboard({ onNavigate, userName }) {
                 <p>No monthly transaction records available for this season.</p>
               </div>
             ) : (
-              <ResponsiveContainer width="100%" height={240}>
+              <ResponsiveContainer width="100%" height={300}>
                 <AreaChart
                   data={monthlyCashflowData}
                   margin={{ top: 20, right: 20, left: -10, bottom: 5 }}
@@ -394,88 +394,10 @@ export default function Dashboard({ onNavigate, userName }) {
           </div>
         </div>
 
-        {/* COLUMN 3: Vertical Financial KPI Cards */}
-        <div className="kpi-vertical-stack">
-          {/* 1. Total Income */}
-          <div
-            className="kpi-vertical-card kpi-border-income"
-            onClick={() => onNavigate && onNavigate('Income')}
-            role="button"
-            tabIndex={0}
-          >
-            <div className="kpi-card-left">
-              <div className="kpi-card-icon-box icon-box-income" aria-hidden="true">
-                <WalletIcon size={25} strokeWidth={2.2} />
-              </div>
-              <div className="kpi-card-text">
-                <span className="kpi-card-title">Total Income</span>
-                <strong className="kpi-card-value text-green">{financialCards.totalIncome}</strong>
-              </div>
-            </div>
-            <span className="kpi-trend-pill trend-green">↗</span>
-          </div>
-
-          {/* 2. Total Expense */}
-          <div
-            className="kpi-vertical-card kpi-border-expense"
-            onClick={() => onNavigate && onNavigate('Expenses')}
-            role="button"
-            tabIndex={0}
-          >
-            <div className="kpi-card-left">
-              <div className="kpi-card-icon-box icon-box-expense" aria-hidden="true">
-                <ReceiptTextIcon size={25} strokeWidth={2.2} />
-              </div>
-              <div className="kpi-card-text">
-                <span className="kpi-card-title">Total Expense</span>
-                <strong className="kpi-card-value">{financialCards.totalExpense}</strong>
-              </div>
-            </div>
-            <span className="kpi-trend-pill trend-orange">↘</span>
-          </div>
-
-          {/* 3. Total Sales */}
-          <div
-            className="kpi-vertical-card kpi-border-sales"
-            onClick={() => onNavigate && onNavigate('Sales')}
-            role="button"
-            tabIndex={0}
-          >
-            <div className="kpi-card-left">
-              <div className="kpi-card-icon-box icon-box-sales" aria-hidden="true">
-                <ShoppingCartIcon size={25} strokeWidth={2.2} />
-              </div>
-              <div className="kpi-card-text">
-                <span className="kpi-card-title">Total Sales</span>
-                <strong className="kpi-card-value text-blue">{totalSalesWidget?.value ?? '₹ 0'}</strong>
-              </div>
-            </div>
-            <span className="kpi-trend-pill trend-blue">↗</span>
-          </div>
-
-          {/* 4. Loans & Finance */}
-          <div
-            className="kpi-vertical-card kpi-border-loans"
-            onClick={() => onNavigate && onNavigate('Loans & Finance')}
-            role="button"
-            tabIndex={0}
-          >
-            <div className="kpi-card-left">
-              <div className="kpi-card-icon-box icon-box-loans" aria-hidden="true">
-                <LandmarkIcon size={25} strokeWidth={2.2} />
-              </div>
-              <div className="kpi-card-text">
-                <span className="kpi-card-title">Loans &amp; Finance</span>
-                <strong className="kpi-card-value">{loansFinanceWidget?.value ?? '₹ 0'}</strong>
-              </div>
-            </div>
-            <span className="kpi-trend-pill trend-neutral">-</span>
-          </div>
-        </div>
       </section>
 
       {/* =========================================================================
-          3. MORE FARM METRICS SECTION (Horizontal row of 8 cards)
+          3. MORE FARM METRICS SECTION (Farm metrics and financial cards)
           ========================================================================= */}
       <section className="more-metrics-section">
         <div className="more-metrics-header">
@@ -490,9 +412,63 @@ export default function Dashboard({ onNavigate, userName }) {
           </div>
         </div>
 
+        <div className="financial-kpi-row">
+          <div
+            className="more-metric-card"
+            onClick={() => onNavigate && onNavigate('Income')}
+            role="button"
+            tabIndex={0}
+          >
+            <div className="more-metric-icon-box icon-box-income" aria-hidden="true">
+              <WalletIcon size={25} strokeWidth={2.2} />
+            </div>
+            <span className="more-metric-name">Total Income</span>
+            <strong className="more-metric-value">{financialCards.totalIncome}</strong>
+          </div>
+
+          <div
+            className="more-metric-card"
+            onClick={() => onNavigate && onNavigate('Expenses')}
+            role="button"
+            tabIndex={0}
+          >
+            <div className="more-metric-icon-box icon-box-expense" aria-hidden="true">
+              <ReceiptTextIcon size={25} strokeWidth={2.2} />
+            </div>
+            <span className="more-metric-name">Total Expense</span>
+            <strong className="more-metric-value">{financialCards.totalExpense}</strong>
+          </div>
+
+          <div
+            className="more-metric-card"
+            onClick={() => onNavigate && onNavigate('Sales')}
+            role="button"
+            tabIndex={0}
+          >
+            <div className="more-metric-icon-box icon-box-sales" aria-hidden="true">
+              <ShoppingCartIcon size={25} strokeWidth={2.2} />
+            </div>
+            <span className="more-metric-name">Total Sales</span>
+            <strong className="more-metric-value">{totalSalesWidget?.value ?? '₹ 0'}</strong>
+          </div>
+
+          <div
+            className="more-metric-card"
+            onClick={() => onNavigate && onNavigate('Loans & Finance')}
+            role="button"
+            tabIndex={0}
+          >
+            <div className="more-metric-icon-box icon-box-loans" aria-hidden="true">
+              <LandmarkIcon size={25} strokeWidth={2.2} />
+            </div>
+            <span className="more-metric-name">Loans &amp; Finance</span>
+            <strong className="more-metric-value">{loansFinanceWidget?.value ?? '₹ 0'}</strong>
+          </div>
+        </div>
+
         <div className="more-metrics-row">
           {/* 1. Active Crops */}
-          <div className="more-metric-card" onClick={() => onNavigate && onNavigate('Crop Master')}>
+          <div className="more-metric-card" onClick={() => onNavigate && onNavigate('Crops')}>
             <div className="more-metric-icon-box icon-box-crops" aria-hidden="true">
               <SproutIcon size={25} strokeWidth={2.2} />
             </div>
@@ -563,6 +539,7 @@ export default function Dashboard({ onNavigate, userName }) {
             <strong className="more-metric-value">{farmAreaWidget?.value ?? '50 Acres'}</strong>
           </div>
         </div>
+
       </section>
 
       {/* =========================================================================
@@ -686,7 +663,7 @@ export default function Dashboard({ onNavigate, userName }) {
             <button
               type="button"
               className="panel-link-btn"
-              onClick={() => onNavigate && onNavigate('Crop Master')}
+              onClick={() => onNavigate && onNavigate('Crops')}
             >
               View Crops ({activeCrops.length}) →
             </button>

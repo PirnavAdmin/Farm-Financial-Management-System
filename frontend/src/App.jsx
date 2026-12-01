@@ -39,7 +39,7 @@ import AuditLog from './Settings/Audit Log/audit log.jsx'
 import Company from './Settings/Company/company.jsx'
 import Roles from './Settings/Roles/roles.jsx'
 import Labour from './Agriculture/Labour Attendance/Labour.jsx'
-import Sidebar from './Sidebar/Sidebar.jsx'
+import Sidebar, { defaultSidebarMenuGroups } from './Sidebar/Sidebar.jsx'
 import Navbar from './Navbar/Navbar.jsx'
 
 
@@ -417,6 +417,15 @@ function App() {
 
   function selectItem(label) {
     setActive(label)
+    const activeGroup = defaultSidebarMenuGroups.find(({ label: groupLabel, children }) =>
+      children?.includes(label) || (children?.length && groupLabel === label)
+    )
+    if (activeGroup) {
+      setExpanded((current) => current[activeGroup.label]
+        ? current
+        : { ...current, [activeGroup.label]: true }
+      )
+    }
     setShowUserMenu(false)
   }
 

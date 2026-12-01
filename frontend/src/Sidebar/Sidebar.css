@@ -142,7 +142,7 @@
 }
 
 .sidebar-menu-group {
-  margin-bottom: 2px;
+  margin-bottom: 4px;
 }
 
 /* Subtle Divider before Notifications & Settings */
@@ -157,12 +157,12 @@
    -------------------------------------------------------------------------- */
 .sidebar-menu-item {
   width: 100%;
-  height: 42px;
+  height: 44px;
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 0 12px;
-  border-radius: 6px;
+  border-radius: 9px;
   border: none;
   background: transparent;
   cursor: pointer;
@@ -175,8 +175,8 @@
 }
 
 .sidebar-menu-item:hover {
-  background-color: #F4F7F2;
-  color: #245438;
+  background-color: #F1F7F1;
+  color: #215A38;
 }
 
 .sidebar-menu-item:focus-visible {
@@ -214,27 +214,29 @@
 
 /* Active State (e.g. Dashboard) */
 .sidebar-menu-item.active {
-  background-color: #245438;
-  color: #FFFFFF;
-  font-weight: 600;
-  border-radius: 6px;
+  background-color: #F1F7F1;
+  color: #215A38;
+  font-weight: 700;
+  border-radius: 9px;
+  box-shadow: inset 3px 0 #2C8854;
 }
 
 .sidebar-menu-item.active .sidebar-item-icon {
-  color: #FFFFFF;
+  color: #2C7548;
 }
 
 .sidebar-menu-item.active:hover {
-  background-color: #1E4930;
-  color: #FFFFFF;
+  background-color: #EAF2E9;
+  color: #204B32;
 }
 
 /* Expanded State (e.g. Finance when open) */
 .sidebar-menu-item.expanded-open {
   background-color: #EAF0E8;
-  color: #26332B;
-  font-weight: 600;
-  border-radius: 6px;
+  color: #204B32;
+  font-weight: 700;
+  border-radius: 9px;
+  box-shadow: inset 3px 0 #26764A;
 }
 
 .sidebar-menu-item.expanded-open .sidebar-item-icon {
@@ -246,8 +248,8 @@
 }
 
 .sidebar-menu-item.expanded-open:hover {
-  background-color: #E2EAE0;
-  color: #245438;
+  background-color: #E3EEE2;
+  color: #204B32;
 }
 
 /* Chevron indicator */
@@ -285,25 +287,23 @@
    -------------------------------------------------------------------------- */
 .sidebar-submenu {
   position: relative;
-  margin: 2px 0 6px 12px;
-  padding-left: 10px;
-  border-left: 1.5px solid #D6DED3;
+  margin: 4px 0 8px;
 }
 
 .sidebar-submenu-item {
   position: relative;
   width: 100%;
-  min-height: 32px;
+  min-height: 36px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 4px 8px;
-  border-radius: 5px;
+  gap: 12px;
+  padding: 5px 12px;
+  border-radius: 8px;
   border: none;
   background: transparent;
   cursor: pointer;
   text-align: left;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
   color: #26332B;
   box-sizing: border-box;
@@ -311,8 +311,8 @@
 }
 
 .sidebar-submenu-item:hover {
-  background-color: #F4F7F2;
-  color: #245438;
+  background-color: #F1F7F1;
+  color: #215A38;
 }
 
 .sidebar-submenu-item:focus-visible {
@@ -341,11 +341,12 @@
 
 /* Submenu Selected State */
 .sidebar-submenu-item.selected {
-  background-color: #EAF0E8;
-  color: #245438;
-  font-weight: 600;
+  background-color: #F1F7F1;
+  color: #215A38;
+  font-weight: 700;
+  box-shadow: inset 3px 0 #2C8854;
 }
 
 .sidebar-submenu-item.selected .sidebar-submenu-icon {
-  color: #245438;
+  color: #2C7548;
 }
