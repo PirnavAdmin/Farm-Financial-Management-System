@@ -46,7 +46,6 @@ export const defaultSidebarMenuGroups = [
     label: 'Inventory',
     children: [
       'Purchases',
-      'Product Master',
       'Stock In',
       'Stock Out',
       'Stock Transfer',

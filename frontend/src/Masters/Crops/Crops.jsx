@@ -1886,7 +1886,7 @@ const resolveCropType = (crop) => {
       )}
 
       {/* 2. Top Metric Cards - Strictly scoped to the relevant module */}
-      <div className="cr-stats-grid">
+      <div className={`cr-stats-grid${(activeTab === 'crop-management' || activeTab === 'crops' || activeTab === 'varieties') && initialTab !== 'seasons' && initialTab !== 'activities' ? ' cr-stats-grid--compact' : ''}`}>
         {(activeTab === 'crop-management' || activeTab === 'crops' || activeTab === 'varieties') && initialTab !== 'seasons' && initialTab !== 'activities' && (
           <>
             <div className="cr-stat-card">

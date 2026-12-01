@@ -420,16 +420,40 @@ export function normalizeProduct(raw, index = 0, categories = SEED_PRODUCT_CATEG
   };
 }
 
+export function sortAndSequenceProducts(productsList = []) {
+  const sorted = [...productsList].sort((a, b) => {
+    const idA = Number(a?.id) || 0;
+    const idB = Number(b?.id) || 0;
+    if (idA !== idB) return idA - idB;
+    return String(a?.code || '').localeCompare(String(b?.code || ''), undefined, { numeric: true });
+  });
+
+  return sorted.map((p, idx) => {
+    const rawCode = String(p.rawCode || p.code || '').trim();
+    const seqCode = `PRD-${String(idx + 1).padStart(3, '0')}`;
+    const isStandardOrEmpty = !rawCode || /^PRD-\d+$/i.test(rawCode);
+    return {
+      ...p,
+      rawCode,
+      code: isStandardOrEmpty ? seqCode : rawCode
+    };
+  });
+}
+
 export function generateProductCode(productsList = []) {
-  let maxNum = 0;
+  const used = new Set();
   for (const p of productsList) {
-    const m = (p.code || '').match(/PRD-(\d+)/i);
-    if (m) {
-      const n = parseInt(m[1], 10);
-      if (n > maxNum) maxNum = n;
-    }
+    if (p?.code) used.add(String(p.code).trim().toUpperCase());
+    if (p?.rawCode) used.add(String(p.rawCode).trim().toUpperCase());
   }
-  return `PRD-${String(maxNum + 1).padStart(3, '0')}`;
+  let nextNum = productsList.length + 1;
+  if (nextNum < 1) nextNum = 1;
+  let candidate = `PRD-${String(nextNum).padStart(3, '0')}`;
+  while (used.has(candidate.toUpperCase())) {
+    nextNum++;
+    candidate = `PRD-${String(nextNum).padStart(3, '0')}`;
+  }
+  return candidate;
 }
 
 function extractApiError(err) {
@@ -448,17 +472,12 @@ function extractApiError(err) {
 
 // ─── Product Service Implementation ───────────────────────────────────────────
 export const productService = {
-  // 0. Generate Next Sequential Product Code
-  generateNextCode: async () => {
-    try {
-      const response = await api.get('/api/Products/next-code', { timeout: 3500 });
-      const code = response.data?.nextCode || response.data?.code;
-      if (code) return String(code);
-    } catch {
-      // Fallback to local generation if offline
-    }
-    const existingList = getStorage(STORAGE_KEY_PRODUCTS, SEED_PRODUCTS);
-    return generateProductCode(existingList);
+  // 0. Generate Next Sequential Product Code (in ascending order 1, 2, 3...)
+  generateNextCode: async (currentList = null) => {
+    const list = Array.isArray(currentList)
+      ? currentList
+      : sortAndSequenceProducts(getStorage(STORAGE_KEY_PRODUCTS, SEED_PRODUCTS));
+    return generateProductCode(list);
   },
 
   // 1. Get Categories
@@ -528,8 +547,8 @@ export const productService = {
       }
     }
 
-    // Apply in-memory filters if needed
-    let result = records;
+    // Sort ascending & enforce sequential 1, 2, 3... codes before filtering
+    let result = sortAndSequenceProducts(records);
     if (categoryId && categoryId !== 'All') {
       result = result.filter(
         (p) => String(p.categoryId) === String(categoryId) || p.categoryName?.toLowerCase() === String(categoryId).toLowerCase()
@@ -645,7 +664,7 @@ export const productService = {
       created.isActive = productData.status !== 'Inactive';
     }
 
-    const updatedList = [created, ...existingList];
+    const updatedList = sortAndSequenceProducts([...existingList, created]);
     setStorage(STORAGE_KEY_PRODUCTS, updatedList);
     return created;
   },

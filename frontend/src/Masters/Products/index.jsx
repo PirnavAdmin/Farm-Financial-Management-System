@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import productService, { SEED_PRODUCT_CATEGORIES, SEED_UNITS } from '../../services/productService.js';
+import productService, { SEED_PRODUCT_CATEGORIES, SEED_UNITS, sortAndSequenceProducts } from '../../services/productService.js';
 import TableActionMenu from '../../TableActionMenu.jsx';
 import './products.css';
 
@@ -96,9 +96,12 @@ export default function Products({ onNavigate }) {
     loadData();
   }, [loadData]);
 
+  // ─── Always keep products in ascending order (1, 2, 3...) ─────────────────
+  const orderedProducts = useMemo(() => sortAndSequenceProducts(products), [products]);
+
   // ─── Filtered Data ─────────────────────────────────────────────────────────
   const filteredProducts = useMemo(() => {
-    let result = products;
+    let result = orderedProducts;
 
     // Search query filter
     if (searchQuery.trim()) {
@@ -126,7 +129,7 @@ export default function Products({ onNavigate }) {
     }
 
     return result;
-  }, [products, searchQuery, selectedCategory, selectedStatus]);
+  }, [orderedProducts, searchQuery, selectedCategory, selectedStatus]);
 
   // Reset page when filters change
   useEffect(() => {
@@ -153,9 +156,9 @@ export default function Products({ onNavigate }) {
   const openAddModal = async () => {
     let nextCode = '';
     try {
-      nextCode = await productService.generateNextCode();
+      nextCode = await productService.generateNextCode(orderedProducts);
     } catch {
-      nextCode = `PRD-0${products.length + 1}`;
+      nextCode = `PRD-${String(orderedProducts.length + 1).padStart(3, '0')}`;
     }
 
     setFormData({
@@ -520,14 +523,14 @@ export default function Products({ onNavigate }) {
           <table className="prd-table">
             <thead>
               <tr>
-                <th style={{ width: '110px' }}>Product Code</th>
-                <th style={{ width: '310px' }}>Product Name & Specs</th>
-                <th style={{ width: '170px' }}>Category</th>
-                <th style={{ width: '130px' }}>Unit</th>
-                <th style={{ width: '140px' }}>Standard Cost</th>
-                <th style={{ width: '120px' }}>Reorder Level</th>
-                <th style={{ width: '110px' }}>Status</th>
-                <th style={{ width: '70px', textAlign: 'center' }}>Actions</th>
+                <th style={{ width: '11%' }}>Product Code</th>
+                <th style={{ width: '22%' }}>Product Name & Specs</th>
+                <th style={{ width: '14%' }}>Category</th>
+                <th style={{ width: '14%' }}>Unit</th>
+                <th style={{ width: '12%' }}>Standard Cost</th>
+                <th style={{ width: '11%' }}>Reorder Level</th>
+                <th style={{ width: '9%' }}>Status</th>
+                <th style={{ width: '7%', textAlign: 'center' }} className="prd-actions-col">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -579,11 +582,6 @@ export default function Products({ onNavigate }) {
                             <span className="prd-name-text" title={p.name}>
                               {p.name}
                             </span>
-                            {p.description && (
-                              <span className="prd-desc-sub" title={p.description}>
-                                {p.description}
-                              </span>
-                            )}
                           </div>
                         </div>
                       </td>
@@ -736,7 +734,7 @@ export default function Products({ onNavigate }) {
                     <input
                       type="text"
                       className={`prd-input ${formErrors.code ? 'prd-input-invalid' : ''}`}
-                      placeholder="e.g. PRD-019"
+                      placeholder="e.g. PRD-001"
                       value={formData.code}
                       onChange={(e) => handleInputChange('code', e.target.value)}
                     />
@@ -866,16 +864,6 @@ export default function Products({ onNavigate }) {
                     )}
                   </div>
 
-                  {/* Description / Notes */}
-                  <div className="prd-field full">
-                    <label className="prd-label">Description & Technical Specifications</label>
-                    <textarea
-                      className="prd-textarea"
-                      placeholder="Enter variety details, active chemical percentage, dosage instructions, or maintenance notes..."
-                      value={formData.description}
-                      onChange={(e) => handleInputChange('description', e.target.value)}
-                    />
-                  </div>
                 </div>
               </div>
 

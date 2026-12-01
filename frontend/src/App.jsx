@@ -22,7 +22,6 @@ import Receipts from './Finance/Receipts/receipts.jsx'
 import Loans from './Finance/Loans/loans.jsx'
 import BankAccounts from './Finance/Bank Accounts/bank accounts.jsx'
 import { InventoryProvider } from './Inventory/InventoryContext.jsx'
-import ProductMaster from './Inventory/Product Master/ProductMaster.jsx'
 import Purchases from './Inventory/Purchases/purchases.jsx'
 import StockTransfer from './Inventory/Stock Transfer/StockTransfer.jsx'
 import LowStock from './Inventory/Low Stock/LowStock.jsx'
@@ -528,7 +527,7 @@ function App() {
               <Loans />
             ) : active === 'Bank Accounts' ? (
               <BankAccounts />
-            ) : active === 'Product Master' || active === 'Products' ? (
+            ) : active === 'Products' ? (
               <Products onNavigate={selectItem} />
             ) : active === 'Purchases' ? (
               <Purchases />
