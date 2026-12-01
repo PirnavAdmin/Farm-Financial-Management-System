@@ -56,8 +56,8 @@
 }
 
 .customers-page-container .sales-toolbar .sales-search {
-  flex: 0 1 280px;
-  width: 280px;
+  flex: 0 1 340px;
+  width: 340px;
 }
 
 /* Fit table cleanly in panel with responsive scroll fallback */
@@ -74,11 +74,10 @@
 }
 
 .customers-page-container .customers-table th {
-  padding: 9px 10px;
+  padding: 9px 8px;
   font-size: 11px;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
   text-align: left;
 }
 

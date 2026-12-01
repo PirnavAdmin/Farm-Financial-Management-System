@@ -1,10 +1,25 @@
 @import '../../Settings/Users/Users.css';
 
+/* ── Enforce standard official Indian Rupee font symbol (without cursive tail) ── */
+@font-face {
+  font-family: 'OriginalRupee';
+  src: local('Segoe UI'), local('Arial'), local('Noto Sans');
+  unicode-range: U+20B9;
+}
+
 /* ── Sales Theme Variables & Core Spacing ── */
 .sales-page-container {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  font-family: 'OriginalRupee', 'DM Sans', 'Segoe UI', sans-serif;
+}
+
+.sales-modal-large,
+.sales-delete-modal,
+.sales-detail-card,
+.sales-stat-card {
+  font-family: 'OriginalRupee', 'DM Sans', 'Segoe UI', sans-serif;
 }
 
 /* ── View Switcher Tabs ── */
