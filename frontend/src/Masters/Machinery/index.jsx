@@ -624,6 +624,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
     setEditingRental(null);
     setRentalFormErrors({});
     setIsRentalModalOpen(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
 
     // Live conflict check
     if (selectedMachId) {
@@ -656,6 +657,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
     });
     setRentalFormErrors({});
     setIsRentalModalOpen(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
 
     checkRentalConflict(rental.machineryId, rental.startDateTime, rental.endDateTime, rental.id);
   };
@@ -1044,6 +1046,504 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
         </div>
       )}
 
+      {isRentalModalOpen ? (
+        <>
+          {/* ── Farmer Machinery Rental Assignment (Full-Page Layout) ────────── */}
+          <div className="mch-page-head">
+            <div>
+              <button
+                type="button"
+                className="mch-back-btn"
+                onClick={() => {
+                  setIsRentalModalOpen(false);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              >
+                <ArrowLeft size={14} /> Back to {currentScreen === 'details' ? 'Machinery Details' : currentScreen === 'hub' ? 'Machinery Options' : 'Farmer Machinery Rental'}
+              </button>
+              <div className="mch-eyebrow">
+                WORKSPACE <span>/</span> AGRICULTURE <span>/</span> MACHINERY MODULE <span>/</span> RENTAL ASSIGNMENT
+              </div>
+              <h1 className="mch-title">
+                {editingRental ? 'Edit Rental Assignment' : 'Farmer Machinery Rental Assignment'}
+              </h1>
+              <p className="mch-subtitle">
+                {editingRental
+                  ? `Update rental booking schedule, operator details, and billing rates for ${rentalFormData.rentalCode || 'this assignment'}.`
+                  : 'Assign agricultural machinery to registered farmers, verify equipment availability, and calculate rental charges.'}
+              </p>
+            </div>
+
+            <div className="mch-head-actions">
+              <button
+                type="button"
+                className="mch-btn-secondary"
+                onClick={() => {
+                  setIsRentalModalOpen(false);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="mch-btn-primary"
+                onClick={handleSaveRental}
+                disabled={Boolean(rentalConflictObj)}
+                style={{ opacity: rentalConflictObj ? 0.5 : 1, cursor: rentalConflictObj ? 'not-allowed' : 'pointer' }}
+              >
+                {rentalConflictObj ? 'Cannot Save: Schedule Conflict' : (editingRental ? 'Update Rental' : 'Confirm & Save Rental')}
+              </button>
+            </div>
+          </div>
+
+          <div className="mch-rental-assignment-page">
+            <div className="mch-rental-page-card">
+              <form id="mch-rental-assignment-form" className="mch-rental-page-form" onSubmit={handleSaveRental}>
+                <div className="mch-rental-page-body">
+                  {/* ── Visual Conflict Card if an Overlap exists ──────────── */}
+                {rentalConflictObj && (
+                  <div className="mch-conflict-card">
+                    <div className="mch-conflict-head">
+                      <AlertTriangle size={18} />
+                      <span>Schedule Conflict Detected: Equipment Already Booked</span>
+                    </div>
+
+                    <div className="mch-conflict-details-grid">
+                      <div className="mch-conflict-box">
+                        <span className="mch-conflict-box-title">Existing Conflicting Booking</span>
+                        {rentalConflictObj.conflictingRental ? (
+                          <>
+                            <span className="mch-conflict-box-val">
+                              Farmer: <strong>{rentalConflictObj.conflictingRental.farmerName}</strong>
+                            </span>
+                            <span style={{ fontSize: '11px', color: '#64748b' }}>
+                              Booking ID: {rentalConflictObj.conflictingRental.rentalCode} • Contact: {rentalConflictObj.conflictingRental.farmerContact || '—'}
+                            </span>
+                            <span className="mch-conflict-box-time" style={{ marginTop: '4px' }}>
+                              Period: {formatDateTime(rentalConflictObj.conflictingRental.startDateTime)} → {formatDateTime(rentalConflictObj.conflictingRental.endDateTime)}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="mch-conflict-box-val">{rentalConflictObj.message}</span>
+                        )}
+                      </div>
+
+                      <div className="mch-conflict-box">
+                        <span className="mch-conflict-box-title">Your Requested Slot</span>
+                        <span className="mch-conflict-box-val">
+                          Farmer: {rentalFormData.farmerName || 'Current Booking'}
+                        </span>
+                        <span className="mch-conflict-box-time" style={{ marginTop: '4px' }}>
+                          Period: {formatDateTime(rentalFormData.startDateTime)} → {formatDateTime(rentalFormData.endDateTime)}
+                        </span>
+                        <span style={{ fontSize: '11px', color: '#b91c1c', marginTop: '4px' }}>
+                          ⚠️ Overlapping rental dates are strictly prevented to protect farm operations.
+                        </span>
+                      </div>
+                    </div>
+
+                    <p className="mch-conflict-footer-msg">
+                      <strong>Resolution:</strong> Please select a different available machine from the dropdown or change your rental start/end dates to an unbooked timeslot.
+                    </p>
+                  </div>
+                )}
+
+                {/* ── Success Availability Confirmation Banner ───────────── */}
+                {!rentalConflictObj && rentalFormData.machineryId && rentalFormData.startDateTime && rentalFormData.endDateTime && (
+                  <div className="mch-avail-banner">
+                    <CheckCircle2 size={16} />
+                    <span>
+                      Machine is 100% available and ready for assignment from {formatDateTime(rentalFormData.startDateTime)} to {formatDateTime(rentalFormData.endDateTime)}.
+                    </span>
+                  </div>
+                )}
+
+                <div className="mch-form-grid">
+                  {/* Start Date & Time */}
+                  <div className="mch-field">
+                    <label className="mch-label">Start Date and Time <span className="mch-req">*</span></label>
+                    <input
+                      type="datetime-local"
+                      value={rentalFormData.startDateTime}
+                      onChange={(e) => handleRentalFieldChange('startDateTime', e.target.value)}
+                      className={`mch-input ${rentalFormErrors.startDateTime ? 'mch-input-invalid' : ''}`}
+                    />
+                    {rentalFormErrors.startDateTime && (
+                      <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.startDateTime}</span>
+                    )}
+                  </div>
+
+                  {/* End Date & Time */}
+                  <div className="mch-field">
+                    <label className="mch-label">End Date and Time <span className="mch-req">*</span></label>
+                    <input
+                      type="datetime-local"
+                      value={rentalFormData.endDateTime}
+                      onChange={(e) => handleRentalFieldChange('endDateTime', e.target.value)}
+                      className={`mch-input ${rentalFormErrors.endDateTime ? 'mch-input-invalid' : ''}`}
+                    />
+                    {rentalFormErrors.endDateTime && (
+                      <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.endDateTime}</span>
+                    )}
+                  </div>
+
+                  {/* Select Machine from Machinery Details */}
+                  <div className="mch-field full">
+                    <label className="mch-label">Machine Selected from Machinery Details <span className="mch-req">*</span></label>
+                    <div className="mch-select-wrap">
+                      <select
+                        className={`mch-select ${rentalFormErrors.machineryId ? 'mch-input-invalid' : ''}`}
+                        value={rentalFormData.machineryId}
+                        onChange={(e) => handleRentalFieldChange('machineryId', e.target.value)}
+                      >
+                        <option value="">-- Choose Agricultural Machine --</option>
+                        {machineryList.map((m) => {
+                          const avail = machineAvailabilityMap[m.id];
+                          let tag = '✓ Available';
+                          if (avail && !avail.available) {
+                            tag = avail.isMaintenance
+                              ? '⛔ UNDER REPAIR'
+                              : avail.isRetired
+                              ? '⛔ RETIRED'
+                              : '⚠️ BOOKED (CONFLICT)';
+                          }
+                          return (
+                            <option key={m.id} value={m.id}>
+                              [{m.machineCode}] {m.machineName} ({m.machineType}) — {tag}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <ChevronDown size={14} className="mch-select-arrow" />
+                    </div>
+                    {rentalFormErrors.machineryId ? (
+                      <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.machineryId}</span>
+                    ) : (
+                      <span className="mch-field-hint">
+                        <HelpCircle size={11} /> Only non-conflicting available equipment can be booked for this timeframe.
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Quick Select Farmer */}
+                  <div className="mch-field">
+                    <label className="mch-label">Select Registered Farmer (Optional)</label>
+                    <div className="mch-select-wrap">
+                      <select
+                        className="mch-select"
+                        value={rentalFormData.farmerId}
+                        onChange={(e) => handleRentalFieldChange('farmerId', e.target.value)}
+                      >
+                        <option value="">-- Select or enter manually below --</option>
+                        {registeredFarmers.map((f) => (
+                          <option key={f.id || f.farmerCode} value={f.id || f.farmerCode}>
+                            {f.farmerCode ? `[${f.farmerCode}] ` : ''}{f.farmerName || f.name} • {f.mobile || f.contactNumber}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown size={14} className="mch-select-arrow" />
+                    </div>
+                    <span className="mch-field-hint">Auto-fills Farmer ID, Name & Contact</span>
+                  </div>
+
+                  {/* Farmer ID */}
+                  <div className="mch-field">
+                    <label className="mch-label">Farmer ID</label>
+                    <input
+                      type="text"
+                      className="mch-input"
+                      placeholder="e.g. FMR-001"
+                      value={rentalFormData.farmerId}
+                      onChange={(e) => handleRentalFieldChange('farmerId', e.target.value)}
+                    />
+                    <span className="mch-field-hint">Farmer master identifier</span>
+                  </div>
+
+                  {/* Farmer Name */}
+                  <div className="mch-field">
+                    <label className="mch-label">Farmer Name <span className="mch-req">*</span></label>
+                    <input
+                      type="text"
+                      className={`mch-input ${rentalFormErrors.farmerName ? 'mch-input-invalid' : ''}`}
+                      placeholder="Full name of farmer"
+                      value={rentalFormData.farmerName}
+                      onChange={(e) => handleRentalFieldChange('farmerName', e.target.value)}
+                    />
+                    {rentalFormErrors.farmerName && (
+                      <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.farmerName}</span>
+                    )}
+                  </div>
+
+                  {/* Farmer Contact Number */}
+                  <div className="mch-field">
+                    <label className="mch-label">Farmer Contact Number <span className="mch-req">*</span></label>
+                    <input
+                      type="text"
+                      className={`mch-input ${rentalFormErrors.farmerContact ? 'mch-input-invalid' : ''}`}
+                      placeholder="e.g. 9848022338"
+                      value={rentalFormData.farmerContact}
+                      onChange={(e) => handleRentalFieldChange('farmerContact', e.target.value)}
+                    />
+                    {rentalFormErrors.farmerContact ? (
+                      <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.farmerContact}</span>
+                    ) : (
+                      <span className="mch-field-hint">10-digit mobile number</span>
+                    )}
+                  </div>
+
+                  {/* Land Area */}
+                  <div className="mch-field">
+                    <label className="mch-label">
+                      Land Area {rentalFormData.usageBasis === 'Acreage-based' && <span className="mch-req">*</span>}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      className={`mch-input ${rentalFormErrors.landArea ? 'mch-input-invalid' : ''}`}
+                      placeholder="e.g. 4.5"
+                      value={rentalFormData.landArea}
+                      onChange={(e) => handleRentalFieldChange('landArea', e.target.value)}
+                    />
+                    {rentalFormErrors.landArea && (
+                      <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.landArea}</span>
+                    )}
+                  </div>
+
+                  {/* Land Unit */}
+                  <div className="mch-field">
+                    <label className="mch-label">Land Area Unit</label>
+                    <div className="mch-select-wrap">
+                      <select
+                        className="mch-select"
+                        value={rentalFormData.landUnit}
+                        onChange={(e) => handleRentalFieldChange('landUnit', e.target.value)}
+                      >
+                        <option value="Acres">Acres</option>
+                        <option value="Hectares">Hectares</option>
+                        <option value="Bighas">Bighas</option>
+                        <option value="Gunthas">Gunthas</option>
+                        <option value="Cents">Cents</option>
+                      </select>
+                      <ChevronDown size={14} className="mch-select-arrow" />
+                    </div>
+                  </div>
+
+                  {/* Usage Basis */}
+                  <div className="mch-field">
+                    <label className="mch-label">Usage Basis <span className="mch-req">*</span></label>
+                    <div className="mch-select-wrap">
+                      <select
+                        className="mch-select"
+                        value={rentalFormData.usageBasis}
+                        onChange={(e) => handleRentalFieldChange('usageBasis', e.target.value)}
+                      >
+                        {USAGE_BASES.map((b) => (
+                          <option key={b.value} value={b.value}>
+                            {b.label}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown size={14} className="mch-select-arrow" />
+                    </div>
+                  </div>
+
+                  {/* Hourly Duration (when hourly basis selected) */}
+                  {rentalFormData.usageBasis === 'Hourly' && (
+                    <div className="mch-field">
+                      <label className="mch-label">Hourly Usage Duration (Hours) <span className="mch-req">*</span></label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        className={`mch-input ${rentalFormErrors.hourlyDuration ? 'mch-input-invalid' : ''}`}
+                        placeholder="e.g. 8.0"
+                        value={rentalFormData.hourlyDuration}
+                        onChange={(e) => handleRentalFieldChange('hourlyDuration', e.target.value)}
+                      />
+                      {rentalFormErrors.hourlyDuration ? (
+                        <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.hourlyDuration}</span>
+                      ) : (
+                        <span className="mch-field-hint">Auto-calculated from start & end (editable)</span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Rate */}
+                  <div className="mch-field">
+                    <label className="mch-label">
+                      Rate (₹) <span className="mch-req">*</span>
+                      {rentalFormData.usageBasis === 'Hourly' && ' per hour'}
+                      {rentalFormData.usageBasis === 'Daily' && ' per day'}
+                      {rentalFormData.usageBasis === 'Acreage-based' && ' per acre'}
+                      {rentalFormData.usageBasis === 'Fixed charge' && ' flat rate'}
+                    </label>
+                    <input
+                      type="number"
+                      placeholder="0.00"
+                      value={rentalFormData.rate}
+                      onChange={(e) => handleRentalFieldChange('rate', e.target.value)}
+                      className={`mch-input ${rentalFormErrors.rate ? 'mch-input-invalid' : ''}`}
+                    />
+                    {rentalFormErrors.rate && (
+                      <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.rate}</span>
+                    )}
+                  </div>
+
+                  {/* Total Charge */}
+                  <div className="mch-field">
+                    <label className="mch-label">Total Charge (₹)</label>
+                    <input
+                      type="number"
+                      className="mch-input"
+                      value={rentalFormData.totalCharge}
+                      onChange={(e) => setRentalFormData({ ...rentalFormData, totalCharge: e.target.value })}
+                    />
+                    <span className="mch-field-hint">Calculated automatically (override if needed)</span>
+                  </div>
+
+                  {/* Live Calculation Display Box */}
+                  <div className="mch-calc-summary-box full">
+                    <div className="mch-calc-item">
+                      <span className="mch-calc-label">Pricing Basis</span>
+                      <span className="mch-calc-val">{rentalFormData.usageBasis}</span>
+                    </div>
+                    {rentalFormData.usageBasis === 'Hourly' && (
+                      <div className="mch-calc-item">
+                        <span className="mch-calc-label">Duration</span>
+                        <span className="mch-calc-val">{rentalFormData.hourlyDuration || 0} Hours</span>
+                      </div>
+                    )}
+                    {rentalFormData.usageBasis === 'Acreage-based' && (
+                      <div className="mch-calc-item">
+                        <span className="mch-calc-label">Area</span>
+                        <span className="mch-calc-val">{rentalFormData.landArea || 0} {rentalFormData.landUnit}</span>
+                      </div>
+                    )}
+                    <div className="mch-calc-item">
+                      <span className="mch-calc-label">Rate Applied</span>
+                      <span className="mch-calc-val">{formatINR(rentalFormData.rate)}</span>
+                    </div>
+                    <div className="mch-calc-item">
+                      <span className="mch-calc-label">Total Calculated Charge</span>
+                      <span className="mch-calc-val" style={{ color: '#15803d', fontSize: '18px' }}>
+                        {formatINR(rentalFormData.totalCharge)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Purpose / Reason */}
+                  <div className="mch-field full">
+                    <label className="mch-label">Reason or Purpose for the Rental <span className="mch-req">*</span></label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Deep ploughing, rotavating, paddy harvesting, or spraying"
+                      value={rentalFormData.purpose}
+                      onChange={(e) => handleRentalFieldChange('purpose', e.target.value)}
+                      className={`mch-input ${rentalFormErrors.purpose ? 'mch-input-invalid' : ''}`}
+                    />
+                    {rentalFormErrors.purpose && (
+                      <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.purpose}</span>
+                    )}
+                  </div>
+
+                  {/* Rental Photos */}
+                  <div className="mch-field full">
+                    <label className="mch-label">Rental & Handover Condition Photos</label>
+                    <div className="mch-photo-upload-container">
+                      <div className="mch-photo-upload-btn-wrap">
+                        <label className="mch-photo-upload-label">
+                          <Plus size={14} /> Upload Condition Photos
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            className="mch-photo-file-input"
+                            onChange={(e) => handlePhotoUpload(e, 'rental')}
+                          />
+                        </label>
+                        <span className="mch-field-hint">
+                          Upload hour meter reading, machine dispatch, or field handover photos
+                        </span>
+                      </div>
+
+                      {rentalFormData.photos?.length > 0 && (
+                        <div className="mch-photo-grid">
+                          {rentalFormData.photos.map((src, idx) => (
+                            <div key={idx} className="mch-photo-item">
+                              <img src={src} alt="" onClick={() => setLightboxImage(src)} />
+                              <button
+                                type="button"
+                                className="mch-photo-remove"
+                                onClick={() => removePhoto(idx, 'rental')}
+                                title="Remove photo"
+                              >
+                                ×
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Status */}
+                  <div className="mch-field">
+                    <label className="mch-label">Rental Status</label>
+                    <div className="mch-select-wrap">
+                      <select
+                        className="mch-select"
+                        value={rentalFormData.status}
+                        onChange={(e) => setRentalFormData({ ...rentalFormData, status: e.target.value })}
+                      >
+                        <option value="Active">Active (Currently deployed in field)</option>
+                        <option value="Scheduled">Scheduled (Upcoming reservation)</option>
+                        <option value="Completed">Completed (Returned & Settled)</option>
+                        <option value="Cancelled">Cancelled</option>
+                      </select>
+                      <ChevronDown size={14} className="mch-select-arrow" />
+                    </div>
+                  </div>
+
+                  {/* Notes */}
+                  <div className="mch-field">
+                    <label className="mch-label">Notes & Handover Terms</label>
+                    <input
+                      type="text"
+                      className="mch-input"
+                      placeholder="Operator details, diesel policy, advance received..."
+                      value={rentalFormData.notes}
+                      onChange={(e) => setRentalFormData({ ...rentalFormData, notes: e.target.value })}
+                    />
+                  </div>
+                </div>
+              </div>
+
+                <div className="mch-rental-page-footer">
+                  <button
+                    type="button"
+                    className="mch-btn-secondary"
+                    onClick={() => {
+                      setIsRentalModalOpen(false);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="mch-btn-primary"
+                    disabled={Boolean(rentalConflictObj)}
+                    style={{ opacity: rentalConflictObj ? 0.5 : 1, cursor: rentalConflictObj ? 'not-allowed' : 'pointer' }}
+                  >
+                    {rentalConflictObj ? 'Cannot Save: Schedule Conflict' : (editingRental ? 'Update Rental' : 'Confirm & Save Rental')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
       {/* ── Page Header ────────────────────────────────────────────────────── */}
       <div className="mch-page-head">
         <div>
@@ -2152,6 +2652,8 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
           </div>
         </section>
       )}
+        </>
+      )}
 
       {/* ──────────────────────────────────────────────────────────────────── */}
       {/* ── MODAL 1: ADD / EDIT MACHINERY RECORD ──────────────────────────── */}
@@ -2423,456 +2925,6 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 </button>
                 <button type="submit" className="mch-btn-primary">
                   {editingMachine ? 'Save Changes' : 'Create Machinery Record'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ──────────────────────────────────────────────────────────────────── */}
-      {/* ── MODAL 2: ADD / EDIT FARMER MACHINERY RENTAL ───────────────────── */}
-      {/* ──────────────────────────────────────────────────────────────────── */}
-      {isRentalModalOpen && (
-        <div className="mch-modal-backdrop">
-          <div className="mch-modal" style={{ maxWidth: '800px' }}>
-            <div className="mch-modal-header">
-              <h3>{editingRental ? 'Edit Rental Assignment' : 'Farmer Machinery Rental Assignment'}</h3>
-              <button type="button" className="mch-modal-close" onClick={() => setIsRentalModalOpen(false)}>
-                <X size={18} />
-              </button>
-            </div>
-
-            <form className="mch-form" onSubmit={handleSaveRental}>
-              <div className="mch-modal-body">
-                {/* ── Visual Conflict Card if an Overlap exists ──────────── */}
-                {rentalConflictObj && (
-                  <div className="mch-conflict-card">
-                    <div className="mch-conflict-head">
-                      <AlertTriangle size={18} />
-                      <span>Schedule Conflict Detected: Equipment Already Booked</span>
-                    </div>
-
-                    <div className="mch-conflict-details-grid">
-                      <div className="mch-conflict-box">
-                        <span className="mch-conflict-box-title">Existing Conflicting Booking</span>
-                        {rentalConflictObj.conflictingRental ? (
-                          <>
-                            <span className="mch-conflict-box-val">
-                              Farmer: <strong>{rentalConflictObj.conflictingRental.farmerName}</strong>
-                            </span>
-                            <span style={{ fontSize: '11px', color: '#64748b' }}>
-                              Booking ID: {rentalConflictObj.conflictingRental.rentalCode} • Contact: {rentalConflictObj.conflictingRental.farmerContact || '—'}
-                            </span>
-                            <span className="mch-conflict-box-time" style={{ marginTop: '4px' }}>
-                              Period: {formatDateTime(rentalConflictObj.conflictingRental.startDateTime)} → {formatDateTime(rentalConflictObj.conflictingRental.endDateTime)}
-                            </span>
-                          </>
-                        ) : (
-                          <span className="mch-conflict-box-val">{rentalConflictObj.message}</span>
-                        )}
-                      </div>
-
-                      <div className="mch-conflict-box">
-                        <span className="mch-conflict-box-title">Your Requested Slot</span>
-                        <span className="mch-conflict-box-val">
-                          Farmer: {rentalFormData.farmerName || 'Current Booking'}
-                        </span>
-                        <span className="mch-conflict-box-time" style={{ marginTop: '4px' }}>
-                          Period: {formatDateTime(rentalFormData.startDateTime)} → {formatDateTime(rentalFormData.endDateTime)}
-                        </span>
-                        <span style={{ fontSize: '11px', color: '#b91c1c', marginTop: '4px' }}>
-                          ⚠️ Overlapping rental dates are strictly prevented to protect farm operations.
-                        </span>
-                      </div>
-                    </div>
-
-                    <p className="mch-conflict-footer-msg">
-                      <strong>Resolution:</strong> Please select a different available machine from the dropdown or change your rental start/end dates to an unbooked timeslot.
-                    </p>
-                  </div>
-                )}
-
-                {/* ── Success Availability Confirmation Banner ───────────── */}
-                {!rentalConflictObj && rentalFormData.machineryId && rentalFormData.startDateTime && rentalFormData.endDateTime && (
-                  <div className="mch-avail-banner">
-                    <CheckCircle2 size={16} />
-                    <span>
-                      Machine is 100% available and ready for assignment from {formatDateTime(rentalFormData.startDateTime)} to {formatDateTime(rentalFormData.endDateTime)}.
-                    </span>
-                  </div>
-                )}
-
-                <div className="mch-form-grid">
-                  {/* Start Date & Time */}
-                  <div className="mch-field">
-                    <label className="mch-label">Start Date and Time <span className="mch-req">*</span></label>
-                    <input
-                      type="datetime-local"
-                      value={rentalFormData.startDateTime}
-                      onChange={(e) => handleRentalFieldChange('startDateTime', e.target.value)}
-                      className={`mch-input ${rentalFormErrors.startDateTime ? 'mch-input-invalid' : ''}`}
-                    />
-                    {rentalFormErrors.startDateTime && (
-                      <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.startDateTime}</span>
-                    )}
-                  </div>
-
-                  {/* End Date & Time */}
-                  <div className="mch-field">
-                    <label className="mch-label">End Date and Time <span className="mch-req">*</span></label>
-                    <input
-                      type="datetime-local"
-                      value={rentalFormData.endDateTime}
-                      onChange={(e) => handleRentalFieldChange('endDateTime', e.target.value)}
-                      className={`mch-input ${rentalFormErrors.endDateTime ? 'mch-input-invalid' : ''}`}
-                    />
-                    {rentalFormErrors.endDateTime && (
-                      <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.endDateTime}</span>
-                    )}
-                  </div>
-
-                  {/* Select Machine from Machinery Details */}
-                  <div className="mch-field full">
-                    <label className="mch-label">Machine Selected from Machinery Details <span className="mch-req">*</span></label>
-                    <div className="mch-select-wrap">
-                      <select
-                        className={`mch-select ${rentalFormErrors.machineryId ? 'mch-input-invalid' : ''}`}
-                        value={rentalFormData.machineryId}
-                        onChange={(e) => handleRentalFieldChange('machineryId', e.target.value)}
-                      >
-                        <option value="">-- Choose Agricultural Machine --</option>
-                        {machineryList.map((m) => {
-                          const avail = machineAvailabilityMap[m.id];
-                          let tag = '✓ Available';
-                          if (avail && !avail.available) {
-                            tag = avail.isMaintenance
-                              ? '⛔ UNDER REPAIR'
-                              : avail.isRetired
-                              ? '⛔ RETIRED'
-                              : '⚠️ BOOKED (CONFLICT)';
-                          }
-                          return (
-                            <option key={m.id} value={m.id}>
-                              [{m.machineCode}] {m.machineName} ({m.machineType}) — {tag}
-                            </option>
-                          );
-                        })}
-                      </select>
-                      <ChevronDown size={14} className="mch-select-arrow" />
-                    </div>
-                    {rentalFormErrors.machineryId ? (
-                      <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.machineryId}</span>
-                    ) : (
-                      <span className="mch-field-hint">
-                        <HelpCircle size={11} /> Only non-conflicting available equipment can be booked for this timeframe.
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Quick Select Farmer */}
-                  <div className="mch-field">
-                    <label className="mch-label">Select Registered Farmer (Optional)</label>
-                    <div className="mch-select-wrap">
-                      <select
-                        className="mch-select"
-                        value={rentalFormData.farmerId}
-                        onChange={(e) => handleRentalFieldChange('farmerId', e.target.value)}
-                      >
-                        <option value="">-- Select or enter manually below --</option>
-                        {registeredFarmers.map((f) => (
-                          <option key={f.id || f.farmerCode} value={f.id || f.farmerCode}>
-                            {f.farmerCode ? `[${f.farmerCode}] ` : ''}{f.farmerName || f.name} • {f.mobile || f.contactNumber}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown size={14} className="mch-select-arrow" />
-                    </div>
-                    <span className="mch-field-hint">Auto-fills Farmer ID, Name & Contact</span>
-                  </div>
-
-                  {/* Farmer ID */}
-                  <div className="mch-field">
-                    <label className="mch-label">Farmer ID</label>
-                    <input
-                      type="text"
-                      className="mch-input"
-                      placeholder="e.g. FMR-001"
-                      value={rentalFormData.farmerId}
-                      onChange={(e) => handleRentalFieldChange('farmerId', e.target.value)}
-                    />
-                    <span className="mch-field-hint">Farmer master identifier</span>
-                  </div>
-
-                  {/* Farmer Name */}
-                  <div className="mch-field">
-                    <label className="mch-label">Farmer Name <span className="mch-req">*</span></label>
-                    <input
-                      type="text"
-                      className={`mch-input ${rentalFormErrors.farmerName ? 'mch-input-invalid' : ''}`}
-                      placeholder="Full name of farmer"
-                      value={rentalFormData.farmerName}
-                      onChange={(e) => handleRentalFieldChange('farmerName', e.target.value)}
-                    />
-                    {rentalFormErrors.farmerName && (
-                      <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.farmerName}</span>
-                    )}
-                  </div>
-
-                  {/* Farmer Contact Number */}
-                  <div className="mch-field">
-                    <label className="mch-label">Farmer Contact Number <span className="mch-req">*</span></label>
-                    <input
-                      type="text"
-                      className={`mch-input ${rentalFormErrors.farmerContact ? 'mch-input-invalid' : ''}`}
-                      placeholder="e.g. 9848022338"
-                      value={rentalFormData.farmerContact}
-                      onChange={(e) => handleRentalFieldChange('farmerContact', e.target.value)}
-                    />
-                    {rentalFormErrors.farmerContact ? (
-                      <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.farmerContact}</span>
-                    ) : (
-                      <span className="mch-field-hint">10-digit mobile number</span>
-                    )}
-                  </div>
-
-                  {/* Land Area */}
-                  <div className="mch-field">
-                    <label className="mch-label">
-                      Land Area {rentalFormData.usageBasis === 'Acreage-based' && <span className="mch-req">*</span>}
-                    </label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      className={`mch-input ${rentalFormErrors.landArea ? 'mch-input-invalid' : ''}`}
-                      placeholder="e.g. 4.5"
-                      value={rentalFormData.landArea}
-                      onChange={(e) => handleRentalFieldChange('landArea', e.target.value)}
-                    />
-                    {rentalFormErrors.landArea && (
-                      <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.landArea}</span>
-                    )}
-                  </div>
-
-                  {/* Land Unit */}
-                  <div className="mch-field">
-                    <label className="mch-label">Land Area Unit</label>
-                    <div className="mch-select-wrap">
-                      <select
-                        className="mch-select"
-                        value={rentalFormData.landUnit}
-                        onChange={(e) => handleRentalFieldChange('landUnit', e.target.value)}
-                      >
-                        <option value="Acres">Acres</option>
-                        <option value="Hectares">Hectares</option>
-                        <option value="Bighas">Bighas</option>
-                        <option value="Gunthas">Gunthas</option>
-                        <option value="Cents">Cents</option>
-                      </select>
-                      <ChevronDown size={14} className="mch-select-arrow" />
-                    </div>
-                  </div>
-
-                  {/* Usage Basis */}
-                  <div className="mch-field">
-                    <label className="mch-label">Usage Basis <span className="mch-req">*</span></label>
-                    <div className="mch-select-wrap">
-                      <select
-                        className="mch-select"
-                        value={rentalFormData.usageBasis}
-                        onChange={(e) => handleRentalFieldChange('usageBasis', e.target.value)}
-                      >
-                        {USAGE_BASES.map((b) => (
-                          <option key={b.value} value={b.value}>
-                            {b.label}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown size={14} className="mch-select-arrow" />
-                    </div>
-                  </div>
-
-                  {/* Hourly Duration (when hourly basis selected) */}
-                  {rentalFormData.usageBasis === 'Hourly' && (
-                    <div className="mch-field">
-                      <label className="mch-label">Hourly Usage Duration (Hours) <span className="mch-req">*</span></label>
-                      <input
-                        type="number"
-                        step="0.5"
-                        className={`mch-input ${rentalFormErrors.hourlyDuration ? 'mch-input-invalid' : ''}`}
-                        placeholder="e.g. 8.0"
-                        value={rentalFormData.hourlyDuration}
-                        onChange={(e) => handleRentalFieldChange('hourlyDuration', e.target.value)}
-                      />
-                      {rentalFormErrors.hourlyDuration ? (
-                        <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.hourlyDuration}</span>
-                      ) : (
-                        <span className="mch-field-hint">Auto-calculated from start & end (editable)</span>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Rate */}
-                  <div className="mch-field">
-                    <label className="mch-label">
-                      Rate (₹) <span className="mch-req">*</span>
-                      {rentalFormData.usageBasis === 'Hourly' && ' per hour'}
-                      {rentalFormData.usageBasis === 'Daily' && ' per day'}
-                      {rentalFormData.usageBasis === 'Acreage-based' && ' per acre'}
-                      {rentalFormData.usageBasis === 'Fixed charge' && ' flat rate'}
-                    </label>
-                    <input
-                      type="number"
-                      placeholder="0.00"
-                      value={rentalFormData.rate}
-                      onChange={(e) => handleRentalFieldChange('rate', e.target.value)}
-                      className={`mch-input ${rentalFormErrors.rate ? 'mch-input-invalid' : ''}`}
-                    />
-                    {rentalFormErrors.rate && (
-                      <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.rate}</span>
-                    )}
-                  </div>
-
-                  {/* Total Charge */}
-                  <div className="mch-field">
-                    <label className="mch-label">Total Charge (₹)</label>
-                    <input
-                      type="number"
-                      className="mch-input"
-                      value={rentalFormData.totalCharge}
-                      onChange={(e) => setRentalFormData({ ...rentalFormData, totalCharge: e.target.value })}
-                    />
-                    <span className="mch-field-hint">Calculated automatically (override if needed)</span>
-                  </div>
-
-                  {/* Live Calculation Display Box */}
-                  <div className="mch-calc-summary-box full">
-                    <div className="mch-calc-item">
-                      <span className="mch-calc-label">Pricing Basis</span>
-                      <span className="mch-calc-val">{rentalFormData.usageBasis}</span>
-                    </div>
-                    {rentalFormData.usageBasis === 'Hourly' && (
-                      <div className="mch-calc-item">
-                        <span className="mch-calc-label">Duration</span>
-                        <span className="mch-calc-val">{rentalFormData.hourlyDuration || 0} Hours</span>
-                      </div>
-                    )}
-                    {rentalFormData.usageBasis === 'Acreage-based' && (
-                      <div className="mch-calc-item">
-                        <span className="mch-calc-label">Area</span>
-                        <span className="mch-calc-val">{rentalFormData.landArea || 0} {rentalFormData.landUnit}</span>
-                      </div>
-                    )}
-                    <div className="mch-calc-item">
-                      <span className="mch-calc-label">Rate Applied</span>
-                      <span className="mch-calc-val">{formatINR(rentalFormData.rate)}</span>
-                    </div>
-                    <div className="mch-calc-item">
-                      <span className="mch-calc-label">Total Calculated Charge</span>
-                      <span className="mch-calc-val" style={{ color: '#15803d', fontSize: '18px' }}>
-                        {formatINR(rentalFormData.totalCharge)}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Purpose / Reason */}
-                  <div className="mch-field full">
-                    <label className="mch-label">Reason or Purpose for the Rental <span className="mch-req">*</span></label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Deep ploughing, rotavating, paddy harvesting, or spraying"
-                      value={rentalFormData.purpose}
-                      onChange={(e) => handleRentalFieldChange('purpose', e.target.value)}
-                      className={`mch-input ${rentalFormErrors.purpose ? 'mch-input-invalid' : ''}`}
-                    />
-                    {rentalFormErrors.purpose && (
-                      <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.purpose}</span>
-                    )}
-                  </div>
-
-                  {/* Rental Photos */}
-                  <div className="mch-field full">
-                    <label className="mch-label">Rental & Handover Condition Photos</label>
-                    <div className="mch-photo-upload-container">
-                      <div className="mch-photo-upload-btn-wrap">
-                        <label className="mch-photo-upload-label">
-                          <Plus size={14} /> Upload Condition Photos
-                          <input
-                            type="file"
-                            accept="image/*"
-                            multiple
-                            className="mch-photo-file-input"
-                            onChange={(e) => handlePhotoUpload(e, 'rental')}
-                          />
-                        </label>
-                        <span className="mch-field-hint">
-                          Upload hour meter reading, machine dispatch, or field handover photos
-                        </span>
-                      </div>
-
-                      {rentalFormData.photos?.length > 0 && (
-                        <div className="mch-photo-grid">
-                          {rentalFormData.photos.map((src, idx) => (
-                            <div key={idx} className="mch-photo-item">
-                              <img src={src} alt="" onClick={() => setLightboxImage(src)} />
-                              <button
-                                type="button"
-                                className="mch-photo-remove"
-                                onClick={() => removePhoto(idx, 'rental')}
-                                title="Remove photo"
-                              >
-                                ×
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Status */}
-                  <div className="mch-field">
-                    <label className="mch-label">Rental Status</label>
-                    <div className="mch-select-wrap">
-                      <select
-                        className="mch-select"
-                        value={rentalFormData.status}
-                        onChange={(e) => setRentalFormData({ ...rentalFormData, status: e.target.value })}
-                      >
-                        <option value="Active">Active (Currently deployed in field)</option>
-                        <option value="Scheduled">Scheduled (Upcoming reservation)</option>
-                        <option value="Completed">Completed (Returned & Settled)</option>
-                        <option value="Cancelled">Cancelled</option>
-                      </select>
-                      <ChevronDown size={14} className="mch-select-arrow" />
-                    </div>
-                  </div>
-
-                  {/* Notes */}
-                  <div className="mch-field">
-                    <label className="mch-label">Notes & Handover Terms</label>
-                    <input
-                      type="text"
-                      className="mch-input"
-                      placeholder="Operator details, diesel policy, advance received..."
-                      value={rentalFormData.notes}
-                      onChange={(e) => setRentalFormData({ ...rentalFormData, notes: e.target.value })}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="mch-modal-footer">
-                <button type="button" className="mch-btn-secondary" onClick={() => setIsRentalModalOpen(false)}>
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="mch-btn-primary"
-                  disabled={Boolean(rentalConflictObj)}
-                  style={{ opacity: rentalConflictObj ? 0.5 : 1, cursor: rentalConflictObj ? 'not-allowed' : 'pointer' }}
-                >
-                  {rentalConflictObj ? 'Cannot Save: Schedule Conflict' : (editingRental ? 'Update Rental' : 'Confirm & Save Rental')}
                 </button>
               </div>
             </form>
