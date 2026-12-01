@@ -174,8 +174,14 @@ public class FarmersController : ControllerBase
             return NotFound(new { message = $"Farmer with ID {id} not found." });
         }
 
-        // Return empty list (or any associated rental parcels) with 200 OK
-        return Ok(new List<object>());
+        var rentalLands = await _context.RentalLands
+            .Include(r => r.Documents)
+            .AsNoTracking()
+            .Where(r => r.FarmerId == id)
+            .OrderByDescending(r => r.Id)
+            .ToListAsync();
+
+        return Ok(rentalLands);
     }
 
     // POST: /api/Farmers

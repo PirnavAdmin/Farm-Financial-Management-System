@@ -618,6 +618,7 @@ using (var scope = app.Services.CreateScope())
         farmDb.ChangeTracker.Clear();
         await FarmManagementApi.Data.FarmDbContext.EnsurePaymentReceiptSchemaAsync(farmDb);
         await FarmManagementApi.Data.FarmDbContext.EnsureCropProfitabilitySchemaAsync(farmDb);
+        await FarmManagementApi.Data.FarmDbContext.EnsureRentalLandSchemaAsync(farmDb);
         logger.LogInformation("[agriman_db] 2c. Module 17 (Payment & Receipt) & Crop Profitability schemas verified.");
     }
     catch (Exception ex)

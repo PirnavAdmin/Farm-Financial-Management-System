@@ -1,49 +1,10 @@
+using FarmManagementApi.Data;
+using FarmManagementApi.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using System.Collections.Concurrent;
-using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
 
 namespace FarmManagementApi.Controllers;
-
-public class RentalLandDocument
-{
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public string FileName { get; set; } = string.Empty;
-    public long FileSize { get; set; }
-    public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
-
-    [JsonIgnore]
-    public string StorageFileName { get; set; } = string.Empty;
-}
-
-public class RentalLandRecord
-{
-    public int Id { get; set; }
-    public int? FarmerId { get; set; }
-    public string TenantName { get; set; } = string.Empty;
-    public string TenantCountryCode { get; set; } = "+91";
-    public string TenantMobile { get; set; } = string.Empty;
-    public string Mobile { get => TenantMobile; set => TenantMobile = value; }
-    public string SurveyNumber { get; set; } = string.Empty;
-    public string SurveyNo { get => SurveyNumber; set => SurveyNumber = value; }
-    public decimal LandArea { get; set; }
-    public string AreaUnit { get; set; } = "Acres";
-    public string Village { get; set; } = string.Empty;
-    public string Mandal { get; set; } = string.Empty;
-    public string District { get; set; } = string.Empty;
-    public string State { get; set; } = string.Empty;
-    public string PinCode { get; set; } = string.Empty;
-    public decimal RentAmount { get; set; }
-    public decimal Rent { get => RentAmount; set => RentAmount = value; }
-    public string RentFrequency { get; set; } = "Monthly";
-    public string LeaseStartDate { get; set; } = "2026-06-01";
-    public string LeaseEndDate { get; set; } = "2027-05-31";
-    public string LeasePeriod { get; set; } = "1 Year (2026-2027)";
-    public string Status { get; set; } = "Active";
-    public string? Remarks { get; set; }
-    public List<RentalLandDocument> Documents { get; set; } = new();
-    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-}
 
 [ApiController]
 [Route("api/[controller]")]
@@ -56,113 +17,120 @@ public class RentalLandsController : ControllerBase
         ".pdf", ".doc", ".docx", ".jpg", ".jpeg", ".png"
     };
 
-    private static readonly ConcurrentDictionary<int, RentalLandRecord> _store = new();
-    private static int _nextId = 1;
+    private readonly FarmDbContext _context;
     private readonly IWebHostEnvironment _environment;
 
-    public RentalLandsController(IWebHostEnvironment environment)
+    public RentalLandsController(FarmDbContext context, IWebHostEnvironment environment)
     {
+        _context = context;
         _environment = environment;
     }
 
-    static RentalLandsController()
-    {
-        // Seed default sample record for farmer 1 (Prathap) if empty
-        var sample = new RentalLandRecord
-        {
-            Id = _nextId++,
-            FarmerId = 1,
-            TenantName = "Ramesh Naidu",
-            TenantMobile = "9848012345",
-            SurveyNumber = "SY-142/B",
-            LandArea = 15.0m,
-            AreaUnit = "Acres",
-            Village = "Kankipadu",
-            Mandal = "Kankipadu",
-            District = "Krishna",
-            State = "Andhra Pradesh",
-            RentAmount = 45000m,
-            RentFrequency = "Monthly",
-            LeaseStartDate = "2026-06-01",
-            LeaseEndDate = "2027-05-31",
-            LeasePeriod = "1 Year (2026-2027)",
-            Status = "Active",
-            Remarks = "Leased for Paddy Kharif cultivation",
-            CreatedAt = DateTime.UtcNow
-        };
-        _store[sample.Id] = sample;
-    }
-
     [HttpGet]
-    public ActionResult<IEnumerable<RentalLandRecord>> GetAll([FromQuery] int? farmerId = null)
+    public async Task<ActionResult<IEnumerable<RentalLandRecord>>> GetAll([FromQuery] int? farmerId = null)
     {
-        var records = _store.Values.AsEnumerable();
+        var query = _context.RentalLands
+            .Include(r => r.Documents)
+            .AsNoTracking()
+            .AsQueryable();
+
         if (farmerId.HasValue && farmerId.Value > 0)
         {
-            records = records.Where(r => r.FarmerId == farmerId.Value);
+            query = query.Where(r => r.FarmerId == farmerId.Value);
         }
-        return Ok(records.OrderByDescending(r => r.Id).ToList());
+
+        var records = await query.OrderByDescending(r => r.Id).ToListAsync();
+        return Ok(records);
     }
 
     [HttpGet("{id:int}")]
-    public ActionResult<RentalLandRecord> GetById(int id)
+    public async Task<ActionResult<RentalLandRecord>> GetById(int id)
     {
-        if (_store.TryGetValue(id, out var record))
+        var record = await _context.RentalLands
+            .Include(r => r.Documents)
+            .AsNoTracking()
+            .FirstOrDefaultAsync(r => r.Id == id);
+
+        if (record == null)
         {
-            return Ok(record);
+            return NotFound(new { message = $"Rental land record with ID {id} not found." });
         }
-        return NotFound(new { message = $"Rental land record with ID {id} not found." });
+
+        return Ok(record);
     }
 
     [HttpGet("farmer/{farmerId:int}")]
-    public ActionResult<IEnumerable<RentalLandRecord>> GetByFarmer(int farmerId)
+    public async Task<ActionResult<IEnumerable<RentalLandRecord>>> GetByFarmer(int farmerId)
     {
-        var list = _store.Values.Where(r => r.FarmerId == farmerId).OrderByDescending(r => r.Id).ToList();
+        var list = await _context.RentalLands
+            .Include(r => r.Documents)
+            .AsNoTracking()
+            .Where(r => r.FarmerId == farmerId)
+            .OrderByDescending(r => r.Id)
+            .ToListAsync();
+
         return Ok(list);
     }
 
     [HttpPost]
-    public ActionResult<RentalLandRecord> Create([FromBody] RentalLandRecord model)
+    public async Task<ActionResult<RentalLandRecord>> Create([FromBody] RentalLandRecord model)
     {
-        model.Id = Interlocked.Increment(ref _nextId);
+        NormalizeAliases(model);
+        model.Id = 0;
         model.CreatedAt = DateTime.UtcNow;
         model.Documents = new List<RentalLandDocument>();
-        if (string.IsNullOrWhiteSpace(model.TenantMobile) && !string.IsNullOrWhiteSpace(model.Mobile))
-            model.TenantMobile = model.Mobile;
-        if (string.IsNullOrWhiteSpace(model.SurveyNumber) && !string.IsNullOrWhiteSpace(model.SurveyNo))
-            model.SurveyNumber = model.SurveyNo;
-        if (model.RentAmount <= 0 && model.Rent > 0)
-            model.RentAmount = model.Rent;
 
-        _store[model.Id] = model;
+        _context.RentalLands.Add(model);
+        await _context.SaveChangesAsync();
+
         return CreatedAtAction(nameof(GetById), new { id = model.Id }, model);
     }
 
     [HttpPut("{id:int}")]
-    public ActionResult<RentalLandRecord> Update(int id, [FromBody] RentalLandRecord model)
+    public async Task<ActionResult<RentalLandRecord>> Update(int id, [FromBody] RentalLandRecord model)
     {
-        if (!_store.TryGetValue(id, out var existingRecord))
+        var existingRecord = await _context.RentalLands
+            .Include(r => r.Documents)
+            .FirstOrDefaultAsync(r => r.Id == id);
+
+        if (existingRecord == null)
         {
             return NotFound(new { message = $"Rental land record with ID {id} not found." });
         }
-        model.Id = id;
-        model.Documents = existingRecord.Documents;
-        model.CreatedAt = existingRecord.CreatedAt;
-        if (string.IsNullOrWhiteSpace(model.TenantMobile) && !string.IsNullOrWhiteSpace(model.Mobile))
-            model.TenantMobile = model.Mobile;
-        if (string.IsNullOrWhiteSpace(model.SurveyNumber) && !string.IsNullOrWhiteSpace(model.SurveyNo))
-            model.SurveyNumber = model.SurveyNo;
-        if (model.RentAmount <= 0 && model.Rent > 0)
-            model.RentAmount = model.Rent;
 
-        _store[id] = model;
-        return Ok(model);
+        NormalizeAliases(model);
+        existingRecord.FarmerId = model.FarmerId;
+        existingRecord.TenantName = model.TenantName;
+        existingRecord.TenantCountryCode = model.TenantCountryCode;
+        existingRecord.TenantMobile = model.TenantMobile;
+        existingRecord.SurveyNumber = model.SurveyNumber;
+        existingRecord.LandArea = model.LandArea;
+        existingRecord.AreaUnit = model.AreaUnit;
+        existingRecord.Village = model.Village;
+        existingRecord.Mandal = model.Mandal;
+        existingRecord.District = model.District;
+        existingRecord.State = model.State;
+        existingRecord.PinCode = model.PinCode;
+        existingRecord.RentAmount = model.RentAmount;
+        existingRecord.RentFrequency = model.RentFrequency;
+        existingRecord.LeaseStartDate = model.LeaseStartDate;
+        existingRecord.LeaseEndDate = model.LeaseEndDate;
+        existingRecord.LeasePeriod = model.LeasePeriod;
+        existingRecord.Status = model.Status;
+        existingRecord.Remarks = model.Remarks;
+
+        await _context.SaveChangesAsync();
+        return Ok(existingRecord);
     }
 
     [HttpDelete("{id:int}")]
-    public IActionResult Delete(int id)
+    public async Task<IActionResult> Delete(int id)
     {
-        if (!_store.TryGetValue(id, out var record))
+        var record = await _context.RentalLands
+            .Include(r => r.Documents)
+            .FirstOrDefaultAsync(r => r.Id == id);
+
+        if (record == null)
         {
             return NotFound(new { message = $"Rental land record with ID {id} not found." });
         }
@@ -176,9 +144,9 @@ public class RentalLandsController : ControllerBase
             }
         }
 
-        return _store.TryRemove(id, out _)
-            ? Ok(new { message = "Rental land record deleted successfully." })
-            : NotFound(new { message = $"Rental land record with ID {id} not found." });
+        _context.RentalLands.Remove(record);
+        await _context.SaveChangesAsync();
+        return Ok(new { message = "Rental land record deleted successfully." });
     }
 
     [Authorize]
@@ -204,17 +172,22 @@ public class RentalLandsController : ControllerBase
             return BadRequest(new { message = "Agreement files must be PDF, Word, JPG, or PNG files." });
         }
 
-        if (!_store.TryGetValue(id, out var record))
+        var exists = await _context.RentalLands.AnyAsync(r => r.Id == id);
+        if (!exists)
         {
             return NotFound(new { message = $"Rental land record with ID {id} not found." });
         }
 
         var document = new RentalLandDocument
         {
+            Id = Guid.NewGuid(),
+            RentalLandId = id,
             FileName = originalFileName,
             FileSize = file.Length,
+            UploadedAt = DateTime.UtcNow,
             StorageFileName = $"{Guid.NewGuid():N}{extension.ToLowerInvariant()}"
         };
+
         var filePath = GetDocumentPath(id, document);
         Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
 
@@ -223,28 +196,19 @@ public class RentalLandsController : ControllerBase
             await file.CopyToAsync(stream);
         }
 
-        lock (record)
-        {
-            record.Documents.Add(document);
-        }
+        _context.RentalLandDocuments.Add(document);
+        await _context.SaveChangesAsync();
 
         return Ok(document);
     }
 
     [Authorize]
     [HttpGet("{id:int}/documents/{documentId:guid}")]
-    public IActionResult DownloadDocument(int id, Guid documentId)
+    public async Task<IActionResult> DownloadDocument(int id, Guid documentId)
     {
-        if (!_store.TryGetValue(id, out var record))
-        {
-            return NotFound(new { message = $"Rental land record with ID {id} not found." });
-        }
-
-        RentalLandDocument? document;
-        lock (record)
-        {
-            document = record.Documents.FirstOrDefault(item => item.Id == documentId);
-        }
+        var document = await _context.RentalLandDocuments
+            .AsNoTracking()
+            .FirstOrDefaultAsync(d => d.RentalLandId == id && d.Id == documentId);
 
         if (document == null)
         {
@@ -258,6 +222,16 @@ public class RentalLandsController : ControllerBase
         }
 
         return PhysicalFile(filePath, "application/octet-stream", document.FileName);
+    }
+
+    private static void NormalizeAliases(RentalLandRecord model)
+    {
+        if (string.IsNullOrWhiteSpace(model.TenantMobile) && !string.IsNullOrWhiteSpace(model.Mobile))
+            model.TenantMobile = model.Mobile;
+        if (string.IsNullOrWhiteSpace(model.SurveyNumber) && !string.IsNullOrWhiteSpace(model.SurveyNo))
+            model.SurveyNumber = model.SurveyNo;
+        if (model.RentAmount <= 0 && model.Rent > 0)
+            model.RentAmount = model.Rent;
     }
 
     private string GetDocumentPath(int rentalLandId, RentalLandDocument document)

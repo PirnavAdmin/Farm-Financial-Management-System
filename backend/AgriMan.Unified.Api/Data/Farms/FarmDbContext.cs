@@ -16,6 +16,8 @@ namespace FarmManagementApi.Data
         public DbSet<Farm> Farms => Set<Farm>();
         public DbSet<FarmLandDetail> FarmLandDetails => Set<FarmLandDetail>();
         public DbSet<FarmDocument> FarmDocuments => Set<FarmDocument>();
+        public DbSet<RentalLandRecord> RentalLands => Set<RentalLandRecord>();
+        public DbSet<RentalLandDocument> RentalLandDocuments => Set<RentalLandDocument>();
         public DbSet<IrrigationSource> IrrigationSources => Set<IrrigationSource>();
         public DbSet<SoilType> SoilTypes => Set<SoilType>();
 
@@ -634,6 +636,31 @@ namespace FarmManagementApi.Data
                       .WithMany()
                       .HasForeignKey(a => a.ProductId)
                       .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            // ==========================================
+            // Rental Lands & Documents tables
+            // ==========================================
+            modelBuilder.Entity<RentalLandRecord>(entity =>
+            {
+                entity.ToTable("rental_lands");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.FarmerId);
+                entity.Property(e => e.LandArea).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.RentAmount).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.HasMany(r => r.Documents)
+                      .WithOne(d => d.RentalLand)
+                      .HasForeignKey(d => d.RentalLandId)
+                      .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<RentalLandDocument>(entity =>
+            {
+                entity.ToTable("rental_land_documents");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.RentalLandId);
+                entity.Property(e => e.UploadedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
             });
 
             // ==========================================
@@ -1599,6 +1626,56 @@ CREATE TABLE IF NOT EXISTS `stock_adjustments` (
             catch (Exception ex)
             {
                 Console.WriteLine($"[Inventory Schema Ensure Note]: {ex.Message}");
+            }
+        }
+
+        public static async Task EnsureRentalLandSchemaAsync(FarmDbContext context)
+        {
+            try
+            {
+                const string sql = @"
+CREATE TABLE IF NOT EXISTS `rental_lands` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `FarmerId` INT NULL,
+    `TenantName` VARCHAR(150) NOT NULL DEFAULT '',
+    `TenantCountryCode` VARCHAR(20) NOT NULL DEFAULT '+91',
+    `TenantMobile` VARCHAR(30) NOT NULL DEFAULT '',
+    `SurveyNumber` VARCHAR(100) NOT NULL DEFAULT '',
+    `LandArea` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `AreaUnit` VARCHAR(30) NOT NULL DEFAULT 'Acres',
+    `Village` VARCHAR(120) NOT NULL DEFAULT '',
+    `Mandal` VARCHAR(120) NOT NULL DEFAULT '',
+    `District` VARCHAR(120) NOT NULL DEFAULT '',
+    `State` VARCHAR(120) NOT NULL DEFAULT '',
+    `PinCode` VARCHAR(20) NOT NULL DEFAULT '',
+    `RentAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `RentFrequency` VARCHAR(50) NOT NULL DEFAULT 'Monthly',
+    `LeaseStartDate` VARCHAR(30) NOT NULL DEFAULT '2026-06-01',
+    `LeaseEndDate` VARCHAR(30) NOT NULL DEFAULT '2027-05-31',
+    `LeasePeriod` VARCHAR(100) NOT NULL DEFAULT '1 Year (2026-2027)',
+    `Status` VARCHAR(30) NOT NULL DEFAULT 'Active',
+    `Remarks` VARCHAR(500) NULL,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    KEY `IX_rental_lands_FarmerId` (`FarmerId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `rental_land_documents` (
+    `Id` CHAR(36) NOT NULL,
+    `RentalLandId` INT NOT NULL,
+    `FileName` VARCHAR(255) NOT NULL DEFAULT '',
+    `FileSize` BIGINT NOT NULL DEFAULT 0,
+    `UploadedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `StorageFileName` VARCHAR(255) NOT NULL DEFAULT '',
+    PRIMARY KEY (`Id`),
+    KEY `IX_rental_land_documents_RentalLandId` (`RentalLandId`),
+    CONSTRAINT `FK_rental_land_documents_rental_lands` FOREIGN KEY (`RentalLandId`) REFERENCES `rental_lands` (`Id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
+                await context.Database.ExecuteSqlRawAsync(sql);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[Rental Land Schema Ensure Note]: {ex.Message}");
             }
         }
     }
