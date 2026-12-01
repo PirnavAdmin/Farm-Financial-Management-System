@@ -136,6 +136,10 @@ export default function Navbar({
     setNotifications((prev) => prev.map((item) => ({ ...item, read: true })))
   }
 
+  const handleClearAll = () => {
+    setNotifications([])
+  }
+
   const handleItemRead = (id) => {
     setNotifications((prev) =>
       prev.map((item) => (item.id === id ? { ...item, read: true } : item))
@@ -334,36 +338,52 @@ export default function Navbar({
                       <span className="notif-all-read-badge">All caught up</span>
                     )}
                   </div>
-                  {unreadCount > 0 && (
-                    <button
-                      type="button"
-                      className="notif-mark-read-btn"
-                      onClick={handleMarkAllRead}
-                      title="Mark all notifications as read"
-                    >
-                      Mark all as read
-                    </button>
-                  )}
+                  <div className="notif-header-actions">
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        className="notif-mark-read-btn"
+                        onClick={handleMarkAllRead}
+                        title="Mark all notifications as read"
+                      >
+                        Mark all as read
+                      </button>
+                    )}
+                    {notifications.length > 0 && (
+                      <button
+                        type="button"
+                        className="notif-clear-btn"
+                        onClick={handleClearAll}
+                        title="Clear all notifications"
+                      >
+                        Clear all
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="notif-items-list">
-                  {notifications.map((item) => (
-                    <div
-                      key={item.id}
-                      className={`notif-item ${item.read ? 'read' : 'unread'}`}
-                      onClick={() => handleItemRead(item.id)}
-                    >
-                      <span className="notif-icon">{item.icon}</span>
-                      <div className="notif-item-body">
-                        <div className="notif-item-headline">
-                          <strong>{item.title}</strong>
-                          {!item.read && <span className="unread-dot" />}
+                  {notifications.length === 0 ? (
+                    <div className="notif-empty-state">No notifications</div>
+                  ) : (
+                    notifications.map((item) => (
+                      <div
+                        key={item.id}
+                        className={`notif-item ${item.read ? 'read' : 'unread'}`}
+                        onClick={() => handleItemRead(item.id)}
+                      >
+                        <span className="notif-icon">{item.icon}</span>
+                        <div className="notif-item-body">
+                          <div className="notif-item-headline">
+                            <strong>{item.title}</strong>
+                            {!item.read && <span className="unread-dot" />}
+                          </div>
+                          <p>{item.message}</p>
+                          <small>{item.time}</small>
                         </div>
-                        <p>{item.message}</p>
-                        <small>{item.time}</small>
                       </div>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
 
                 <div className="notif-footer">
