@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("AgriMan.Api")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+e98c8863c5a9761fb7789048db442a53a604e41f")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+954db54e1f89adfea28ddb60f5d25fbf9b36e2f6")]
 [assembly: System.Reflection.AssemblyProductAttribute("AgriMan.Api")]
 [assembly: System.Reflection.AssemblyTitleAttribute("AgriMan.Api")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

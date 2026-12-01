@@ -404,7 +404,7 @@ export default function LandingPage({ onNavigateToLogin }) {
                 <rect x="66" y="24" width="74" height="7" rx="3.5" fill="#168044" stroke="#126334" strokeWidth="1.5" />
 
                 {/* Front Wheel (Smaller with Yellow Rim & Rotating Spoke Pattern) */}
-                <g className="tractor-wheel front-wheel" transform-origin="178 98">
+                <g className="tractor-wheel front-wheel" transformOrigin="178 98">
                   <circle cx="178" cy="98" r="22" fill="#1F2937" stroke="#111827" strokeWidth="4" />
                   {/* Tire Treads */}
                   <circle cx="178" cy="98" r="23" stroke="#374151" strokeWidth="2" strokeDasharray="3 4" fill="none" />
@@ -417,7 +417,7 @@ export default function LandingPage({ onNavigateToLogin }) {
                 </g>
 
                 {/* Rear Wheel (Large with Prominent Yellow Rim & Lug Treads) */}
-                <g className="tractor-wheel rear-wheel" transform-origin="76 88">
+                <g className="tractor-wheel rear-wheel" transformOrigin="76 88">
                   <circle cx="76" cy="88" r="36" fill="#1F2937" stroke="#111827" strokeWidth="5" />
                   {/* Deep Agricultural Tire Lugs */}
                   <circle cx="76" cy="88" r="37.5" stroke="#374151" strokeWidth="3" strokeDasharray="5 5" fill="none" />
