@@ -1992,3 +1992,39 @@
 .cr-filters-apply-action:hover {
   background: #15803d;
 }
+
+.cr-title {
+  font-size: 24px;
+}
+
+.cr-table th {
+  color: #0f172a;
+  font-size: 10.5px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.cr-table td {
+  font-size: 12px;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.cr-table td strong {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.cr-labour-details-table th {
+  color: #0f172a;
+  font-size: 10.5px;
+  font-weight: 800;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.cr-labour-details-table td {
+  font-size: 12px;
+  text-align: center;
+  vertical-align: middle;
+}

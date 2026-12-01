@@ -714,7 +714,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
 
           {/* Table */}
           <div className="sup-table-wrap">
-            <table className="sup-table">
+            <table className="sup-table sup-directory-table">
               <thead>
                 <tr>
                   <th>CODE</th>
@@ -753,7 +753,6 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   currentSuppliersPage.map((s, index) => {
                     const fin = supplierService.computeSupplierFinancials(s, transactionsList, paymentsList);
                     const displayName = s.supplierName || s.supplier || 'Supplier';
-                    const avatarLetter = (displayName.charAt(0) || 'S').toUpperCase();
                     const isNearBottom = index >= currentSuppliersPage.length - 2 && currentSuppliersPage.length > 2;
 
                     return (
@@ -763,7 +762,6 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                         </td>
                         <td>
                           <div className="sup-name-cell">
-                            <div className="sup-avatar">{avatarLetter}</div>
                             <div className="sup-name-info">
                               <strong title={displayName}>{displayName}</strong>
                               <span className="sup-type-tag">{s.supplierType || 'General'}</span>
@@ -772,7 +770,6 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                         </td>
                         <td>
                           <div>{s.mobile || '—'}</div>
-                          {s.email && <small style={{ color: '#94a3b8' }}>{s.email}</small>}
                         </td>
                         <td>
                           <div>{s.address || '—'}</div>

@@ -69,3 +69,13 @@
   .farm-modal-header { padding: 17px 15px 13px; }
   .farm-modal-footer { padding: 12px 15px 15px; }
 }
+
+.farms-heading h1 { font-size: 24px; }
+.farms-table th { height: 48px; padding: 10px 14px; color: #0f172a; font-size: 10.5px; font-weight: 800; letter-spacing: .3px; }
+.farms-table td { color: #1e293b; font-size: 12px; }
+.farms-table td strong { color: #0f172a; font-size: 12px; font-weight: 650; }
+.farms-table td small { color: #64748b; font-size: 11px; }
+.farm-status { font-size: 10px; }
+.farm-row-actions button { font-size: 10px; }
+.farms-table th, .farms-table td { text-align: center; }
+.farm-row-actions { justify-content: center; }

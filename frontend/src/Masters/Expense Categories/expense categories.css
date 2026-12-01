@@ -1,6 +1,109 @@
 ﻿@import '../../Settings/Users/Users.css';
 
-.category-table { min-width: 900px; }
-.category-table td:nth-child(4) { white-space: normal; line-height:1.5; max-width:300px; }
-.category-name { color:#435248; font-size:10px; font-weight:600; }
-.category-description { color:#758178!important; }
+.expense-categories-page .category-table { min-width: 950px; table-layout:fixed; }
+.expense-categories-page .category-table td:nth-child(4) { white-space: normal; line-height:1.5; max-width:300px; }
+.expense-categories-page .category-name { color:#435248; font-size:10px; font-weight:600; }
+.expense-categories-page .category-description { color:#758178!important; }
+
+.expense-categories-page .users-title-row h1 { font-size:24px; }
+.expense-categories-page .users-title-row p { font-size:12px; }
+.expense-categories-page .users-stats small { font-size:9px; }
+.expense-categories-page .stat-hint { font-size:10px; }
+.expense-categories-page .users-toolbar select,
+.expense-categories-page .user-search input { font-size:11px; }
+.expense-categories-page .category-table { min-width:950px; }
+.expense-categories-page .category-table th { height:42px; padding:0 10px; font-size:10px; }
+.expense-categories-page .category-table td { height:auto; min-height:56px; padding:11px 10px; font-size:12px; vertical-align:middle; }
+.expense-categories-page .category-table th:nth-child(1),
+.expense-categories-page .category-table td:nth-child(1) { width:120px; }
+.expense-categories-page .category-table th:nth-child(2),
+.expense-categories-page .category-table td:nth-child(2) { width:190px; }
+.expense-categories-page .category-table th:nth-child(3),
+.expense-categories-page .category-table td:nth-child(3) { width:160px; }
+.expense-categories-page .category-table th:nth-child(4),
+.expense-categories-page .category-table td:nth-child(4) { width:300px; }
+.expense-categories-page .category-table th:nth-child(5),
+.expense-categories-page .category-table td:nth-child(5) { width:100px; }
+.expense-categories-page .category-table th:nth-child(6),
+.expense-categories-page .category-table td:nth-child(6) { width:80px; }
+.expense-categories-page .category-name { font-size:12px; }
+.expense-categories-page .category-table .user-id { font-size:10px!important; }
+.expense-categories-page .category-table .category-description { max-width:300px; white-space:normal; line-height:1.4; }
+.expense-categories-page .category-table th:nth-child(5),
+.expense-categories-page .category-table td:nth-child(5),
+.expense-categories-page .category-table th:last-child,
+.expense-categories-page .category-table td:last-child { text-align:center; }
+.expense-categories-page .category-table .status-badge { font-size:10px; }
+.expense-categories-page .category-table .user-actions { justify-content:center; }
+.expense-categories-page .users-add { min-height:42px; padding:0 16px; font-size:12px; }
+.expense-categories-page .user-modal .modal-header h2 { font-size:18px; }
+.expense-categories-page .user-modal .form-grid label { font-size:11px; }
+.expense-categories-page .user-modal .form-grid input,
+.expense-categories-page .user-modal .form-grid select { font-size:12px; }
+.expense-categories-page .user-modal .modal-footer>span { font-size:9px; }
+.expense-categories-page .user-modal .modal-footer button { font-size:10px; }
+
+@media(max-width:600px) {
+  .expense-categories-page .users-stats small { font-size:8px; }
+  .expense-categories-page .stat-hint { font-size:9px; }
+}
+
+.expense-categories-page .users-panel {
+  border-color: #e2e8f0;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.02);
+}
+.expense-categories-page .category-table th {
+  height: 48px;
+  padding: 10px 14px;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: .3px;
+}
+.expense-categories-page .category-table th,
+.expense-categories-page .category-table td { text-align:center; }
+.expense-categories-page .category-table td {
+  height: 64px;
+  padding: 12px 14px;
+  border-top: 1px solid #f1f5f9;
+  color: #1e293b;
+  font-size: 12px;
+  line-height: 1.4;
+  vertical-align: middle;
+}
+.expense-categories-page .category-table .category-code {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: #f0fdf4;
+  color: #15803d;
+  font: 600 11px/1.2 monospace;
+}
+.expense-categories-page .category-table .category-name {
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 650;
+}
+.expense-categories-page .category-table .category-group {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 12px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.expense-categories-page .category-table .category-description {
+  color: #475569!important;
+}
+.expense-categories-page .category-table .status-badge.active {
+  border-radius: 12px;
+  background: #dcfce7;
+  color: #15803d;
+  font-size: 10px;
+}
+.expense-categories-page .category-table .user-actions {
+  justify-content: center;
+}

@@ -325,7 +325,7 @@ export default function Dashboard({ onNavigate, userName }) {
                 <p>No monthly transaction records available for this season.</p>
               </div>
             ) : (
-              <ResponsiveContainer width="100%" height={290}>
+              <ResponsiveContainer width="100%" height={240}>
                 <AreaChart
                   data={monthlyCashflowData}
                   margin={{ top: 20, right: 20, left: -10, bottom: 5 }}

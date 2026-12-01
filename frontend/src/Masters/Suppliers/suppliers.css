@@ -374,19 +374,6 @@
   gap: 10px;
 }
 
-.sup-avatar {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: #eaf4ed;
-  color: #2b6a41;
-  display: grid;
-  place-items: center;
-  font-weight: 700;
-  font-size: 11px;
-  flex-shrink: 0;
-}
-
 .sup-name-info strong {
   display: block;
   font-size: 12px;
@@ -1045,4 +1032,128 @@
   .sup-modal {
     width: 95vw;
   }
+}
+
+.sup-title {
+  font-size: 24px;
+}
+
+.sup-table th {
+  font-size: 10px;
+}
+
+.sup-table td {
+  font-size: 12px;
+}
+
+.sup-panel {
+  border-color: #e2e8f0;
+  border-radius: 10px;
+}
+
+.sup-table th {
+  height: 48px;
+  padding: 10px 14px;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  border-bottom-color: #e2e8f0;
+}
+
+.sup-table td {
+  height: 64px;
+  padding: 12px 14px;
+  border-top-color: #f1f5f9;
+  color: #1e293b;
+  font-size: 12px;
+}
+
+.sup-code-badge {
+  color: #15803d;
+  background: #f0fdf4;
+  border-radius: 5px;
+}
+
+.sup-type-tag {
+  padding: 3px 9px;
+  border-radius: 12px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 10.5px;
+}
+
+.sup-status-pill.active {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.sup-directory-table {
+  width: 100%;
+  min-width: 1455px;
+  table-layout: fixed;
+}
+
+.sup-directory-table th:nth-child(1),
+.sup-directory-table td:nth-child(1) { width: 90px; }
+.sup-directory-table th:nth-child(2),
+.sup-directory-table td:nth-child(2) { width: 205px; }
+.sup-directory-table th:nth-child(3),
+.sup-directory-table td:nth-child(3) { width: 170px; }
+.sup-directory-table th:nth-child(4),
+.sup-directory-table td:nth-child(4) { width: 195px; }
+.sup-directory-table th:nth-child(5),
+.sup-directory-table td:nth-child(5) { width: 155px; }
+.sup-directory-table th:nth-child(6),
+.sup-directory-table td:nth-child(6) { width: 190px; }
+.sup-directory-table th:nth-child(7),
+.sup-directory-table td:nth-child(7) { width: 125px; }
+.sup-directory-table th:nth-child(8),
+.sup-directory-table td:nth-child(8) { width: 135px; }
+.sup-directory-table th:nth-child(9),
+.sup-directory-table td:nth-child(9) { width: 105px; }
+.sup-directory-table th:nth-child(10),
+.sup-directory-table td:nth-child(10) { width: 85px; }
+
+.sup-directory-table th,
+.sup-directory-table td {
+  vertical-align: middle;
+  text-align: center;
+}
+
+.sup-directory-table td:first-child,
+.sup-directory-table td:nth-child(5),
+.sup-directory-table td:nth-child(7),
+.sup-directory-table td:nth-child(8) {
+  white-space: nowrap;
+}
+
+.sup-directory-table .sup-code-badge {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.sup-directory-table .sup-name-cell {
+  min-width: 0;
+  justify-content: center;
+}
+
+.sup-directory-table .sup-name-info {
+  min-width: 0;
+  text-align: center;
+}
+
+.sup-directory-table .sup-name-info strong,
+.sup-directory-table .sup-bank-acc {
+  overflow-wrap: anywhere;
+}
+
+.sup-directory-table .sup-actions {
+  justify-content: center;
+}
+
+.sup-table th,
+.sup-table td {
+  text-align: center;
 }
