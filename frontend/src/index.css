@@ -1,7 +1,14 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
 
+/* Enforce standard official Indian Rupee font symbol (without cursive tail) across the entire app */
+@font-face {
+  font-family: 'OriginalRupee';
+  src: local('Segoe UI'), local('Arial'), local('Noto Sans');
+  unicode-range: U+20B9;
+}
+
 :root {
-  font-family: 'DM Sans', 'Segoe UI', sans-serif;
+  font-family: 'OriginalRupee', 'DM Sans', 'Segoe UI', sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -11,7 +18,7 @@
   color: #26332d;
   background: var(--ag-bg);
   font-size: 14px;
-  --sans: 'DM Sans', 'Segoe UI', sans-serif;
+  --sans: 'OriginalRupee', 'DM Sans', 'Segoe UI', sans-serif;
 }
 
 * { box-sizing: border-box; }
