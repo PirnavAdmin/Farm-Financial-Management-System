@@ -778,6 +778,20 @@ public class InventoryService : IInventoryService
             return ServiceResult<ProductDetailDto>.Fail($"Unit with ID {dto.UnitId} does not exist.", 400);
         }
 
+        if (!string.IsNullOrWhiteSpace(dto.Code))
+        {
+            var newCode = dto.Code.Trim();
+            if (!string.Equals(product.Code, newCode, StringComparison.OrdinalIgnoreCase))
+            {
+                var codeExists = await _context.Products.AnyAsync(p => p.Id != id && p.Code.ToLower() == newCode.ToLower());
+                if (codeExists)
+                {
+                    return ServiceResult<ProductDetailDto>.Fail($"A product with code '{newCode}' already exists.", 400);
+                }
+                product.Code = newCode;
+            }
+        }
+
         product.Name = dto.Name.Trim();
         product.CategoryId = dto.CategoryId;
         product.UnitId = dto.UnitId;

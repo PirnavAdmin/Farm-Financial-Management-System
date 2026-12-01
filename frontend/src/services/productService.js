@@ -432,8 +432,35 @@ export function generateProductCode(productsList = []) {
   return `PRD-${String(maxNum + 1).padStart(3, '0')}`;
 }
 
+function extractApiError(err) {
+  const data = err?.response?.data;
+  if (!data) return err?.message || 'Request failed.';
+  if (typeof data === 'string') return data;
+  if (data.message) return data.message;
+  if (data.errors && typeof data.errors === 'object') {
+    const firstKey = Object.keys(data.errors)[0];
+    const firstMsg = Array.isArray(data.errors[firstKey]) ? data.errors[firstKey][0] : data.errors[firstKey];
+    if (firstMsg) return String(firstMsg);
+  }
+  if (data.title) return data.title;
+  return err?.message || 'Request failed.';
+}
+
 // ─── Product Service Implementation ───────────────────────────────────────────
 export const productService = {
+  // 0. Generate Next Sequential Product Code
+  generateNextCode: async () => {
+    try {
+      const response = await api.get('/api/Products/next-code', { timeout: 3500 });
+      const code = response.data?.nextCode || response.data?.code;
+      if (code) return String(code);
+    } catch {
+      // Fallback to local generation if offline
+    }
+    const existingList = getStorage(STORAGE_KEY_PRODUCTS, SEED_PRODUCTS);
+    return generateProductCode(existingList);
+  },
+
   // 1. Get Categories
   getCategories: async () => {
     try {
@@ -471,12 +498,14 @@ export const productService = {
     let backendRecords = null;
 
     try {
-      const params = {};
+      const params = { page: 1, pageSize: 100 };
       if (categoryId && categoryId !== 'All') params.categoryId = categoryId;
       if (search && search.trim()) params.search = search.trim();
 
       const response = await api.get('/api/Products', { params, timeout: 3500 });
-      const rawList = Array.isArray(response.data) ? response.data : response.data?.data;
+      const rawList = Array.isArray(response.data)
+        ? response.data
+        : (response.data?.items ?? response.data?.data);
       if (Array.isArray(rawList)) {
         backendRecords = rawList.map((item, idx) => normalizeProduct(item, idx, categories, units));
       }
@@ -485,7 +514,7 @@ export const productService = {
     }
 
     let records;
-    if (backendRecords && backendRecords.length > 0) {
+    if (backendRecords !== null) {
       records = backendRecords;
       setStorage(STORAGE_KEY_PRODUCTS, records);
     } else {
@@ -587,8 +616,8 @@ export const productService = {
         );
       }
     } catch (err) {
-      if (err.response?.data?.message) {
-        throw new Error(err.response.data.message);
+      if (err.response) {
+        throw new Error(extractApiError(err));
       }
       // If network fails, proceed with local persistence
     }
@@ -671,8 +700,8 @@ export const productService = {
         );
       }
     } catch (err) {
-      if (err.response?.data?.message) {
-        throw new Error(err.response.data.message);
+      if (err.response) {
+        throw new Error(extractApiError(err));
       }
       // If network fails, update local cache
     }
