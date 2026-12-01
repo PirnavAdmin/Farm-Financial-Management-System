@@ -98,26 +98,40 @@ export default function ReportViewer({
       }
     } catch (err) {
       if (currentRequestId === requestIdRef.current) {
-        console.warn(`[ReportViewer] Fallback preview activated for ${reportMeta.id}:`, err);
-        const sampleRows = generateSampleRows(reportMeta.id, appliedFilters);
-        setReportData({
-          reportId: reportMeta.id,
-          reportName: reportMeta.name,
-          columns: reportMeta.columns,
-          summaryCards: [
-            { label: 'Total Records', value: String(sampleRows.length), hint: 'Development sample preview' },
-            { label: 'Backend Status', value: 'Reconnecting...', hint: 'Offline fallback active' }
-          ],
-          rows: sampleRows.slice(0, pageSize),
-          allFilteredRows: sampleRows,
-          totalCount: sampleRows.length,
-          page: 1,
-          pageSize,
-          totalPages: Math.ceil(sampleRows.length / pageSize) || 1,
-          isAuthoritativeBackend: false,
-          backendNotice: `Offline preview: ${err.friendlyMessage || err.message || 'Connecting to backend API...'}`
-        });
-        setError(null);
+        console.error(`[ReportViewer] Request error for ${reportMeta.id}:`, err);
+        const isDevPreviewEnabled = Boolean(
+          appliedFilters?.useDevSample ||
+          (typeof import.meta !== 'undefined' && import.meta.env?.VITE_ENABLE_DEV_SAMPLE === 'true') ||
+          (typeof window !== 'undefined' && (
+            window.sessionStorage?.getItem('agriman_dev_sample') === 'true' ||
+            window.localStorage?.getItem('agriman_dev_sample') === 'true'
+          ))
+        );
+
+        if (isDevPreviewEnabled) {
+          const sampleRows = generateSampleRows(reportMeta.id, appliedFilters);
+          setReportData({
+            reportId: reportMeta.id,
+            reportName: reportMeta.name,
+            columns: reportMeta.columns,
+            summaryCards: [
+              { label: 'Total Records', value: String(sampleRows.length), hint: 'Development sample preview' },
+              { label: 'Backend Status', value: 'Reconnecting...', hint: 'Offline fallback active' }
+            ],
+            rows: sampleRows.slice(0, pageSize),
+            allFilteredRows: sampleRows,
+            totalCount: sampleRows.length,
+            page: 1,
+            pageSize,
+            totalPages: Math.ceil(sampleRows.length / pageSize) || 1,
+            isAuthoritativeBackend: false,
+            backendNotice: `Offline preview: ${err.friendlyMessage || err.message || 'Connecting to backend API...'}`
+          });
+          setError(null);
+        } else {
+          setError(err.friendlyMessage || err.message || 'Failed to fetch report records from server. Please retry.');
+          setReportData(null);
+        }
         setLoading(false);
       }
     }

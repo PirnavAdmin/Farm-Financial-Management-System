@@ -340,17 +340,22 @@ export function generateSampleRows(reportId, filters = {}) {
 }
 
 // ── Summary Cards Calculator based on Data ──────────────────────────────────
-function computeSummaryCards(reportId, rows = []) {
+function computeSummaryCards(reportId, rows = [], backendSummary = null) {
   switch (reportId) {
     case 'daily-income': {
-      const total = rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
-      const cash = rows.filter((r) => r.paymentMode === 'Cash').reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
-      const bank = rows.filter((r) => r.paymentMode !== 'Cash').reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+      const total = backendSummary?.totalNetIncome !== undefined
+        ? Number(backendSummary.totalNetIncome)
+        : rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+      const cash = rows.filter((r) => String(r.paymentMode || '').toLowerCase() === 'cash').reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+      const bank = rows.filter((r) => String(r.paymentMode || '').toLowerCase() !== 'cash').reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+      const txnCount = backendSummary?.totalTransactions !== undefined
+        ? Number(backendSummary.totalTransactions)
+        : rows.length;
       return [
-        { label: 'Total Daily Income', value: formatINR(total), hint: `${rows.length} vouchers recorded` },
+        { label: 'Total Daily Income', value: formatINR(total), hint: `${txnCount} vouchers recorded` },
         { label: 'Cash Realized', value: formatINR(cash), hint: 'In-hand counter collection' },
         { label: 'Bank / Online Transfers', value: formatINR(bank), hint: 'RTGS / NEFT / UPI settlement' },
-        { label: 'Transactions Audited', value: formatNumber(rows.length), hint: '100% verified entries' }
+        { label: 'Transactions Audited', value: formatNumber(txnCount), hint: '100% verified entries' }
       ];
     }
 
@@ -642,9 +647,20 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
     throw new Error(`Report "${reportId}" not found in catalog.`);
   }
 
+  // Development sample data is displayed ONLY when explicitly requested or enabled via preview config
+  const isDevPreviewEnabled = Boolean(
+    filters?.useDevSample ||
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_ENABLE_DEV_SAMPLE === 'true') ||
+    (typeof window !== 'undefined' && (
+      window.sessionStorage?.getItem('agriman_dev_sample') === 'true' ||
+      window.localStorage?.getItem('agriman_dev_sample') === 'true'
+    ))
+  );
+
   let rawRows = [];
   let isAuthoritativeBackend = false;
   let backendNotice = '';
+  let backendSummary = null;
 
   try {
     // 1. Try Live Backend Endpoints
@@ -762,6 +778,8 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
       // Try live endpoints in order: 1) /api/Reports/financial/daily-income, 2) /api/Reports/daily-income, 3) /api/income
       let res = null;
       let usedEndpoint = '';
+      let fetchError = null;
+
       try {
         res = await api.get('/api/Reports/financial/daily-income', { params, signal });
         usedEndpoint = '/api/Reports/financial/daily-income';
@@ -777,16 +795,77 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
             usedEndpoint = '/api/income';
           } catch (err3) {
             if (err3.name === 'CanceledError' || err3.name === 'AbortError') throw err3;
-            // Silent fallback to development sample rows
-            res = null;
+            fetchError = err1 || err2 || err3;
           }
         }
       }
 
+      if (fetchError && !isDevPreviewEnabled) {
+        throw fetchError;
+      }
+
       if (res && res.data) {
-        const list = res.data?.rows || (Array.isArray(res.data) ? res.data : res.data?.data || []);
-        if (list.length > 0) {
-          isAuthoritativeBackend = true;
+        isAuthoritativeBackend = true;
+        backendSummary = res.data.summary || null;
+
+        // Try to fetch individual transaction entries from sales and income for detailed line items
+        let itemizedRows = [];
+        try {
+          const itemParams = {
+            fromDate: params.fromDate || (filters.date ? `${filters.date}T00:00:00` : undefined),
+            toDate: params.toDate || (filters.date ? `${filters.date}T23:59:59` : undefined)
+          };
+          if (params.search) itemParams.search = params.search;
+          const [salesRes, incRes] = await Promise.allSettled([
+            api.get('/api/sales', { params: itemParams, signal }),
+            api.get('/api/income', { params: itemParams, signal })
+          ]);
+          if (salesRes.status === 'fulfilled' && salesRes.value?.data) {
+            const sList = salesRes.value.data.items || (Array.isArray(salesRes.value.data) ? salesRes.value.data : []);
+            sList.forEach((s, idx) => {
+              itemizedRows.push({
+                id: s.id || `sale-${idx + 1}`,
+                rawDate: (s.salesDate || s.date || '').slice(0, 10),
+                date: formatDate(s.salesDate || s.date),
+                incomeNo: s.salesNo || `SAL-${s.id}`,
+                farmer: s.farmer || s.farmerName || 'N/A',
+                farm: s.farm || s.farmName || '—',
+                crop: s.crop || s.cropName || '—',
+                incomeType: 'Crop Harvest Sale',
+                buyer: s.buyer || s.buyerName || 'Direct Buyer',
+                amount: Number(s.netAmount ?? s.amount ?? 0),
+                paymentMode: s.paymentMode || s.paymentStatus || 'Bank Transfer',
+                status: s.paymentStatus || s.status || 'Received'
+              });
+            });
+          }
+          if (incRes.status === 'fulfilled' && incRes.value?.data) {
+            const incList = Array.isArray(incRes.value.data) ? incRes.value.data : (incRes.value.data.items || []);
+            incList.forEach((inc, idx) => {
+              itemizedRows.push({
+                id: inc.id || `inc-${idx + 1}`,
+                rawDate: (inc.date || inc.incomeDate || '').slice(0, 10),
+                date: formatDate(inc.date || inc.incomeDate),
+                incomeNo: inc.incomeNo || `INC-${inc.id}`,
+                farmer: inc.farmer || inc.farmerName || 'N/A',
+                farm: inc.farm || inc.farmName || '—',
+                crop: inc.crop || inc.cropName || '—',
+                incomeType: inc.incomeType || inc.category || 'Farm Income',
+                buyer: inc.buyer || inc.buyerName || 'Mandi Yard',
+                amount: Number(inc.netAmount ?? inc.amount ?? 0),
+                paymentMode: inc.paymentMode || 'Cash',
+                status: inc.status || 'Received'
+              });
+            });
+          }
+        } catch {
+          // If itemized lookup fails, continue with response rows
+        }
+
+        if (itemizedRows.length > 0) {
+          rawRows = itemizedRows;
+        } else {
+          const list = res.data?.rows || (Array.isArray(res.data) ? res.data : res.data?.data || []);
           rawRows = list.map((item, idx) => ({
             id: item.id || idx + 1,
             rawDate: item.date ? String(item.date).slice(0, 10) : (item.periodKey || filters.date || ''),
@@ -801,7 +880,6 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
             paymentMode: item.paymentMode || item.PaymentMode || 'Bank Transfer',
             status: item.status || item.Status || 'Received'
           }));
-          backendNotice = `Live data from ASP.NET Core endpoint ${usedEndpoint}`;
         }
       }
     } else if (reportId === 'daily-expense') {
@@ -870,13 +948,19 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
     if (apiError.name === 'CanceledError' || apiError.name === 'AbortError') {
       throw apiError;
     }
+    if (!isDevPreviewEnabled) {
+      throw apiError;
+    }
     console.warn(`[Reports API] Fallback activated for ${reportId}:`, apiError.message || apiError);
   }
 
-  // 2. If backend endpoint returned no rows or was unreachable / in progress, use realistic development sample
-  if (!rawRows || rawRows.length === 0) {
+  // 2. Fallback to development sample ONLY if dev preview is explicitly enabled and backend is not authoritative
+  if (!isAuthoritativeBackend && isDevPreviewEnabled) {
     rawRows = generateSampleRows(reportId, filters);
-    backendNotice = backendNotice || `Showing development records for ${catalogEntry.name}. (API: ${catalogEntry.endpoint})`;
+    backendNotice = `Showing development records for ${catalogEntry.name}. (API: ${catalogEntry.endpoint})`;
+  } else {
+    rawRows = rawRows || [];
+    backendNotice = '';
   }
 
   // 3. Client-side Multi-filter Processing (Date AND Farm AND Crop AND Payment Mode AND Category AND Status)
@@ -926,7 +1010,7 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
   }
 
   // Authoritative Totals (Calculated from ALL matching filtered rows, NOT page-sliced)
-  const summaryCards = computeSummaryCards(reportId, filteredRows);
+  const summaryCards = computeSummaryCards(reportId, filteredRows, backendSummary);
 
   // Pagination Slice
   const totalCount = filteredRows.length;

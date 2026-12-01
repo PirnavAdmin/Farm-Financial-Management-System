@@ -26,7 +26,10 @@ export function generateReportHtml({
   cashAmount = 0,
   bankAmount = 0,
   txnCount = 0,
-  summaryCards = []
+  summaryCards = [],
+  page = 1,
+  totalPages = 1,
+  totalCount = 0
 }) {
   const isDailyIncome = reportMeta?.id === 'daily-income';
   const reportTitle = isDailyIncome ? 'Daily Income Report' : (reportMeta?.name || 'Report Document');
@@ -498,6 +501,7 @@ export function generateReportHtml({
         <div class="meta-line">
           <strong>Generated:</strong> ${escapeHtml(timestamp)}
         </div>
+        ${totalPages > 1 ? `<div class="meta-line"><strong>Page:</strong> Page ${escapeHtml(page)} of ${escapeHtml(totalPages)} (${escapeHtml(totalCount)} Records)</div>` : ''}
       </div>
     </div>
 
@@ -527,9 +531,10 @@ export function generateReportHtml({
         <span>AGRIMAN – Farm Financial Management</span>
         <span class="footer-dot">•</span>
         <span>Official Farm Accounts &amp; Audit Record</span>
+        ${totalPages > 1 ? `<span class="footer-dot">•</span><span>Page ${escapeHtml(page)} of ${escapeHtml(totalPages)}</span>` : ''}
       </div>
       <div>
-        <span>Daily Income Audit Report</span>
+        <span>${escapeHtml(reportTitle)}</span>
       </div>
     </div>
   </div>
