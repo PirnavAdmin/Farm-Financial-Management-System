@@ -29,7 +29,7 @@ public class MachineryDbContext : DbContext
             entity.Property(e => e.CurrentValue).HasColumnType("decimal(18,2)").HasDefaultValue(0m);
             entity.Property(e => e.FuelType).HasMaxLength(50);
             entity.Property(e => e.Status).IsRequired().HasMaxLength(50).HasDefaultValue("Active");
-            entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
             entity.HasIndex(e => e.MachineName);
             entity.HasIndex(e => e.MachineType);
@@ -48,7 +48,7 @@ public class MachineryDbContext : DbContext
             entity.Property(e => e.Amount).IsRequired().HasColumnType("decimal(18,2)");
             entity.Property(e => e.Operator).HasMaxLength(150);
             entity.Property(e => e.Remarks).HasMaxLength(500);
-            entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
             entity.HasIndex(e => e.MachineryId);
             entity.HasIndex(e => e.MachineName);
@@ -70,7 +70,7 @@ public class MachineryDbContext : DbContext
             entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
             entity.Property(e => e.Description).HasMaxLength(255);
             entity.Property(e => e.IsActive).HasDefaultValue(true);
-            entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
             entity.HasIndex(e => e.Code).IsUnique();
 

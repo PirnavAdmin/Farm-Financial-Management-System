@@ -83,7 +83,7 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.Mobile).HasMaxLength(20).IsRequired();
                 entity.Property(e => e.TotalLand).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.Status).HasMaxLength(20).HasDefaultValue("Active");
-                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
                 // 1-to-1 relationship with Address
                 entity.HasOne(f => f.Address)
@@ -185,7 +185,7 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.Mandal).IsRequired().HasMaxLength(100);
                 entity.Property(e => e.District).IsRequired().HasMaxLength(100);
                 entity.Property(e => e.Status).IsRequired().HasMaxLength(20).HasDefaultValue("Active");
-                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
                 entity.HasOne(e => e.Farmer)
                       .WithMany(f => f.Farms)
@@ -204,7 +204,7 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.LandArea).HasPrecision(18, 2);
                 entity.Property(e => e.AreaUnit).IsRequired().HasMaxLength(50);
                 entity.Property(e => e.LandType).IsRequired().HasMaxLength(100);
-                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
                 entity.HasOne(e => e.Farm)
                       .WithMany(f => f.LandDetails)
@@ -231,7 +231,7 @@ namespace FarmManagementApi.Data
                 entity.HasKey(e => e.Id);
                 entity.Property(e => e.DocumentType).IsRequired().HasMaxLength(100);
                 entity.Property(e => e.FileName).IsRequired().HasMaxLength(255);
-                entity.Property(e => e.UploadedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.UploadedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
                 entity.HasOne(e => e.Farm)
                   .WithMany(f => f.Documents)
@@ -285,7 +285,7 @@ namespace FarmManagementApi.Data
 
                 entity.Property(e => e.Status).HasMaxLength(30).HasDefaultValue("Completed");
                 entity.Property(e => e.Remarks).HasMaxLength(500);
-                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
                 entity.HasOne(t => t.Category)
                       .WithMany(c => c.Transactions)
@@ -333,7 +333,7 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.PaymentMode).HasMaxLength(50).IsRequired();
                 entity.Property(e => e.BankOrCash).HasMaxLength(100);
                 entity.Property(e => e.ReferenceNumber).HasMaxLength(100);
-                entity.Property(e => e.PaymentDate).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.PaymentDate).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             });
 
             // ==========================================
@@ -364,7 +364,7 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.BranchName).HasColumnName("branch_name").HasMaxLength(100);
                 entity.Property(e => e.OpeningBalance).HasColumnName("opening_balance").HasColumnType("decimal(12,2)").HasDefaultValue(0m);
                 entity.Property(e => e.Status).HasColumnName("status").HasMaxLength(20).HasDefaultValue("Active");
-                entity.Property(e => e.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
                 entity.HasOne(s => s.Farmer)
                       .WithMany(f => f.Suppliers)
@@ -402,7 +402,7 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.BalanceAmount).HasColumnName("balance_amount").HasColumnType("decimal(12,2)").HasDefaultValue(0m);
                 entity.Property(e => e.PaymentStatus).HasColumnName("payment_status").HasMaxLength(50).HasDefaultValue("Pending");
                 entity.Property(e => e.Notes).HasColumnName("notes");
-                entity.Property(e => e.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             });
 
             // ==========================================
@@ -421,7 +421,7 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.ReferenceNo).HasColumnName("reference_no").HasMaxLength(100);
                 entity.Property(e => e.BankAccount).HasColumnName("bank_account").HasMaxLength(120);
                 entity.Property(e => e.Notes).HasColumnName("notes");
-                entity.Property(e => e.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             });
 
             // ==========================================
@@ -493,7 +493,7 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.PaymentMode).HasMaxLength(50).IsRequired();
                 entity.Property(e => e.BankOrCash).HasMaxLength(100);
                 entity.Property(e => e.ReferenceNumber).HasMaxLength(100);
-                entity.Property(e => e.PaymentDate).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.PaymentDate).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
                 entity.Property(e => e.Notes).HasMaxLength(500);
             });
 
@@ -581,7 +581,7 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.StorageLocation).HasMaxLength(100).HasDefaultValue("Main Warehouse").IsRequired();
                 entity.Property(e => e.CurrentStock).HasColumnType("decimal(18,2)").HasDefaultValue(0);
                 entity.Property(e => e.ReservedStock).HasColumnType("decimal(18,2)").HasDefaultValue(0);
-                entity.Property(e => e.LastUpdated).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.LastUpdated).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
                 entity.HasOne(i => i.Product)
                       .WithMany()
@@ -596,7 +596,7 @@ namespace FarmManagementApi.Data
             {
                 entity.ToTable("inventory_transactions");
                 entity.HasKey(e => e.Id);
-                entity.Property(e => e.TransactionDate).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.TransactionDate).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
                 entity.Property(e => e.TransactionType).HasMaxLength(50).IsRequired();
                 entity.Property(e => e.Quantity).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.UnitPrice).HasColumnType("decimal(18,2)").HasDefaultValue(0);
@@ -622,7 +622,7 @@ namespace FarmManagementApi.Data
                 entity.HasKey(e => e.Id);
                 entity.HasIndex(e => e.AdjustmentNumber).IsUnique();
                 entity.Property(e => e.AdjustmentNumber).HasMaxLength(50).IsRequired();
-                entity.Property(e => e.AdjustmentDate).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.AdjustmentDate).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
                 entity.Property(e => e.StorageLocation).HasMaxLength(100).HasDefaultValue("Main Warehouse").IsRequired();
                 entity.Property(e => e.BookStock).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.PhysicalStock).HasColumnType("decimal(18,2)");
@@ -1435,6 +1435,24 @@ WHERE `FinalAmount` = 0 AND `Amount` > 0;");
                 };
                 foreach (var (col, sql) in purchaseCols)
                     await EnsureColumnExistsAsync(context, "purchases", col, sql);
+
+                // 7. Align legacy product_categories with ProductCategory.cs (Name, IsActive)
+                var prodCatCols = new (string Col, string AlterSql)[]
+                {
+                    ("Name", "ALTER TABLE `product_categories` ADD COLUMN `Name` VARCHAR(100) NOT NULL DEFAULT ''"),
+                    ("IsActive", "ALTER TABLE `product_categories` ADD COLUMN `IsActive` TINYINT(1) NOT NULL DEFAULT 1")
+                };
+                foreach (var (col, sql) in prodCatCols)
+                    await EnsureColumnExistsAsync(context, "product_categories", col, sql);
+
+                try
+                {
+                    var hasLegacyProdCatName = await context.Database.SqlQueryRaw<int>(
+                        "SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_categories' AND COLUMN_NAME = 'CategoryName'").FirstOrDefaultAsync();
+                    if (hasLegacyProdCatName > 0)
+                        await context.Database.ExecuteSqlRawAsync("UPDATE `product_categories` SET `Name` = `CategoryName` WHERE `Name` = ''");
+                }
+                catch { }
             }
             catch (Exception ex)
             {

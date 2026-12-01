@@ -6,14 +6,14 @@ using Microsoft.AspNetCore.Mvc;
 namespace AgriMan.Unified.Api.Controllers.Crops;
 
 /// <summary>
-/// Core AgriMan Crop Profitability, P&amp;L, and Unit Economics API.
+/// Module 18 — Core AgriMan Crop-wise Profit &amp; Loss and Unit Economics API.
 /// Computes per-crop Income, Expense Breakdown (Seeds, Fertilizer, Pesticides, Labour, Diesel, Machinery, Transport),
 /// Net Profit (Total Income - Total Expenses), and Important Metrics (Cost/Acre, Income/Acre, Profit/Acre, Cost/Kg, Selling Price/Kg, ROI %).
 /// </summary>
 [ApiController]
 [Route("api/crop-profitability")]
 [Route("api/v1/crop-profitability")]
-[Tags("05. Crops - Crop Profiles, Categories, Varieties & Seasons (Module 5)")]
+[Tags("18. Crop-wise Profit & Loss & Unit Economics (Module 18)")]
 [Produces("application/json")]
 public class CropProfitabilityController : ControllerBase
 {
@@ -167,8 +167,13 @@ public class CropProfitabilityController : ControllerBase
             return BadRequest(new { message = "fromDate cannot be later than toDate." });
         }
 
+        if (!ModelState.IsValid)
+        {
+            return BadRequest(ModelState);
+        }
+
         var csv = await _service.ExportCsvAsync(parameters, cancellationToken);
-        var bytes = Encoding.UTF8.GetBytes(csv);
+        var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
         var fileName = $"agriman_crop_profitability_{DateTime.UtcNow:yyyyMMdd_HHmmss}.csv";
         return File(bytes, "text/csv", fileName);
     }

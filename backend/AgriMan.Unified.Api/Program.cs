@@ -67,6 +67,7 @@ builder.Services.AddDbContext<FarmDbContext>(options =>
 builder.Services.AddDbContext<ExpenseDbContext>(options =>
     options.UseMySql(mySqlConnectionString, mySqlServerVersion, sqlOptions =>
     {
+        sqlOptions.MigrationsHistoryTable("__EFMigrationsHistory_Expenses");
         sqlOptions.EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(10), errorNumbersToAdd: null);
         sqlOptions.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery);
         sqlOptions.CommandTimeout(120);
@@ -86,6 +87,7 @@ builder.Services.AddDbContext<SalesDbContext>(options =>
 builder.Services.AddDbContext<MachineryDbContext>(options =>
     options.UseMySql(mySqlConnectionString, mySqlServerVersion, sqlOptions =>
     {
+        sqlOptions.MigrationsHistoryTable("__EFMigrationsHistory_Machinery");
         sqlOptions.EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(10), errorNumbersToAdd: null);
         sqlOptions.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery);
         sqlOptions.CommandTimeout(120);
@@ -313,6 +315,13 @@ builder.Services.AddSwaggerGen(c =>
         Description = "Module 17: Outgoing payments, incoming receipts, printable vouchers, 12-dimension outflow/collection analytics, CSV exports, bank balance auto-sync, and audit trail in `agriman_db`."
     });
 
+    c.SwaggerDoc("crop-profitability", new OpenApiInfo
+    {
+        Title = "18. Crop-wise Profit & Loss API - agriman_db (Module 18)",
+        Version = "v1",
+        Description = "Module 18: Crop-wise Profit & Loss, 7-category expense breakdown, Net Profit, Cost/Acre, Income/Acre, Profit/Acre, Cost/Kg, Selling Price/Kg, ROI %, scenario calculator, and CSV export in `agriman_db`."
+    });
+
     c.SwaggerDoc("reports", new OpenApiInfo
     {
         Title = "19. Reports Module API - agriman_db",
@@ -349,7 +358,11 @@ builder.Services.AddSwaggerGen(c =>
         }
         if (docName == "crops")
         {
-            return name.StartsWith("Crop");
+            return name.StartsWith("Crop") && !name.StartsWith("CropProfitability");
+        }
+        if (docName == "crop-profitability")
+        {
+            return name.StartsWith("CropProfitability");
         }
         if (docName == "inventory")
         {
@@ -440,6 +453,9 @@ builder.Services.AddSwaggerGen(c =>
 
         // 04. Income Management
         if (controllerName.Equals("Income", StringComparison.OrdinalIgnoreCase)) return new[] { "04. Income - Categories, Inward Transactions & Payments (Module 4)" };
+
+        // 18. Crop-wise Profit & Loss (Module 18)
+        if (controllerName.Equals("CropProfitability", StringComparison.OrdinalIgnoreCase)) return new[] { "18. Crop-wise Profit & Loss & Unit Economics (Module 18)" };
 
         // 05. Crop Management
         if (controllerName.StartsWith("Crop", StringComparison.OrdinalIgnoreCase)) return new[] { "05. Crops - Crop Profiles, Categories, Varieties & Seasons (Module 5)" };
@@ -732,6 +748,7 @@ app.UseSwaggerUI(c =>
     c.SwaggerEndpoint("/swagger/suppliers/swagger.json", "15. Supplier Management (Module 15)");
     c.SwaggerEndpoint("/swagger/buyers/swagger.json", "16. Buyer & Customer Management (Module 16)");
     c.SwaggerEndpoint("/swagger/payments-receipts/swagger.json", "17. Payment & Receipt Management (Module 17)");
+    c.SwaggerEndpoint("/swagger/crop-profitability/swagger.json", "18. Crop-wise Profit & Loss (Module 18)");
     c.SwaggerEndpoint("/swagger/reports/swagger.json", "19. Reports Module - Financial, Agriculture & Inventory (Module 19)");
 
     c.RoutePrefix = "swagger";

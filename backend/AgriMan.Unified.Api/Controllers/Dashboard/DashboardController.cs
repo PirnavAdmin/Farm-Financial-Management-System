@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FarmManagementApi.Data;
 using AgriMan.Expenses.Api.Data;
+using AgriMan.Unified.Api.DTOs.Crops;
+using AgriMan.Unified.Api.Services.Crops;
 using Agriman.Machinery.Api.Data;
 using SalesApi.Data;
 
@@ -17,6 +19,7 @@ namespace FarmManagementApi.Controllers
         private readonly ExpenseDbContext _expenseDb;
         private readonly SalesDbContext _salesDb;
         private readonly MachineryDbContext _machineryDb;
+        private readonly ICropProfitabilityService _cropProfitability;
         private readonly ILogger<DashboardController> _logger;
 
         public DashboardController(
@@ -24,12 +27,14 @@ namespace FarmManagementApi.Controllers
             ExpenseDbContext expenseDb,
             SalesDbContext salesDb,
             MachineryDbContext machineryDb,
+            ICropProfitabilityService cropProfitability,
             ILogger<DashboardController> logger)
         {
             _farmDb = farmDb;
             _expenseDb = expenseDb;
             _salesDb = salesDb;
             _machineryDb = machineryDb;
+            _cropProfitability = cropProfitability;
             _logger = logger;
         }
 
@@ -258,34 +263,46 @@ namespace FarmManagementApi.Controllers
 
         // GET: api/Dashboard/crop-wise-profit
         [HttpGet("crop-wise-profit")]
-        public async Task<IActionResult> GetCropWiseProfit()
+        public async Task<IActionResult> GetCropWiseProfit(CancellationToken cancellationToken)
         {
-            var crops = await _farmDb.Crops.OrderBy(c => c.Id).Take(7).ToListAsync();
-            var list = new List<object>();
+            var overview = await _cropProfitability.GetAllCropsProfitabilityAsync(
+                new CropProfitabilityQueryParameters { IncludeInactiveOrEmptyCrops = false },
+                cancellationToken);
 
-            for (int idx = 0; idx < crops.Count; idx++)
+            if (overview.Crops.Count > 0)
             {
-                var c = crops[idx];
-                list.Add(new
-                {
-                    cropId = c.Id,
-                    cropName = c.CropName,
-                    totalIncome = 25000m - (idx * 2000m),
-                    totalExpenses = 9000m - (idx * 700m),
-                    netProfit = 16000m - (idx * 1300m),
-                    area = 5.0m - (idx * 0.5m)
-                });
+                var liveList = overview.Crops
+                    .Take(10)
+                    .Select((c, idx) => new
+                    {
+                        cropId = c.CropId ?? (idx + 1),
+                        cropName = c.Crop,
+                        totalIncome = c.TotalIncome,
+                        totalExpenses = c.TotalExpenses,
+                        netProfit = c.NetProfit,
+                        area = c.AreaAcres,
+                        roiPercent = c.Metrics.RoiPercent,
+                        profitMarginPercent = c.Metrics.ProfitMarginPercent
+                    })
+                    .ToList();
+
+                return Ok(liveList);
             }
 
-            if (list.Count == 0)
+            var crops = await _farmDb.Crops.AsNoTracking().OrderBy(c => c.Id).Take(7).ToListAsync(cancellationToken);
+            var emptyList = crops.Select(c => new
             {
-                list.Add(new { cropId = 1, cropName = "Paddy", totalIncome = 25000m, totalExpenses = 9000m, netProfit = 16000m, area = 5.0m });
-                list.Add(new { cropId = 2, cropName = "Tomato", totalIncome = 15000m, totalExpenses = 5400m, netProfit = 9600m, area = 2.0m });
-                list.Add(new { cropId = 3, cropName = "Chilli", totalIncome = 18000m, totalExpenses = 6500m, netProfit = 11500m, area = 3.0m });
-                list.Add(new { cropId = 4, cropName = "Cotton", totalIncome = 22000m, totalExpenses = 8000m, netProfit = 14000m, area = 10.0m });
-            }
+                cropId = c.Id,
+                cropName = c.CropName,
+                totalIncome = 0m,
+                totalExpenses = 0m,
+                netProfit = 0m,
+                area = 0m,
+                roiPercent = 0m,
+                profitMarginPercent = 0m
+            }).ToList();
 
-            return Ok(list);
+            return Ok(emptyList);
         }
 
         // GET: api/Dashboard/monthly-income-expense

@@ -1,3 +1,4 @@
+using System.Text;
 using AgriMan.Unified.Api.DTOs.Crops;
 using AgriMan.Unified.Api.Services.Crops;
 using FarmManagementApi.DTOs.Reports;
@@ -48,9 +49,24 @@ public class ReportsController : ControllerBase
     [Produces("text/csv")]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> ExportCsv(string reportKey, [FromQuery] ReportQueryParameters query)
+    public async Task<IActionResult> ExportCsv(string reportKey, [FromQuery] ReportQueryParameters query, CancellationToken cancellationToken)
     {
-        var exported = await _reportsService.ExportReportCsvAsync(reportKey, query);
+        var normalizedKey = (reportKey ?? string.Empty).Trim().ToLowerInvariant();
+        if (normalizedKey is "crop-wise-pnl" or "crop-profitability")
+        {
+            var csv = await _cropProfitability.ExportCsvAsync(new CropProfitabilityQueryParameters
+            {
+                Crop = query.Crop,
+                Farm = query.Farm,
+                Season = query.Season,
+                FromDate = query.FromDate,
+                ToDate = query.ToDate
+            }, cancellationToken);
+            var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
+            return File(bytes, "text/csv", $"agriman_crop_wise_pnl_{DateTime.UtcNow:yyyyMMdd_HHmmss}.csv");
+        }
+
+        var exported = await _reportsService.ExportReportCsvAsync(reportKey ?? string.Empty, query);
         if (exported == null)
         {
             return NotFound(new { message = $"Unknown report key '{reportKey}'. Call GET /api/Reports/catalog for valid keys." });
@@ -178,6 +194,7 @@ public class ReportsController : ControllerBase
     }
 
     /// <summary>13c. Crop-wise P&amp;L &amp; Unit Economics for a specific crop name.</summary>
+    [HttpGet("crop-wise-pnl/{cropName}")]
     [HttpGet("crop-profitability/{cropName}")]
     [ProducesResponseType(typeof(CropProfitabilityItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

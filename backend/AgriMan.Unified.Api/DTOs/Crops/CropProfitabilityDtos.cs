@@ -34,7 +34,10 @@ public class CropProfitabilityQueryParameters
     /// <summary>Include crop-tagged LabourAttendance records in Labour expenses (default: true).</summary>
     public bool IncludeLabourAttendance { get; set; } = true;
 
-    /// <summary>Include crop-tagged CropActivity costs in Other expenses (default: false to avoid double counting).</summary>
+    /// <summary>Include crop-tagged Purchases records (where CropId is set) in categorized expenses (default: true).</summary>
+    public bool IncludePurchases { get; set; } = true;
+
+    /// <summary>Include crop-tagged CropActivity costs in categorized expenses (default: false to avoid double counting).</summary>
     public bool IncludeCropActivities { get; set; } = false;
 
     /// <summary>Include zero-value standard expense categories in ExpenseBreakdown (default: true).</summary>
@@ -138,6 +141,8 @@ public class CropProfitabilityItemDto
 
     // Quantity / Yield Summary
     public decimal SoldQuantityKg { get; set; }
+    public decimal YieldQuantityKg { get; set; }
+    public decimal TotalQuantityKg { get; set; }
     public decimal PrimarySoldQuantity { get; set; }
     public string? PrimarySoldUnit { get; set; }
 
@@ -156,6 +161,7 @@ public class CropProfitabilityItemDto
     public int SalesCount { get; set; }
     public int IncomeTransactionCount { get; set; }
     public int ExpenseTransactionCount { get; set; }
+    public int PurchaseCount { get; set; }
     public int LabourAttendanceCount { get; set; }
     public int CropActivityCount { get; set; }
 }
@@ -175,6 +181,7 @@ public class CropProfitabilitySummaryTotalsDto
     public decimal TotalExpenses { get; set; }
     public decimal TotalNetProfit { get; set; }
     public decimal TotalSoldQuantityKg { get; set; }
+    public decimal TotalQuantityKg { get; set; }
     public CropExpenseCategorySummaryDto TotalExpensesByCategory { get; set; } = new();
     public CropProfitabilityMetricsDto OverallMetrics { get; set; } = new();
     public string FormattedTotalIncome { get; set; } = "₹0";
@@ -204,6 +211,7 @@ public class CropProfitabilityAppliedFiltersDto
     public DateTime? FromDate { get; set; }
     public DateTime? ToDate { get; set; }
     public bool IncludeLabourAttendance { get; set; }
+    public bool IncludePurchases { get; set; }
     public bool IncludeCropActivities { get; set; }
 }
 

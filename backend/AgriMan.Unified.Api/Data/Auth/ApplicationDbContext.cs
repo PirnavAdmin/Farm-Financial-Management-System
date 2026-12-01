@@ -39,7 +39,7 @@ namespace AgriMan.Api.Data
                 entity.Property(e => e.PasswordHash).IsRequired();
                 entity.Property(e => e.IsActive).HasDefaultValue(true);
                 entity.Property(e => e.IsDeleted).HasDefaultValue(false);
-                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
                 // Query filter for soft delete
                 entity.HasQueryFilter(e => !e.IsDeleted);
@@ -53,7 +53,7 @@ namespace AgriMan.Api.Data
                 entity.HasIndex(e => e.Name).IsUnique();
                 entity.Property(e => e.Name).IsRequired().HasMaxLength(50);
                 entity.Property(e => e.Description).HasMaxLength(250);
-                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             });
 
             // Permission Entity
@@ -130,7 +130,7 @@ namespace AgriMan.Api.Data
                 entity.Property(e => e.IpAddress).HasMaxLength(60);
                 entity.Property(e => e.UserAgent).HasMaxLength(300);
                 entity.Property(e => e.FailureReason).HasMaxLength(250);
-                entity.Property(e => e.LoginAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.LoginAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
                 entity.HasOne(lh => lh.User)
                     .WithMany(u => u.LoginHistories)
@@ -147,7 +147,7 @@ namespace AgriMan.Api.Data
                 entity.Property(e => e.Otp).IsRequired().HasMaxLength(10);
                 entity.Property(e => e.ResetToken).HasMaxLength(150);
                 entity.Property(e => e.IpAddress).HasMaxLength(60);
-                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
                 entity.HasOne(pr => pr.User)
                     .WithMany()
@@ -164,7 +164,7 @@ namespace AgriMan.Api.Data
                 entity.HasQueryFilter(rt => !rt.User.IsDeleted);
                 entity.Property(e => e.Token).IsRequired().HasMaxLength(255);
                 entity.Property(e => e.IsRevoked).HasDefaultValue(false);
-                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
                 entity.HasOne(rt => rt.User)
                     .WithMany(u => u.RefreshTokens)
@@ -182,7 +182,7 @@ namespace AgriMan.Api.Data
                 entity.Property(e => e.EntityType).IsRequired().HasMaxLength(60);
                 entity.Property(e => e.EntityId).HasMaxLength(50);
                 entity.Property(e => e.IpAddress).HasMaxLength(60);
-                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
                 entity.HasOne(al => al.ActorUser)
                     .WithMany()
@@ -206,7 +206,7 @@ namespace AgriMan.Api.Data
                 entity.Property(e => e.Currency).IsRequired().HasMaxLength(10).HasDefaultValue("INR");
                 entity.Property(e => e.Timezone).IsRequired().HasMaxLength(50).HasDefaultValue("Asia/Kolkata");
                 entity.Property(e => e.Website).HasMaxLength(255);
-                entity.Property(e => e.UpdatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.Property(e => e.UpdatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             });
         }
     }

@@ -70,6 +70,7 @@ public class CropProfitabilityService : ICropProfitabilityService
                 FromDate = parameters.FromDate,
                 ToDate = parameters.ToDate,
                 IncludeLabourAttendance = parameters.IncludeLabourAttendance,
+                IncludePurchases = parameters.IncludePurchases,
                 IncludeCropActivities = parameters.IncludeCropActivities
             },
             Summary = summary,
@@ -87,15 +88,19 @@ public class CropProfitabilityService : ICropProfitabilityService
             return null;
         }
 
-        parameters.Crop = cropName.Trim();
-        var items = await BuildCropProfitabilityListAsync(parameters, cancellationToken);
-        var item = items.FirstOrDefault();
+        var scoped = CloneParameters(parameters);
+        scoped.Crop = cropName.Trim();
+        scoped.CropId = null;
+
+        var items = await BuildCropProfitabilityListAsync(scoped, cancellationToken);
+        var item = items.FirstOrDefault(c => c.Crop.Equals(scoped.Crop, StringComparison.OrdinalIgnoreCase))
+            ?? items.FirstOrDefault();
         if (item == null)
         {
             return null;
         }
 
-        return ApplyOptionalOverrides(item, parameters);
+        return ApplyOptionalOverrides(item, scoped);
     }
 
     public async Task<CropProfitabilityItemDto?> GetCropProfitabilityByIdAsync(
@@ -103,34 +108,58 @@ public class CropProfitabilityService : ICropProfitabilityService
         CropProfitabilityQueryParameters parameters,
         CancellationToken cancellationToken = default)
     {
-        parameters.CropId = cropId;
-        var items = await BuildCropProfitabilityListAsync(parameters, cancellationToken);
+        var scoped = CloneParameters(parameters);
+        scoped.CropId = cropId;
+        scoped.Crop = null;
+
+        var items = await BuildCropProfitabilityListAsync(scoped, cancellationToken);
         var item = items.FirstOrDefault();
         if (item == null)
         {
             return null;
         }
 
-        return ApplyOptionalOverrides(item, parameters);
+        return ApplyOptionalOverrides(item, scoped);
     }
+
+    private static CropProfitabilityQueryParameters CloneParameters(CropProfitabilityQueryParameters p) => new()
+    {
+        Crop = p.Crop,
+        CropId = p.CropId,
+        Farm = p.Farm,
+        FarmId = p.FarmId,
+        Season = p.Season,
+        SeasonId = p.SeasonId,
+        FromDate = p.FromDate,
+        ToDate = p.ToDate,
+        IncludeLabourAttendance = p.IncludeLabourAttendance,
+        IncludePurchases = p.IncludePurchases,
+        IncludeCropActivities = p.IncludeCropActivities,
+        IncludeZeroCategories = p.IncludeZeroCategories,
+        IncludeInactiveOrEmptyCrops = p.IncludeInactiveOrEmptyCrops,
+        AreaAcres = p.AreaAcres,
+        TotalQuantityKg = p.TotalQuantityKg
+    };
 
     public CropProfitabilityItemDto CalculateScenario(CropProfitabilityCalculationRequest request)
     {
         var cropName = request.Crop.Trim();
-        var area = Math.Max(0m, request.AreaAcres);
-        var quantityKg = Math.Max(0m, request.QuantityKg);
+        var area = Math.Round(Math.Max(0m, request.AreaAcres), 2);
+        var quantityKg = Math.Round(Math.Max(0m, request.QuantityKg), 2);
+        var cropSales = Math.Round(Math.Max(0m, request.CropSales), 2);
+        var otherIncome = Math.Round(Math.Max(0m, request.OtherIncome), 2);
 
         var incomeBreakdown = new List<CropFinancialLineItemDto>();
-        if (request.CropSales > 0m)
+        if (cropSales > 0m)
         {
-            incomeBreakdown.Add(CreateLineItem("Crop Sales", request.CropSales, 1));
+            incomeBreakdown.Add(CreateLineItem("Crop Sales", cropSales, 1));
         }
-        if (request.OtherIncome > 0m)
+        if (otherIncome > 0m)
         {
-            incomeBreakdown.Add(CreateLineItem("Other Income", request.OtherIncome, 1));
+            incomeBreakdown.Add(CreateLineItem("Other Income", otherIncome, 1));
         }
 
-        var totalIncome = Math.Round(request.CropSales + request.OtherIncome, 2);
+        var totalIncome = Math.Round(cropSales + otherIncome, 2);
 
         var expenseDict = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase)
         {
@@ -195,12 +224,12 @@ public class CropProfitabilityService : ICropProfitabilityService
         return new CropProfitabilityItemDto
         {
             Crop = cropName,
-            AreaAcres = Math.Round(area, 2),
+            AreaAcres = area,
             AreaDisplay = FormatArea(area),
-            CropSales = Math.Round(request.CropSales, 2),
-            GrossCropSales = Math.Round(request.CropSales, 2),
+            CropSales = cropSales,
+            GrossCropSales = cropSales,
             SalesDeductions = 0m,
-            OtherIncome = Math.Round(request.OtherIncome, 2),
+            OtherIncome = otherIncome,
             TotalIncome = totalIncome,
             IncomeBreakdown = incomeBreakdown,
             ExpensesByCategory = new CropExpenseCategorySummaryDto
@@ -219,11 +248,13 @@ public class CropProfitabilityService : ICropProfitabilityService
             NetProfit = netProfit,
             NetProfitFormula = "Total Income - Total Expenses",
             ProfitStatus = DetermineProfitStatus(netProfit),
-            SoldQuantityKg = Math.Round(quantityKg, 2),
-            PrimarySoldQuantity = Math.Round(quantityKg, 2),
+            SoldQuantityKg = quantityKg,
+            YieldQuantityKg = 0m,
+            TotalQuantityKg = quantityKg,
+            PrimarySoldQuantity = quantityKg,
             PrimarySoldUnit = quantityKg > 0m ? "kg" : null,
-            Metrics = ComputeMetrics(area, quantityKg, request.CropSales, totalIncome, totalExpenses, netProfit),
-            FormattedCropSales = FormatInr(request.CropSales),
+            Metrics = ComputeMetrics(area, quantityKg, quantityKg, cropSales, totalIncome, totalExpenses, netProfit),
+            FormattedCropSales = FormatInr(cropSales),
             FormattedTotalIncome = FormatInr(totalIncome),
             FormattedTotalExpenses = FormatInr(totalExpenses),
             FormattedNetProfit = FormatInr(netProfit)
@@ -273,8 +304,9 @@ public class CropProfitabilityService : ICropProfitabilityService
         CropProfitabilityQueryParameters parameters,
         CancellationToken cancellationToken)
     {
-        // Resolve Farm filter if FarmId is specified
+        // Resolve Farm filter consistently (FarmId takes precedence over free-text Farm to avoid cross-farm mismatch)
         string? resolvedFarmFilter = string.IsNullOrWhiteSpace(parameters.Farm) ? null : parameters.Farm.Trim();
+        bool exactFarmMatch = false;
         if (parameters.FarmId.HasValue)
         {
             var farmEntity = await _farmDb.Farms
@@ -284,10 +316,8 @@ public class CropProfitabilityService : ICropProfitabilityService
             {
                 return new List<CropProfitabilityItemDto>();
             }
-            if (resolvedFarmFilter == null)
-            {
-                resolvedFarmFilter = farmEntity.FarmName;
-            }
+            resolvedFarmFilter = farmEntity.FarmName.Trim();
+            exactFarmMatch = true;
         }
 
         // Sequential queries on FarmDbContext (EF Core DbContext is not thread-safe for concurrent ops)
@@ -296,10 +326,15 @@ public class CropProfitabilityService : ICropProfitabilityService
             .OrderBy(c => c.Id)
             .ToListAsync(cancellationToken);
 
+        var farmsLookup = await _farmDb.Farms
+            .AsNoTracking()
+            .ToDictionaryAsync(f => (long)f.Id, f => f.FarmName.Trim(), cancellationToken);
+
         var seasonsQuery = _farmDb.CropSeasons
             .Include(s => s.Crop)
             .Include(s => s.Farm)
             .AsNoTracking()
+            .Where(s => s.Status != "Cancelled" && s.Status != "Canceled")
             .AsQueryable();
 
         if (parameters.FarmId.HasValue)
@@ -328,7 +363,25 @@ public class CropProfitabilityService : ICropProfitabilityService
         var fromDate = parameters.FromDate?.Date;
         var toDate = parameters.ToDate?.Date.AddDays(1).AddTicks(-1);
 
-        // When filtering by Season without explicit date bounds, scope transactions to the matched season window
+        // When filtering by date range without an explicit season filter, only include seasons overlapping the requested window
+        if (!hasSeasonFilter && (fromDate.HasValue || toDate.HasValue))
+        {
+            seasons = seasons.Where(s =>
+            {
+                var seasonStart = s.SowingDate.Date;
+                var seasonEnd = (s.ActualHarvestDate ?? s.ExpectedHarvestDate ?? s.SowingDate.AddDays(s.Crop?.DurationDays ?? 120)).Date.AddDays(30);
+                if (fromDate.HasValue && seasonEnd < fromDate.Value.Date) return false;
+                if (toDate.HasValue && seasonStart > toDate.Value.Date) return false;
+                return true;
+            }).ToList();
+        }
+
+        if (hasSeasonFilter && seasons.Count == 0 && !parameters.IncludeCropActivities)
+        {
+            return new List<CropProfitabilityItemDto>();
+        }
+
+        // When filtering by Season without explicit date bounds, scope transactions to the matched season window (+30-day post-harvest sale buffer)
         if (hasSeasonFilter && seasons.Count > 0)
         {
             if (!fromDate.HasValue)
@@ -337,9 +390,44 @@ public class CropProfitabilityService : ICropProfitabilityService
             }
             if (!toDate.HasValue)
             {
-                var maxEnd = seasons.Max(s => s.ActualHarvestDate ?? s.ExpectedHarvestDate ?? DateTime.UtcNow).Date;
+                var maxEnd = seasons.Max(s => s.ActualHarvestDate ?? s.ExpectedHarvestDate ?? DateTime.UtcNow).Date.AddDays(30);
                 toDate = maxEnd.AddDays(1).AddTicks(-1);
             }
+        }
+
+        // When filtering by Season/SeasonId without an explicit Farm filter, scope transactions to the matched season's farm(s)
+        HashSet<string>? seasonScopedFarms = null;
+        HashSet<long>? seasonScopedFarmIds = null;
+        if (hasSeasonFilter && resolvedFarmFilter == null && !parameters.FarmId.HasValue && seasons.Count > 0)
+        {
+            var matchedFarmNames = seasons
+                .Select(s => s.Farm?.FarmName?.Trim())
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Select(n => n!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (matchedFarmNames.Count > 0)
+            {
+                seasonScopedFarms = new HashSet<string>(matchedFarmNames, StringComparer.OrdinalIgnoreCase);
+                seasonScopedFarmIds = new HashSet<long>(seasons.Select(s => (long)s.FarmId));
+            }
+        }
+
+        bool MatchesFarmScope(string? farmName)
+        {
+            var clean = (farmName ?? string.Empty).Trim();
+            if (resolvedFarmFilter != null)
+            {
+                return exactFarmMatch
+                    ? clean.Equals(resolvedFarmFilter, StringComparison.OrdinalIgnoreCase)
+                    : clean.Contains(resolvedFarmFilter, StringComparison.OrdinalIgnoreCase);
+            }
+            if (seasonScopedFarms != null)
+            {
+                return !string.IsNullOrEmpty(clean) && seasonScopedFarms.Contains(clean);
+            }
+            return true;
         }
 
         var incomeQuery = _farmDb.IncomeTransactions
@@ -354,10 +442,14 @@ public class CropProfitabilityService : ICropProfitabilityService
         if (resolvedFarmFilter != null)
         {
             var farmTerm = resolvedFarmFilter.ToLower();
-            incomeQuery = incomeQuery.Where(t => t.Farm.ToLower().Contains(farmTerm));
+            incomeQuery = exactFarmMatch
+                ? incomeQuery.Where(t => t.Farm.ToLower() == farmTerm)
+                : incomeQuery.Where(t => t.Farm.ToLower().Contains(farmTerm));
         }
 
-        var incomeTransactions = await incomeQuery.ToListAsync(cancellationToken);
+        var incomeTransactions = (await incomeQuery.ToListAsync(cancellationToken))
+            .Where(t => MatchesFarmScope(t.Farm))
+            .ToList();
 
         List<LabourAttendance> labourAttendances = new();
         if (parameters.IncludeLabourAttendance)
@@ -368,18 +460,63 @@ public class CropProfitabilityService : ICropProfitabilityService
             if (resolvedFarmFilter != null)
             {
                 var farmTerm = resolvedFarmFilter.ToLower();
-                labourQuery = labourQuery.Where(l => l.FarmName.ToLower().Contains(farmTerm));
+                labourQuery = exactFarmMatch
+                    ? labourQuery.Where(l => l.FarmName.ToLower() == farmTerm)
+                    : labourQuery.Where(l => l.FarmName.ToLower().Contains(farmTerm));
             }
-            labourAttendances = await labourQuery.ToListAsync(cancellationToken);
+            labourAttendances = (await labourQuery.ToListAsync(cancellationToken))
+                .Where(l => MatchesFarmScope(l.FarmName))
+                .ToList();
+        }
+
+        List<Purchase> purchases = new();
+        if (parameters.IncludePurchases)
+        {
+            var purchaseQuery = _farmDb.Purchases
+                .Include(p => p.Items)
+                .AsNoTracking()
+                .Where(p => p.CropId.HasValue && p.PaymentStatus != "Cancelled" && p.PaymentStatus != "Canceled")
+                .AsQueryable();
+            if (fromDate.HasValue) purchaseQuery = purchaseQuery.Where(p => p.PurchaseDate >= fromDate.Value);
+            if (toDate.HasValue) purchaseQuery = purchaseQuery.Where(p => p.PurchaseDate <= toDate.Value);
+            if (parameters.FarmId.HasValue)
+            {
+                long fid = parameters.FarmId.Value;
+                purchaseQuery = purchaseQuery.Where(p => p.FarmId == fid);
+            }
+            purchases = (await purchaseQuery.ToListAsync(cancellationToken))
+                .Where(p =>
+                {
+                    if (parameters.FarmId.HasValue) return p.FarmId == parameters.FarmId.Value;
+                    if (resolvedFarmFilter != null)
+                    {
+                        var fn = p.FarmId.HasValue && farmsLookup.TryGetValue(p.FarmId.Value, out var name) ? name : null;
+                        return MatchesFarmScope(fn);
+                    }
+                    if (seasonScopedFarmIds != null)
+                    {
+                        return p.FarmId.HasValue && seasonScopedFarmIds.Contains(p.FarmId.Value);
+                    }
+                    return true;
+                })
+                .ToList();
         }
 
         List<CropActivity> cropActivities = new();
         if (parameters.IncludeCropActivities)
         {
-            var actQuery = _farmDb.CropActivities.AsNoTracking().AsQueryable();
+            var actQuery = _farmDb.CropActivities
+                .AsNoTracking()
+                .Where(a => a.Status != "Cancelled" && a.Status != "Canceled")
+                .AsQueryable();
             if (fromDate.HasValue) actQuery = actQuery.Where(a => a.ActivityDate >= fromDate.Value);
             if (toDate.HasValue) actQuery = actQuery.Where(a => a.ActivityDate <= toDate.Value);
-            if (resolvedFarmFilter != null)
+            if (parameters.FarmId.HasValue)
+            {
+                var farmTerm = resolvedFarmFilter!.ToLower();
+                actQuery = actQuery.Where(a => a.FarmId == parameters.FarmId.Value || a.Farm.ToLower() == farmTerm);
+            }
+            else if (resolvedFarmFilter != null)
             {
                 var farmTerm = resolvedFarmFilter.ToLower();
                 actQuery = actQuery.Where(a => a.Farm.ToLower().Contains(farmTerm));
@@ -393,7 +530,9 @@ public class CropProfitabilityService : ICropProfitabilityService
                 var seasonTerm = parameters.Season.Trim().ToLower();
                 actQuery = actQuery.Where(a => a.Season.ToLower().Contains(seasonTerm));
             }
-            cropActivities = await actQuery.ToListAsync(cancellationToken);
+            cropActivities = (await actQuery.ToListAsync(cancellationToken))
+                .Where(a => MatchesFarmScope(a.Farm))
+                .ToList();
         }
 
         // Sequential queries on SalesDbContext
@@ -406,12 +545,16 @@ public class CropProfitabilityService : ICropProfitabilityService
         if (resolvedFarmFilter != null)
         {
             var farmTerm = resolvedFarmFilter.ToLower();
-            salesQuery = salesQuery.Where(s => s.Farm.ToLower().Contains(farmTerm));
+            salesQuery = exactFarmMatch
+                ? salesQuery.Where(s => s.Farm.ToLower() == farmTerm)
+                : salesQuery.Where(s => s.Farm.ToLower().Contains(farmTerm));
         }
-        var sales = await salesQuery.ToListAsync(cancellationToken);
+        var sales = (await salesQuery.ToListAsync(cancellationToken))
+            .Where(s => MatchesFarmScope(s.Farm))
+            .ToList();
 
         var saleIds = sales.Select(s => s.Id).ToList();
-        var saleNos = sales.Select(s => s.SalesNo.ToLower()).Distinct().ToList();
+        var saleNos = sales.Select(s => (s.SalesNo ?? string.Empty).ToLower()).Where(n => n.Length > 0).Distinct().ToList();
         var salesItems = sales.Count > 0
             ? await _salesDb.SalesItems
                 .AsNoTracking()
@@ -429,9 +572,13 @@ public class CropProfitabilityService : ICropProfitabilityService
         if (resolvedFarmFilter != null)
         {
             var farmTerm = resolvedFarmFilter.ToLower();
-            expenseQuery = expenseQuery.Where(e => e.Farm.ToLower().Contains(farmTerm));
+            expenseQuery = exactFarmMatch
+                ? expenseQuery.Where(e => e.Farm.ToLower() == farmTerm)
+                : expenseQuery.Where(e => e.Farm.ToLower().Contains(farmTerm));
         }
-        var expenses = await expenseQuery.ToListAsync(cancellationToken);
+        var expenses = (await expenseQuery.ToListAsync(cancellationToken))
+            .Where(e => MatchesFarmScope(e.Farm))
+            .ToList();
 
         // Build canonical crop resolver
         var resolver = new CropBucketRegistry(masterCrops);
@@ -447,7 +594,8 @@ public class CropProfitabilityService : ICropProfitabilityService
         // 2. Accumulate Area, Yield & Seasons from CropSeasons
         foreach (var season in seasons)
         {
-            if (string.Equals(season.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(season.Status, "Cancelled", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(season.Status, "Canceled", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -478,28 +626,31 @@ public class CropProfitabilityService : ICropProfitabilityService
             .GroupBy(i => i.SaleId!.Value)
             .ToDictionary(g => g.Key, g => g.ToList());
         var itemsBySaleNo = salesItems
-            .GroupBy(i => i.SalesNo.ToLowerInvariant())
+            .GroupBy(i => (i.SalesNo ?? string.Empty).ToLowerInvariant())
             .ToDictionary(g => g.Key, g => g.ToList());
 
         foreach (var sale in sales)
         {
             var matchedItems = itemsBySaleId.TryGetValue(sale.Id, out var byIdList) && byIdList.Count > 0
                 ? byIdList
-                : (itemsBySaleNo.TryGetValue(sale.SalesNo.ToLowerInvariant(), out var byNoList)
+                : (itemsBySaleNo.TryGetValue((sale.SalesNo ?? string.Empty).ToLowerInvariant(), out var byNoList)
                     ? byNoList
                     : new List<SalesItem>());
 
-            var distinctItemCrops = matchedItems
+            var validItems = matchedItems.Where(i => !string.IsNullOrWhiteSpace(i.Crop)).ToList();
+
+            var distinctItemCrops = validItems
                 .Select(i => resolver.ResolveCanonicalKey(null, i.Crop))
                 .Where(k => !string.IsNullOrEmpty(k))
                 .Distinct()
                 .ToList();
 
-            if (matchedItems.Count == 0 || distinctItemCrops.Count <= 1)
+            if (validItems.Count == 0 || distinctItemCrops.Count <= 1)
             {
-                var targetCropName = !string.IsNullOrWhiteSpace(sale.Crop)
-                    ? sale.Crop
-                    : matchedItems.FirstOrDefault()?.Crop;
+                // Prefer actual line-item crop over summarized header crop (e.g., "Cotton (+1 more)")
+                var targetCropName = validItems.Count > 0
+                    ? validItems[0].Crop
+                    : sale.Crop;
                 var bucket = resolver.GetOrCreate(null, targetCropName);
                 if (bucket == null) continue;
 
@@ -524,17 +675,18 @@ public class CropProfitabilityService : ICropProfitabilityService
             }
             else
             {
-                var totalItemAmount = matchedItems.Sum(i => i.Amount);
+                var totalItemAmount = validItems.Sum(i => i.Amount);
                 var saleDeductions = sale.Commission + sale.Transport;
+                var countedBuckets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-                foreach (var item in matchedItems)
+                foreach (var item in validItems)
                 {
                     var bucket = resolver.GetOrCreate(null, item.Crop);
                     if (bucket == null) continue;
 
                     var ratio = totalItemAmount > 0m
                         ? item.Amount / totalItemAmount
-                        : 1m / matchedItems.Count;
+                        : 1m / validItems.Count;
 
                     var allocatedNet = Math.Round(sale.NetAmount * ratio, 2);
                     var allocatedDeduction = Math.Round(saleDeductions * ratio, 2);
@@ -543,7 +695,10 @@ public class CropProfitabilityService : ICropProfitabilityService
                     bucket.GrossCropSales += item.Amount;
                     bucket.SalesDeductions += allocatedDeduction;
                     bucket.AddIncomeBucket("Crop Sales", allocatedNet);
-                    bucket.SalesCount++;
+                    if (countedBuckets.Add(bucket.CanonicalKey))
+                    {
+                        bucket.SalesCount++;
+                    }
                     if (!string.IsNullOrWhiteSpace(sale.Farm)) bucket.Farms.Add(sale.Farm.Trim());
                     bucket.AddQuantity(item.Quantity, item.Unit);
                 }
@@ -565,6 +720,7 @@ public class CropProfitabilityService : ICropProfitabilityService
             {
                 bucket.CropSales += tx.NetAmount;
                 bucket.GrossCropSales += tx.GrossAmount;
+                bucket.SalesDeductions += Math.Max(0m, tx.GrossAmount - tx.NetAmount);
                 bucket.AddIncomeBucket("Crop Sales", tx.NetAmount);
 
                 foreach (var item in tx.Items)
@@ -593,6 +749,38 @@ public class CropProfitabilityService : ICropProfitabilityService
             bucket.AddExpenseBucket(normalizedCat, exp.Amount);
             bucket.ExpenseTransactionCount++;
             if (!string.IsNullOrWhiteSpace(exp.Farm)) bucket.Farms.Add(exp.Farm.Trim());
+        }
+
+        // 5b. Accumulate crop-tagged Purchases (Module 9)
+        foreach (var pur in purchases)
+        {
+            if (!pur.CropId.HasValue || pur.TotalAmount <= 0m) continue;
+            var bucket = resolver.GetOrCreate((int)pur.CropId.Value, null);
+            if (bucket == null) continue;
+
+            if (pur.Items != null && pur.Items.Count > 0)
+            {
+                var itemTotal = pur.Items.Sum(i => Math.Max(0m, i.Total));
+                foreach (var item in pur.Items)
+                {
+                    var ratio = itemTotal > 0m ? Math.Max(0m, item.Total) / itemTotal : 1m / pur.Items.Count;
+                    var alloc = Math.Round(pur.TotalAmount * ratio, 2);
+                    if (alloc <= 0m) continue;
+                    var normalizedCat = NormalizeExpenseCategory(item.ProductName, pur.Notes);
+                    bucket.AddExpenseBucket(normalizedCat, alloc);
+                }
+            }
+            else
+            {
+                var normalizedCat = NormalizeExpenseCategory(pur.Notes, null);
+                bucket.AddExpenseBucket(normalizedCat, pur.TotalAmount);
+            }
+
+            bucket.PurchaseCount++;
+            if (pur.FarmId.HasValue && farmsLookup.TryGetValue(pur.FarmId.Value, out var purFarm) && !string.IsNullOrWhiteSpace(purFarm))
+            {
+                bucket.Farms.Add(purFarm);
+            }
         }
 
         // 6. Accumulate LabourAttendances (fallback per crop when no direct Labour expense was recorded, preventing double counting)
@@ -733,7 +921,8 @@ public class CropProfitabilityService : ICropProfitabilityService
         var netProfit = Math.Round(totalIncome - totalExpenses, 2);
         var area = Math.Round(b.AreaAcres, 2);
         var soldKg = Math.Round(b.SoldQuantityKg, 2);
-        var effectiveKg = soldKg > 0m ? soldKg : Math.Round(b.YieldQuantityKg, 2);
+        var yieldKg = Math.Round(b.YieldQuantityKg, 2);
+        var effectiveKg = soldKg > 0m ? soldKg : yieldKg;
 
         var primaryUnitEntry = b.RawQuantitiesByUnit
             .OrderByDescending(u => u.Value)
@@ -769,10 +958,12 @@ public class CropProfitabilityService : ICropProfitabilityService
             NetProfit = netProfit,
             NetProfitFormula = "Total Income - Total Expenses",
             ProfitStatus = DetermineProfitStatus(netProfit),
-            SoldQuantityKg = effectiveKg,
+            SoldQuantityKg = soldKg,
+            YieldQuantityKg = yieldKg,
+            TotalQuantityKg = effectiveKg,
             PrimarySoldQuantity = Math.Round(primaryUnitEntry.Value, 2),
             PrimarySoldUnit = string.IsNullOrWhiteSpace(primaryUnitEntry.Key) ? null : primaryUnitEntry.Key,
-            Metrics = ComputeMetrics(area, effectiveKg, cropSales, totalIncome, totalExpenses, netProfit),
+            Metrics = ComputeMetrics(area, effectiveKg, soldKg, cropSales, totalIncome, totalExpenses, netProfit),
             FormattedCropSales = FormatInr(cropSales),
             FormattedTotalIncome = FormatInr(totalIncome),
             FormattedTotalExpenses = FormatInr(totalExpenses),
@@ -782,6 +973,7 @@ public class CropProfitabilityService : ICropProfitabilityService
             SalesCount = b.SalesCount,
             IncomeTransactionCount = b.IncomeTransactionCount,
             ExpenseTransactionCount = b.ExpenseTransactionCount,
+            PurchaseCount = b.PurchaseCount,
             LabourAttendanceCount = b.LabourAttendanceCount,
             CropActivityCount = b.CropActivityCount
         };
@@ -795,21 +987,27 @@ public class CropProfitabilityService : ICropProfitabilityService
             ? Math.Round(parameters.AreaAcres.Value, 2)
             : item.AreaAcres;
 
-        var effectiveKg = parameters.TotalQuantityKg.HasValue && parameters.TotalQuantityKg.Value > 0m
-            ? Math.Round(parameters.TotalQuantityKg.Value, 2)
+        var hasQtyOverride = parameters.TotalQuantityKg.HasValue && parameters.TotalQuantityKg.Value > 0m;
+        var effectiveKg = hasQtyOverride
+            ? Math.Round(parameters.TotalQuantityKg!.Value, 2)
+            : item.TotalQuantityKg;
+        var effectiveSoldKg = hasQtyOverride
+            ? effectiveKg
             : item.SoldQuantityKg;
 
-        if (effectiveArea == item.AreaAcres && effectiveKg == item.SoldQuantityKg)
+        if (effectiveArea == item.AreaAcres && effectiveKg == item.TotalQuantityKg && effectiveSoldKg == item.SoldQuantityKg)
         {
             return item;
         }
 
         item.AreaAcres = effectiveArea;
         item.AreaDisplay = FormatArea(effectiveArea);
-        item.SoldQuantityKg = effectiveKg;
+        item.TotalQuantityKg = effectiveKg;
+        item.SoldQuantityKg = effectiveSoldKg;
         item.Metrics = ComputeMetrics(
             effectiveArea,
             effectiveKg,
+            effectiveSoldKg,
             item.CropSales,
             item.TotalIncome,
             item.TotalExpenses,
@@ -826,7 +1024,8 @@ public class CropProfitabilityService : ICropProfitabilityService
         var totalIncome = Math.Round(items.Sum(c => c.TotalIncome), 2);
         var totalExpenses = Math.Round(items.Sum(c => c.TotalExpenses), 2);
         var totalNetProfit = Math.Round(totalIncome - totalExpenses, 2);
-        var totalKg = Math.Round(items.Sum(c => c.SoldQuantityKg), 2);
+        var totalSoldKg = Math.Round(items.Sum(c => c.SoldQuantityKg), 2);
+        var totalKg = Math.Round(items.Sum(c => c.TotalQuantityKg), 2);
 
         return new CropProfitabilitySummaryTotalsDto
         {
@@ -839,7 +1038,8 @@ public class CropProfitabilityService : ICropProfitabilityService
             TotalIncome = totalIncome,
             TotalExpenses = totalExpenses,
             TotalNetProfit = totalNetProfit,
-            TotalSoldQuantityKg = totalKg,
+            TotalSoldQuantityKg = totalSoldKg,
+            TotalQuantityKg = totalKg,
             TotalExpensesByCategory = new CropExpenseCategorySummaryDto
             {
                 Seeds = Math.Round(items.Sum(c => c.ExpensesByCategory.Seeds), 2),
@@ -851,7 +1051,7 @@ public class CropProfitabilityService : ICropProfitabilityService
                 Transport = Math.Round(items.Sum(c => c.ExpensesByCategory.Transport), 2),
                 Other = Math.Round(items.Sum(c => c.ExpensesByCategory.Other), 2)
             },
-            OverallMetrics = ComputeMetrics(totalArea, totalKg, totalCropSales, totalIncome, totalExpenses, totalNetProfit),
+            OverallMetrics = ComputeMetrics(totalArea, totalKg, totalSoldKg, totalCropSales, totalIncome, totalExpenses, totalNetProfit),
             FormattedTotalIncome = FormatInr(totalIncome),
             FormattedTotalExpenses = FormatInr(totalExpenses),
             FormattedTotalNetProfit = FormatInr(totalNetProfit)
@@ -864,15 +1064,26 @@ public class CropProfitabilityService : ICropProfitabilityService
         decimal cropSales,
         decimal totalIncome,
         decimal totalExpenses,
+        decimal netProfit) =>
+        ComputeMetrics(areaAcres, quantityKg, quantityKg, cropSales, totalIncome, totalExpenses, netProfit);
+
+    public static CropProfitabilityMetricsDto ComputeMetrics(
+        decimal areaAcres,
+        decimal costQuantityKg,
+        decimal soldQuantityKg,
+        decimal cropSales,
+        decimal totalIncome,
+        decimal totalExpenses,
         decimal netProfit)
     {
         var costPerAcre = areaAcres > 0m ? Math.Round(totalExpenses / areaAcres, 2) : 0m;
         var incomePerAcre = areaAcres > 0m ? Math.Round(totalIncome / areaAcres, 2) : 0m;
         var profitPerAcre = areaAcres > 0m ? Math.Round(netProfit / areaAcres, 2) : 0m;
 
-        var costPerKg = quantityKg > 0m ? Math.Round(totalExpenses / quantityKg, 2) : 0m;
-        var sellingBase = cropSales > 0m ? cropSales : totalIncome;
-        var sellingPricePerKg = quantityKg > 0m ? Math.Round(sellingBase / quantityKg, 2) : 0m;
+        var costPerKg = costQuantityKg > 0m ? Math.Round(totalExpenses / costQuantityKg, 2) : 0m;
+        var sellingPricePerKg = soldQuantityKg > 0m && cropSales > 0m
+            ? Math.Round(cropSales / soldQuantityKg, 2)
+            : 0m;
 
         var roiPercent = totalExpenses > 0m ? Math.Round((netProfit / totalExpenses) * 100m, 2) : 0m;
         var profitMarginPercent = totalIncome > 0m ? Math.Round((netProfit / totalIncome) * 100m, 2) : 0m;
@@ -908,7 +1119,7 @@ public class CropProfitabilityService : ICropProfitabilityService
             lower.Contains("chemical"))
             return "Pesticides";
 
-        if (lower.Contains("labour") || lower.Contains("labor") || lower.Contains("wage"))
+        if (lower.Contains("labour") || lower.Contains("labor") || lower.Contains("wage") || lower.Contains("weeding"))
             return "Labour";
 
         if (lower.Contains("diesel") || lower.Contains("fuel") || lower.Contains("petrol"))
@@ -922,7 +1133,7 @@ public class CropProfitabilityService : ICropProfitabilityService
             lower.Contains("cartage") || lower.Contains("logistics"))
             return "Transport";
 
-        if (string.IsNullOrEmpty(lower) || lower.Contains("misc") || lower == "other")
+        if (string.IsNullOrEmpty(lower) || lower.Contains("misc") || lower == "other" || lower.StartsWith("other "))
         {
             if (descLower.Contains("transport") || descLower.Contains("freight") || descLower.Contains("haulage"))
                 return "Transport";
@@ -930,7 +1141,7 @@ public class CropProfitabilityService : ICropProfitabilityService
                 return "Diesel";
             if (descLower.Contains("seed"))
                 return "Seeds";
-            if (descLower.Contains("fertilizer") || descLower.Contains("urea") || descLower.Contains("dap"))
+            if (descLower.Contains("fertilizer") || descLower.Contains("fertiliser") || descLower.Contains("urea") || descLower.Contains("dap"))
                 return "Fertilizer";
             if (descLower.Contains("pesticide") || descLower.Contains("spray"))
                 return "Pesticides";
@@ -1044,6 +1255,7 @@ public class CropProfitabilityService : ICropProfitabilityService
         public int SalesCount { get; set; }
         public int IncomeTransactionCount { get; set; }
         public int ExpenseTransactionCount { get; set; }
+        public int PurchaseCount { get; set; }
         public int LabourAttendanceCount { get; set; }
         public int CropActivityCount { get; set; }
 
@@ -1061,6 +1273,7 @@ public class CropProfitabilityService : ICropProfitabilityService
             SalesCount > 0 ||
             IncomeTransactionCount > 0 ||
             ExpenseTransactionCount > 0 ||
+            PurchaseCount > 0 ||
             LabourAttendanceCount > 0 ||
             CropActivityCount > 0;
 

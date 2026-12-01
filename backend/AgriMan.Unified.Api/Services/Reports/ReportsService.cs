@@ -47,6 +47,7 @@ public class ReportsService : IReportsService
         CatalogItem("crop-income", "Agriculture Reports", "Crop-wise Income", "/api/Reports/agriculture/crop-income", "Revenue generated per crop across sales and farm income."),
         CatalogItem("crop-expense", "Agriculture Reports", "Crop-wise Expense", "/api/Reports/agriculture/crop-expense", "Operating, labour, input, and activity costs per crop."),
         CatalogItem("crop-profit", "Agriculture Reports", "Crop-wise Profit", "/api/Reports/agriculture/crop-profit", "Revenue, cost, net profit, and margin per crop."),
+        CatalogItem("crop-wise-pnl", "Agriculture Reports", "Crop-wise P&L & Unit Economics", "/api/Reports/crop-wise-pnl", "Module 18 full crop P&L with 7 expense categories, Cost/Acre, Cost/Kg, Selling Price/Kg, and ROI %."),
         CatalogItem("farm-profit", "Agriculture Reports", "Farm-wise Profit", "/api/Reports/agriculture/farm-profit", "Revenue, cost, net profit, and margin per farm."),
         CatalogItem("season-profit", "Agriculture Reports", "Season-wise Profit", "/api/Reports/agriculture/season-profit", "Profitability across crop seasons and sowing-to-harvest windows."),
         CatalogItem("acre-cost", "Agriculture Reports", "Acre-wise Cost", "/api/Reports/agriculture/acre-cost", "Cost per acre normalized across farm land and crop seasons."),
@@ -1065,6 +1066,61 @@ public class ReportsService : IReportsService
     {
         var (from, to) = NormalizeDateRange(query);
 
+        var farms = await _farmDb.Farms.Include(f => f.LandDetails).AsNoTracking().ToListAsync();
+        var crops = await _farmDb.Crops.AsNoTracking().ToListAsync();
+        var allSeasons = (await _farmDb.CropSeasons.Include(s => s.Farm).Include(s => s.Crop).AsNoTracking().ToListAsync())
+            .Where(s => IsNotCancelled(s.Status))
+            .ToList();
+
+        var hasSeasonFilter = !string.IsNullOrWhiteSpace(query.Season) && !query.Season.Equals("All", StringComparison.OrdinalIgnoreCase);
+
+        var matchedSeasons = allSeasons.Where(s =>
+            MatchesFilter(s.Farm?.FarmName, query.Farm) &&
+            MatchesFilter(s.Crop?.CropName, query.Crop) &&
+            MatchesFilter(s.SeasonName, query.Season))
+            .ToList();
+
+        if (!hasSeasonFilter && (from.HasValue || to.HasValue))
+        {
+            matchedSeasons = matchedSeasons.Where(s =>
+            {
+                var seasonStart = s.SowingDate.Date;
+                var seasonEnd = (s.ActualHarvestDate ?? s.ExpectedHarvestDate ?? s.SowingDate.AddDays(s.Crop?.DurationDays ?? 120)).Date.AddDays(30);
+                if (from.HasValue && seasonEnd < from.Value.Date) return false;
+                if (to.HasValue && seasonStart > to.Value.Date) return false;
+                return true;
+            }).ToList();
+        }
+
+        if (hasSeasonFilter && matchedSeasons.Count > 0)
+        {
+            if (!from.HasValue)
+                from = matchedSeasons.Min(s => s.SowingDate).Date;
+            if (!to.HasValue)
+                to = matchedSeasons.Max(s => s.ActualHarvestDate ?? s.ExpectedHarvestDate ?? DateTime.UtcNow).Date.AddDays(30).AddDays(1).AddTicks(-1);
+        }
+
+        HashSet<string>? seasonCropSet = hasSeasonFilter
+            ? matchedSeasons.Where(s => s.Crop != null && !string.IsNullOrWhiteSpace(s.Crop.CropName))
+                .Select(s => s.Crop!.CropName.Trim())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : null;
+
+        HashSet<string>? seasonFarmSet = hasSeasonFilter && string.IsNullOrWhiteSpace(query.Farm)
+            ? matchedSeasons.Where(s => s.Farm != null && !string.IsNullOrWhiteSpace(s.Farm.FarmName))
+                .Select(s => s.Farm!.FarmName.Trim())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : null;
+
+        bool MatchesSeasonScope(string? cropName, string? farmName)
+        {
+            if (seasonCropSet != null && (string.IsNullOrWhiteSpace(cropName) || !seasonCropSet.Contains(cropName.Trim())))
+                return false;
+            if (seasonFarmSet != null && seasonFarmSet.Count > 0 && (string.IsNullOrWhiteSpace(farmName) || !seasonFarmSet.Contains(farmName.Trim())))
+                return false;
+            return true;
+        }
+
         var salesQ = _salesDb.Sales.AsNoTracking().AsQueryable();
         var incomeQ = _farmDb.IncomeTransactions.AsNoTracking().AsQueryable();
         var expenseQ = _expenseDb.ExpenseTransactions.AsNoTracking().AsQueryable();
@@ -1091,35 +1147,47 @@ public class ReportsService : IReportsService
             purchaseQ = purchaseQ.Where(x => x.PurchaseDate <= to.Value);
         }
 
-        var farms = await _farmDb.Farms.Include(f => f.LandDetails).AsNoTracking().ToListAsync();
-        var crops = await _farmDb.Crops.AsNoTracking().ToListAsync();
-        var seasons = await _farmDb.CropSeasons.Include(s => s.Farm).Include(s => s.Crop).AsNoTracking().ToListAsync();
+        var farmIdToName = farms.ToDictionary(f => (long)f.Id, f => f.FarmName.Trim());
+        var farmNameToId = farms.GroupBy(f => f.FarmName.Trim(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
+        var cropIdToName = crops.ToDictionary(c => (long)c.Id, c => c.CropName.Trim());
 
-        var farmIdToName = farms.ToDictionary(f => (long)f.Id, f => f.FarmName);
-        var farmNameToId = farms.GroupBy(f => f.FarmName, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
-        var cropIdToName = crops.ToDictionary(c => (long)c.Id, c => c.CropName);
+        var sales = (await salesQ.ToListAsync())
+            .Where(s => IsNotCancelled(s.PaymentStatus) && MatchesFilter(s.Farm, query.Farm) && MatchesFilter(s.Crop, query.Crop) && MatchesSeasonScope(s.Crop, s.Farm))
+            .ToList();
+        var incomes = (await incomeQ.ToListAsync())
+            .Where(i => IsNotCancelled(i.Status) && MatchesFilter(i.Farm, query.Farm) && MatchesFilter(i.Crop, query.Crop) && MatchesSeasonScope(i.Crop, i.Farm))
+            .ToList();
+        var expenses = (await expenseQ.ToListAsync())
+            .Where(e => IsNotCancelled(e.Status) && MatchesFilter(e.Farm, query.Farm) && MatchesFilter(e.Crop, query.Crop) && MatchesSeasonScope(e.Crop, e.Farm))
+            .ToList();
+        var labours = (await labourQ.ToListAsync())
+            .Where(l => MatchesFilter(l.FarmName, query.Farm) && MatchesFilter(l.CropName, query.Crop) && MatchesSeasonScope(l.CropName, l.FarmName))
+            .ToList();
+        var activities = (await activityQ.ToListAsync())
+            .Where(a => IsNotCancelled(a.Status) && MatchesFilter(a.Farm, query.Farm) && MatchesFilter(a.Crop, query.Crop) && MatchesFilter(a.Season, query.Season))
+            .ToList();
+        var purchases = (await purchaseQ.ToListAsync())
+            .Where(p => IsNotCancelled(p.PaymentStatus))
+            .Select(p => new
+            {
+                Purchase = p,
+                FarmName = p.FarmId.HasValue && farmIdToName.TryGetValue(p.FarmId.Value, out var fn) ? fn : string.Empty,
+                CropName = p.CropId.HasValue && cropIdToName.TryGetValue(p.CropId.Value, out var cn) ? cn : string.Empty
+            })
+            .Where(x => MatchesFilter(x.FarmName, query.Farm) && MatchesFilter(x.CropName, query.Crop) && MatchesSeasonScope(x.CropName, x.FarmName))
+            .ToList();
 
-        var sales = (await salesQ.ToListAsync()).Where(s => MatchesFilter(s.Farm, query.Farm) && MatchesFilter(s.Crop, query.Crop)).ToList();
-        var incomes = (await incomeQ.ToListAsync()).Where(i => IsNotCancelled(i.Status) && MatchesFilter(i.Farm, query.Farm) && MatchesFilter(i.Crop, query.Crop)).ToList();
-        var expenses = (await expenseQ.ToListAsync()).Where(e => IsNotCancelled(e.Status) && MatchesFilter(e.Farm, query.Farm) && MatchesFilter(e.Crop, query.Crop)).ToList();
-        var labours = (await labourQ.ToListAsync()).Where(l => MatchesFilter(l.FarmName, query.Farm) && MatchesFilter(l.CropName, query.Crop)).ToList();
-        var activities = (await activityQ.ToListAsync()).Where(a => MatchesFilter(a.Farm, query.Farm) && MatchesFilter(a.Crop, query.Crop)).ToList();
-        var purchases = (await purchaseQ.ToListAsync()).Select(p => new
-        {
-            Purchase = p,
-            FarmName = p.FarmId.HasValue && farmIdToName.TryGetValue(p.FarmId.Value, out var fn) ? fn : string.Empty,
-            CropName = p.CropId.HasValue && cropIdToName.TryGetValue(p.CropId.Value, out var cn) ? cn : string.Empty
-        }).Where(x => MatchesFilter(x.FarmName, query.Farm) && MatchesFilter(x.CropName, query.Crop)).ToList();
-
-        var cropAreaMap = seasons
-            .Where(s => s.Crop != null)
-            .GroupBy(s => s.Crop!.CropName, StringComparer.OrdinalIgnoreCase)
+        var cropAreaMap = matchedSeasons
+            .Where(s => s.Crop != null && !string.IsNullOrWhiteSpace(s.Crop.CropName))
+            .GroupBy(s => s.Crop!.CropName.Trim(), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Sum(s => s.AreaAcres), StringComparer.OrdinalIgnoreCase);
 
-        var farmAreaMap = farms.ToDictionary(
-            f => f.FarmName,
-            f => f.LandDetails.Sum(ld => ConvertToAcres(ld.LandArea, ld.AreaUnit)),
-            StringComparer.OrdinalIgnoreCase);
+        var farmAreaMap = farms
+            .GroupBy(f => f.FarmName.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                g => g.Key,
+                g => g.Sum(f => f.LandDetails.Sum(ld => ConvertToAcres(ld.LandArea, ld.AreaUnit))),
+                StringComparer.OrdinalIgnoreCase);
 
         var allCropNames = sales.Select(s => s.Crop)
             .Concat(incomes.Select(i => i.Crop ?? string.Empty))
@@ -1134,14 +1202,18 @@ public class ReportsService : IReportsService
 
         var cropRows = allCropNames.Select(crop =>
         {
-            var sRev = Math.Round(sales.Where(s => s.Crop.Equals(crop, StringComparison.OrdinalIgnoreCase)).Sum(s => s.NetAmount), 2);
-            var oInc = Math.Round(incomes.Where(i => string.Equals(i.Crop, crop, StringComparison.OrdinalIgnoreCase)).Sum(i => i.NetAmount), 2);
+            var sRev = Math.Round(sales.Where(s => (s.Crop ?? string.Empty).Trim().Equals(crop, StringComparison.OrdinalIgnoreCase)).Sum(s => s.NetAmount), 2);
+            var oInc = Math.Round(incomes.Where(i => (i.Crop ?? string.Empty).Trim().Equals(crop, StringComparison.OrdinalIgnoreCase)).Sum(i => i.NetAmount), 2);
             var rev = Math.Round(sRev + oInc, 2);
 
-            var opExp = Math.Round(expenses.Where(e => e.Crop.Equals(crop, StringComparison.OrdinalIgnoreCase)).Sum(e => e.Amount), 2);
-            var labCost = Math.Round(labours.Where(l => l.CropName.Equals(crop, StringComparison.OrdinalIgnoreCase)).Sum(l => l.CalculatedAmount > 0 ? l.CalculatedAmount : l.Amount), 2);
+            var cropExpenses = expenses.Where(e => (e.Crop ?? string.Empty).Trim().Equals(crop, StringComparison.OrdinalIgnoreCase)).ToList();
+            var opExp = Math.Round(cropExpenses.Sum(e => e.Amount), 2);
+            var hasDirectLabour = cropExpenses.Any(e => IsLabourExpenseCategory(e.ExpenseCategory));
+            var labCost = hasDirectLabour
+                ? 0m
+                : Math.Round(labours.Where(l => (l.CropName ?? string.Empty).Trim().Equals(crop, StringComparison.OrdinalIgnoreCase)).Sum(l => l.Amount > 0 ? l.Amount : l.CalculatedAmount), 2);
             var purCost = Math.Round(purchases.Where(p => p.CropName.Equals(crop, StringComparison.OrdinalIgnoreCase)).Sum(p => p.Purchase.TotalAmount), 2);
-            var actCost = Math.Round(activities.Where(a => a.Crop.Equals(crop, StringComparison.OrdinalIgnoreCase)).Sum(a => a.TotalCost), 2);
+            var actCost = Math.Round(activities.Where(a => (a.Crop ?? string.Empty).Trim().Equals(crop, StringComparison.OrdinalIgnoreCase)).Sum(a => a.TotalCost), 2);
             var exp = Math.Round(opExp + labCost + purCost + actCost, 2);
             var profit = Math.Round(rev - exp, 2);
 
@@ -1175,18 +1247,22 @@ public class ReportsService : IReportsService
 
         var farmRows = allFarmNames.Select(farm =>
         {
-            var sRev = Math.Round(sales.Where(s => s.Farm.Equals(farm, StringComparison.OrdinalIgnoreCase)).Sum(s => s.NetAmount), 2);
-            var oInc = Math.Round(incomes.Where(i => i.Farm.Equals(farm, StringComparison.OrdinalIgnoreCase)).Sum(i => i.NetAmount), 2);
+            var sRev = Math.Round(sales.Where(s => (s.Farm ?? string.Empty).Trim().Equals(farm, StringComparison.OrdinalIgnoreCase)).Sum(s => s.NetAmount), 2);
+            var oInc = Math.Round(incomes.Where(i => (i.Farm ?? string.Empty).Trim().Equals(farm, StringComparison.OrdinalIgnoreCase)).Sum(i => i.NetAmount), 2);
             var rev = Math.Round(sRev + oInc, 2);
 
-            var opExp = Math.Round(expenses.Where(e => e.Farm.Equals(farm, StringComparison.OrdinalIgnoreCase)).Sum(e => e.Amount), 2);
-            var labCost = Math.Round(labours.Where(l => l.FarmName.Equals(farm, StringComparison.OrdinalIgnoreCase)).Sum(l => l.CalculatedAmount > 0 ? l.CalculatedAmount : l.Amount), 2);
+            var farmExpenses = expenses.Where(e => (e.Farm ?? string.Empty).Trim().Equals(farm, StringComparison.OrdinalIgnoreCase)).ToList();
+            var opExp = Math.Round(farmExpenses.Sum(e => e.Amount), 2);
+            var hasDirectLabour = farmExpenses.Any(e => IsLabourExpenseCategory(e.ExpenseCategory));
+            var labCost = hasDirectLabour
+                ? 0m
+                : Math.Round(labours.Where(l => (l.FarmName ?? string.Empty).Trim().Equals(farm, StringComparison.OrdinalIgnoreCase)).Sum(l => l.Amount > 0 ? l.Amount : l.CalculatedAmount), 2);
             var purCost = Math.Round(purchases.Where(p => p.FarmName.Equals(farm, StringComparison.OrdinalIgnoreCase)).Sum(p => p.Purchase.TotalAmount), 2);
-            var actCost = Math.Round(activities.Where(a => a.Farm.Equals(farm, StringComparison.OrdinalIgnoreCase)).Sum(a => a.TotalCost), 2);
+            var actCost = Math.Round(activities.Where(a => (a.Farm ?? string.Empty).Trim().Equals(farm, StringComparison.OrdinalIgnoreCase)).Sum(a => a.TotalCost), 2);
             var exp = Math.Round(opExp + labCost + purCost + actCost, 2);
             var profit = Math.Round(rev - exp, 2);
 
-            var seasonAcres = seasons.Where(s => s.Farm != null && s.Farm.FarmName.Equals(farm, StringComparison.OrdinalIgnoreCase)).Sum(s => s.AreaAcres);
+            var seasonAcres = matchedSeasons.Where(s => s.Farm != null && s.Farm.FarmName.Trim().Equals(farm, StringComparison.OrdinalIgnoreCase)).Sum(s => s.AreaAcres);
             var landAcres = farmAreaMap.GetValueOrDefault(farm, 0m);
 
             return new FarmProfitRowDto
@@ -1211,11 +1287,11 @@ public class ReportsService : IReportsService
         {
             Crops = cropRows,
             Farms = farmRows,
-            CropSoldQty = sales.GroupBy(s => s.Crop.Trim(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity), StringComparer.OrdinalIgnoreCase),
-            FarmSoldQty = sales.GroupBy(s => s.Farm.Trim(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity), StringComparer.OrdinalIgnoreCase),
-            CropSalesTxCount = sales.GroupBy(s => s.Crop.Trim(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase),
+            CropSoldQty = sales.Where(s => !string.IsNullOrWhiteSpace(s.Crop)).GroupBy(s => s.Crop.Trim(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity), StringComparer.OrdinalIgnoreCase),
+            FarmSoldQty = sales.Where(s => !string.IsNullOrWhiteSpace(s.Farm)).GroupBy(s => s.Farm.Trim(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity), StringComparer.OrdinalIgnoreCase),
+            CropSalesTxCount = sales.Where(s => !string.IsNullOrWhiteSpace(s.Crop)).GroupBy(s => s.Crop.Trim(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase),
             CropIncomeTxCount = incomes.Where(i => !string.IsNullOrWhiteSpace(i.Crop)).GroupBy(i => i.Crop!.Trim(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase),
-            CropExpenseTxCount = expenses.GroupBy(e => e.Crop.Trim(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase)
+            CropExpenseTxCount = expenses.Where(e => !string.IsNullOrWhiteSpace(e.Crop)).GroupBy(e => e.Crop.Trim(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase)
         };
     }
 
