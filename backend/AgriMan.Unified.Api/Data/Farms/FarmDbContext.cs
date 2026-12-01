@@ -1523,6 +1523,32 @@ CREATE TABLE IF NOT EXISTS `stock_adjustments` (
 ";
                 await context.Database.ExecuteSqlRawAsync(sql);
 
+                // Safe schema evolution for legacy products table (ProductCode / ProductName NOT NULL without default)
+                try
+                {
+                    var hasProductCode = await context.Database.SqlQueryRaw<int>(@"
+                        SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.COLUMNS
+                        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products' AND COLUMN_NAME = 'ProductCode'").FirstOrDefaultAsync();
+                    if (hasProductCode > 0)
+                    {
+                        await context.Database.ExecuteSqlRawAsync("ALTER TABLE `products` MODIFY COLUMN `ProductCode` VARCHAR(50) NULL");
+                        await context.Database.ExecuteSqlRawAsync("UPDATE `products` SET `Code` = `ProductCode` WHERE (`Code` IS NULL OR `Code` = '') AND `ProductCode` IS NOT NULL");
+                    }
+
+                    var hasProductName = await context.Database.SqlQueryRaw<int>(@"
+                        SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.COLUMNS
+                        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products' AND COLUMN_NAME = 'ProductName'").FirstOrDefaultAsync();
+                    if (hasProductName > 0)
+                    {
+                        await context.Database.ExecuteSqlRawAsync("ALTER TABLE `products` MODIFY COLUMN `ProductName` VARCHAR(150) NULL");
+                        await context.Database.ExecuteSqlRawAsync("UPDATE `products` SET `Name` = `ProductName` WHERE (`Name` IS NULL OR `Name` = '') AND `ProductName` IS NOT NULL");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[Products Legacy Schema Alter Note]: {ex.Message}");
+                }
+
                 // Safe schema evolution for existing stock_adjustments & inventory_transactions tables
                 try
                 {

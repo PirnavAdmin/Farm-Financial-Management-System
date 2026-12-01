@@ -252,58 +252,66 @@ public class InventoryController : ControllerBase
             return NotFound(new { error = "PRODUCT_NOT_FOUND", message = $"Product with ID {dto.ProductId} was not found." });
         }
 
-        using var tx = await _context.Database.BeginTransactionAsync();
-
         var normalizedLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
-        var inv = await _context.Inventory
-            .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == normalizedLoc.ToLower());
-
-        if (inv == null)
-        {
-            inv = new Inventory
-            {
-                ProductId = dto.ProductId,
-                StorageLocation = normalizedLoc,
-                CurrentStock = dto.Quantity,
-                LastUpdated = DateTime.UtcNow
-            };
-            _context.Inventory.Add(inv);
-        }
-        else
-        {
-            inv.CurrentStock += dto.Quantity;
-            inv.LastUpdated = DateTime.UtcNow;
-        }
-
-        // Auto-generate collision-safe TransactionNo: SIN-YYYY-NNN
         var year = DateTime.UtcNow.Year;
         var prefix = $"SIN-{year}-";
-        var transactionNo = await GenerateNextReferenceAsync(prefix, 3);
-
         var unitPrice = dto.UnitPrice > 0 ? dto.UnitPrice : product.StandardCost;
         var metadataParts = new List<string>();
         if (!string.IsNullOrWhiteSpace(dto.ReferenceNumber)) metadataParts.Add($"Ref:{dto.ReferenceNumber.Trim()}");
         if (dto.SupplierId.HasValue) metadataParts.Add($"SupplierId:{dto.SupplierId.Value}");
         if (!string.IsNullOrWhiteSpace(dto.SupplierName)) metadataParts.Add($"Supplier:{dto.SupplierName}");
         if (!string.IsNullOrWhiteSpace(dto.Notes)) metadataParts.Add(dto.Notes);
+        var notes = metadataParts.Count > 0 ? string.Join(" | ", metadataParts) : "Standard Stock In";
 
-        var log = new InventoryTransaction
+        var outcome = await ExecuteInTransactionAsync(async () =>
         {
-            ProductId = dto.ProductId,
-            TransactionDate = DateTime.UtcNow,
-            TransactionType = "StockIn",
-            Quantity = dto.Quantity,
-            UnitPrice = unitPrice,
-            StorageLocation = normalizedLoc,
-            ReferenceType = dto.ReferenceType ?? "Purchase",
-            ReferenceNumber = transactionNo,
-            Notes = metadataParts.Count > 0 ? string.Join(" | ", metadataParts) : "Standard Stock In",
-            BalanceAfterTransaction = inv.CurrentStock
-        };
+            var inv = await _context.Inventory
+                .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == normalizedLoc.ToLower());
 
-        _context.InventoryTransactions.Add(log);
-        await _context.SaveChangesAsync();
-        await tx.CommitAsync();
+            if (inv == null)
+            {
+                inv = new Inventory
+                {
+                    ProductId = dto.ProductId,
+                    StorageLocation = normalizedLoc,
+                    CurrentStock = dto.Quantity,
+                    LastUpdated = DateTime.UtcNow
+                };
+                _context.Inventory.Add(inv);
+            }
+            else
+            {
+                inv.CurrentStock += dto.Quantity;
+                inv.LastUpdated = DateTime.UtcNow;
+            }
+
+            // Auto-generate collision-safe TransactionNo: SIN-YYYY-NNN
+            var transactionNo = await GenerateNextReferenceAsync(prefix, 3);
+
+            var log = new InventoryTransaction
+            {
+                ProductId = dto.ProductId,
+                TransactionDate = DateTime.UtcNow,
+                TransactionType = "StockIn",
+                Quantity = dto.Quantity,
+                UnitPrice = unitPrice,
+                StorageLocation = normalizedLoc,
+                ReferenceType = dto.ReferenceType ?? "Purchase",
+                ReferenceNumber = transactionNo,
+                Notes = notes,
+                BalanceAfterTransaction = inv.CurrentStock
+            };
+
+            _context.InventoryTransactions.Add(log);
+            await _context.SaveChangesAsync();
+
+            return (true, (TransactionNo: transactionNo, CurrentStock: inv.CurrentStock), (IActionResult?)null);
+        });
+
+        if (!outcome.Committed)
+        {
+            return outcome.ErrorResult!;
+        }
 
         var actor = _auditService.GetActorFromPrincipal(User);
         await _auditService.LogActionAsync(
@@ -311,17 +319,17 @@ public class InventoryController : ControllerBase
             actor.ActorName,
             "StockIn",
             "Inventory",
-            transactionNo,
-            $"Received {dto.Quantity} of '{product.Name}' into '{normalizedLoc}'. TransactionNo: {transactionNo}");
+            outcome.Value.TransactionNo,
+            $"Received {dto.Quantity} of '{product.Name}' into '{normalizedLoc}'. TransactionNo: {outcome.Value.TransactionNo}");
 
         return Ok(new
         {
             message = "Stock added successfully",
-            transactionNo,
+            transactionNo = outcome.Value.TransactionNo,
             productId = dto.ProductId,
             productName = product.Name,
             quantity = dto.Quantity,
-            currentStock = inv.CurrentStock
+            currentStock = outcome.Value.CurrentStock
         });
     }
 
@@ -423,31 +431,8 @@ public class InventoryController : ControllerBase
         }
 
         var normalizedLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
-        var inv = await _context.Inventory
-            .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == normalizedLoc.ToLower());
-
-        // Strict Insufficient-stock validation (respecting ReservedStock)
-        var available = inv != null ? Math.Max(0, inv.CurrentStock - inv.ReservedStock) : 0;
-        if (inv == null || available < dto.Quantity)
-        {
-            return BadRequest(new
-            {
-                error = "INSUFFICIENT_STOCK",
-                message = $"Insufficient available stock for '{product.Name}' in '{normalizedLoc}'. Available: {available}, Requested: {dto.Quantity}"
-            });
-        }
-
-        using var tx = await _context.Database.BeginTransactionAsync();
-
-        var previousStock = inv.CurrentStock;
-        inv.CurrentStock -= dto.Quantity;
-        inv.LastUpdated = DateTime.UtcNow;
-
-        // Auto-generate collision-safe TransactionNo: SOUT-YYYY-NNN
         var year = DateTime.UtcNow.Year;
         var prefix = $"SOUT-{year}-";
-        var transactionNo = await GenerateNextReferenceAsync(prefix, 3);
-
         var metadataParts = new List<string>();
         if (!string.IsNullOrWhiteSpace(dto.ReferenceNumber)) metadataParts.Add($"Ref:{dto.ReferenceNumber.Trim()}");
         if (dto.FarmId.HasValue) metadataParts.Add($"FarmId:{dto.FarmId.Value}");
@@ -455,24 +440,55 @@ public class InventoryController : ControllerBase
         if (!string.IsNullOrWhiteSpace(dto.IssuedTo)) metadataParts.Add($"IssuedTo:{dto.IssuedTo}");
         if (!string.IsNullOrWhiteSpace(dto.Purpose)) metadataParts.Add($"Purpose:{dto.Purpose}");
         if (!string.IsNullOrWhiteSpace(dto.Notes)) metadataParts.Add(dto.Notes);
+        var notes = metadataParts.Count > 0 ? string.Join(" | ", metadataParts) : "Standard Stock Out";
 
-        var log = new InventoryTransaction
+        var outcome = await ExecuteInTransactionAsync(async () =>
         {
-            ProductId = dto.ProductId,
-            TransactionDate = DateTime.UtcNow,
-            TransactionType = "StockOut",
-            Quantity = -dto.Quantity,
-            UnitPrice = product.StandardCost,
-            StorageLocation = normalizedLoc,
-            ReferenceType = dto.ReferenceType ?? "FieldUsage",
-            ReferenceNumber = transactionNo,
-            Notes = metadataParts.Count > 0 ? string.Join(" | ", metadataParts) : "Standard Stock Out",
-            BalanceAfterTransaction = inv.CurrentStock
-        };
+            var inv = await _context.Inventory
+                .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == normalizedLoc.ToLower());
 
-        _context.InventoryTransactions.Add(log);
-        await _context.SaveChangesAsync();
-        await tx.CommitAsync();
+            // Strict Insufficient-stock validation (respecting ReservedStock)
+            var available = inv != null ? Math.Max(0, inv.CurrentStock - inv.ReservedStock) : 0;
+            if (inv == null || available < dto.Quantity)
+            {
+                return (false, default((string TransactionNo, decimal PreviousStock, decimal CurrentStock)), (IActionResult?)BadRequest(new
+                {
+                    error = "INSUFFICIENT_STOCK",
+                    message = $"Insufficient available stock for '{product.Name}' in '{normalizedLoc}'. Available: {available}, Requested: {dto.Quantity}"
+                }));
+            }
+
+            var previousStock = inv.CurrentStock;
+            inv.CurrentStock -= dto.Quantity;
+            inv.LastUpdated = DateTime.UtcNow;
+
+            // Auto-generate collision-safe TransactionNo: SOUT-YYYY-NNN
+            var transactionNo = await GenerateNextReferenceAsync(prefix, 3);
+
+            var log = new InventoryTransaction
+            {
+                ProductId = dto.ProductId,
+                TransactionDate = DateTime.UtcNow,
+                TransactionType = "StockOut",
+                Quantity = -dto.Quantity,
+                UnitPrice = product.StandardCost,
+                StorageLocation = normalizedLoc,
+                ReferenceType = dto.ReferenceType ?? "FieldUsage",
+                ReferenceNumber = transactionNo,
+                Notes = notes,
+                BalanceAfterTransaction = inv.CurrentStock
+            };
+
+            _context.InventoryTransactions.Add(log);
+            await _context.SaveChangesAsync();
+
+            return (true, (TransactionNo: transactionNo, PreviousStock: previousStock, CurrentStock: inv.CurrentStock), (IActionResult?)null);
+        });
+
+        if (!outcome.Committed)
+        {
+            return outcome.ErrorResult!;
+        }
 
         var actor = _auditService.GetActorFromPrincipal(User);
         await _auditService.LogActionAsync(
@@ -480,17 +496,17 @@ public class InventoryController : ControllerBase
             actor.ActorName,
             "StockOut",
             "Inventory",
-            transactionNo,
-            $"Issued {dto.Quantity} of '{product.Name}' from '{normalizedLoc}'. Previous: {previousStock}, Remaining: {inv.CurrentStock}");
+            outcome.Value.TransactionNo,
+            $"Issued {dto.Quantity} of '{product.Name}' from '{normalizedLoc}'. Previous: {outcome.Value.PreviousStock}, Remaining: {outcome.Value.CurrentStock}");
 
         return Ok(new
         {
             message = "Stock deducted successfully",
-            transactionNo,
+            transactionNo = outcome.Value.TransactionNo,
             productId = dto.ProductId,
             productName = product.Name,
             quantity = dto.Quantity,
-            currentStock = inv.CurrentStock
+            currentStock = outcome.Value.CurrentStock
         });
     }
 
@@ -600,82 +616,91 @@ public class InventoryController : ControllerBase
             return NotFound(new { error = "PRODUCT_NOT_FOUND", message = $"Product with ID {dto.ProductId} was not found." });
         }
 
-        var fromInv = await _context.Inventory
-            .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == fromLoc.ToLower());
-
-        var availableFrom = fromInv != null ? Math.Max(0, fromInv.CurrentStock - fromInv.ReservedStock) : 0;
-        if (fromInv == null || availableFrom < dto.Quantity)
-            return BadRequest(new
-            {
-                error = "INSUFFICIENT_SOURCE_STOCK",
-                message = $"Insufficient available stock for '{product.Name}' at {fromLoc}. Available: {availableFrom}, Requested: {dto.Quantity}"
-            });
-
-        using var tx = await _context.Database.BeginTransactionAsync();
-
-        var toInv = await _context.Inventory
-            .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == toLoc.ToLower());
-
-        if (toInv == null)
-        {
-            toInv = new Inventory
-            {
-                ProductId = dto.ProductId,
-                StorageLocation = toLoc,
-                CurrentStock = dto.Quantity,
-                LastUpdated = DateTime.UtcNow
-            };
-            _context.Inventory.Add(toInv);
-        }
-        else
-        {
-            toInv.CurrentStock += dto.Quantity;
-            toInv.LastUpdated = DateTime.UtcNow;
-        }
-
-        fromInv.CurrentStock -= dto.Quantity;
-        fromInv.LastUpdated = DateTime.UtcNow;
-
         var year = DateTime.UtcNow.Year;
         var prefix = $"STR-{year}-";
-        var baseSequence = await GenerateNextReferenceAsync(prefix, 3);
-
-        var transferOutNumber = $"{baseSequence}-OUT";
-        var transferInNumber = $"{baseSequence}-IN";
         var cleanNotes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim();
 
-        // Paired Ledger Entry 1: TransferOut
-        _context.InventoryTransactions.Add(new InventoryTransaction
+        var outcome = await ExecuteInTransactionAsync(async () =>
         {
-            ProductId = dto.ProductId,
-            TransactionDate = DateTime.UtcNow,
-            TransactionType = "TransferOut",
-            Quantity = -dto.Quantity,
-            UnitPrice = product.StandardCost,
-            StorageLocation = fromLoc,
-            ReferenceType = "Transfer",
-            ReferenceNumber = transferOutNumber,
-            Notes = cleanNotes != null ? $"To:{toLoc} | {cleanNotes}" : $"To:{toLoc}",
-            BalanceAfterTransaction = fromInv.CurrentStock
+            var fromInv = await _context.Inventory
+                .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == fromLoc.ToLower());
+
+            var availableFrom = fromInv != null ? Math.Max(0, fromInv.CurrentStock - fromInv.ReservedStock) : 0;
+            if (fromInv == null || availableFrom < dto.Quantity)
+            {
+                return (false, default((string BaseSequence, string TransferOutNumber, string TransferInNumber, decimal FromStock, decimal ToStock)), (IActionResult?)BadRequest(new
+                {
+                    error = "INSUFFICIENT_SOURCE_STOCK",
+                    message = $"Insufficient available stock for '{product.Name}' at {fromLoc}. Available: {availableFrom}, Requested: {dto.Quantity}"
+                }));
+            }
+
+            var toInv = await _context.Inventory
+                .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == toLoc.ToLower());
+
+            if (toInv == null)
+            {
+                toInv = new Inventory
+                {
+                    ProductId = dto.ProductId,
+                    StorageLocation = toLoc,
+                    CurrentStock = dto.Quantity,
+                    LastUpdated = DateTime.UtcNow
+                };
+                _context.Inventory.Add(toInv);
+            }
+            else
+            {
+                toInv.CurrentStock += dto.Quantity;
+                toInv.LastUpdated = DateTime.UtcNow;
+            }
+
+            fromInv.CurrentStock -= dto.Quantity;
+            fromInv.LastUpdated = DateTime.UtcNow;
+
+            var baseSequence = await GenerateNextReferenceAsync(prefix, 3);
+            var transferOutNumber = $"{baseSequence}-OUT";
+            var transferInNumber = $"{baseSequence}-IN";
+
+            // Paired Ledger Entry 1: TransferOut
+            _context.InventoryTransactions.Add(new InventoryTransaction
+            {
+                ProductId = dto.ProductId,
+                TransactionDate = DateTime.UtcNow,
+                TransactionType = "TransferOut",
+                Quantity = -dto.Quantity,
+                UnitPrice = product.StandardCost,
+                StorageLocation = fromLoc,
+                ReferenceType = "Transfer",
+                ReferenceNumber = transferOutNumber,
+                Notes = cleanNotes != null ? $"To:{toLoc} | {cleanNotes}" : $"To:{toLoc}",
+                BalanceAfterTransaction = fromInv.CurrentStock
+            });
+
+            // Paired Ledger Entry 2: TransferIn
+            _context.InventoryTransactions.Add(new InventoryTransaction
+            {
+                ProductId = dto.ProductId,
+                TransactionDate = DateTime.UtcNow,
+                TransactionType = "TransferIn",
+                Quantity = dto.Quantity,
+                UnitPrice = product.StandardCost,
+                StorageLocation = toLoc,
+                ReferenceType = "Transfer",
+                ReferenceNumber = transferInNumber,
+                Notes = cleanNotes != null ? $"From:{fromLoc} | {cleanNotes}" : $"From:{fromLoc}",
+                BalanceAfterTransaction = toInv.CurrentStock
+            });
+
+            await _context.SaveChangesAsync();
+
+            return (true, (BaseSequence: baseSequence, TransferOutNumber: transferOutNumber, TransferInNumber: transferInNumber, FromStock: fromInv.CurrentStock, ToStock: toInv.CurrentStock), (IActionResult?)null);
         });
 
-        // Paired Ledger Entry 2: TransferIn
-        _context.InventoryTransactions.Add(new InventoryTransaction
+        if (!outcome.Committed)
         {
-            ProductId = dto.ProductId,
-            TransactionDate = DateTime.UtcNow,
-            TransactionType = "TransferIn",
-            Quantity = dto.Quantity,
-            UnitPrice = product.StandardCost,
-            StorageLocation = toLoc,
-            ReferenceType = "Transfer",
-            ReferenceNumber = transferInNumber,
-            Notes = cleanNotes != null ? $"From:{fromLoc} | {cleanNotes}" : $"From:{fromLoc}",
-            BalanceAfterTransaction = toInv.CurrentStock
-        });
-
-        await _context.SaveChangesAsync();
-        await tx.CommitAsync();
+            return outcome.ErrorResult!;
+        }
 
         var actor = _auditService.GetActorFromPrincipal(User);
         await _auditService.LogActionAsync(
@@ -683,16 +708,16 @@ public class InventoryController : ControllerBase
             actor.ActorName,
             "StockTransfer",
             "Inventory",
-            baseSequence,
+            outcome.Value.BaseSequence,
             $"Transferred {dto.Quantity} of '{product.Name}' from '{fromLoc}' to '{toLoc}'");
 
         return Ok(new
         {
             message = "Transfer completed successfully",
-            transferOutNumber,
-            transferInNumber,
-            fromStock = fromInv.CurrentStock,
-            toStock = toInv.CurrentStock
+            transferOutNumber = outcome.Value.TransferOutNumber,
+            transferInNumber = outcome.Value.TransferInNumber,
+            fromStock = outcome.Value.FromStock,
+            toStock = outcome.Value.ToStock
         });
     }
 
@@ -811,86 +836,94 @@ public class InventoryController : ControllerBase
             approver = "Warehouse Manager";
         }
 
-        using var tx = await _context.Database.BeginTransactionAsync();
-
-        // 2. Fetch or initialize inventory record
-        var inv = await _context.Inventory
-            .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == normalizedLoc.ToLower());
-
-        decimal bookStock = inv?.CurrentStock ?? 0;
-        decimal diff = dto.PhysicalStock - bookStock;
-
-        // 3. Computed AdjustmentType
-        string adjustmentType;
-        if (diff > 0)
-        {
-            adjustmentType = "Increase";
-        }
-        else if (diff < 0)
-        {
-            adjustmentType = "Decrease";
-        }
-        else
-        {
-            adjustmentType = "Reconciliation (No Change)";
-        }
-
-        if (inv == null)
-        {
-            inv = new Inventory
-            {
-                ProductId = dto.ProductId,
-                StorageLocation = normalizedLoc,
-                CurrentStock = dto.PhysicalStock,
-                ReservedStock = 0,
-                LastUpdated = DateTime.UtcNow
-            };
-            _context.Inventory.Add(inv);
-        }
-        else
-        {
-            inv.CurrentStock = dto.PhysicalStock;
-            inv.LastUpdated = DateTime.UtcNow;
-        }
-
-        // 4. Generate collision-safe unique adjustment number: ADJ-YYYY-NNNN
         var year = DateTime.UtcNow.Year;
         var prefix = $"ADJ-{year}-";
-        var adjNumber = await GenerateNextAdjustmentNumberAsync(prefix, 4);
 
-        var adjustment = new StockAdjustment
+        var outcome = await ExecuteInTransactionAsync(async () =>
         {
-            AdjustmentNumber = adjNumber,
-            AdjustmentDate = DateTime.UtcNow,
-            ProductId = dto.ProductId,
-            StorageLocation = normalizedLoc,
-            BookStock = bookStock,
-            PhysicalStock = dto.PhysicalStock,
-            Reason = dto.Reason,
-            Remarks = dto.Remarks,
-            AdjustmentType = adjustmentType,
-            ApprovedBy = approver
-        };
-        _context.StockAdjustments.Add(adjustment);
+            // 2. Fetch or initialize inventory record
+            var inv = await _context.Inventory
+                .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == normalizedLoc.ToLower());
 
-        // 5. Atomic sync into InventoryTransaction ledger
-        var log = new InventoryTransaction
+            decimal bookStock = inv?.CurrentStock ?? 0;
+            decimal diff = dto.PhysicalStock - bookStock;
+
+            // 3. Computed AdjustmentType
+            string adjustmentType;
+            if (diff > 0)
+            {
+                adjustmentType = "Increase";
+            }
+            else if (diff < 0)
+            {
+                adjustmentType = "Decrease";
+            }
+            else
+            {
+                adjustmentType = "Reconciliation (No Change)";
+            }
+
+            if (inv == null)
+            {
+                inv = new Inventory
+                {
+                    ProductId = dto.ProductId,
+                    StorageLocation = normalizedLoc,
+                    CurrentStock = dto.PhysicalStock,
+                    ReservedStock = 0,
+                    LastUpdated = DateTime.UtcNow
+                };
+                _context.Inventory.Add(inv);
+            }
+            else
+            {
+                inv.CurrentStock = dto.PhysicalStock;
+                inv.LastUpdated = DateTime.UtcNow;
+            }
+
+            // 4. Generate collision-safe unique adjustment number: ADJ-YYYY-NNNN
+            var adjNumber = await GenerateNextAdjustmentNumberAsync(prefix, 4);
+
+            var adjustment = new StockAdjustment
+            {
+                AdjustmentNumber = adjNumber,
+                AdjustmentDate = DateTime.UtcNow,
+                ProductId = dto.ProductId,
+                StorageLocation = normalizedLoc,
+                BookStock = bookStock,
+                PhysicalStock = dto.PhysicalStock,
+                Reason = dto.Reason,
+                Remarks = dto.Remarks,
+                AdjustmentType = adjustmentType,
+                ApprovedBy = approver
+            };
+            _context.StockAdjustments.Add(adjustment);
+
+            // 5. Atomic sync into InventoryTransaction ledger
+            var log = new InventoryTransaction
+            {
+                ProductId = dto.ProductId,
+                TransactionDate = DateTime.UtcNow,
+                TransactionType = "Adjustment",
+                Quantity = diff,
+                UnitPrice = product.StandardCost,
+                StorageLocation = normalizedLoc,
+                ReferenceType = "StockAdjustment",
+                ReferenceNumber = adjNumber,
+                Notes = $"Adjustment ({adjustmentType}): Diff {diff:+0.00;-0.00;0.00}. Approved by: {approver}. Reason: {dto.Reason}",
+                BalanceAfterTransaction = dto.PhysicalStock
+            };
+            _context.InventoryTransactions.Add(log);
+
+            await _context.SaveChangesAsync();
+
+            return (true, (AdjNumber: adjNumber, BookStock: bookStock, Diff: diff, AdjustmentType: adjustmentType), (IActionResult?)null);
+        });
+
+        if (!outcome.Committed)
         {
-            ProductId = dto.ProductId,
-            TransactionDate = DateTime.UtcNow,
-            TransactionType = "Adjustment",
-            Quantity = diff,
-            UnitPrice = product.StandardCost,
-            StorageLocation = normalizedLoc,
-            ReferenceType = "StockAdjustment",
-            ReferenceNumber = adjNumber,
-            Notes = $"Adjustment ({adjustmentType}): Diff {diff:+0.00;-0.00;0.00}. Approved by: {approver}. Reason: {dto.Reason}",
-            BalanceAfterTransaction = dto.PhysicalStock
-        };
-        _context.InventoryTransactions.Add(log);
-
-        await _context.SaveChangesAsync();
-        await tx.CommitAsync();
+            return outcome.ErrorResult!;
+        }
 
         // 6. Audit Logging
         var actor = _auditService.GetActorFromPrincipal(User);
@@ -899,20 +932,20 @@ public class InventoryController : ControllerBase
             approver,
             "StockAdjustment",
             "Inventory",
-            adjNumber,
-            $"Adjusted '{product.Name}' at '{normalizedLoc}' from {bookStock} to {dto.PhysicalStock} ({adjustmentType}, diff: {diff})");
+            outcome.Value.AdjNumber,
+            $"Adjusted '{product.Name}' at '{normalizedLoc}' from {outcome.Value.BookStock} to {dto.PhysicalStock} ({outcome.Value.AdjustmentType}, diff: {outcome.Value.Diff})");
 
         return Ok(new
         {
             message = "Stock adjusted successfully",
-            adjustmentNumber = adjNumber,
+            adjustmentNumber = outcome.Value.AdjNumber,
             productId = dto.ProductId,
             productName = product.Name,
             storageLocation = normalizedLoc,
-            bookStock,
+            bookStock = outcome.Value.BookStock,
             physicalStock = dto.PhysicalStock,
-            difference = diff,
-            adjustmentType,
+            difference = outcome.Value.Diff,
+            adjustmentType = outcome.Value.AdjustmentType,
             approvedBy = approver
         });
     }
@@ -1219,6 +1252,39 @@ public class InventoryController : ControllerBase
             TotalStockOutQuantity = stockOutTotal,
             CategoryBreakdown = categoryBreakdown,
             LocationBreakdown = locationBreakdown
+        });
+    }
+
+    private async Task<(bool Committed, T? Value, IActionResult? ErrorResult)> ExecuteInTransactionAsync<T>(
+        Func<Task<(bool Commit, T? Value, IActionResult? ErrorResult)>> operation)
+    {
+        if (!_context.Database.IsRelational())
+        {
+            return await operation();
+        }
+
+        var strategy = _context.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            _context.ChangeTracker.Clear();
+            await using var tx = await _context.Database.BeginTransactionAsync();
+            try
+            {
+                var outcome = await operation();
+                if (!outcome.Commit)
+                {
+                    await tx.RollbackAsync();
+                    return outcome;
+                }
+
+                await tx.CommitAsync();
+                return outcome;
+            }
+            catch
+            {
+                await tx.RollbackAsync();
+                throw;
+            }
         });
     }
 
