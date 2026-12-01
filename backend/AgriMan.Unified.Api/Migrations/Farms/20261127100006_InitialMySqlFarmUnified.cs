@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS `farmers` (
     `District` varchar(100) CHARACTER SET utf8mb4 NULL,
     `TotalLand` decimal(18,2) NOT NULL,
     `Status` varchar(20) CHARACTER SET utf8mb4 NOT NULL DEFAULT 'Active',
-    `CreatedAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `CreatedAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     `UpdatedAt` datetime(6) NULL,
     CONSTRAINT `PK_farmers` PRIMARY KEY (`Id`),
     UNIQUE KEY `IX_farmers_FarmerCode` (`FarmerCode`)
@@ -335,7 +335,7 @@ CREATE TABLE IF NOT EXISTS `farms` (
     `State` varchar(100) CHARACTER SET utf8mb4 NOT NULL,
     `Pincode` varchar(10) CHARACTER SET utf8mb4 NULL,
     `Status` varchar(20) CHARACTER SET utf8mb4 NOT NULL DEFAULT 'Active',
-    `CreatedAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `CreatedAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     `UpdatedAt` datetime(6) NULL,
     CONSTRAINT `PK_farms` PRIMARY KEY (`Id`),
     CONSTRAINT `FK_farms_farmers_FarmerId` FOREIGN KEY (`FarmerId`) REFERENCES `farmers` (`Id`) ON DELETE RESTRICT,
@@ -367,7 +367,7 @@ CREATE TABLE IF NOT EXISTS `suppliers` (
     `opening_balance` decimal(12,2) NOT NULL DEFAULT 0.0,
     `status` varchar(20) CHARACTER SET utf8mb4 NOT NULL DEFAULT 'Active',
     `notes` longtext CHARACTER SET utf8mb4 NULL,
-    `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     CONSTRAINT `PK_suppliers` PRIMARY KEY (`id`),
     CONSTRAINT `FK_suppliers_farmers_FarmerId` FOREIGN KEY (`FarmerId`) REFERENCES `farmers` (`Id`) ON DELETE RESTRICT,
     KEY `IX_suppliers_FarmerId` (`FarmerId`)
@@ -388,7 +388,7 @@ CREATE TABLE IF NOT EXISTS `income_transactions` (
     `NetAmount` decimal(18,2) NOT NULL,
     `Status` varchar(30) CHARACTER SET utf8mb4 NOT NULL DEFAULT 'Completed',
     `Remarks` varchar(500) CHARACTER SET utf8mb4 NULL,
-    `CreatedAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `CreatedAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     CONSTRAINT `PK_income_transactions` PRIMARY KEY (`Id`),
     CONSTRAINT `FK_income_transactions_farmers_FarmerId` FOREIGN KEY (`FarmerId`) REFERENCES `farmers` (`Id`) ON DELETE SET NULL,
     CONSTRAINT `FK_income_transactions_income_categories_CategoryId` FOREIGN KEY (`CategoryId`) REFERENCES `income_categories` (`Id`) ON DELETE RESTRICT,
@@ -561,7 +561,7 @@ CREATE TABLE IF NOT EXISTS `farm_documents` (
     `FileName` varchar(255) CHARACTER SET utf8mb4 NOT NULL,
     `FileUrl` varchar(500) CHARACTER SET utf8mb4 NULL,
     `FileSize` bigint NULL,
-    `UploadedAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `UploadedAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     CONSTRAINT `PK_farm_documents` PRIMARY KEY (`Id`),
     CONSTRAINT `FK_farm_documents_farms_FarmId` FOREIGN KEY (`FarmId`) REFERENCES `farms` (`Id`) ON DELETE CASCADE,
     KEY `IX_farm_documents_FarmId` (`FarmId`)
@@ -581,7 +581,7 @@ CREATE TABLE IF NOT EXISTS `farm_land_details` (
     `BoundariesEast` varchar(200) CHARACTER SET utf8mb4 NULL,
     `BoundariesWest` varchar(200) CHARACTER SET utf8mb4 NULL,
     `Remarks` varchar(500) CHARACTER SET utf8mb4 NULL,
-    `CreatedAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `CreatedAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     `UpdatedAt` datetime(6) NULL,
     CONSTRAINT `PK_farm_land_details` PRIMARY KEY (`Id`),
     CONSTRAINT `FK_farm_land_details_farms_FarmId` FOREIGN KEY (`FarmId`) REFERENCES `farms` (`Id`) ON DELETE CASCADE,
@@ -627,7 +627,7 @@ CREATE TABLE IF NOT EXISTS `supplier_payments` (
     `reference_no` varchar(100) CHARACTER SET utf8mb4 NULL,
     `bank_account` varchar(120) CHARACTER SET utf8mb4 NULL,
     `notes` longtext CHARACTER SET utf8mb4 NULL,
-    `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     CONSTRAINT `PK_supplier_payments` PRIMARY KEY (`id`),
     CONSTRAINT `FK_supplier_payments_suppliers_supplier_id` FOREIGN KEY (`supplier_id`) REFERENCES `suppliers` (`id`) ON DELETE CASCADE,
     KEY `IX_supplier_payments_supplier_id` (`supplier_id`)
@@ -648,7 +648,7 @@ CREATE TABLE IF NOT EXISTS `supplier_transactions` (
     `balance_amount` decimal(12,2) NOT NULL DEFAULT 0.0,
     `payment_status` varchar(50) CHARACTER SET utf8mb4 NOT NULL DEFAULT 'Pending',
     `notes` longtext CHARACTER SET utf8mb4 NULL,
-    `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     CONSTRAINT `PK_supplier_transactions` PRIMARY KEY (`id`),
     CONSTRAINT `FK_supplier_transactions_suppliers_supplier_id` FOREIGN KEY (`supplier_id`) REFERENCES `suppliers` (`id`) ON DELETE CASCADE,
     KEY `IX_supplier_transactions_supplier_id` (`supplier_id`)
@@ -661,7 +661,7 @@ CREATE TABLE IF NOT EXISTS `income_payments` (
     `PaymentMode` varchar(50) CHARACTER SET utf8mb4 NOT NULL,
     `BankOrCash` varchar(100) CHARACTER SET utf8mb4 NULL,
     `ReferenceNumber` varchar(100) CHARACTER SET utf8mb4 NULL,
-    `PaymentDate` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `PaymentDate` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     CONSTRAINT `PK_income_payments` PRIMARY KEY (`Id`),
     CONSTRAINT `FK_income_payments_income_transactions_TransactionId` FOREIGN KEY (`TransactionId`) REFERENCES `income_transactions` (`Id`) ON DELETE CASCADE,
     KEY `IX_income_payments_TransactionId` (`TransactionId`)
@@ -686,7 +686,7 @@ CREATE TABLE IF NOT EXISTS `inventory` (
     `StorageLocation` varchar(100) CHARACTER SET utf8mb4 NOT NULL DEFAULT 'Main Warehouse',
     `CurrentStock` decimal(18,2) NOT NULL DEFAULT 0.0,
     `ReservedStock` decimal(18,2) NOT NULL DEFAULT 0.0,
-    `LastUpdated` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `LastUpdated` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     CONSTRAINT `PK_inventory` PRIMARY KEY (`Id`),
     CONSTRAINT `FK_inventory_products_ProductId` FOREIGN KEY (`ProductId`) REFERENCES `products` (`Id`) ON DELETE CASCADE,
     UNIQUE KEY `IX_inventory_ProductId_StorageLocation` (`ProductId`, `StorageLocation`)
@@ -694,7 +694,7 @@ CREATE TABLE IF NOT EXISTS `inventory` (
 
 CREATE TABLE IF NOT EXISTS `inventory_transactions` (
     `Id` bigint NOT NULL AUTO_INCREMENT,
-    `TransactionDate` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `TransactionDate` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     `ProductId` int NOT NULL,
     `TransactionType` varchar(50) CHARACTER SET utf8mb4 NOT NULL,
     `Quantity` decimal(18,2) NOT NULL,
@@ -712,7 +712,7 @@ CREATE TABLE IF NOT EXISTS `inventory_transactions` (
 CREATE TABLE IF NOT EXISTS `stock_adjustments` (
     `Id` int NOT NULL AUTO_INCREMENT,
     `AdjustmentNumber` varchar(50) CHARACTER SET utf8mb4 NOT NULL,
-    `AdjustmentDate` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `AdjustmentDate` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     `ProductId` int NOT NULL,
     `StorageLocation` varchar(100) CHARACTER SET utf8mb4 NOT NULL DEFAULT 'Main Warehouse',
     `BookStock` decimal(18,2) NOT NULL,
@@ -745,7 +745,7 @@ CREATE TABLE IF NOT EXISTS `purchase_items` (
 CREATE TABLE IF NOT EXISTS `purchase_payments` (
     `Id` bigint NOT NULL AUTO_INCREMENT,
     `PurchaseId` bigint NOT NULL,
-    `PaymentDate` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `PaymentDate` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     `Amount` decimal(18,2) NOT NULL,
     `PaymentMode` varchar(50) CHARACTER SET utf8mb4 NOT NULL,
     `BankOrCash` varchar(100) CHARACTER SET utf8mb4 NOT NULL,

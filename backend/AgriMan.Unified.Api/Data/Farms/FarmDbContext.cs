@@ -1342,9 +1342,7 @@ WHERE `FinalAmount` = 0 AND `Amount` > 0;");
 
                 try
                 {
-                    var hasLegacyCatName = await context.Database.SqlQueryRaw<int>(
-                        "SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'income_categories' AND COLUMN_NAME = 'CategoryName'").FirstOrDefaultAsync();
-                    if (hasLegacyCatName > 0)
+                    if (await ColumnExistsAsync(context, "income_categories", "CategoryName"))
                         await context.Database.ExecuteSqlRawAsync("UPDATE `income_categories` SET `Name` = `CategoryName` WHERE `Name` = ''");
                 }
                 catch { }
@@ -1398,9 +1396,7 @@ WHERE `FinalAmount` = 0 AND `Amount` > 0;");
 
                 try
                 {
-                    var hasLegacyExpCat = await context.Database.SqlQueryRaw<int>(
-                        "SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'expense_categories' AND COLUMN_NAME = 'CategoryName'").FirstOrDefaultAsync();
-                    if (hasLegacyExpCat > 0)
+                    if (await ColumnExistsAsync(context, "expense_categories", "CategoryName"))
                         await context.Database.ExecuteSqlRawAsync("UPDATE `expense_categories` SET `name` = `CategoryName`, `code` = UPPER(REPLACE(`CategoryName`, ' ', '_')) WHERE `name` = ''");
                 }
                 catch { }
@@ -1419,13 +1415,40 @@ WHERE `FinalAmount` = 0 AND `Amount` > 0;");
             }
         }
 
+        private static async Task<bool> ColumnExistsAsync(DbContext context, string tableName, string columnName)
+        {
+            var rows = await context.Database
+                .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = {tableName} AND COLUMN_NAME = {columnName}")
+                .ToListAsync();
+            return rows.FirstOrDefault() > 0;
+        }
+
+        public static async Task EnsureLegacyFarmerBankSchemaAsync(FarmDbContext context)
+        {
+            try
+            {
+                if (await ColumnExistsAsync(context, "farmer_bank_accounts", "IfscCode"))
+                {
+                    await context.Database.ExecuteSqlRawAsync("ALTER TABLE `farmer_bank_accounts` MODIFY COLUMN `IfscCode` VARCHAR(20) NULL");
+                    await context.Database.ExecuteSqlRawAsync("UPDATE `farmer_bank_accounts` SET `IFSC` = `IfscCode` WHERE (`IFSC` IS NULL OR `IFSC` = '') AND `IfscCode` IS NOT NULL");
+                }
+
+                if (await ColumnExistsAsync(context, "farmer_bank_accounts", "AccountHolderName"))
+                {
+                    await context.Database.ExecuteSqlRawAsync("ALTER TABLE `farmer_bank_accounts` MODIFY COLUMN `AccountHolderName` VARCHAR(150) NULL");
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[Farmer Bank Legacy Schema Note]: {ex.Message}");
+            }
+        }
+
         private static async Task EnsureColumnExistsAsync(FarmDbContext context, string tableName, string columnName, string alterSql)
         {
             try
             {
-                var checkSql = $"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{tableName}' AND COLUMN_NAME = '{columnName}'";
-                var exists = await context.Database.SqlQueryRaw<int>(checkSql).FirstOrDefaultAsync();
-                if (exists == 0)
+                if (!await ColumnExistsAsync(context, tableName, columnName))
                     await context.Database.ExecuteSqlRawAsync(alterSql);
             }
             catch (Exception ex)
@@ -1523,22 +1546,22 @@ CREATE TABLE IF NOT EXISTS `stock_adjustments` (
 ";
                 await context.Database.ExecuteSqlRawAsync(sql);
 
-                // Safe schema evolution for legacy products table (ProductCode / ProductName NOT NULL without default)
+                // Safe schema evolution for legacy product_categories & products tables
                 try
                 {
-                    var hasProductCode = await context.Database.SqlQueryRaw<int>(@"
-                        SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.COLUMNS
-                        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products' AND COLUMN_NAME = 'ProductCode'").FirstOrDefaultAsync();
-                    if (hasProductCode > 0)
+                    if (await ColumnExistsAsync(context, "product_categories", "CategoryName"))
+                    {
+                        await context.Database.ExecuteSqlRawAsync("ALTER TABLE `product_categories` MODIFY COLUMN `CategoryName` VARCHAR(100) NULL");
+                        await context.Database.ExecuteSqlRawAsync("UPDATE `product_categories` SET `Name` = `CategoryName` WHERE (`Name` IS NULL OR `Name` = '') AND `CategoryName` IS NOT NULL");
+                    }
+
+                    if (await ColumnExistsAsync(context, "products", "ProductCode"))
                     {
                         await context.Database.ExecuteSqlRawAsync("ALTER TABLE `products` MODIFY COLUMN `ProductCode` VARCHAR(50) NULL");
                         await context.Database.ExecuteSqlRawAsync("UPDATE `products` SET `Code` = `ProductCode` WHERE (`Code` IS NULL OR `Code` = '') AND `ProductCode` IS NOT NULL");
                     }
 
-                    var hasProductName = await context.Database.SqlQueryRaw<int>(@"
-                        SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.COLUMNS
-                        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products' AND COLUMN_NAME = 'ProductName'").FirstOrDefaultAsync();
-                    if (hasProductName > 0)
+                    if (await ColumnExistsAsync(context, "products", "ProductName"))
                     {
                         await context.Database.ExecuteSqlRawAsync("ALTER TABLE `products` MODIFY COLUMN `ProductName` VARCHAR(150) NULL");
                         await context.Database.ExecuteSqlRawAsync("UPDATE `products` SET `Name` = `ProductName` WHERE (`Name` IS NULL OR `Name` = '') AND `ProductName` IS NOT NULL");
@@ -1552,23 +1575,19 @@ CREATE TABLE IF NOT EXISTS `stock_adjustments` (
                 // Safe schema evolution for existing stock_adjustments & inventory_transactions tables
                 try
                 {
-                    var hasAdjustmentType = await context.Database.SqlQueryRaw<int>(@"
-                        SELECT COUNT(*) FROM information_schema.COLUMNS
-                        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'stock_adjustments' AND COLUMN_NAME = 'AdjustmentType'").FirstOrDefaultAsync();
-                    if (hasAdjustmentType == 0)
+                    if (!await ColumnExistsAsync(context, "stock_adjustments", "AdjustmentType"))
                     {
                         await context.Database.ExecuteSqlRawAsync("ALTER TABLE `stock_adjustments` ADD COLUMN `AdjustmentType` VARCHAR(50) NULL AFTER `Remarks`");
                     }
 
-                    var hasApprovedBy = await context.Database.SqlQueryRaw<int>(@"
-                        SELECT COUNT(*) FROM information_schema.COLUMNS
-                        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'stock_adjustments' AND COLUMN_NAME = 'ApprovedBy'").FirstOrDefaultAsync();
-                    if (hasApprovedBy == 0)
+                    if (!await ColumnExistsAsync(context, "stock_adjustments", "ApprovedBy"))
                     {
                         await context.Database.ExecuteSqlRawAsync("ALTER TABLE `stock_adjustments` ADD COLUMN `ApprovedBy` VARCHAR(100) NULL AFTER `AdjustmentType`");
                     }
 
+                    await context.Database.ExecuteSqlRawAsync("ALTER TABLE `products` MODIFY COLUMN `ReorderLevel` DECIMAL(18,2) NOT NULL DEFAULT 0");
                     await context.Database.ExecuteSqlRawAsync("ALTER TABLE `stock_adjustments` MODIFY COLUMN `Reason` VARCHAR(250) NOT NULL");
+                    await context.Database.ExecuteSqlRawAsync("ALTER TABLE `inventory_transactions` MODIFY COLUMN `Id` BIGINT NOT NULL AUTO_INCREMENT");
                     await context.Database.ExecuteSqlRawAsync("UPDATE `inventory_transactions` SET `BalanceAfterTransaction` = 0 WHERE `BalanceAfterTransaction` IS NULL");
                     await context.Database.ExecuteSqlRawAsync("ALTER TABLE `inventory_transactions` MODIFY COLUMN `BalanceAfterTransaction` DECIMAL(18,2) NOT NULL DEFAULT 0");
                 }

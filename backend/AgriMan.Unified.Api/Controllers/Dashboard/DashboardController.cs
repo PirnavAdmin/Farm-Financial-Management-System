@@ -332,6 +332,8 @@ namespace FarmManagementApi.Controllers
             var pendingPurchases = await _farmDb.Purchases
                 .Include(p => p.Supplier)
                 .Where(p => p.BalanceAmount > 0)
+                .OrderBy(p => p.PurchaseDate)
+                .ThenBy(p => p.Id)
                 .Take(5)
                 .ToListAsync();
 

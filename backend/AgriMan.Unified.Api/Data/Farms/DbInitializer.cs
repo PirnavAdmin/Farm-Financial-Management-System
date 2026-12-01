@@ -8,6 +8,7 @@ namespace FarmManagementApi.Data
     {
         public static async Task InitializeAsync(FarmDbContext context, ILogger logger)
         {
+            await FarmDbContext.EnsureLegacyFarmerBankSchemaAsync(context);
             await FarmDbContext.EnsureInventorySchemaAsync(context);
             await SeedInventoryDataAsync(context, logger);
             await SeedSupplierDataAsync(context, logger);
@@ -426,6 +427,7 @@ namespace FarmManagementApi.Data
             }
             catch (Exception ex)
             {
+                context.ChangeTracker.Clear();
                 logger.LogWarning("Supplier seed notice: {Message}", ex.Message);
             }
         }
@@ -597,6 +599,7 @@ namespace FarmManagementApi.Data
             }
             catch (Exception ex)
             {
+                context.ChangeTracker.Clear();
                 logger.LogWarning("Inventory seed notice: {Message}", ex.Message);
             }
         }

@@ -49,6 +49,7 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
     {
         sqlOptions.MigrationsHistoryTable("__EFMigrationsHistory_Auth");
         sqlOptions.EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(10), errorNumbersToAdd: null);
+        sqlOptions.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery);
         sqlOptions.CommandTimeout(120);
     }));
 
@@ -58,6 +59,7 @@ builder.Services.AddDbContext<FarmDbContext>(options =>
     {
         sqlOptions.MigrationsHistoryTable("__EFMigrationsHistory_Farms");
         sqlOptions.EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(10), errorNumbersToAdd: null);
+        sqlOptions.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery);
         sqlOptions.CommandTimeout(120);
     }));
 
@@ -66,6 +68,7 @@ builder.Services.AddDbContext<ExpenseDbContext>(options =>
     options.UseMySql(mySqlConnectionString, mySqlServerVersion, sqlOptions =>
     {
         sqlOptions.EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(10), errorNumbersToAdd: null);
+        sqlOptions.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery);
         sqlOptions.CommandTimeout(120);
     }));
 
@@ -75,6 +78,7 @@ builder.Services.AddDbContext<SalesDbContext>(options =>
     {
         sqlOptions.MigrationsHistoryTable("__EFMigrationsHistory_Sales");
         sqlOptions.EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(10), errorNumbersToAdd: null);
+        sqlOptions.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery);
         sqlOptions.CommandTimeout(120);
     }));
 
@@ -83,6 +87,7 @@ builder.Services.AddDbContext<MachineryDbContext>(options =>
     options.UseMySql(mySqlConnectionString, mySqlServerVersion, sqlOptions =>
     {
         sqlOptions.EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(10), errorNumbersToAdd: null);
+        sqlOptions.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery);
         sqlOptions.CommandTimeout(120);
     }));
 
@@ -575,7 +580,7 @@ using (var scope = app.Services.CreateScope())
     var farmDb = services.GetRequiredService<FarmDbContext>();
     try
     {
-        if (farmDb.Database.IsRelational())
+        if (farmDb.Database.IsRelational() && !await TableExistsAsync(farmDb, "farmers"))
         {
             await farmDb.Database.MigrateAsync();
             logger.LogInformation("[agriman_db] Applied EF Core Farm migrations (__EFMigrationsHistory_Farms).");
@@ -624,9 +629,9 @@ using (var scope = app.Services.CreateScope())
     try
     {
         var expenseDb = services.GetRequiredService<ExpenseDbContext>();
-        if (expenseDb.Database.IsRelational())
+        if (expenseDb.Database.IsRelational() && !await TableExistsAsync(expenseDb, "expense_categories"))
         {
-            await expenseDb.Database.MigrateAsync();
+            await expenseDb.Database.EnsureCreatedAsync();
         }
         logger.LogInformation("[agriman_db] 3. Expenses module ready.");
     }
@@ -651,9 +656,9 @@ using (var scope = app.Services.CreateScope())
     try
     {
         var machineryDb = services.GetRequiredService<MachineryDbContext>();
-        if (machineryDb.Database.IsRelational())
+        if (machineryDb.Database.IsRelational() && !await TableExistsAsync(machineryDb, "machinery"))
         {
-            await machineryDb.Database.MigrateAsync();
+            await machineryDb.Database.EnsureCreatedAsync();
         }
         logger.LogInformation("[agriman_db] 5. Machinery & Operating Expenses module ready.");
     }
@@ -870,5 +875,16 @@ public class NgrokHeaderOperationFilter : IOperationFilter
                 Default = new Microsoft.OpenApi.Any.OpenApiString("true")
             }
         });
+    }
+}
+
+public partial class Program
+{
+    private static async Task<bool> TableExistsAsync(DbContext context, string tableName)
+    {
+        var rows = await context.Database
+            .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = {tableName}")
+            .ToListAsync();
+        return rows.FirstOrDefault() > 0;
     }
 }
