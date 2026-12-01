@@ -643,97 +643,104 @@ public class InventoryService : IInventoryService
             return ServiceResult<ProductDetailDto>.Fail($"Unit with ID {dto.UnitId} does not exist.", 400);
         }
 
-        // 3. Sequential PRD-NNN generation & duplicate code check
-        string productCode;
-        if (string.IsNullOrWhiteSpace(dto.Code))
+        // 3. Sequential PRD-NNN generation, duplicate code check, and atomic creation inside execution strategy
+        var result = await ExecuteInTransactionAsync(async () =>
         {
-            productCode = await GenerateNextProductCodeAsync();
-        }
-        else
-        {
-            productCode = dto.Code.Trim();
-            var codeExists = await _context.Products.AnyAsync(p => p.Code.ToLower() == productCode.ToLower());
-            if (codeExists)
+            string productCode;
+            if (string.IsNullOrWhiteSpace(dto.Code))
             {
-                return ServiceResult<ProductDetailDto>.Fail($"A product with code '{productCode}' already exists.", 400);
+                productCode = await GenerateNextProductCodeAsync();
             }
-        }
+            else
+            {
+                productCode = dto.Code.Trim();
+                var codeExists = await _context.Products.AnyAsync(p => p.Code.ToLower() == productCode.ToLower());
+                if (codeExists)
+                {
+                    return ServiceResult<ProductDetailDto>.Fail($"A product with code '{productCode}' already exists.", 400);
+                }
+            }
 
-        using var tx = await _context.Database.BeginTransactionAsync();
+            var product = new Products
+            {
+                Code = productCode,
+                Name = dto.Name.Trim(),
+                CategoryId = dto.CategoryId,
+                UnitId = dto.UnitId,
+                ReorderLevel = dto.ReorderLevel,
+                StandardCost = dto.StandardCost,
+                IsActive = dto.IsActive
+            };
 
-        var product = new Products
-        {
-            Code = productCode,
-            Name = dto.Name.Trim(),
-            CategoryId = dto.CategoryId,
-            UnitId = dto.UnitId,
-            ReorderLevel = dto.ReorderLevel,
-            StandardCost = dto.StandardCost,
-            IsActive = dto.IsActive
-        };
+            _context.Products.Add(product);
+            await _context.SaveChangesAsync();
 
-        _context.Products.Add(product);
-        await _context.SaveChangesAsync();
+            var storageLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
 
-        var storageLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
-
-        var inv = new Inventory
-        {
-            ProductId = product.Id,
-            StorageLocation = storageLoc,
-            CurrentStock = dto.InitialStock,
-            ReservedStock = 0,
-            LastUpdated = DateTime.UtcNow
-        };
-        _context.Inventory.Add(inv);
-
-        if (dto.InitialStock > 0)
-        {
-            _context.InventoryTransactions.Add(new InventoryTransaction
+            var inv = new Inventory
             {
                 ProductId = product.Id,
-                TransactionDate = DateTime.UtcNow,
-                TransactionType = "StockIn",
-                Quantity = dto.InitialStock,
-                UnitPrice = dto.StandardCost,
                 StorageLocation = storageLoc,
-                ReferenceType = "InitialStock",
-                ReferenceNumber = $"INIT-{product.Code}",
-                Notes = "Initial balance recorded on product creation",
-                BalanceAfterTransaction = dto.InitialStock
-            });
-        }
+                CurrentStock = dto.InitialStock,
+                ReservedStock = 0,
+                LastUpdated = DateTime.UtcNow
+            };
+            _context.Inventory.Add(inv);
 
-        await _context.SaveChangesAsync();
-        await tx.CommitAsync();
+            if (dto.InitialStock > 0)
+            {
+                _context.InventoryTransactions.Add(new InventoryTransaction
+                {
+                    ProductId = product.Id,
+                    TransactionDate = DateTime.UtcNow,
+                    TransactionType = "StockIn",
+                    Quantity = dto.InitialStock,
+                    UnitPrice = dto.StandardCost,
+                    StorageLocation = storageLoc,
+                    ReferenceType = "InitialStock",
+                    ReferenceNumber = $"INIT-{product.Code}",
+                    Notes = "Initial balance recorded on product creation",
+                    BalanceAfterTransaction = dto.InitialStock
+                });
+            }
+
+            await _context.SaveChangesAsync();
+
+            var resultDto = new ProductDetailDto
+            {
+                Id = product.Id,
+                Code = product.Code,
+                Name = product.Name,
+                CategoryId = product.CategoryId,
+                CategoryName = category.Name,
+                UnitId = product.UnitId,
+                UnitName = unit.Name,
+                UnitShortCode = unit.ShortCode,
+                ReorderLevel = product.ReorderLevel,
+                StandardCost = product.StandardCost,
+                CurrentStock = dto.InitialStock,
+                ReservedStock = 0,
+                IsActive = product.IsActive
+            };
+
+            return ServiceResult<ProductDetailDto>.Created(resultDto, $"Product '{product.Name}' ({product.Code}) created successfully.");
+        });
+
+        if (!result.Success || result.Data == null)
+        {
+            return result;
+        }
 
         await _auditService.LogActionAsync(
             actorUserId,
             actorName,
             "CREATE",
             "Product",
-            product.Id.ToString(),
-            $"Created product '{product.Name}' ({product.Code}) in category '{category.Name}', Unit '{unit.ShortCode}', Initial Stock: {dto.InitialStock}",
+            result.Data.Id.ToString(),
+            $"Created product '{result.Data.Name}' ({result.Data.Code}) in category '{category.Name}', Unit '{unit.ShortCode}', Initial Stock: {dto.InitialStock}",
             ipAddress);
 
-        var resultDto = new ProductDetailDto
-        {
-            Id = product.Id,
-            Code = product.Code,
-            Name = product.Name,
-            CategoryId = product.CategoryId,
-            CategoryName = category.Name,
-            UnitId = product.UnitId,
-            UnitName = unit.Name,
-            UnitShortCode = unit.ShortCode,
-            ReorderLevel = product.ReorderLevel,
-            StandardCost = product.StandardCost,
-            CurrentStock = dto.InitialStock,
-            ReservedStock = 0,
-            IsActive = product.IsActive
-        };
-
-        return ServiceResult<ProductDetailDto>.Created(resultDto, $"Product '{product.Name}' ({product.Code}) created successfully.");
+        return result;
     }
 
     public async Task<ServiceResult<ProductDetailDto>> UpdateProductAsync(
@@ -904,6 +911,38 @@ public class InventoryService : IInventoryService
             ipAddress);
 
         return ServiceResult<bool>.Ok(true, $"Product '{product.Name}' deactivated successfully.");
+    }
+
+    private async Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(Func<Task<ServiceResult<T>>> operation)
+    {
+        if (!_context.Database.IsRelational())
+        {
+            return await operation();
+        }
+
+        var strategy = _context.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            _context.ChangeTracker.Clear();
+            await using var tx = await _context.Database.BeginTransactionAsync();
+            try
+            {
+                var result = await operation();
+                if (!result.Success)
+                {
+                    await tx.RollbackAsync();
+                    return result;
+                }
+
+                await tx.CommitAsync();
+                return result;
+            }
+            catch
+            {
+                await tx.RollbackAsync();
+                throw;
+            }
+        });
     }
 
     #endregion

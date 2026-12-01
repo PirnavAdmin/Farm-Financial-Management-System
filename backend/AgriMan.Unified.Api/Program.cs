@@ -580,6 +580,15 @@ using (var scope = app.Services.CreateScope())
             await farmDb.Database.MigrateAsync();
             logger.LogInformation("[agriman_db] Applied EF Core Farm migrations (__EFMigrationsHistory_Farms).");
         }
+    }
+    catch (Exception ex)
+    {
+        logger.LogWarning("[agriman_db] 2a-migrate. Farm Management migration notice: " + ex.Message);
+    }
+
+    try
+    {
+        farmDb.ChangeTracker.Clear();
         await FarmManagementApi.Data.DbInitializer.InitializeAsync(farmDb, logger);
         logger.LogInformation("[agriman_db] 2a. Farm Management & Inventory Master ready.");
     }
