@@ -26,7 +26,6 @@ export const defaultSidebarMenuGroups = [
     children: [
       'Crop Season',
       'Crop Activities',
-      'Labour Attendance',
       'Labour Management',
       'Machinery Usage'
     ]
@@ -78,6 +77,16 @@ export default function Sidebar({
   const isMatchActive = (child) => {
     if (child === active) return true
     if ((child === 'Loans & Finance' || child === 'Loans') && (active === 'Loans' || active === 'Loans & Finance')) {
+      return true
+    }
+    if (
+      child === 'Labour Management' &&
+      (active === 'Labour Management' ||
+        active === 'Labour Attendance' ||
+        active === 'Labour' ||
+        active === 'Labour Master' ||
+        active === 'Labour Payments')
+    ) {
       return true
     }
     return false

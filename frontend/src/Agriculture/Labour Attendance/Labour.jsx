@@ -391,42 +391,50 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
   };
 
   // ── Open Modals ─────────────────────────────────────────────────────────────
+  const openLabourModal = () => {
+    const nextId = laboursList.reduce((max, l) => Math.max(max, Number(l.id) || 0), 0) + 1;
+    setEditingItem(null);
+    setCameraError(null);
+    setLabourForm({
+      labourCode: `LBR-${String(nextId).padStart(3, '0')}`,
+      labourName: '',
+      mobile: '',
+      gender: 'Male',
+      village: '',
+      dailyRate: 400,
+      status: 'Active',
+      photo: '',
+      notes: ''
+    });
+    setModalType('labour');
+  };
+
+  const openAttendanceModal = (preselectedLabour = null) => {
+    const nextId = attendanceList.reduce((max, a) => Math.max(max, Number(a.id) || 0), 0) + 1;
+    const defaultLabour = preselectedLabour || activeLabourers[0] || laboursList[0];
+    const defaultRate = defaultLabour?.dailyRate || 450;
+    setEditingItem(null);
+    setAttendanceForm({
+      attendanceCode: `ATT-${String(nextId).padStart(3, '0')}`,
+      date: getTodayDate(),
+      labourId: defaultLabour ? String(defaultLabour.id) : '',
+      farmName: 'Farm 1 (South Block)',
+      cropName: 'Paddy (Rice)',
+      workType: activeWorkTypes[0]?.workTypeName || 'Land Preparation',
+      workBasis: 'Days',
+      unitsWorked: 1,
+      rate: defaultRate,
+      amount: defaultRate,
+      notes: ''
+    });
+    setModalType('attendance');
+  };
+
   const openAddModal = () => {
     if (activeTab === 'labourers') {
-      const nextId = laboursList.reduce((max, l) => Math.max(max, Number(l.id) || 0), 0) + 1;
-      setEditingItem(null);
-      setCameraError(null);
-      setLabourForm({
-        labourCode: `LBR-${String(nextId).padStart(3, '0')}`,
-        labourName: '',
-        mobile: '',
-        gender: 'Male',
-        village: '',
-        dailyRate: 400,
-        status: 'Active',
-        photo: '',
-        notes: ''
-      });
-      setModalType('labour');
+      openLabourModal();
     } else if (activeTab === 'attendance') {
-      const nextId = attendanceList.reduce((max, a) => Math.max(max, Number(a.id) || 0), 0) + 1;
-      const defaultLabour = activeLabourers[0] || laboursList[0];
-      const defaultRate = defaultLabour?.dailyRate || 450;
-      setEditingItem(null);
-      setAttendanceForm({
-        attendanceCode: `ATT-${String(nextId).padStart(3, '0')}`,
-        date: getTodayDate(),
-        labourId: defaultLabour ? String(defaultLabour.id) : '',
-        farmName: 'Farm 1 (South Block)',
-        cropName: 'Paddy (Rice)',
-        workType: activeWorkTypes[0]?.workTypeName || 'Land Preparation',
-        workBasis: 'Days',
-        unitsWorked: 1,
-        rate: defaultRate,
-        amount: defaultRate,
-        notes: ''
-      });
-      setModalType('attendance');
+      openAttendanceModal();
     } else if (activeTab === 'workTypes') {
       const nextId = workTypesList.reduce((max, w) => Math.max(max, Number(w.id) || 0), 0) + 1;
       setEditingItem(null);
@@ -809,16 +817,28 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
             Manage agricultural workers, daily attendance, work types, and wage settlements
           </p>
         </div>
-        <button className="lb-btn-primary" type="button" onClick={openAddModal}>
-          <span>+</span>
-          {activeTab === 'labourers'
-            ? 'Add Labourer'
-            : activeTab === 'attendance'
-            ? 'Record Attendance'
-            : activeTab === 'workTypes'
-            ? 'Add Work Type'
-            : 'Record Payment'}
-        </button>
+        <div className="lb-head-actions">
+          {activeTab === 'labourers' && (
+            <button className="lb-btn-secondary lb-btn-head-sec" type="button" onClick={() => openAttendanceModal()}>
+              <span>+</span> Record Attendance
+            </button>
+          )}
+          {activeTab === 'attendance' && (
+            <button className="lb-btn-secondary lb-btn-head-sec" type="button" onClick={openLabourModal}>
+              <span>+</span> Add Labourer
+            </button>
+          )}
+          <button className="lb-btn-primary" type="button" onClick={openAddModal}>
+            <span>+</span>
+            {activeTab === 'labourers'
+              ? 'Add Labourer'
+              : activeTab === 'attendance'
+              ? 'Record Attendance'
+              : activeTab === 'workTypes'
+              ? 'Add Work Type'
+              : 'Record Payment'}
+          </button>
+        </div>
       </div>
 
       {/* Top KPI Stats Row */}
@@ -1053,6 +1073,19 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                         <TableActionMenu
                           items={[
                             { label: 'View Details', icon: 'view', onClick: () => setViewItem({ type: 'labour', data: l }) },
+                            {
+                              label: 'Record Attendance',
+                              icon: (
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                                  <line x1="16" y1="2" x2="16" y2="6" />
+                                  <line x1="8" y1="2" x2="8" y2="6" />
+                                  <line x1="3" y1="10" x2="21" y2="10" />
+                                </svg>
+                              ),
+                              onClick: () => openAttendanceModal(l)
+                            },
+                            { label: 'Pay Wage', icon: 'pay', onClick: () => openPayForLabour(l) },
                             { label: 'Edit Labour', icon: 'edit', onClick: () => openEdit('labour', l) },
                             { label: 'Delete Labour', icon: 'delete', danger: true, onClick: () => setDeleteTarget({ type: 'labour', item: l }) },
                           ]}
@@ -1112,13 +1145,19 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   </td>
                 </tr>
               ) : (
-                filteredAttendance.map((a) => (
+                filteredAttendance.map((a) => {
+                  const worker = laboursList.find((l) => String(l.id) === String(a.labourId));
+                  return (
                   <tr key={a.id}>
                     <td><span className="lb-code-badge">{a.attendanceCode}</span></td>
                     <td>{a.date}</td>
                     <td>
                       <div className="lb-item-cell">
-                        <div className="lb-avatar">{a.labourName?.charAt(0) || 'L'}</div>
+                        {worker?.photo ? (
+                          <img src={worker.photo} alt={a.labourName} className="lb-avatar-img" />
+                        ) : (
+                          <div className="lb-avatar">{a.labourName?.charAt(0) || 'L'}</div>
+                        )}
                         <div className="lb-item-info">
                           <strong>{a.labourName}</strong>
                           {a.notes && <span>{a.notes}</span>}
@@ -1151,7 +1190,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -1636,11 +1676,13 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     required
                   >
                     <option value="">-- Select Labourer --</option>
-                    {activeLabourers.map((l) => (
-                      <option key={l.id} value={String(l.id)}>
-                        {l.labourName} ({l.labourCode}) — Daily Rate: ₹{l.dailyRate} ({l.village})
-                      </option>
-                    ))}
+                    {laboursList
+                      .filter((l) => l.status === 'Active' || String(l.id) === String(attendanceForm.labourId))
+                      .map((l) => (
+                        <option key={l.id} value={String(l.id)}>
+                          {l.labourName} ({l.labourCode}) — Daily Rate: ₹{l.dailyRate} ({l.village})
+                        </option>
+                      ))}
                   </select>
                 </div>
 

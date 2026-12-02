@@ -146,6 +146,7 @@ function App() {
       || 'User'
   })
   const [active, setActive] = useState('Dashboard')
+  const [labourInitialTab, setLabourInitialTab] = useState('labourers')
   const [expanded, setExpanded] = useState({})
   const [showUserMenu, setShowUserMenu] = useState(false)
   const [showNotifMenu, setShowNotifMenu] = useState(false)
@@ -415,9 +416,27 @@ function App() {
   }
 
   function selectItem(label) {
-    setActive(label)
+    const isLabourRoute =
+      label === 'Labour Management' ||
+      label === 'Labour Attendance' ||
+      label === 'Labour' ||
+      label === 'Labour Master' ||
+      label === 'Labour Payments'
+    const normalizedLabel = isLabourRoute ? 'Labour Management' : label
+
+    if (isLabourRoute) {
+      setLabourInitialTab(
+        label === 'Labour Attendance'
+          ? 'attendance'
+          : label === 'Labour Payments'
+          ? 'payments'
+          : 'labourers'
+      )
+    }
+
+    setActive(normalizedLabel)
     const activeGroup = defaultSidebarMenuGroups.find(({ label: groupLabel, children }) =>
-      children?.includes(label) || (children?.length && groupLabel === label)
+      children?.includes(normalizedLabel) || (children?.length && groupLabel === normalizedLabel)
     )
     if (activeGroup) {
       setExpanded((current) => current[activeGroup.label]
@@ -493,19 +512,9 @@ function App() {
             <Crops initialTab="seasons" onNavigate={selectItem} />
             <footer className="page-footer">© 2026 Agriman <span>Built for the people who grow our future.</span></footer>
           </section>
-        ) : active === 'Labour Attendance' ? (
+        ) : active === 'Labour Management' || active === 'Labour Attendance' || active === 'Labour' || active === 'Labour Master' || active === 'Labour Payments' ? (
           <section className="page-content">
-            <Labour initialTab="attendance" onNavigate={selectItem} />
-            <footer className="page-footer">© 2026 Agriman <span>Built for the people who grow our future.</span></footer>
-          </section>
-        ) : active === 'Labour Management' || active === 'Labour' || active === 'Labour Master' ? (
-          <section className="page-content">
-            <Labour initialTab="labourers" onNavigate={selectItem} />
-            <footer className="page-footer">© 2026 Agriman <span>Built for the people who grow our future.</span></footer>
-          </section>
-        ) : active === 'Labour Payments' ? (
-          <section className="page-content">
-            <Labour initialTab="payments" onNavigate={selectItem} />
+            <Labour initialTab={labourInitialTab} onNavigate={selectItem} />
             <footer className="page-footer">© 2026 Agriman <span>Built for the people who grow our future.</span></footer>
           </section>
         ) : active === 'Crop Activities' ? (
