@@ -766,11 +766,10 @@ export default function Income() {
   // Reports Sub-tab
   const [reportType, setReportType] = useState('summary')
 
-  // Categories list options
+  // Categories list options (authoritative API categories + recorded types)
   const incomeTypes = useMemo(() => {
     const list = [...new Set([
       ...categories.map(c => c.name),
-      ...STANDARD_AGRICULTURAL_CATEGORIES,
       ...safeRecords.map(r => r.incomeType).filter(Boolean)
     ])]
     return list
