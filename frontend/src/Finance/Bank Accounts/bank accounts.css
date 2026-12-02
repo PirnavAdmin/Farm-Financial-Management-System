@@ -1085,3 +1085,10 @@
   border-color: #29382e !important;
   color: #e2e8e4 !important;
 }
+
+[data-theme="dark"] .finance-screen .bank-filter-select option,
+[data-theme="dark"] .finance-screen .form-grid-2 select option,
+[data-theme="dark"] .finance-screen .form-grid-3 select option {
+  background: #1a221d;
+  color: #e2e8e4;
+}

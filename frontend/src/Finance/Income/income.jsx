@@ -1161,26 +1161,6 @@ export default function Income() {
 
   return (
     <div className="income-page">
-      {/* Dynamic Datalists */}
-      <datalist id="common-farmers">
-        {commonFarmersList.map(f => <option key={f} value={f} />)}
-      </datalist>
-      <datalist id="common-farms">
-        {commonFarmsList.map(f => <option key={f} value={f} />)}
-      </datalist>
-      <datalist id="common-crops">
-        {commonCropsList.map(c => <option key={c} value={c} />)}
-      </datalist>
-      <datalist id="common-units">
-        {commonUnits.map(u => <option key={u} value={u} />)}
-      </datalist>
-      <datalist id="common-buyers">
-        {commonBuyers.map(b => <option key={b} value={b} />)}
-      </datalist>
-      <datalist id="common-bank-cash">
-        {commonBankCash.map(b => <option key={b} value={b} />)}
-      </datalist>
-
       {/* Main View Router */}
       {screen === 'list' ? (
         <>
@@ -1824,27 +1804,44 @@ export default function Income() {
                   {formStep === 2 && (
                     <div className="income-form-grid">
                       <FormField label="Farmer / Operator" name="farmer" hint="Registered grower or manager">
-                        <input
+                        <select
                           id="farmer"
                           name="farmer"
-                          list="common-farmers"
-                          maxLength="120"
-                          placeholder="Enter or select farmer"
                           value={formValues.farmer}
                           onChange={updateField}
-                        />
+                        >
+                          <option value="">Select farmer</option>
+                          {farmers.map((f) => {
+                            const hasDuplicateName = farmers.filter((other) => other.name === f.name).length > 1
+                            const val = hasDuplicateName ? `${f.name} (#${f.id})` : f.name
+                            return (
+                              <option key={f.id} value={val}>
+                                {hasDuplicateName ? `${f.name} (#${f.id})` : f.name}
+                              </option>
+                            )
+                          })}
+                          {formValues.farmer &&
+                            !farmers.some((f) => f.name === formValues.farmer || `${f.name} (#${f.id})` === formValues.farmer) && (
+                              <option value={formValues.farmer}>{formValues.farmer}</option>
+                            )}
+                        </select>
                       </FormField>
 
                       <FormField label="Farm" name="farm" hint="Originating farm parcel">
-                        <input
+                        <select
                           id="farm"
                           name="farm"
-                          list="common-farms"
-                          maxLength="120"
-                          placeholder="e.g. North Field, Lake Farm"
                           value={formValues.farm}
                           onChange={updateField}
-                        />
+                        >
+                          <option value="">Select farm</option>
+                          {commonFarmsList.map((f) => (
+                            <option key={f} value={f}>{f}</option>
+                          ))}
+                          {formValues.farm && !commonFarmsList.includes(formValues.farm) && (
+                            <option value={formValues.farm}>{formValues.farm}</option>
+                          )}
+                        </select>
                       </FormField>
 
                       <FormField label="Field / Parcel" name="fieldParcel" hint="Specific plot, block, or greenhouse">
@@ -1859,15 +1856,20 @@ export default function Income() {
                       </FormField>
 
                       <FormField label="Crop / Produce" name="crop" hint="Harvest produce or commodity (optional for non-crop)">
-                        <input
+                        <select
                           id="crop"
                           name="crop"
-                          list="common-crops"
-                          maxLength="120"
-                          placeholder="e.g. Paddy, Wheat, Cow Milk, Cotton"
                           value={formValues.crop}
                           onChange={updateField}
-                        />
+                        >
+                          <option value="">Select crop / produce</option>
+                          {commonCropsList.map((c) => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                          {formValues.crop && !commonCropsList.includes(formValues.crop) && (
+                            <option value={formValues.crop}>{formValues.crop}</option>
+                          )}
+                        </select>
                       </FormField>
 
                       <FormField label="Agricultural Season" name="season" full hint="Harvest or production season">
@@ -1921,16 +1923,21 @@ export default function Income() {
                             </FormField>
 
                             <FormField label="Unit of Measurement" name="unit" error={formErrors.unit} required>
-                              <input
+                              <select
                                 id="unit"
                                 name="unit"
-                                list="common-units"
-                                maxLength="30"
-                                placeholder="e.g. quintal, kg, litre, tonne"
                                 value={formValues.unit}
                                 onChange={updateField}
                                 aria-invalid={Boolean(formErrors.unit)}
-                              />
+                              >
+                                <option value="">Select unit</option>
+                                {commonUnits.map((u) => (
+                                  <option key={u} value={u}>{u}</option>
+                                ))}
+                                {formValues.unit && !commonUnits.includes(formValues.unit) && (
+                                  <option value={formValues.unit}>{formValues.unit}</option>
+                                )}
+                              </select>
                             </FormField>
 
                             <FormField label="Rate per Unit (₹)" name="rate" error={formErrors.rate} required full>
@@ -1996,15 +2003,20 @@ export default function Income() {
                   {formStep === 4 && (
                     <div className="income-form-grid">
                       <FormField label="Customer / Buyer" name="buyer" hint="Purchaser, merchant, agency, or mandi">
-                        <input
+                        <select
                           id="buyer"
                           name="buyer"
-                          list="common-buyers"
-                          maxLength="120"
-                          placeholder="e.g. Sri Lakshmi Traders"
                           value={formValues.buyer}
                           onChange={updateField}
-                        />
+                        >
+                          <option value="">Select buyer / customer</option>
+                          {commonBuyers.map((b) => (
+                            <option key={b} value={b}>{b}</option>
+                          ))}
+                          {formValues.buyer && !commonBuyers.includes(formValues.buyer) && (
+                            <option value={formValues.buyer}>{formValues.buyer}</option>
+                          )}
+                        </select>
                       </FormField>
 
                       <FormField label="Payment Terms" name="paymentTerms" hint="Credit terms agreed with buyer">
@@ -2059,15 +2071,20 @@ export default function Income() {
                       </FormField>
 
                       <FormField label="Bank / Cash Account" name="bankCash" hint="Account receiving funds">
-                        <input
+                        <select
                           id="bankCash"
                           name="bankCash"
-                          list="common-bank-cash"
-                          maxLength="100"
-                          placeholder="e.g. HDFC Farm Account, Cash in Hand"
                           value={formValues.bankCash}
                           onChange={updateField}
-                        />
+                        >
+                          <option value="">Select bank / cash account</option>
+                          {commonBankCash.map((b) => (
+                            <option key={b} value={b}>{b}</option>
+                          ))}
+                          {formValues.bankCash && !commonBankCash.includes(formValues.bankCash) && (
+                            <option value={formValues.bankCash}>{formValues.bankCash}</option>
+                          )}
+                        </select>
                       </FormField>
 
                       <FormField label="Reference / UTR Number" name="referenceNumber" hint="Transaction ID, Cheque No, or UTR">
@@ -2477,11 +2494,18 @@ export default function Income() {
                   </select>
                 </FormField>
                 <FormField label="Bank / Cash Account" name="bank">
-                  <input
-                    list="common-bank-cash"
+                  <select
                     value={collectionForm.bank}
                     onChange={(e) => setCollectionForm(c => ({ ...c, bank: e.target.value }))}
-                  />
+                  >
+                    <option value="">Select bank / cash account</option>
+                    {commonBankCash.map((b) => (
+                      <option key={b} value={b}>{b}</option>
+                    ))}
+                    {collectionForm.bank && !commonBankCash.includes(collectionForm.bank) && (
+                      <option value={collectionForm.bank}>{collectionForm.bank}</option>
+                    )}
+                  </select>
                 </FormField>
                 <FormField label="Reference / UTR Number" name="ref">
                   <input

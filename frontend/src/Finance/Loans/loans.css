@@ -826,11 +826,36 @@
   margin: 0 0 12px;
 }
 
+.finance-screen .form-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 14px 18px !important;
+}
+
 .finance-screen .form-grid label {
+  display: block !important;
+  min-width: 0;
   font-size: 13px !important;
   font-weight: 600 !important;
   color: #374840 !important;
-  gap: 6px;
+}
+
+.finance-screen .form-grid label em {
+  display: inline !important;
+  margin-left: 3px;
+  color: #dc2626;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.finance-screen .form-grid input,
+.finance-screen .form-grid select,
+.finance-screen .form-grid textarea {
+  display: block !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  margin-top: 6px !important;
+  box-sizing: border-box !important;
 }
 
 .finance-screen .form-grid input,
@@ -1076,6 +1101,12 @@
 
 [data-theme="dark"] .finance-screen .users-table td {
   border-top-color: #29382e !important;
+}
+
+[data-theme="dark"] .finance-screen .users-toolbar select option,
+[data-theme="dark"] .finance-screen .form-grid select option {
+  background: #1a221d;
+  color: #e2e8e4;
 }
 
 [data-theme="dark"] .loan-error-banner {

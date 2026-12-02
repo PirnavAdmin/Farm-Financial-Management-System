@@ -1687,17 +1687,17 @@ export default function Loans() {
 
                     <label>
                       Bank / Lending Institution <em>*</em>
-                      <input
-                        list="bank-suggestions"
-                        type="text"
+                      <select
                         name="bankName"
-                        defaultValue={loanModal.data.bankName}
+                        defaultValue={loanModal.data.bankName || ''}
                         required
-                        placeholder="e.g. District Cooperative Central Bank"
-                      />
-                      <datalist id="bank-suggestions">
-                        {COMMON_BANKS.map(b => <option key={b} value={b} />)}
-                      </datalist>
+                      >
+                        <option value="" disabled>Select Bank / Lender...</option>
+                        {COMMON_BANKS.map(b => <option key={b} value={b}>{b}</option>)}
+                        {loanModal.data.bankName && !COMMON_BANKS.includes(loanModal.data.bankName) && (
+                          <option value={loanModal.data.bankName}>{loanModal.data.bankName}</option>
+                        )}
+                      </select>
                     </label>
 
                     <label>

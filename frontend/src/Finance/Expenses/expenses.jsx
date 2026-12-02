@@ -616,13 +616,23 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
             <div className="exp-form-grid">
               <label className="exp-form-label">
                 Farmer
-                <input className="exp-input" type="text" list="exp-farmer-list" value={values.farmer} onChange={set('farmer')} placeholder="Select or type farmer" />
-                <datalist id="exp-farmer-list">{farmerNames.map((n) => <option key={n} value={n} />)}</datalist>
+                <select className="exp-input" value={values.farmer} onChange={set('farmer')}>
+                  <option value="">— Select Farmer —</option>
+                  {farmerNames.map((n) => <option key={n} value={n}>{n}</option>)}
+                  {values.farmer && !farmerNames.includes(values.farmer) && (
+                    <option value={values.farmer}>{values.farmer}</option>
+                  )}
+                </select>
               </label>
               <label className="exp-form-label">
                 Farm
-                <input className="exp-input" type="text" list="exp-farm-list" value={values.farm} onChange={set('farm')} placeholder="Select or type farm" />
-                <datalist id="exp-farm-list">{farmNames.map((n) => <option key={n} value={n} />)}</datalist>
+                <select className="exp-input" value={values.farm} onChange={set('farm')}>
+                  <option value="">— Select Farm —</option>
+                  {farmNames.map((n) => <option key={n} value={n}>{n}</option>)}
+                  {values.farm && !farmNames.includes(values.farm) && (
+                    <option value={values.farm}>{values.farm}</option>
+                  )}
+                </select>
               </label>
               <label className="exp-form-label">
                 Field / Parcel
@@ -630,8 +640,13 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
               </label>
               <label className="exp-form-label">
                 Crop
-                <input className="exp-input" type="text" list="exp-crop-list" value={values.crop} onChange={set('crop')} placeholder="Select or type crop" />
-                <datalist id="exp-crop-list">{cropNames.map((n) => <option key={n} value={n} />)}</datalist>
+                <select className="exp-input" value={values.crop} onChange={set('crop')}>
+                  <option value="">— Select Crop —</option>
+                  {cropNames.map((n) => <option key={n} value={n}>{n}</option>)}
+                  {values.crop && !cropNames.includes(values.crop) && (
+                    <option value={values.crop}>{values.crop}</option>
+                  )}
+                </select>
               </label>
               <label className="exp-form-label">
                 Season
@@ -649,8 +664,13 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
             <div className="exp-form-grid">
               <label className="exp-form-label">
                 Supplier
-                <input className="exp-input" type="text" list="exp-supplier-list" value={values.supplier} onChange={set('supplier')} placeholder="Select or type supplier" />
-                <datalist id="exp-supplier-list">{supplierNames.map((n) => <option key={n} value={n} />)}</datalist>
+                <select className="exp-input" value={values.supplier} onChange={set('supplier')}>
+                  <option value="">— Select Supplier —</option>
+                  {supplierNames.map((n) => <option key={n} value={n}>{n}</option>)}
+                  {values.supplier && !supplierNames.includes(values.supplier) && (
+                    <option value={values.supplier}>{values.supplier}</option>
+                  )}
+                </select>
               </label>
               <label className="exp-form-label">
                 Invoice No
@@ -751,8 +771,15 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
               </label>
               <label className="exp-form-label">
                 Bank / Cash Account
-                <input className="exp-input" type="text" list="exp-bank-list" value={values.bankCash} onChange={set('bankCash')} placeholder="e.g. SBI Current A/c" />
-                <datalist id="exp-bank-list">{['Cash', 'SBI Current A/c', 'HDFC A/c', 'Petty Cash', 'UPI Wallet'].map((b) => <option key={b} value={b} />)}</datalist>
+                <select className="exp-input" value={values.bankCash} onChange={set('bankCash')}>
+                  <option value="">— Select Account —</option>
+                  {['Cash', 'SBI Current A/c', 'HDFC A/c', 'Petty Cash', 'UPI Wallet'].map((b) => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                  {values.bankCash && !['Cash', 'SBI Current A/c', 'HDFC A/c', 'Petty Cash', 'UPI Wallet'].includes(values.bankCash) && (
+                    <option value={values.bankCash}>{values.bankCash}</option>
+                  )}
+                </select>
               </label>
               <label className="exp-form-label">
                 Payment Reference

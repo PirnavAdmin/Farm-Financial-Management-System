@@ -477,6 +477,8 @@ function PaymentForm({
   })
 
   const [errors, setErrors] = useState({})
+  const [customPayeeMode, setCustomPayeeMode] = useState(false)
+  const [customRefMode, setCustomRefMode] = useState(false)
 
   // Auto-fill code if adding new
   useEffect(() => {
@@ -672,29 +674,48 @@ function PaymentForm({
 
                 <div className="pay-field">
                   <label htmlFor="f-payeeName">Payee Name *</label>
-                  <div className="pay-combined-input">
+                  {((form.payeeType === 'Supplier / Vendor' && suppliers.length > 0) ||
+                    (form.payeeType === 'Employee / Labourer' && labours.length > 0)) &&
+                  !customPayeeMode &&
+                  (!form.payeeName ||
+                    (form.payeeType === 'Supplier / Vendor'
+                      ? suppliers.some((s) => s.name === form.payeeName)
+                      : labours.some((l) => l.name === form.payeeName))) ? (
+                    <select
+                      id="f-payeeName"
+                      className={`pay-input ${errors.payeeName ? 'pay-input-err' : ''}`}
+                      value={form.payeeName || ''}
+                      onChange={(e) => {
+                        if (e.target.value === '__custom__') {
+                          setCustomPayeeMode(true)
+                          handleChange('payeeName', '')
+                          return
+                        }
+                        handlePayeeSelect(e)
+                      }}
+                      required
+                    >
+                      <option value="">
+                        {form.payeeType === 'Supplier / Vendor' ? 'Select Supplier...' : 'Select Labourer...'}
+                      </option>
+                      {(form.payeeType === 'Supplier / Vendor' ? suppliers : labours).map((item) => (
+                        <option key={item.id ?? item.name} value={item.name}>
+                          {item.name}
+                        </option>
+                      ))}
+                      <option value="__custom__">+ Enter custom payee name</option>
+                    </select>
+                  ) : (
                     <input
                       id="f-payeeName"
                       type="text"
                       className={`pay-input ${errors.payeeName ? 'pay-input-err' : ''}`}
                       value={form.payeeName}
                       onChange={(e) => handleChange('payeeName', e.target.value)}
-                      placeholder="Enter payee or select below"
+                      placeholder="Enter payee name"
                       required
                     />
-                    {form.payeeType === 'Supplier / Vendor' && suppliers.length > 0 && (
-                      <select className="pay-quick-select" onChange={handlePayeeSelect} defaultValue="" aria-label="Select registered supplier">
-                        <option value="" disabled>Select Supplier...</option>
-                        {suppliers.map((s) => <option key={s.id ?? s.name} value={s.name}>{s.name}</option>)}
-                      </select>
-                    )}
-                    {form.payeeType === 'Employee / Labourer' && labours.length > 0 && (
-                      <select className="pay-quick-select" onChange={handlePayeeSelect} defaultValue="" aria-label="Select registered labourer">
-                        <option value="" disabled>Select Labourer...</option>
-                        {labours.map((l) => <option key={l.id ?? l.name} value={l.name}>{l.name}</option>)}
-                      </select>
-                    )}
-                  </div>
+                  )}
                   {errors.payeeName && <span className="pay-err-msg">{errors.payeeName}</span>}
                 </div>
 
@@ -718,18 +739,20 @@ function PaymentForm({
               <div className="pay-form-grid pay-grid-4">
                 <div className="pay-field">
                   <label htmlFor="f-farm">Farm / Location</label>
-                  <input
+                  <select
                     id="f-farm"
-                    list="farm-options"
-                    type="text"
-                    className="pay-input"
+                    className="pay-input pay-select"
                     value={form.farm}
                     onChange={(e) => handleChange('farm', e.target.value)}
-                    placeholder="e.g. North Field"
-                  />
-                  <datalist id="farm-options">
-                    {farms.map((f) => <option key={f.id ?? f.name} value={f.name} />)}
-                  </datalist>
+                  >
+                    <option value="">Select Farm...</option>
+                    {farms.map((f) => (
+                      <option key={f.id ?? f.name} value={f.name}>{f.name}</option>
+                    ))}
+                    {form.farm && !farms.some((f) => f.name === form.farm) && (
+                      <option value={form.farm}>{form.farm}</option>
+                    )}
+                  </select>
                 </div>
 
                 <div className="pay-field">
@@ -746,18 +769,20 @@ function PaymentForm({
 
                 <div className="pay-field">
                   <label htmlFor="f-crop">Crop</label>
-                  <input
+                  <select
                     id="f-crop"
-                    list="crop-options"
-                    type="text"
-                    className="pay-input"
+                    className="pay-input pay-select"
                     value={form.crop}
                     onChange={(e) => handleChange('crop', e.target.value)}
-                    placeholder="Paddy, Cotton, Wheat"
-                  />
-                  <datalist id="crop-options">
-                    {crops.map((c) => <option key={c.id ?? c.name} value={c.name} />)}
-                  </datalist>
+                  >
+                    <option value="">Select Crop...</option>
+                    {crops.map((c) => (
+                      <option key={c.id ?? c.name} value={c.name}>{c.name}</option>
+                    ))}
+                    {form.crop && !crops.some((c) => c.name === form.crop) && (
+                      <option value={form.crop}>{form.crop}</option>
+                    )}
+                  </select>
                 </div>
 
                 <div className="pay-field">
@@ -797,7 +822,32 @@ function PaymentForm({
 
                 <div className="pay-field">
                   <label htmlFor="f-refNo">Reference / Bill / Loan No</label>
-                  <div className="pay-combined-input">
+                  {form.refType === 'Expense' &&
+                  expenses.length > 0 &&
+                  !customRefMode &&
+                  (!form.refNo || expenses.some((x) => (x.expenseNo || `EXP-${x.id}`) === form.refNo)) ? (
+                    <select
+                      id="f-refNo"
+                      className="pay-input pay-select"
+                      value={form.refNo || ''}
+                      onChange={(e) => {
+                        if (e.target.value === '__custom__') {
+                          setCustomRefMode(true)
+                          handleChange('refNo', '')
+                          return
+                        }
+                        handleExpenseLink(e)
+                      }}
+                    >
+                      <option value="">Link Expense...</option>
+                      {expenses.map((x) => (
+                        <option key={x.id} value={x.expenseNo || `EXP-${x.id}`}>
+                          {x.expenseNo || `EXP-${x.id}`} - {x.supplier || x.expenseCategory} ({formatCurrency(x.amount)})
+                        </option>
+                      ))}
+                      <option value="__custom__">+ Enter reference manually</option>
+                    </select>
+                  ) : (
                     <input
                       id="f-refNo"
                       type="text"
@@ -806,17 +856,7 @@ function PaymentForm({
                       onChange={(e) => handleChange('refNo', e.target.value)}
                       placeholder="e.g. EXP-2026-0098"
                     />
-                    {expenses.length > 0 && form.refType === 'Expense' && (
-                      <select className="pay-quick-select" onChange={handleExpenseLink} defaultValue="" aria-label="Select registered expense">
-                        <option value="" disabled>Link Expense...</option>
-                        {expenses.map((x) => (
-                          <option key={x.id} value={x.expenseNo || `EXP-${x.id}`}>
-                            {x.expenseNo || `EXP-${x.id}`} - {x.supplier || x.expenseCategory} ({formatCurrency(x.amount)})
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </div>
+                  )}
                 </div>
 
                 <div className="pay-field">
@@ -915,21 +955,25 @@ function PaymentForm({
 
                 <div className="pay-field">
                   <label htmlFor="f-bankAccount">Paid From (Bank / Cash Account) *</label>
-                  <input
+                  <select
                     id="f-bankAccount"
-                    list="bank-options"
-                    type="text"
-                    className="pay-input"
+                    className="pay-input pay-select"
                     value={form.bankAccount}
                     onChange={(e) => handleChange('bankAccount', e.target.value)}
-                    placeholder="e.g. HDFC Farm Account"
                     required
-                  />
-                  <datalist id="bank-options">
-                    {bankAccounts.map((b) => <option key={b.id ?? b.name} value={b.name} />)}
-                    <option value="Cash in Hand" />
-                    <option value="Main Operational Account" />
-                  </datalist>
+                  >
+                    <option value="">Select Bank / Cash Account...</option>
+                    {bankAccounts.map((b) => (
+                      <option key={b.id ?? b.name} value={b.name}>{b.name}</option>
+                    ))}
+                    <option value="Cash in Hand">Cash in Hand</option>
+                    <option value="Main Operational Account">Main Operational Account</option>
+                    {form.bankAccount &&
+                      !bankAccounts.some((b) => b.name === form.bankAccount) &&
+                      !['Cash in Hand', 'Main Operational Account'].includes(form.bankAccount) && (
+                        <option value={form.bankAccount}>{form.bankAccount}</option>
+                      )}
+                  </select>
                 </div>
 
                 <div className="pay-field">

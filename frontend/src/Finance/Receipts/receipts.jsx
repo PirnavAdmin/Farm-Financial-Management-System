@@ -477,6 +477,8 @@ function ReceiptForm({
   })
 
   const [errors, setErrors] = useState({})
+  const [customPayerMode, setCustomPayerMode] = useState(false)
+  const [customRefMode, setCustomRefMode] = useState(false)
 
   // Auto-generate code if adding new
   useEffect(() => {
@@ -688,27 +690,41 @@ function ReceiptForm({
 
                 <div className="rec-field">
                   <label htmlFor="f-payerName">Customer / Payer Name *</label>
-                  <div className="rec-combined-input">
+                  {buyers.length > 0 && !customPayerMode && (!form.payerName || buyers.some((b) => b.name === form.payerName)) ? (
+                    <select
+                      id="f-payerName"
+                      className={`rec-input ${errors.payerName ? 'rec-input-err' : ''}`}
+                      value={form.payerName || ''}
+                      onChange={(e) => {
+                        if (e.target.value === '__custom__') {
+                          setCustomPayerMode(true)
+                          handleChange('payerName', '')
+                          handleChange('buyerId', null)
+                          return
+                        }
+                        handleBuyerSelect(e)
+                      }}
+                      required
+                    >
+                      <option value="">Select Registered Buyer...</option>
+                      {buyers.map((b) => (
+                        <option key={b.id ?? b.name} value={b.name}>
+                          {b.name} {b.outstanding > 0 ? `(Bal: ${formatCurrency(b.outstanding)})` : ''}
+                        </option>
+                      ))}
+                      <option value="__custom__">+ Enter custom customer name</option>
+                    </select>
+                  ) : (
                     <input
                       id="f-payerName"
                       type="text"
                       className={`rec-input ${errors.payerName ? 'rec-input-err' : ''}`}
                       value={form.payerName}
                       onChange={(e) => handleChange('payerName', e.target.value)}
-                      placeholder="Enter customer name or select below"
+                      placeholder="Enter customer / payer name"
                       required
                     />
-                    {buyers.length > 0 && (
-                      <select className="rec-quick-select" onChange={handleBuyerSelect} defaultValue="" aria-label="Select registered buyer">
-                        <option value="" disabled>Select Registered Buyer...</option>
-                        {buyers.map((b) => (
-                          <option key={b.id ?? b.name} value={b.name}>
-                            {b.name} {b.outstanding > 0 ? `(Bal: ${formatCurrency(b.outstanding)})` : ''}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </div>
+                  )}
                   {errors.payerName && <span className="rec-err-msg">{errors.payerName}</span>}
                 </div>
 
@@ -732,18 +748,20 @@ function ReceiptForm({
               <div className="rec-form-grid rec-grid-4">
                 <div className="rec-field">
                   <label htmlFor="f-farm">Farm / Location</label>
-                  <input
+                  <select
                     id="f-farm"
-                    list="rec-farm-options"
-                    type="text"
-                    className="rec-input"
+                    className="rec-input rec-select"
                     value={form.farm}
                     onChange={(e) => handleChange('farm', e.target.value)}
-                    placeholder="e.g. North Field"
-                  />
-                  <datalist id="rec-farm-options">
-                    {farms.map((f) => <option key={f.id ?? f.name} value={f.name} />)}
-                  </datalist>
+                  >
+                    <option value="">Select Farm...</option>
+                    {farms.map((f) => (
+                      <option key={f.id ?? f.name} value={f.name}>{f.name}</option>
+                    ))}
+                    {form.farm && !farms.some((f) => f.name === form.farm) && (
+                      <option value={form.farm}>{form.farm}</option>
+                    )}
+                  </select>
                 </div>
 
                 <div className="rec-field">
@@ -760,18 +778,20 @@ function ReceiptForm({
 
                 <div className="rec-field">
                   <label htmlFor="f-crop">Crop / Produce</label>
-                  <input
+                  <select
                     id="f-crop"
-                    list="rec-crop-options"
-                    type="text"
-                    className="rec-input"
+                    className="rec-input rec-select"
                     value={form.crop}
                     onChange={(e) => handleChange('crop', e.target.value)}
-                    placeholder="Paddy, Cotton, Milk"
-                  />
-                  <datalist id="rec-crop-options">
-                    {crops.map((c) => <option key={c.id ?? c.name} value={c.name} />)}
-                  </datalist>
+                  >
+                    <option value="">Select Crop / Produce...</option>
+                    {crops.map((c) => (
+                      <option key={c.id ?? c.name} value={c.name}>{c.name}</option>
+                    ))}
+                    {form.crop && !crops.some((c) => c.name === form.crop) && (
+                      <option value={form.crop}>{form.crop}</option>
+                    )}
+                  </select>
                 </div>
 
                 <div className="rec-field">
@@ -810,7 +830,44 @@ function ReceiptForm({
 
                 <div className="rec-field">
                   <label htmlFor="f-refNo">Reference / Invoice / Bill No</label>
-                  <div className="rec-combined-input">
+                  {((form.refType === 'Sales Invoice' && sales.length > 0) ||
+                    (form.refType === 'Income Record' && incomes.length > 0)) &&
+                  !customRefMode &&
+                  (!form.refNo ||
+                    (form.refType === 'Sales Invoice'
+                      ? sales.some((s) => (s.salesNo || `SAL-${s.id}`) === form.refNo)
+                      : incomes.some((inc) => (inc.incomeNo || `INC-${inc.id}`) === form.refNo))) ? (
+                    <select
+                      id="f-refNo"
+                      className="rec-input rec-select"
+                      value={form.refNo || ''}
+                      onChange={(e) => {
+                        if (e.target.value === '__custom__') {
+                          setCustomRefMode(true)
+                          handleChange('refNo', '')
+                          return
+                        }
+                        if (form.refType === 'Sales Invoice') handleSaleLink(e)
+                        else handleIncomeLink(e)
+                      }}
+                    >
+                      <option value="">
+                        {form.refType === 'Sales Invoice' ? 'Link Sales Invoice...' : 'Link Income Record...'}
+                      </option>
+                      {form.refType === 'Sales Invoice'
+                        ? sales.map((s) => (
+                            <option key={s.id} value={s.salesNo || `SAL-${s.id}`}>
+                              {s.salesNo || `SAL-${s.id}`} - {s.buyer} ({formatCurrency(s.netAmount || s.grossAmount)})
+                            </option>
+                          ))
+                        : incomes.map((inc) => (
+                            <option key={inc.id} value={inc.incomeNo || `INC-${inc.id}`}>
+                              {inc.incomeNo || `INC-${inc.id}`} - {inc.buyer || inc.farm} ({formatCurrency(inc.netAmount || inc.amount)})
+                            </option>
+                          ))}
+                      <option value="__custom__">+ Enter reference manually</option>
+                    </select>
+                  ) : (
                     <input
                       id="f-refNo"
                       type="text"
@@ -819,27 +876,7 @@ function ReceiptForm({
                       onChange={(e) => handleChange('refNo', e.target.value)}
                       placeholder="e.g. SAL-2026-0042"
                     />
-                    {sales.length > 0 && form.refType === 'Sales Invoice' && (
-                      <select className="rec-quick-select" onChange={handleSaleLink} defaultValue="" aria-label="Link Sales Invoice">
-                        <option value="" disabled>Link Sales Invoice...</option>
-                        {sales.map((s) => (
-                          <option key={s.id} value={s.salesNo || `SAL-${s.id}`}>
-                            {s.salesNo || `SAL-${s.id}`} - {s.buyer} ({formatCurrency(s.netAmount || s.grossAmount)})
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                    {incomes.length > 0 && form.refType === 'Income Record' && (
-                      <select className="rec-quick-select" onChange={handleIncomeLink} defaultValue="" aria-label="Link Income Record">
-                        <option value="" disabled>Link Income Record...</option>
-                        {incomes.map((inc) => (
-                          <option key={inc.id} value={inc.incomeNo || `INC-${inc.id}`}>
-                            {inc.incomeNo || `INC-${inc.id}`} - {inc.buyer || inc.farm} ({formatCurrency(inc.netAmount || inc.amount)})
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </div>
+                  )}
                 </div>
 
                 <div className="rec-field">
@@ -938,21 +975,25 @@ function ReceiptForm({
 
                 <div className="rec-field">
                   <label htmlFor="f-bankAccount">Deposited To (Bank / Cash Account) *</label>
-                  <input
+                  <select
                     id="f-bankAccount"
-                    list="rec-bank-options"
-                    type="text"
-                    className="rec-input"
+                    className="rec-input rec-select"
                     value={form.bankAccount}
                     onChange={(e) => handleChange('bankAccount', e.target.value)}
-                    placeholder="e.g. HDFC Farm Account"
                     required
-                  />
-                  <datalist id="rec-bank-options">
-                    {bankAccounts.map((b) => <option key={b.id ?? b.name} value={b.name} />)}
-                    <option value="Cash in Hand" />
-                    <option value="Main Farm Account" />
-                  </datalist>
+                  >
+                    <option value="">Select Bank / Cash Account...</option>
+                    {bankAccounts.map((b) => (
+                      <option key={b.id ?? b.name} value={b.name}>{b.name}</option>
+                    ))}
+                    <option value="Cash in Hand">Cash in Hand</option>
+                    <option value="Main Farm Account">Main Farm Account</option>
+                    {form.bankAccount &&
+                      !bankAccounts.some((b) => b.name === form.bankAccount) &&
+                      !['Cash in Hand', 'Main Farm Account'].includes(form.bankAccount) && (
+                        <option value={form.bankAccount}>{form.bankAccount}</option>
+                      )}
+                  </select>
                 </div>
 
                 <div className="rec-field">
