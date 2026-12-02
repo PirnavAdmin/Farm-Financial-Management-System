@@ -1,6 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
+import {
+  TriangleAlert,
+  ClipboardList,
+  IndianRupee,
+  PackageCheck,
+  PackagePlus,
+  Plus,
+  RotateCcw,
+  Search
+} from 'lucide-react'
 import { useInventoryContext } from '../InventoryContext'
 import '../inventory.css'
+import './stock in.css'
 
 function getCategoryClass(cat = '') {
   const c = cat.toLowerCase()
@@ -11,6 +22,18 @@ function getCategoryClass(cat = '') {
   if (c.includes('part')) return 'inv-cat-parts'
   return 'inv-cat-consumables'
 }
+
+const STOCK_IN_COLUMNS = [
+  { key: 'receiptNo', label: 'Receipt No', width: 155, align: 'center' },
+  { key: 'purchaseDate', label: 'Purchase Date', width: 140, align: 'center' },
+  { key: 'productDetails', label: 'Product Details', width: 265, align: 'left' },
+  { key: 'category', label: 'Category', width: 170, align: 'center' },
+  { key: 'receivedQty', label: 'Received Qty', width: 140, align: 'right' },
+  { key: 'unitRate', label: 'Unit Rate', width: 125, align: 'right' },
+  { key: 'totalAmount', label: 'Total Amount', width: 140, align: 'right' },
+  { key: 'supplier', label: 'Supplier', width: 210, align: 'left' },
+  { key: 'remarks', label: 'Remarks', width: 245, align: 'left' }
+]
 
 export default function StockIn() {
   const {
@@ -165,24 +188,21 @@ export default function StockIn() {
   const totalValueReceived = stockInRecords.reduce((sum, r) => sum + (Number(r.totalAmount) || 0), 0)
 
   return (
-    <div className="inv-page">
+    <div className="inv-page stock-in-page">
       {/* 1. Header */}
       <div className="inv-header">
-        <div>
-          <div className="inv-breadcrumb">
-            <span>INVENTORY</span>
-            <span>/</span>
-            <strong>STOCK IN</strong>
-            <span className="inv-badge-live">
-              <i /> Inward Receipts
-            </span>
-          </div>
+        <div className="inv-breadcrumb">
+          <span>INVENTORY</span>
+          <span>/</span>
+          <strong>STOCK IN</strong>
+          <span className="inv-badge-live">
+            <i /> Inward Receipts
+          </span>
+        </div>
+        <div className="inv-header-center">
           <h1>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#245a36" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 3v13m0 0l-4-4m4 4l4-4" />
-              <path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" />
-            </svg>
-            Stock In Management
+            <PackagePlus size={24} strokeWidth={2.1} aria-hidden="true" />
+            <span>Stock In Management</span>
           </h1>
           <p>
             Record incoming inventory consignments from suppliers, manage unit purchase rates, and automatically update available stock.
@@ -197,7 +217,8 @@ export default function StockIn() {
               setIsModalOpen(true)
             }}
           >
-            <span>＋</span> Record Stock In
+            <Plus size={18} strokeWidth={2.2} aria-hidden="true" />
+            <span>Record Stock In</span>
           </button>
         </div>
       </div>
@@ -205,7 +226,9 @@ export default function StockIn() {
       {/* 2. KPI Metrics */}
       <div className="inv-stats-grid-3 inv-stats-grid">
         <article className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-green">📥</div>
+          <div className="inv-stat-icon inv-icon-green" aria-hidden="true">
+            <PackageCheck size={20} strokeWidth={2} />
+          </div>
           <div className="inv-stat-info">
             <small>Total Units Received</small>
             <strong>{totalUnitsReceived.toLocaleString('en-IN')}</strong>
@@ -214,7 +237,9 @@ export default function StockIn() {
         </article>
 
         <article className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-blue">₹</div>
+          <div className="inv-stat-icon inv-icon-blue" aria-hidden="true">
+            <IndianRupee size={20} strokeWidth={2} />
+          </div>
           <div className="inv-stat-info">
             <small>Inward Stock Value</small>
             <strong>₹{totalValueReceived.toLocaleString('en-IN')}</strong>
@@ -223,7 +248,9 @@ export default function StockIn() {
         </article>
 
         <article className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-purple">📋</div>
+          <div className="inv-stat-icon inv-icon-purple" aria-hidden="true">
+            <ClipboardList size={20} strokeWidth={2} />
+          </div>
           <div className="inv-stat-info">
             <small>Receipt Vouchers</small>
             <strong>{totalEntries}</strong>
@@ -253,6 +280,7 @@ export default function StockIn() {
               <button
                 type="button"
                 className="modal-close"
+                aria-label="Close dialog"
                 onClick={() => {
                   setIsModalOpen(false)
                   handleResetForm()
@@ -275,7 +303,7 @@ export default function StockIn() {
                     border: '1px solid #fecaca',
                   }}
                 >
-                  ⚠️ {formError}
+                  <TriangleAlert size={16} aria-hidden="true" /> {formError}
                 </div>
               )}
 
@@ -380,8 +408,6 @@ export default function StockIn() {
                     />
                   </label>
 
-
-
                   {/* Remarks */}
                   <label className="field-wide">
                     Consignment Remarks
@@ -420,9 +446,10 @@ export default function StockIn() {
       <section className="inv-panel">
         <div className="inv-toolbar">
           <div className="inv-search">
-            <span>⌕</span>
+            <Search size={18} strokeWidth={2} aria-hidden="true" />
             <input
               type="text"
+              aria-label="Search stock in records"
               placeholder="Search by product, code or supplier..."
               value={query}
               onChange={(e) => {
@@ -432,98 +459,100 @@ export default function StockIn() {
             />
           </div>
 
-          <select
-            value={selectedCategory}
-            onChange={(e) => {
-              setSelectedCategory(e.target.value)
-              setPage(1)
-            }}
-          >
-            <option value="All">All Categories</option>
-            {['Seeds', 'Fertilizers', 'Pesticides', 'Sprayer Chemicals', 'Spare Parts', 'Other Consumables'].map(
-              (cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              )
-            )}
-          </select>
+          <div className="inv-toolbar-controls">
+            <select
+              aria-label="Filter by category"
+              value={selectedCategory}
+              onChange={(e) => {
+                setSelectedCategory(e.target.value)
+                setPage(1)
+              }}
+            >
+              <option value="All">All Categories</option>
+              {['Seeds', 'Fertilizers', 'Pesticides', 'Sprayer Chemicals', 'Spare Parts', 'Other Consumables'].map(
+                (cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                )
+              )}
+            </select>
 
-          <button
-            className="inv-reset-btn"
-            type="button"
-            onClick={() => {
-              setQuery('')
-              setSelectedCategory('All')
-              setPage(1)
-            }}
-          >
-            ↻ Reset Filters
-          </button>
+            <button
+              className="inv-reset-btn"
+              type="button"
+              onClick={() => {
+                setQuery('')
+                setSelectedCategory('All')
+                setPage(1)
+              }}
+            >
+              <RotateCcw size={18} strokeWidth={2} aria-hidden="true" />
+              <span>Reset Filters</span>
+            </button>
+          </div>
         </div>
 
-        <div className="inv-table-wrap">
-          <table className="inv-table">
+        <div className="inv-table-wrap" tabIndex={0} role="region" aria-label="stock in table">
+          <table className="inv-table" style={{ minWidth: STOCK_IN_COLUMNS.reduce((width, column) => width + column.width, 0) }}>
+            <colgroup>
+              {STOCK_IN_COLUMNS.map((col) => (
+                <col key={col.key} style={{ width: `${col.width}px` }} />
+              ))}
+            </colgroup>
             <thead>
               <tr>
-                <th>Receipt No</th>
-                <th>Purchase Date</th>
-                <th>Product Details</th>
-                <th>Category</th>
-                <th style={{ textAlign: 'right' }}>Received Qty</th>
-                <th style={{ textAlign: 'right' }}>Unit Rate</th>
-                <th style={{ textAlign: 'right' }}>Total Amount</th>
-                <th>Supplier</th>
-                <th>Remarks</th>
+                {STOCK_IN_COLUMNS.map((col) => (
+                  <th scope="col" key={col.key} className={`col-align-${col.align}`}>
+                    {col.label}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {pagedRecords.map((record) => (
                 <tr key={record.id}>
-                  <td>
+                  <td className="col-align-center cell-nowrap">
                     <span className="inv-code-chip">{record.id}</span>
                   </td>
-                  <td>{record.purchaseDate}</td>
-                  <td>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                      <strong style={{ color: 'var(--inv-text-dark)', fontSize: '12.5px' }}>
+                  <td className="col-align-center cell-nowrap">
+                    {record.purchaseDate}
+                  </td>
+                  <td className="col-align-left">
+                    <div className="inv-product-cell">
+                      <strong className="inv-product-name" title={record.productName}>
                         {record.productName}
                       </strong>
-                      <span style={{ color: '#64748b', fontSize: '11px', fontFamily: 'monospace' }}>
-                        {record.productCode}
-                      </span>
+                      <span className="inv-product-detail">{record.productCode}</span>
                     </div>
                   </td>
-                  <td>
+                  <td className="col-align-center cell-nowrap">
                     <span className={`inv-cat-pill ${getCategoryClass(record.category)}`}>
                       {record.category}
                     </span>
                   </td>
-                  <td style={{ textAlign: 'right' }}>
+                  <td className="col-align-right cell-nowrap">
                     <span className="inv-inward-num">
                       +{record.quantity} {record.unit}
                     </span>
                   </td>
-                  <td style={{ textAlign: 'right', fontWeight: 600 }}>
+                  <td className="col-align-right cell-nowrap stock-in-rate">
                     ₹{Number(record.unitPrice).toLocaleString('en-IN')}
                   </td>
-                  <td style={{ textAlign: 'right', fontWeight: 700, color: '#15803d' }}>
+                  <td className="col-align-right cell-nowrap stock-in-total">
                     ₹{Number(record.totalAmount).toLocaleString('en-IN')}
                   </td>
-                  <td>
-                    <span style={{ color: '#334155', fontWeight: 550 }}>
+                  <td className="col-align-left">
+                    <span className="stock-in-supplier">
                       {record.supplierName || '—'}
                     </span>
                   </td>
-                  <td>
+                  <td className="col-align-left">
                     <span
-                      style={{
-                        color: '#64748b',
-                        fontSize: '11.5px',
-                        maxWidth: '200px',
-                        display: 'inline-block',
-                        whiteSpace: 'normal',
-                      }}
+                      className="inv-remarks"
+                      title={record.remarks || undefined}
+                      aria-label={record.remarks || undefined}
+                      tabIndex={record.remarks ? 0 : undefined}
                     >
                       {record.remarks || '—'}
                     </span>
@@ -533,9 +562,11 @@ export default function StockIn() {
 
               {pagedRecords.length === 0 && (
                 <tr>
-                  <td colSpan={9}>
+                  <td colSpan={STOCK_IN_COLUMNS.length}>
                     <div className="inv-empty">
-                      <span className="inv-empty-icon">⌕</span>
+                      <span className="inv-empty-icon" aria-hidden="true">
+                        <Search size={22} strokeWidth={2} />
+                      </span>
                       <strong>No stock in records found</strong>
                       <p>Record a new consignment above or clear search filters.</p>
                       <button
@@ -565,6 +596,7 @@ export default function StockIn() {
           <div className="inv-pagination">
             <button
               type="button"
+              aria-label="Previous page"
               disabled={currentPage === 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
@@ -582,6 +614,7 @@ export default function StockIn() {
             ))}
             <button
               type="button"
+              aria-label="Next page"
               disabled={currentPage === totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             >
@@ -596,7 +629,7 @@ export default function StockIn() {
         <div className="user-toast" role="status">
           <span>✓</span>
           {toast}
-          <button type="button" onClick={() => setToast('')}>
+          <button type="button" aria-label="Dismiss notification" onClick={() => setToast('')}>
             &times;
           </button>
         </div>

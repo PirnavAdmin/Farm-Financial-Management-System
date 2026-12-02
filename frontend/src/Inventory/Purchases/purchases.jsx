@@ -1,6 +1,21 @@
-import TableActionMenu from '../../TableActionMenu';
+import TableActionMenu from '../../TableActionMenu'
 import { useEffect, useMemo, useState } from 'react'
+import {
+  ChevronLeft,
+  ChevronRight,
+  EllipsisVertical,
+  FileText,
+  Package,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  ShoppingBag,
+  Trash2,
+  X
+} from 'lucide-react'
 import useInventory from '../useInventory'
+import '../inventory.css'
 import './purchases.css'
 
 const screenName = 'Purchases'
@@ -18,6 +33,21 @@ const fields = [
   'Total',
   'Payment Status'
 ]
+const PURCHASE_COLUMNS = [
+  { key: 'Purchase No', label: 'PURCHASE NO', width: 150, align: 'center', nowrap: true },
+  { key: 'Purchase Date', label: 'PURCHASE DATE', width: 140, align: 'center', nowrap: true },
+  { key: 'Supplier', label: 'SUPPLIER', width: 180, align: 'left', nowrap: false },
+  { key: 'Farm', label: 'FARM', width: 195, align: 'left', nowrap: false },
+  { key: 'Crop', label: 'CROP', width: 140, align: 'left', nowrap: false },
+  { key: 'Product', label: 'PRODUCT', width: 215, align: 'left', nowrap: false },
+  { key: 'Quantity', label: 'QUANTITY', width: 105, align: 'right', nowrap: true },
+  { key: 'Rate', label: 'RATE', width: 125, align: 'right', nowrap: true },
+  { key: 'Discount', label: 'DISCOUNT', width: 105, align: 'right', nowrap: true },
+  { key: 'Tax', label: 'TAX', width: 85, align: 'right', nowrap: true },
+  { key: 'Total', label: 'TOTAL', width: 140, align: 'right', nowrap: true },
+  { key: 'Payment Status', label: 'PAYMENT STATUS', width: 150, align: 'center', nowrap: true }
+]
+const ACTIONS_COLUMN_WIDTH = 96
 const description = 'Record agricultural input purchases, quantities, costs, and payment status.'
 
 function InventoryField({ field, formValues, setFormValues, inventory, farms = [], crops = [] }) {
@@ -150,7 +180,7 @@ function InventoryModal({ values, editing, onClose, onSave, inventory, farms, cr
             <p>Enter purchase details, farm, crop, costs, and payment status.</p>
           </div>
           <button type="button" className="modal-close" aria-label="Close dialog" onClick={onClose}>
-            &times;
+            <X size={18} aria-hidden="true" />
           </button>
         </header>
         <div className="modal-body">
@@ -248,64 +278,74 @@ export default function Purchases() {
   }
 
   return (
-    <div className="users-page inventory-screen purchases-page">
-      <div className="users-title-row">
-        <div>
-          <div className="users-eyebrow">
-            INVENTORY <span>/</span> {screenName.toUpperCase()}
-          </div>
-          <h1>{screenName}</h1>
+    <div className="inv-page purchases-page">
+      <div className="inv-header">
+        <div className="inv-breadcrumb">
+          <span>INVENTORY</span>
+          <span>/</span>
+          <strong>{screenName.toUpperCase()}</strong>
+        </div>
+        <div className="inv-header-center">
+          <h1><ShoppingBag size={24} aria-hidden="true" /> <span>{screenName}</span></h1>
           <p>{description}</p>
         </div>
-        <button
-          className="users-add"
-          type="button"
-          onClick={() => {
-            setModal({
-              isEdit: false,
-              rawRecord: null,
-              values: {
-                'Purchase No': '',
-                'Purchase Date': new Date().toISOString().slice(0, 10),
-                Supplier: '',
-                Farm: farms[0]?.farmName || '',
-                Crop: crops[0]?.cropName || '',
-                Product: inventory[0]?.itemName || '',
-                Quantity: '',
-                Rate: '',
-                Discount: '',
-                Tax: '',
-                Total: '',
-                'Payment Status': 'Pending'
-              }
-            })
-          }}
-        >
-          <span>+</span> Add Purchase
-        </button>
+        <div className="inv-header-actions">
+          <button
+            className="inv-primary-btn purchases-add"
+            type="button"
+            onClick={() => {
+              setModal({
+                isEdit: false,
+                rawRecord: null,
+                values: {
+                  'Purchase No': '',
+                  'Purchase Date': new Date().toISOString().slice(0, 10),
+                  Supplier: '',
+                  Farm: farms[0]?.farmName || '',
+                  Crop: crops[0]?.cropName || '',
+                  Product: inventory[0]?.itemName || '',
+                  Quantity: '',
+                  Rate: '',
+                  Discount: '',
+                  Tax: '',
+                  Total: '',
+                  'Payment Status': 'Pending'
+                }
+              })
+            }}
+          >
+            <Plus size={18} strokeWidth={2.2} aria-hidden="true" />
+            <span>Add Purchase</span>
+          </button>
+        </div>
       </div>
 
-      <div className="users-stats">
-        <article>
-          <span className="stat-symbol">&#128230;</span>
-          <div>
+      <div className="inv-stats-grid inv-stats-grid-3">
+        <article className="inv-stat-card">
+          <span className="inv-stat-icon purchases-stat-icon" aria-hidden="true">
+            <Package size={20} strokeWidth={2} />
+          </span>
+          <div className="inv-stat-info">
             <small>TOTAL RECORDS</small>
             <strong>{records.length}</strong>
             <span className="stat-hint">In this workspace</span>
           </div>
-          <b className="stat-arrow">&#8599;</b>
         </article>
-        <article>
-          <span className="stat-symbol active-symbol">&#128196;</span>
-          <div>
+        <article className="inv-stat-card">
+          <span className="inv-stat-icon purchases-stat-icon" aria-hidden="true">
+            <FileText size={20} strokeWidth={2} />
+          </span>
+          <div className="inv-stat-info">
             <small>ROWS ON PAGE</small>
             <strong>{pageRows.length}</strong>
             <span className="stat-hint">Currently displayed</span>
           </div>
         </article>
-        <article>
-          <span className="stat-symbol inactive-symbol">&#128269;</span>
-          <div>
+        <article className="inv-stat-card">
+          <span className="inv-stat-icon purchases-stat-icon" aria-hidden="true">
+            <Search size={20} strokeWidth={2} />
+          </span>
+          <div className="inv-stat-info">
             <small>MATCHING FILTERS</small>
             <strong>{filtered.length}</strong>
             <span className="stat-hint">Search results</span>
@@ -313,10 +353,10 @@ export default function Purchases() {
         </article>
       </div>
 
-      <section className="users-panel">
-        <div className="users-toolbar">
-          <div className="user-search">
-            <span>&#128269;</span>
+      <section className="inv-panel">
+        <div className="inv-toolbar">
+          <div className="inv-search">
+            <Search size={18} aria-hidden="true" />
             <input
               aria-label={`Search ${screenName}`}
               placeholder={`Search ${screenName.toLowerCase()}...`}
@@ -327,44 +367,53 @@ export default function Purchases() {
               }}
             />
           </div>
-          {fields.includes('Payment Status') && (
-            <select
-              aria-label="Filter by payment status"
-              value={paymentStatus}
-              onChange={(event) => {
-                setPaymentStatus(event.target.value)
+          <div className="inv-toolbar-controls">
+            {fields.includes('Payment Status') && (
+              <select
+                aria-label="Filter by payment status"
+                value={paymentStatus}
+                onChange={(event) => {
+                  setPaymentStatus(event.target.value)
+                  setPage(1)
+                }}
+              >
+                <option>All payment statuses</option>
+                {[...new Set(records.map((record) => record['Payment Status']).filter(Boolean))].map((value) => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+            )}
+            <button
+              className="inv-reset-btn"
+              type="button"
+              onClick={() => {
+                setQuery('')
+                setPaymentStatus('All payment statuses')
                 setPage(1)
               }}
             >
-              <option>All payment statuses</option>
-              {[...new Set(records.map((record) => record['Payment Status']).filter(Boolean))].map((value) => (
-                <option key={value}>{value}</option>
-              ))}
-            </select>
-          )}
-          <button
-            className="reset-button"
-            type="button"
-            onClick={() => {
-              setQuery('')
-              setPaymentStatus('All payment statuses')
-              setPage(1)
-            }}
-          >
-            &#8634; <span>Reset Filters</span>
-          </button>
+              <RotateCcw size={18} strokeWidth={2} aria-hidden="true" />
+              <span>Reset Filters</span>
+            </button>
+          </div>
         </div>
 
-        <div className="users-table-wrap">
-          <table className="users-table">
+        <div className="inv-table-wrap" tabIndex={0} role="region" aria-label="Purchases table">
+          <table className="inv-table purchases-table" style={{ minWidth: PURCHASE_COLUMNS.reduce((width, column) => width + column.width, ACTIONS_COLUMN_WIDTH) }}>
+            <colgroup>
+              {PURCHASE_COLUMNS.map((col) => (
+                <col key={col.key} style={{ width: `${col.width}px` }} />
+              ))}
+              <col style={{ width: `${ACTIONS_COLUMN_WIDTH}px` }} />
+            </colgroup>
             <thead>
               <tr>
-                {fields.map((field) => (
-                  <th key={field}>
-                    {field.toUpperCase()}
+                {PURCHASE_COLUMNS.map((col) => (
+                  <th scope="col" key={col.key} className={`col-align-${col.align}`}>
+                    {col.label}
                   </th>
                 ))}
-                <th>ACTIONS</th>
+                <th scope="col" className="col-align-center purchases-actions-col">ACTIONS</th>
               </tr>
             </thead>
             <tbody>
@@ -372,54 +421,68 @@ export default function Purchases() {
                 const index = records.indexOf(record)
                 return (
                   <tr key={`${screenName}-${index}`}>
-                    {fields.map((field, fieldIndex) => (
-                      <td
-                        className={
-                          fieldIndex === 0
-                            ? 'user-id purchase-code'
-                            : field === 'Product'
-                            ? 'purchase-product'
-                            : field === 'Total'
-                            ? 'purchase-total'
-                            : ''
-                        }
-                        key={field}
-                      >
-                        {field === 'Payment Status' ? (
-                          <span className={`status-badge ${record[field] === 'Paid' ? 'active' : 'inactive'}`}>
-                            <i />
-                            {record[field] || 'Pending'}
-                          </span>
-                        ) : (
-                          record[field] !== undefined && record[field] !== null && record[field] !== ''
-                            ? record[field]
-                            : '\u2014'
-                        )}
-                      </td>
-                    ))}
-                    <td>
+                    {PURCHASE_COLUMNS.map((col) => {
+                      const field = col.key
+                      const rawCellVal = record[field]
+                      const displayVal =
+                        rawCellVal !== undefined && rawCellVal !== null && rawCellVal !== ''
+                          ? rawCellVal
+                          : '\u2014'
+                      const extraClass =
+                        field === 'Purchase No'
+                          ? 'user-id purchase-code'
+                          : field === 'Product'
+                          ? 'inv-product-name'
+                          : field === 'Total'
+                          ? 'purchase-total'
+                          : ''
+
+                      return (
+                        <td
+                          key={field}
+                          className={`col-align-${col.align} ${col.nowrap ? 'cell-nowrap' : ''} ${extraClass}`.trim()}
+                          title={field !== 'Payment Status' ? String(displayVal) : undefined}
+                        >
+                          {field === 'Payment Status' ? (
+                            <span className={`status-badge ${record[field] === 'Paid' ? 'active' : 'inactive'}`}>
+                              <i />
+                              {record[field] || 'Pending'}
+                            </span>
+                          ) : (
+                            displayVal
+                          )}
+                        </td>
+                      )
+                    })}
+                    <td className="col-align-center purchases-actions-col">
                       <div className="user-actions">
                         <TableActionMenu
+                          ariaLabel={`Actions for Purchase #${record['Purchase No'] || ''}`}
+                          buttonClassName="purchases-action-btn"
                           items={[
                             {
                               label: 'Edit Purchase',
-                              icon: 'edit',
+                              type: 'edit',
+                              icon: <Pencil size={18} aria-hidden="true" />,
                               onClick: () => {
                                 setModal({
                                   isEdit: true,
                                   rawRecord: record._raw,
                                   values: { ...record }
-                                });
+                                })
                               }
                             },
                             {
                               label: 'Delete Purchase',
-                              icon: 'delete',
+                              type: 'delete',
+                              icon: <Trash2 size={18} aria-hidden="true" />,
                               danger: true,
                               onClick: () => deleteRecord(record)
                             }
                           ]}
-                        />
+                        >
+                          <EllipsisVertical size={18} aria-hidden="true" />
+                        </TableActionMenu>
                       </div>
                     </td>
                   </tr>
@@ -427,9 +490,11 @@ export default function Purchases() {
               })}
               {pageRows.length === 0 && (
                 <tr>
-                  <td colSpan={fields.length + 1}>
-                    <div className="users-empty">
-                      <span>&#128269;</span>
+                  <td colSpan={PURCHASE_COLUMNS.length + 1}>
+                    <div className="inv-empty">
+                      <span className="inv-empty-icon" aria-hidden="true">
+                        <Search size={22} strokeWidth={2} />
+                      </span>
                       <strong>
                         {loading
                           ? 'Loading inventory...'
@@ -439,6 +504,7 @@ export default function Purchases() {
                       </strong>
                       <p>{error || 'Add a record or change your search.'}</p>
                       <button
+                        className="inv-secondary-btn"
                         type="button"
                         onClick={() => {
                           setQuery('')
@@ -455,7 +521,7 @@ export default function Purchases() {
           </table>
         </div>
 
-        <div className="users-table-footer">
+        <div className="inv-table-footer">
           <span>
             Showing{' '}
             <strong>
@@ -464,19 +530,19 @@ export default function Purchases() {
             </strong>{' '}
             of <strong>{filtered.length}</strong> records
           </span>
-          <div className="pagination">
+          <div className="inv-pagination">
             <button
               type="button"
               aria-label="Previous page"
               disabled={currentPage === 1}
               onClick={() => setPage(currentPage - 1)}
             >
-              &lsaquo;
+              <ChevronLeft size={16} aria-hidden="true" />
             </button>
             {Array.from({ length: pageCount }, (_, idx) => (
               <button
                 type="button"
-                className={currentPage === idx + 1 ? 'current' : ''}
+                className={currentPage === idx + 1 ? 'active' : ''}
                 key={idx}
                 onClick={() => setPage(idx + 1)}
               >
@@ -489,7 +555,7 @@ export default function Purchases() {
               disabled={currentPage === pageCount}
               onClick={() => setPage(currentPage + 1)}
             >
-              &rsaquo;
+              <ChevronRight size={16} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -517,7 +583,7 @@ export default function Purchases() {
           <span>&#10003;</span>
           {toast}
           <button type="button" aria-label="Dismiss notification" onClick={() => setToast('')}>
-            &times;
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
       )}

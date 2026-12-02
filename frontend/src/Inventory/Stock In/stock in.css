@@ -1,4 +1,45 @@
-﻿@import '../../Settings/Users/Users.css';
+/* Specific Column Formatting */
+.stock-in-page .inv-inward-num {
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 
-.inventory-screen .users-table { min-width: 1100px; }
-.inventory-screen .users-table td { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.stock-in-page .stock-in-rate {
+  font-weight: 600;
+  color: var(--inv-text-dark);
+}
+
+.stock-in-page .stock-in-total {
+  font-weight: 700;
+  color: #15803d;
+}
+
+.stock-in-page .stock-in-supplier {
+  display: block;
+  color: var(--inv-text-body);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+/* Dark Theme Compatibility */
+[data-theme="dark"] .stock-in-page .stock-in-total {
+  color: var(--ag-success) !important;
+}
+
+[data-theme="dark"] .stock-in-page .stock-in-rate,
+[data-theme="dark"] .stock-in-page .stock-in-supplier {
+  color: var(--ag-text-secondary) !important;
+}
+
+[data-theme="dark"] .stock-in-page .inv-table-wrap::-webkit-scrollbar-track {
+  background: var(--ag-surface);
+}
+
+[data-theme="dark"] .stock-in-page .inv-table-wrap::-webkit-scrollbar-thumb {
+  background: var(--ag-border);
+}

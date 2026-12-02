@@ -1,3 +1,4 @@
+import { Bell, Check, ChevronLeft, ChevronRight, Package, RotateCcw, Search, Siren, TriangleAlert, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useInventoryContext } from '../InventoryContext'
 import '../inventory.css'
@@ -109,28 +110,24 @@ export default function LowStock({ onNavigate }) {
     <div className="inv-page">
       {/* 1. Header */}
       <div className="inv-header">
-        <div>
-          <div className="inv-breadcrumb">
-            <span>INVENTORY</span>
-            <span>/</span>
-            <strong>LOW STOCK ALERTS</strong>
-            <span
-              className="inv-badge-live"
-              style={{
-                background: '#fef2f2',
-                color: '#dc2626',
-              }}
-            >
-              <i style={{ background: '#dc2626' }} /> Automated Threshold Detection
-            </span>
-          </div>
+        <div className="inv-breadcrumb">
+          <span>INVENTORY</span>
+          <span>/</span>
+          <strong>LOW STOCK ALERTS</strong>
+          <span
+            className="inv-badge-live"
+            style={{
+              background: '#fef2f2',
+              color: '#dc2626',
+            }}
+          >
+            <i style={{ background: '#dc2626' }} /> Automated Threshold Detection
+          </span>
+        </div>
+        <div className="inv-header-center">
           <h1>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-              <line x1="12" y1="9" x2="12" y2="13" />
-              <line x1="12" y1="17" x2="12.01" y2="17" />
-            </svg>
-            Low Stock & Reorder Monitor
+            <TriangleAlert size={24} aria-hidden="true" className="inv-title-alert" />
+            <span>Low Stock & Reorder Monitor</span>
           </h1>
           <p>
             Real-time replenishment alerts for inventory products whose current stock is at or below defined minimum safety thresholds.
@@ -141,7 +138,7 @@ export default function LowStock({ onNavigate }) {
       {/* 2. KPI Severity Warning Cards */}
       <div className="inv-stats-grid">
         <div className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-red">🚨</div>
+          <div className="inv-stat-icon inv-icon-red"><Siren size={20} aria-hidden="true" /></div>
           <div className="inv-stat-info">
             <small>Out of Stock</small>
             <strong style={{ color: '#dc2626' }}>{metrics.outOfStock}</strong>
@@ -150,7 +147,7 @@ export default function LowStock({ onNavigate }) {
         </div>
 
         <div className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-orange">⚠️</div>
+          <div className="inv-stat-icon inv-icon-orange"><TriangleAlert size={20} aria-hidden="true" /></div>
           <div className="inv-stat-info">
             <small>Critical Low (&le; 50% min)</small>
             <strong style={{ color: '#ea580c' }}>{metrics.criticalLow}</strong>
@@ -159,9 +156,7 @@ export default function LowStock({ onNavigate }) {
         </div>
 
         <div className="inv-stat-card">
-          <div className="inv-stat-icon" style={{ background: '#fefce8', color: '#ca8a04', border: '1px solid #fef08a' }}>
-            🔔
-          </div>
+          <div className="inv-stat-icon" style={{ background: '#fefce8', color: '#ca8a04', border: '1px solid #fef08a' }}><Bell size={20} aria-hidden="true" /></div>
           <div className="inv-stat-info">
             <small>Below Minimum Level</small>
             <strong style={{ color: '#ca8a04' }}>{metrics.lowStock}</strong>
@@ -170,7 +165,7 @@ export default function LowStock({ onNavigate }) {
         </div>
 
         <div className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-blue">📦</div>
+          <div className="inv-stat-icon inv-icon-blue"><Package size={20} aria-hidden="true" /></div>
           <div className="inv-stat-info">
             <small>Total Replenishment Deficit</small>
             <strong>{metrics.totalDeficit.toLocaleString()}</strong>
@@ -184,8 +179,9 @@ export default function LowStock({ onNavigate }) {
         <div className="inv-toolbar">
           {/* Search */}
           <div className="inv-search">
-            <span>🔍</span>
+            <Search size={18} aria-hidden="true" />
             <input
+              aria-label="Search Low Stock"
               type="text"
               placeholder="Search low-stock products by name, code or category..."
               value={query}
@@ -230,25 +226,37 @@ export default function LowStock({ onNavigate }) {
 
           {/* Reset Filters */}
           <button className="inv-reset-btn" type="button" onClick={handleResetFilters}>
-            ↻ Reset Filters
+            <RotateCcw size={18} aria-hidden="true" /> Reset Filters
           </button>
         </div>
 
         {/* Low Stock Table */}
-        <div className="inv-table-wrap">
-          <table className="inv-table">
+        <div className="inv-table-wrap" tabIndex={0} role="region" aria-label="Low Stock table">
+          <table className="inv-table" style={{ minWidth: 1650 }}>
+            <colgroup>
+              <col style={{ width: 170 }} />
+              <col style={{ width: 150 }} />
+              <col style={{ width: 265 }} />
+              <col style={{ width: 170 }} />
+              <col style={{ width: 145 }} />
+              <col style={{ width: 155 }} />
+              <col style={{ width: 190 }} />
+              <col style={{ width: 165 }} />
+              <col style={{ width: 95 }} />
+              <col style={{ width: 145 }} />
+            </colgroup>
             <thead>
               <tr>
-                <th>Severity Status</th>
-                <th>Product Code</th>
-                <th>Product Name</th>
-                <th>Category</th>
-                <th style={{ textAlign: 'right' }}>Current Stock</th>
-                <th style={{ textAlign: 'right' }}>Min. Safety Level</th>
-                <th style={{ textAlign: 'right' }}>Replenishment Deficit</th>
-                <th>Stock Health</th>
-                <th>Unit</th>
-                <th style={{ textAlign: 'center' }}>Quick Action</th>
+                <th scope="col" className="col-align-center">Severity Status</th>
+                <th scope="col" className="col-align-center">Product Code</th>
+                <th scope="col" className="col-align-left">Product Name</th>
+                <th scope="col" className="col-align-center">Category</th>
+                <th scope="col" className="col-align-right cell-nowrap">Current Stock</th>
+                <th scope="col" className="col-align-right cell-nowrap">Min. Safety Level</th>
+                <th scope="col" className="col-align-right cell-nowrap">Replenishment Deficit</th>
+                <th scope="col" className="col-align-center">Stock Health</th>
+                <th scope="col" className="col-align-left">Unit</th>
+                <th scope="col" className="col-align-center">Quick Action</th>
               </tr>
             </thead>
             <tbody>
@@ -270,18 +278,18 @@ export default function LowStock({ onNavigate }) {
 
                 return (
                   <tr key={product.id}>
-                    <td>
+                    <td className="col-align-center">
                       <span className={`inv-status-pill ${statusClass}`}>
                         <i /> {product.severity}
                       </span>
                     </td>
-                    <td>
+                    <td className="col-align-center cell-nowrap">
                       <span className="inv-code-chip">{product.productCode}</span>
                     </td>
-                    <td>
+                    <td className="col-align-left">
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                        <strong style={{ color: 'var(--inv-text-dark)', fontSize: '12.5px' }}>
-                          {product.productName}
+                        <strong className="inv-product-name">
+                        {product.productName}
                         </strong>
                         {product.description && (
                           <span style={{ color: '#64748b', fontSize: '11px' }}>
@@ -291,12 +299,12 @@ export default function LowStock({ onNavigate }) {
                         )}
                       </div>
                     </td>
-                    <td>
+                    <td className="col-align-center">
                       <span className={`inv-cat-pill ${getCategoryClass(product.category)}`}>
                         {product.category}
                       </span>
                     </td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td className="col-align-right cell-nowrap">
                       <strong
                         style={{
                           fontSize: '13px',
@@ -306,12 +314,12 @@ export default function LowStock({ onNavigate }) {
                         {Number(product.currentStock).toLocaleString()}
                       </strong>
                     </td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td className="col-align-right cell-nowrap">
                       <span style={{ color: '#475569', fontWeight: 600 }}>
                         {Number(product.minimumStockLevel).toLocaleString()}
                       </span>
                     </td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td className="col-align-right cell-nowrap">
                       <span
                         style={{
                           color: '#dc2626',
@@ -325,7 +333,7 @@ export default function LowStock({ onNavigate }) {
                         +{Number(product.deficit).toLocaleString()}
                       </span>
                     </td>
-                    <td>
+                    <td className="col-align-center">
                       <div style={{ display: 'inline-flex', alignItems: 'center' }}>
                         <div className="inv-health-bar">
                           <div
@@ -338,10 +346,10 @@ export default function LowStock({ onNavigate }) {
                         </span>
                       </div>
                     </td>
-                    <td>
+                    <td className="col-align-left">
                       <span style={{ color: '#64748b', fontWeight: 550 }}>{product.unit}</span>
                     </td>
-                    <td style={{ textAlign: 'center' }}>
+                    <td className="col-align-center">
                       <button
                         className="inv-reorder-btn"
                         type="button"
@@ -359,9 +367,7 @@ export default function LowStock({ onNavigate }) {
                 <tr>
                   <td colSpan={10}>
                     <div className="inv-empty">
-                      <div className="inv-empty-icon" style={{ background: '#ecfdf5', color: '#059669' }}>
-                        ✓
-                      </div>
+                      <div className="inv-empty-icon"><Check size={22} aria-hidden="true" /></div>
                       <strong>No low stock alerts match your filters!</strong>
                       <p>
                         {lowStockProducts.length === 0
@@ -412,7 +418,7 @@ export default function LowStock({ onNavigate }) {
               disabled={currentPage === 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
-              ‹ Previous
+              <ChevronLeft size={16} aria-hidden="true" /> Previous
             </button>
             {Array.from({ length: pageCount }, (_, i) => i + 1)
               .filter((p) => p === 1 || p === pageCount || Math.abs(p - currentPage) <= 1)
@@ -449,7 +455,7 @@ export default function LowStock({ onNavigate }) {
               disabled={currentPage === pageCount}
               onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
             >
-              Next ›
+              Next <ChevronRight size={16} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -458,10 +464,10 @@ export default function LowStock({ onNavigate }) {
       {/* Floating Toast Notification */}
       {toast && (
         <div className="user-toast" role="status">
-          <span>✓</span>
+          <span><Check size={14} aria-hidden="true" /></span>
           {toast}
           <button type="button" aria-label="Dismiss notification" onClick={() => setToast('')}>
-            ×
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
       )}

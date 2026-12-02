@@ -1,6 +1,16 @@
 import { useMemo, useState } from 'react'
+import {
+  TriangleAlert,
+  ClipboardList,
+  ListChecks,
+  PackageMinus,
+  Plus,
+  RotateCcw,
+  Search
+} from 'lucide-react'
 import { useInventoryContext } from '../InventoryContext'
 import '../inventory.css'
+import './stock out.css'
 
 function getCategoryClass(cat = '') {
   const c = cat.toLowerCase()
@@ -11,6 +21,18 @@ function getCategoryClass(cat = '') {
   if (c.includes('part')) return 'inv-cat-parts'
   return 'inv-cat-consumables'
 }
+
+const STOCK_OUT_COLUMNS = [
+  { key: 'voucherNo', label: 'Voucher No', width: 165, align: 'center' },
+  { key: 'issueDate', label: 'Issue Date', width: 130, align: 'center' },
+  { key: 'productDetails', label: 'Product Details', width: 265, align: 'left' },
+  { key: 'category', label: 'Category', width: 170, align: 'center' },
+  { key: 'purpose', label: 'Purpose', width: 225, align: 'center' },
+  { key: 'issuedQty', label: 'Issued Quantity', width: 145, align: 'right' },
+  { key: 'issuedTo', label: 'Issued To', width: 220, align: 'left' },
+  { key: 'reference', label: 'Reference', width: 145, align: 'left' },
+  { key: 'remarks', label: 'Remarks', width: 245, align: 'left' }
+]
 
 export default function StockOut() {
   const { products, stockOutRecords, recordStockOut, usagePurposes } = useInventoryContext()
@@ -125,24 +147,21 @@ export default function StockOut() {
   const totalUnitsIssued = stockOutRecords.reduce((sum, r) => sum + (Number(r.quantity) || 0), 0)
 
   return (
-    <div className="inv-page">
+    <div className="inv-page stock-out-page">
       {/* 1. Header */}
       <div className="inv-header">
-        <div>
-          <div className="inv-breadcrumb">
-            <span>INVENTORY</span>
-            <span>/</span>
-            <strong>STOCK OUT</strong>
-            <span className="inv-badge-live">
-              <i /> Field Consumption
-            </span>
-          </div>
+        <div className="inv-breadcrumb">
+          <span>INVENTORY</span>
+          <span>/</span>
+          <strong>STOCK OUT</strong>
+          <span className="inv-badge-live">
+            <i /> Field Consumption
+          </span>
+        </div>
+        <div className="inv-header-center">
           <h1>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#245a36" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 21V8m0 0l-4 4m4-4l4 4" />
-              <path d="M5 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2" />
-            </svg>
-            Stock Out Management
+            <PackageMinus size={24} strokeWidth={2.1} aria-hidden="true" />
+            <span>Stock Out Management</span>
           </h1>
           <p>
             Record inventory issues, field consumption, crop maintenance usage, and enforce real-time available stock validation.
@@ -157,7 +176,8 @@ export default function StockOut() {
               setIsModalOpen(true)
             }}
           >
-            <span>＋</span> Record Stock Out
+            <Plus size={18} strokeWidth={2.2} aria-hidden="true" />
+            <span>Record Stock Out</span>
           </button>
         </div>
       </div>
@@ -165,7 +185,9 @@ export default function StockOut() {
       {/* 2. KPI Metrics */}
       <div className="inv-stats-grid-3 inv-stats-grid">
         <article className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-orange">📤</div>
+          <div className="inv-stat-icon inv-icon-orange" aria-hidden="true">
+            <PackageMinus size={20} strokeWidth={2} />
+          </div>
           <div className="inv-stat-info">
             <small>Total Units Issued</small>
             <strong>{totalUnitsIssued.toLocaleString('en-IN')}</strong>
@@ -174,7 +196,9 @@ export default function StockOut() {
         </article>
 
         <article className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-blue">🚜</div>
+          <div className="inv-stat-icon inv-icon-blue" aria-hidden="true">
+            <ListChecks size={20} strokeWidth={2} />
+          </div>
           <div className="inv-stat-info">
             <small>Active Purpose Categories</small>
             <strong>{usagePurposes.length}</strong>
@@ -183,7 +207,9 @@ export default function StockOut() {
         </article>
 
         <article className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-purple">📋</div>
+          <div className="inv-stat-icon inv-icon-purple" aria-hidden="true">
+            <ClipboardList size={20} strokeWidth={2} />
+          </div>
           <div className="inv-stat-info">
             <small>Stock Out Transactions</small>
             <strong>{totalOutwardEntries}</strong>
@@ -213,6 +239,7 @@ export default function StockOut() {
               <button
                 type="button"
                 className="modal-close"
+                aria-label="Close dialog"
                 onClick={() => {
                   setIsModalOpen(false)
                   handleResetForm()
@@ -235,7 +262,7 @@ export default function StockOut() {
                     border: '1px solid #fecaca',
                   }}
                 >
-                  ⚠️ {formError}
+                  <TriangleAlert size={16} aria-hidden="true" /> {formError}
                 </div>
               )}
 
@@ -390,9 +417,10 @@ export default function StockOut() {
       <section className="inv-panel">
         <div className="inv-toolbar">
           <div className="inv-search">
-            <span>⌕</span>
+            <Search size={18} strokeWidth={2} aria-hidden="true" />
             <input
               type="text"
+              aria-label="Search stock out records"
               placeholder="Search by product, code, issued-to or voucher..."
               value={query}
               onChange={(e) => {
@@ -402,112 +430,104 @@ export default function StockOut() {
             />
           </div>
 
-          <select
-            value={selectedCategory}
-            onChange={(e) => {
-              setSelectedCategory(e.target.value)
-              setPage(1)
-            }}
-          >
-            <option value="All">All Categories</option>
-            {['Seeds', 'Fertilizers', 'Pesticides', 'Sprayer Chemicals', 'Spare Parts', 'Other Consumables'].map(
-              (cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              )
-            )}
-          </select>
+          <div className="inv-toolbar-controls">
+            <select
+              aria-label="Filter by category"
+              value={selectedCategory}
+              onChange={(e) => {
+                setSelectedCategory(e.target.value)
+                setPage(1)
+              }}
+            >
+              <option value="All">All Categories</option>
+              {['Seeds', 'Fertilizers', 'Pesticides', 'Sprayer Chemicals', 'Spare Parts', 'Other Consumables'].map(
+                (cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                )
+              )}
+            </select>
 
-          <button
-            className="inv-reset-btn"
-            type="button"
-            onClick={() => {
-              setQuery('')
-              setSelectedCategory('All')
-              setPage(1)
-            }}
-          >
-            ↻ Reset Filters
-          </button>
+            <button
+              className="inv-reset-btn"
+              type="button"
+              onClick={() => {
+                setQuery('')
+                setSelectedCategory('All')
+                setPage(1)
+              }}
+            >
+              <RotateCcw size={18} strokeWidth={2} aria-hidden="true" />
+              <span>Reset Filters</span>
+            </button>
+          </div>
         </div>
 
-        <div className="inv-table-wrap">
-          <table className="inv-table">
+        <div className="inv-table-wrap" tabIndex={0} role="region" aria-label="stock out table">
+          <table className="inv-table" style={{ minWidth: STOCK_OUT_COLUMNS.reduce((width, column) => width + column.width, 0) }}>
+            <colgroup>
+              {STOCK_OUT_COLUMNS.map((col) => (
+                <col key={col.key} style={{ width: `${col.width}px` }} />
+              ))}
+            </colgroup>
             <thead>
               <tr>
-                <th>Voucher No</th>
-                <th>Issue Date</th>
-                <th>Product Details</th>
-                <th>Category</th>
-                <th>Purpose</th>
-                <th style={{ textAlign: 'right' }}>Issued Quantity</th>
-                <th>Issued To</th>
-                <th>Reference</th>
-                <th>Remarks</th>
+                {STOCK_OUT_COLUMNS.map((col) => (
+                  <th scope="col" key={col.key} className={`col-align-${col.align}`}>
+                    {col.label}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {pagedRecords.map((record) => (
                 <tr key={record.id}>
-                  <td>
+                  <td className="col-align-center cell-nowrap">
                     <span className="inv-code-chip">{record.id}</span>
                   </td>
-                  <td>{record.issueDate}</td>
-                  <td>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                      <strong style={{ color: 'var(--inv-text-dark)', fontSize: '12.5px' }}>
+                  <td className="col-align-center cell-nowrap">
+                    {record.issueDate}
+                  </td>
+                  <td className="col-align-left">
+                    <div className="inv-product-cell">
+                      <strong className="inv-product-name" title={record.productName}>
                         {record.productName}
                       </strong>
-                      <span style={{ color: '#64748b', fontSize: '11px', fontFamily: 'monospace' }}>
-                        {record.productCode}
-                      </span>
+                      <span className="inv-product-detail">{record.productCode}</span>
                     </div>
                   </td>
-                  <td>
+                  <td className="col-align-center cell-nowrap">
                     <span className={`inv-cat-pill ${getCategoryClass(record.category)}`}>
                       {record.category}
                     </span>
                   </td>
-                  <td>
-                    <span
-                      style={{
-                        display: 'inline-block',
-                        padding: '3px 8px',
-                        borderRadius: '6px',
-                        background: '#f1f5f9',
-                        color: '#334155',
-                        fontWeight: 600,
-                        fontSize: '11px',
-                      }}
-                    >
+                  <td className="col-align-center">
+                    <span className="stock-out-purpose-badge" title={record.usagePurpose}>
                       {record.usagePurpose}
                     </span>
                   </td>
-                  <td style={{ textAlign: 'right' }}>
+                  <td className="col-align-right cell-nowrap">
                     <span className="inv-outward-num">
                       -{record.quantity} {record.unit}
                     </span>
                   </td>
-                  <td>
-                    <span style={{ color: '#334155', fontWeight: 550 }}>
+                  <td className="col-align-left">
+                    <span className="stock-out-issued-to">
                       {record.issuedTo || '—'}
                     </span>
                   </td>
-                  <td>
-                    <span style={{ color: '#64748b', fontSize: '11px' }}>
+                  <td className="col-align-left">
+                    <span className="stock-out-reference">
                       {record.referenceNumber || '—'}
                     </span>
                   </td>
-                  <td>
+                  <td className="col-align-left">
                     <span
-                      style={{
-                        color: '#64748b',
-                        fontSize: '11.5px',
-                        maxWidth: '220px',
-                        display: 'inline-block',
-                        whiteSpace: 'normal',
-                      }}
+                      className="inv-remarks"
+                      title={record.remarks || undefined}
+                      aria-label={record.remarks || undefined}
+                      tabIndex={record.remarks ? 0 : undefined}
                     >
                       {record.remarks || '—'}
                     </span>
@@ -517,9 +537,11 @@ export default function StockOut() {
 
               {pagedRecords.length === 0 && (
                 <tr>
-                  <td colSpan={9}>
+                  <td colSpan={STOCK_OUT_COLUMNS.length}>
                     <div className="inv-empty">
-                      <span className="inv-empty-icon">⌕</span>
+                      <span className="inv-empty-icon" aria-hidden="true">
+                        <Search size={22} strokeWidth={2} />
+                      </span>
                       <strong>No stock out records found</strong>
                       <p>Record a new issue above or clear search filters.</p>
                       <button
@@ -549,6 +571,7 @@ export default function StockOut() {
           <div className="inv-pagination">
             <button
               type="button"
+              aria-label="Previous page"
               disabled={currentPage === 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
@@ -566,6 +589,7 @@ export default function StockOut() {
             ))}
             <button
               type="button"
+              aria-label="Next page"
               disabled={currentPage === totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             >
@@ -580,7 +604,7 @@ export default function StockOut() {
         <div className="user-toast" role="status">
           <span>✓</span>
           {toast}
-          <button type="button" onClick={() => setToast('')}>
+          <button type="button" aria-label="Dismiss notification" onClick={() => setToast('')}>
             &times;
           </button>
         </div>

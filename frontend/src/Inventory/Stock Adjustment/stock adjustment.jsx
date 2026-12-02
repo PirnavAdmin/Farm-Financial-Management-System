@@ -1,3 +1,4 @@
+import { ChartNoAxesColumn, Check, ChevronLeft, ChevronRight, ClipboardList, PackageOpen, Plus, RotateCcw, Scale, Search, SlidersHorizontal, TriangleAlert } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useInventoryContext } from '../InventoryContext'
 import '../inventory.css'
@@ -132,20 +133,18 @@ export default function StockAdjustment() {
     <div className="inv-page">
       {/* 1. Header */}
       <div className="inv-header">
-        <div>
-          <div className="inv-breadcrumb">
-            <span>INVENTORY</span>
-            <span>/</span>
-            <strong>STOCK ADJUSTMENT</strong>
-            <span className="inv-badge-live">
-              <i /> Physical Reconciliation
-            </span>
-          </div>
+        <div className="inv-breadcrumb">
+          <span>INVENTORY</span>
+          <span>/</span>
+          <strong>STOCK ADJUSTMENT</strong>
+          <span className="inv-badge-live">
+            <i /> Physical Reconciliation
+          </span>
+        </div>
+        <div className="inv-header-center">
           <h1>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#245a36" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 20v-6M6 20V10M18 20V4" />
-            </svg>
-            Stock Adjustment & Reconciliation
+            <SlidersHorizontal size={24} aria-hidden="true" />
+            <span>Stock Adjustment & Reconciliation</span>
           </h1>
           <p>
             Reconcile physical stock counts with system recorded balances. Automatically calculate inventory gain or loss variances.
@@ -160,7 +159,7 @@ export default function StockAdjustment() {
               setIsModalOpen(true)
             }}
           >
-            <span>＋</span> Record Stock Adjustment
+            <Plus size={18} aria-hidden="true" /> Record Stock Adjustment
           </button>
         </div>
       </div>
@@ -168,7 +167,7 @@ export default function StockAdjustment() {
       {/* 2. KPI Metrics */}
       <div className="inv-stats-grid-3 inv-stats-grid">
         <article className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-orange">⚖️</div>
+          <div className="inv-stat-icon inv-icon-orange"><Scale size={20} aria-hidden="true" /></div>
           <div className="inv-stat-info">
             <small>Total Audit Reconciliations</small>
             <strong>{totalAdjustments}</strong>
@@ -177,7 +176,7 @@ export default function StockAdjustment() {
         </article>
 
         <article className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-blue">📊</div>
+          <div className="inv-stat-icon inv-icon-blue"><ChartNoAxesColumn size={20} aria-hidden="true" /></div>
           <div className="inv-stat-info">
             <small>Net Stock Variance</small>
             <strong style={{ color: netVariance >= 0 ? '#15803d' : '#dc2626' }}>
@@ -188,7 +187,7 @@ export default function StockAdjustment() {
         </article>
 
         <article className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-purple">📋</div>
+          <div className="inv-stat-icon inv-icon-purple"><ClipboardList size={20} aria-hidden="true" /></div>
           <div className="inv-stat-info">
             <small>Reconciliation Reasons</small>
             <strong>{adjustmentReasons.length}</strong>
@@ -240,7 +239,7 @@ export default function StockAdjustment() {
                     border: '1px solid #fecaca',
                   }}
                 >
-                  ⚠️ {formError}
+                  <TriangleAlert size={16} aria-hidden="true" /> {formError}
                 </div>
               )}
 
@@ -401,8 +400,9 @@ export default function StockAdjustment() {
       <section className="inv-panel">
         <div className="inv-toolbar">
           <div className="inv-search">
-            <span>⌕</span>
+            <Search size={18} aria-hidden="true" />
             <input
+              aria-label="Search Stock Adjustment"
               type="text"
               placeholder="Search by product, code, reason or voucher..."
               value={query}
@@ -439,51 +439,63 @@ export default function StockAdjustment() {
               setPage(1)
             }}
           >
-            ↻ Reset Filters
+            <RotateCcw size={18} aria-hidden="true" /> Reset Filters
           </button>
         </div>
 
-        <div className="inv-table-wrap">
-          <table className="inv-table">
+        <div className="inv-table-wrap" tabIndex={0} role="region" aria-label="Stock Adjustment table">
+          <table className="inv-table" style={{ minWidth: 1825 }}>
+            <colgroup>
+              <col style={{ width: 165 }} />
+              <col style={{ width: 150 }} />
+              <col style={{ width: 265 }} />
+              <col style={{ width: 170 }} />
+              <col style={{ width: 150 }} />
+              <col style={{ width: 150 }} />
+              <col style={{ width: 180 }} />
+              <col style={{ width: 165 }} />
+              <col style={{ width: 185 }} />
+              <col style={{ width: 245 }} />
+            </colgroup>
             <thead>
               <tr>
-                <th>Voucher No</th>
-                <th>Reconciled Date</th>
-                <th>Product Details</th>
-                <th>Category</th>
-                <th style={{ textAlign: 'right' }}>Pre-Audit System</th>
-                <th style={{ textAlign: 'right' }}>Physical Verified</th>
-                <th style={{ textAlign: 'right' }}>Variance / Difference</th>
-                <th>Adjustment Type</th>
-                <th>Reason</th>
-                <th>Remarks</th>
+                <th scope="col" className="col-align-center">Voucher No</th>
+                <th scope="col" className="col-align-center">Reconciled Date</th>
+                <th scope="col" className="col-align-left">Product Details</th>
+                <th scope="col" className="col-align-center">Category</th>
+                <th scope="col" className="col-align-right cell-nowrap">Pre-Audit System</th>
+                <th scope="col" className="col-align-right cell-nowrap">Physical Verified</th>
+                <th scope="col" className="col-align-right cell-nowrap">Variance / Difference</th>
+                <th scope="col" className="col-align-center">Adjustment Type</th>
+                <th scope="col" className="col-align-left">Reason</th>
+                <th scope="col" className="col-align-left">Remarks</th>
               </tr>
             </thead>
             <tbody>
               {pagedRecords.map((record) => (
                 <tr key={record.id}>
-                  <td>
+                  <td className="col-align-center cell-nowrap">
                     <span className="inv-code-chip">{record.id}</span>
                   </td>
-                  <td>{record.adjustmentDate}</td>
-                  <td>
+                  <td className="col-align-center cell-nowrap">{record.adjustmentDate}</td>
+                  <td className="col-align-left">
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                      <strong style={{ color: 'var(--inv-text-dark)', fontSize: '12.5px' }}>
+                      <strong className="inv-product-name">
                         {record.productName}
                       </strong>
-                      <span style={{ color: '#64748b', fontSize: '11px', fontFamily: 'monospace' }}>
+                      <span className="inv-product-detail">
                         {record.productCode}
                       </span>
                     </div>
                   </td>
-                  <td>
+                  <td className="col-align-center">
                     <span className={`inv-cat-pill ${getCategoryClass(record.category)}`}>
                       {record.category}
                     </span>
                   </td>
-                  <td style={{ textAlign: 'right' }}>{record.systemStock}</td>
-                  <td style={{ textAlign: 'right', fontWeight: 650 }}>{record.physicalStock}</td>
-                  <td style={{ textAlign: 'right' }}>
+                  <td className="col-align-right cell-nowrap">{record.systemStock}</td>
+                  <td className="col-align-right cell-nowrap" style={{ fontWeight: 650 }}>{record.physicalStock}</td>
+                  <td className="col-align-right cell-nowrap">
                     <span
                       className={`inv-diff-pill ${
                         record.difference > 0
@@ -496,7 +508,7 @@ export default function StockAdjustment() {
                       {record.difference > 0 ? `+${record.difference}` : record.difference}
                     </span>
                   </td>
-                  <td>
+                  <td className="col-align-center">
                     <span
                       style={{
                         color: record.adjustmentType === 'Increase' ? '#15803d' : '#dc2626',
@@ -506,12 +518,12 @@ export default function StockAdjustment() {
                       {record.adjustmentType}
                     </span>
                   </td>
-                  <td>
+                  <td className="col-align-left">
                     <span style={{ color: '#334155', fontWeight: 550, fontSize: '11.5px' }}>
                       {record.reason}
                     </span>
                   </td>
-                  <td>
+                  <td className="col-align-left">
                     <span
                       style={{
                         color: '#64748b',
@@ -531,7 +543,7 @@ export default function StockAdjustment() {
                 <tr>
                   <td colSpan={10}>
                     <div className="inv-empty">
-                      <span className="inv-empty-icon">⌕</span>
+                      <span className="inv-empty-icon"><PackageOpen size={22} aria-hidden="true" /></span>
                       <strong>No adjustment records found</strong>
                       <p>Record a new reconciliation above or clear search filters.</p>
                       <button
@@ -564,7 +576,7 @@ export default function StockAdjustment() {
               disabled={currentPage === 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
-              ‹
+              <ChevronLeft size={16} aria-hidden="true" />
             </button>
             {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
               <button
@@ -581,7 +593,7 @@ export default function StockAdjustment() {
               disabled={currentPage === totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             >
-              ›
+              <ChevronRight size={16} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -590,7 +602,7 @@ export default function StockAdjustment() {
       {/* Toast Notification */}
       {toast && (
         <div className="user-toast" role="status">
-          <span>✓</span>
+          <span><Check size={14} aria-hidden="true" /></span>
           {toast}
           <button type="button" onClick={() => setToast('')}>
             &times;

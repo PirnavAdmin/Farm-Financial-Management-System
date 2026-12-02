@@ -1,3 +1,4 @@
+import { ArrowLeftRight, ArrowRight, Check, ChevronLeft, ChevronRight, MapPin, Package, PackageOpen, Plus, RotateCcw, Search, TriangleAlert } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useInventoryContext } from '../InventoryContext'
 import '../inventory.css'
@@ -137,24 +138,18 @@ export default function StockTransfer() {
     <div className="inv-page">
       {/* 1. Header */}
       <div className="inv-header">
-        <div>
-          <div className="inv-breadcrumb">
-            <span>INVENTORY</span>
-            <span>/</span>
-            <strong>STOCK TRANSFER</strong>
-            <span className="inv-badge-live">
-              <i /> Inter-Location Movements
-            </span>
-          </div>
+        <div className="inv-breadcrumb">
+          <span>INVENTORY</span>
+          <span>/</span>
+          <strong>STOCK TRANSFER</strong>
+          <span className="inv-badge-live">
+            <i /> Inter-Location Movements
+          </span>
+        </div>
+        <div className="inv-header-center">
           <h1>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#245a36" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M16 3h5v5" />
-              <path d="M4 20L21 3" />
-              <path d="M21 16v5h-5" />
-              <path d="M15 15l6 6" />
-              <path d="M4 4l5 5" />
-            </svg>
-            Inter-Location Stock Transfer
+            <ArrowLeftRight size={24} aria-hidden="true" />
+            <span>Inter-Location Stock Transfer</span>
           </h1>
           <p>
             Shift inventory between central godowns, greenhouses, and field storages with full traceability.
@@ -169,7 +164,7 @@ export default function StockTransfer() {
               setIsModalOpen(true)
             }}
           >
-            <span>＋</span> Record Stock Transfer
+            <Plus size={18} aria-hidden="true" /> Record Stock Transfer
           </button>
         </div>
       </div>
@@ -177,7 +172,7 @@ export default function StockTransfer() {
       {/* 2. KPI Metrics */}
       <div className="inv-stats-grid-3 inv-stats-grid">
         <article className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-blue">🔁</div>
+          <div className="inv-stat-icon inv-icon-blue"><ArrowLeftRight size={20} aria-hidden="true" /></div>
           <div className="inv-stat-info">
             <small>Total Transfer Entries</small>
             <strong>{totalTransfers}</strong>
@@ -186,7 +181,7 @@ export default function StockTransfer() {
         </article>
 
         <article className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-green">📦</div>
+          <div className="inv-stat-icon inv-icon-green"><Package size={20} aria-hidden="true" /></div>
           <div className="inv-stat-info">
             <small>Units Shifted</small>
             <strong>{totalUnitsTransferred.toLocaleString('en-IN')}</strong>
@@ -195,7 +190,7 @@ export default function StockTransfer() {
         </article>
 
         <article className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-purple">📍</div>
+          <div className="inv-stat-icon inv-icon-purple"><MapPin size={20} aria-hidden="true" /></div>
           <div className="inv-stat-info">
             <small>Tracked Storage Hubs</small>
             <strong>{locations.length}</strong>
@@ -247,7 +242,7 @@ export default function StockTransfer() {
                     border: '1px solid #fecaca',
                   }}
                 >
-                  ⚠️ {formError}
+                  <TriangleAlert size={16} aria-hidden="true" /> {formError}
                 </div>
               )}
 
@@ -402,8 +397,9 @@ export default function StockTransfer() {
       <section className="inv-panel">
         <div className="inv-toolbar">
           <div className="inv-search">
-            <span>⌕</span>
+            <Search size={18} aria-hidden="true" />
             <input
+              aria-label="Search Stock Transfer"
               type="text"
               placeholder="Search by product, code, location or voucher..."
               value={query}
@@ -438,67 +434,68 @@ export default function StockTransfer() {
               setPage(1)
             }}
           >
-            ↻ Reset Filters
+            <RotateCcw size={18} aria-hidden="true" /> Reset Filters
           </button>
         </div>
 
-        <div className="inv-table-wrap">
-          <table className="inv-table">
+        <div className="inv-table-wrap" tabIndex={0} role="region" aria-label="Stock Transfer table">
+          <table className="inv-table" style={{ minWidth: 1465 }}>
+            <colgroup>
+              <col style={{ width: 165 }} />
+              <col style={{ width: 140 }} />
+              <col style={{ width: 265 }} />
+              <col style={{ width: 170 }} />
+              <col style={{ width: 140 }} />
+              <col style={{ width: 340 }} />
+              <col style={{ width: 245 }} />
+            </colgroup>
             <thead>
               <tr>
-                <th>Voucher No</th>
-                <th>Date</th>
-                <th>Product Details</th>
-                <th>Category</th>
-                <th style={{ textAlign: 'right' }}>Transfer Qty</th>
-                <th>Location Route (Source ➔ Destination)</th>
-                <th>Remarks</th>
+                <th scope="col" className="col-align-center">Voucher No</th>
+                <th scope="col" className="col-align-center">Date</th>
+                <th scope="col" className="col-align-left">Product Details</th>
+                <th scope="col" className="col-align-center">Category</th>
+                <th scope="col" className="col-align-right cell-nowrap">Transfer Qty</th>
+                <th scope="col" className="col-align-left">Location Route (Source ➔ Destination)</th>
+                <th scope="col" className="col-align-left">Remarks</th>
               </tr>
             </thead>
             <tbody>
               {pagedRecords.map((record) => (
                 <tr key={record.id}>
-                  <td>
+                  <td className="col-align-center cell-nowrap">
                     <span className="inv-code-chip">{record.id}</span>
                   </td>
-                  <td>{record.transferDate}</td>
-                  <td>
+                  <td className="col-align-center cell-nowrap">{record.transferDate}</td>
+                  <td className="col-align-left">
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                      <strong style={{ color: 'var(--inv-text-dark)', fontSize: '12.5px' }}>
+                      <strong className="inv-product-name">
                         {record.productName}
                       </strong>
-                      <span style={{ color: '#64748b', fontSize: '11px', fontFamily: 'monospace' }}>
+                      <span className="inv-product-detail">
                         {record.productCode}
                       </span>
                     </div>
                   </td>
-                  <td>
+                  <td className="col-align-center">
                     <span className={`inv-cat-pill ${getCategoryClass(record.category)}`}>
                       {record.category}
                     </span>
                   </td>
-                  <td style={{ textAlign: 'right' }}>
+                  <td className="col-align-right cell-nowrap">
                     <strong style={{ color: 'var(--inv-primary)', fontSize: '13px' }}>
                       {record.quantity} {record.unit}
                     </strong>
                   </td>
-                  <td>
+                  <td className="col-align-left">
                     <span className="inv-location-pill">
                       <span>{record.sourceLocation}</span>
-                      <span className="inv-location-arrow">➔</span>
+                      <span className="inv-location-arrow"><ArrowRight size={14} aria-hidden="true" /></span>
                       <span>{record.destinationLocation}</span>
                     </span>
                   </td>
-                  <td>
-                    <span
-                      style={{
-                        color: '#64748b',
-                        fontSize: '11.5px',
-                        maxWidth: '220px',
-                        display: 'inline-block',
-                        whiteSpace: 'normal',
-                      }}
-                    >
+                  <td className="col-align-left">
+                    <span className="inv-remarks" title={record.remarks || undefined}>
                       {record.remarks || '—'}
                     </span>
                   </td>
@@ -509,7 +506,7 @@ export default function StockTransfer() {
                 <tr>
                   <td colSpan={7}>
                     <div className="inv-empty">
-                      <span className="inv-empty-icon">⌕</span>
+                      <span className="inv-empty-icon"><PackageOpen size={22} aria-hidden="true" /></span>
                       <strong>No transfer records found</strong>
                       <p>Record a new location transfer above or clear search filters.</p>
                       <button
@@ -542,7 +539,7 @@ export default function StockTransfer() {
               disabled={currentPage === 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
-              ‹
+              <ChevronLeft size={16} aria-hidden="true" />
             </button>
             {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
               <button
@@ -559,7 +556,7 @@ export default function StockTransfer() {
               disabled={currentPage === totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             >
-              ›
+              <ChevronRight size={16} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -568,7 +565,7 @@ export default function StockTransfer() {
       {/* Toast Notification */}
       {toast && (
         <div className="user-toast" role="status">
-          <span>✓</span>
+          <span><Check size={14} aria-hidden="true" /></span>
           {toast}
           <button type="button" onClick={() => setToast('')}>
             &times;
