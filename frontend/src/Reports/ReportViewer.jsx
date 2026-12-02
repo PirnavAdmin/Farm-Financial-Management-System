@@ -31,7 +31,7 @@ import {
   Package
 } from 'lucide-react';
 import { getReportById } from './reportsCatalog';
-import { fetchReportData, exportReportToCSV, formatINR, formatDate, generateSampleRows } from './reportsService';
+import { fetchReportData, exportReportToCSV, formatINR, formatDate, getTodayIST, generateSampleRows } from './reportsService';
 import { printDailyIncomeReport } from './printReportHelper';
 import './reports.css';
 
@@ -75,11 +75,26 @@ export default function ReportViewer({
   const [isExporting, setIsExporting] = useState(false);
   const [exportFeedback, setExportFeedback] = useState(null);
 
-  // Stale request tracking
+  // Stale request & abort controller tracking
   const requestIdRef = useRef(0);
+  const abortControllerRef = useRef(null);
+
+  useEffect(() => {
+    const defaults = { ...(getReportById(reportId)?.defaultFilters || {}) };
+    setFilters(defaults);
+    setAppliedFilters(defaults);
+    setPage(1);
+    setError(null);
+    setReportData(null);
+  }, [reportId]);
 
   const loadData = useCallback(async () => {
     if (!reportMeta) return;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     const currentRequestId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
@@ -88,7 +103,8 @@ export default function ReportViewer({
       const data = await fetchReportData(
         reportMeta.id,
         appliedFilters,
-        { page, pageSize }
+        { page, pageSize },
+        controller.signal
       );
 
       // Prevent race conditions where an older response arrives later
@@ -97,6 +113,9 @@ export default function ReportViewer({
         setLoading(false);
       }
     } catch (err) {
+      if (err?.name === 'CanceledError' || err?.name === 'AbortError' || err?.code === 'ERR_CANCELED') {
+        return;
+      }
       if (currentRequestId === requestIdRef.current) {
         console.error(`[ReportViewer] Request error for ${reportMeta.id}:`, err);
         const isDevPreviewEnabled = Boolean(
@@ -129,7 +148,13 @@ export default function ReportViewer({
           });
           setError(null);
         } else {
-          setError(err.friendlyMessage || err.message || 'Failed to fetch report records from server. Please retry.');
+          const statusPart = err.statusCode ? `HTTP ${err.statusCode}` : '';
+          const detailMsg = err.response?.data?.message;
+          const baseMsg = err.friendlyMessage || err.message || 'Failed to fetch report records from server.';
+          const fullMsg = detailMsg && detailMsg !== baseMsg
+            ? `${statusPart ? statusPart + ' — ' : ''}${baseMsg}: ${detailMsg}`
+            : `${statusPart ? statusPart + ' — ' : ''}${baseMsg}`;
+          setError(fullMsg);
           setReportData(null);
         }
         setLoading(false);
@@ -139,15 +164,27 @@ export default function ReportViewer({
 
   useEffect(() => {
     loadData();
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+    };
   }, [loadData]);
 
-  const handleFilterChange = (key, value) => {
-    setFilters((prev) => ({ ...prev, [key]: value }));
+  const handleFilterChange = (key, value, autoApply = false) => {
+    const next = { ...filters, [key]: value };
+    setFilters(next);
+    if (autoApply) {
+      if (key === 'date' && value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        return;
+      }
+      setPage(1);
+      setAppliedFilters(next);
+    }
   };
 
   const handleApplyFilters = (e) => {
     if (e) e.preventDefault();
-    if (loading) return; // Prevent duplicate submissions
     setPage(1);
     setAppliedFilters({ ...filters });
   };
@@ -180,7 +217,7 @@ export default function ReportViewer({
 
       exportReportToCSV(
         reportMeta.name,
-        reportMeta.columns,
+        reportData?.columns || reportMeta.columns,
         rowsToExport,
         exportFilename
       );
@@ -216,6 +253,8 @@ export default function ReportViewer({
 
       printDailyIncomeReport({
         reportMeta,
+        columns: reportData?.columns || reportMeta.columns,
+        rowMode: reportData?.rowMode,
         appliedFilters,
         rows: rowsToPrint,
         totalAmount,
@@ -261,7 +300,7 @@ export default function ReportViewer({
   const totalPages = reportData?.totalPages || 1;
 
   const printRows = reportData?.allFilteredRows || reportData?.rows || [];
-  const isDailyIncome = reportMeta?.id === 'daily-income';
+  const isDailyIncome = reportMeta?.id === 'daily-income' && reportData?.rowMode !== 'aggregate';
   const printTotalAmount = printRows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
   const printCashAmount = printRows
     .filter((r) => String(r.paymentMode || '').toLowerCase() === 'cash')
@@ -368,16 +407,28 @@ export default function ReportViewer({
         <div className="rpt-filter-grid">
           {reportMeta.filterConfig?.map((cfg) => (
             <div key={cfg.key} className="rpt-filter-item">
-              <label htmlFor={`filter-${cfg.key}`} className="rpt-filter-label">
-                {cfg.label}
-              </label>
+              <div className="rpt-filter-label-row">
+                <label htmlFor={`filter-${cfg.key}`} className="rpt-filter-label">
+                  {cfg.label}
+                </label>
+                {cfg.allowAllDates && (
+                  <button
+                    type="button"
+                    className={`rpt-date-all-pill ${!filters[cfg.key] ? 'active' : ''}`}
+                    onClick={() => handleFilterChange(cfg.key, '', true)}
+                    title="Show all available dates without date restriction"
+                  >
+                    All Dates
+                  </button>
+                )}
+              </div>
               {cfg.type === 'select' ? (
                 <div className="rpt-select-wrap">
                   <select
                     id={`filter-${cfg.key}`}
                     className="rpt-filter-select"
                     value={filters[cfg.key] || ''}
-                    onChange={(e) => handleFilterChange(cfg.key, e.target.value)}
+                    onChange={(e) => handleFilterChange(cfg.key, e.target.value, Boolean(cfg.autoApplyOnChange))}
                   >
                     {cfg.options?.map((opt) => (
                       <option key={opt} value={opt}>
@@ -390,9 +441,11 @@ export default function ReportViewer({
                 <input
                   id={`filter-${cfg.key}`}
                   type={cfg.type || 'text'}
-                  className="rpt-filter-input"
+                  className={`rpt-filter-input ${cfg.allowAllDates && !filters[cfg.key] ? 'rpt-date-is-all' : ''}`}
                   value={filters[cfg.key] || ''}
-                  onChange={(e) => handleFilterChange(cfg.key, e.target.value)}
+                  max={cfg.maxToday ? getTodayIST() : undefined}
+                  aria-label={cfg.allowAllDates && !filters[cfg.key] ? `${cfg.label} (All Dates)` : cfg.label}
+                  onChange={(e) => handleFilterChange(cfg.key, e.target.value, Boolean(cfg.autoApplyOnChange))}
                 />
               )}
             </div>
@@ -544,7 +597,16 @@ export default function ReportViewer({
             Showing{' '}
             <strong>{(page - 1) * pageSize + 1}</strong> to{' '}
             <strong>{Math.min(page * pageSize, totalCount)}</strong> of{' '}
-            <strong>{totalCount}</strong> records
+            <strong>{totalCount}</strong>{' '}
+            {reportData?.rowMode === 'aggregate'
+              ? `daily summary ${totalCount === 1 ? 'row' : 'rows'}`
+              : 'records'}
+            {reportData?.rowMode === 'aggregate' && reportData?.totalTransactions !== undefined && (
+              <>
+                {' '}• <strong>{reportData.totalTransactions}</strong>{' '}
+                {reportData.totalTransactions === 1 ? 'transaction' : 'transactions'} total
+              </>
+            )}
           </div>
 
           <div className="rpt-pagination-controls">

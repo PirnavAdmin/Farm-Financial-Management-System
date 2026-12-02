@@ -22,15 +22,33 @@ export const formatNumber = (value) => {
   return Number(value).toLocaleString('en-IN');
 };
 
+export const getTodayIST = () => {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+};
+
 export const formatDate = (dateStr) => {
   if (!dateStr) return '—';
   try {
-    const d = new Date(dateStr);
+    const trimmed = String(dateStr).trim();
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+      ? new Date(`${trimmed}T00:00:00+05:30`)
+      : new Date(trimmed);
     if (Number.isNaN(d.getTime())) return String(dateStr);
-    const day = String(d.getDate()).padStart(2, '0');
-    const month = d.toLocaleString('en-IN', { month: 'short' });
-    const year = d.getFullYear();
-    return `${day} ${month} ${year}`;
+    return d.toLocaleDateString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric'
+    });
   } catch {
     return String(dateStr);
   }
@@ -339,16 +357,101 @@ export function generateSampleRows(reportId, filters = {}) {
   }
 }
 
-// ── Summary Cards Calculator based on Data ──────────────────────────────────
-function computeSummaryCards(reportId, rows = [], backendSummary = null) {
+const isAllOption = (val) => !val || /^all\b/i.test(String(val).trim());
+
+const parseMonthNumber = (val) => {
+  if (isAllOption(val)) return undefined;
+  const num = parseInt(String(val).trim(), 10);
+  return num >= 1 && num <= 12 ? num : undefined;
+};
+
+const applyYearOrFyParams = (params, val, useDateBoundsOnly = false) => {
+  if (isAllOption(val)) return;
+  const s = String(val).trim();
+  const fyMatch = s.match(/^(\d{4})-(\d{4})$/);
+  if (fyMatch) {
+    params.fromDate = `${fyMatch[1]}-04-01T00:00:00`;
+    params.toDate = `${fyMatch[2]}-03-31T23:59:59`;
+    return;
+  }
+  if (/^\d{4}$/.test(s)) {
+    if (useDateBoundsOnly) {
+      params.fromDate = `${s}-01-01T00:00:00`;
+      params.toDate = `${s}-12-31T23:59:59`;
+    } else {
+      params.year = Number(s);
+    }
+  }
+};
+
+const DAILY_INCOME_AGGREGATE_COLUMNS = [
+  { key: 'date', label: 'DATE / PERIOD', align: 'center', width: '130px' },
+  { key: 'rowType', label: 'RECORD TYPE', align: 'center', width: '135px', isBadge: true },
+  { key: 'transactionCount', label: 'TRANSACTIONS', align: 'center', width: '120px' },
+  { key: 'cropSalesRevenue', label: 'CROP SALES (₹)', align: 'center', isCurrency: true },
+  { key: 'otherIncome', label: 'OTHER INCOME (₹)', align: 'center', isCurrency: true },
+  { key: 'grossAmount', label: 'GROSS INCOME (₹)', align: 'center', isCurrency: true },
+  { key: 'netAmount', label: 'NET INCOME (₹)', align: 'center', isCurrency: true, isHighlight: true },
+  { key: 'crop', label: 'TOP CROP', align: 'left' },
+  { key: 'farm', label: 'TOP FARM', align: 'left' }
+];
+
+const DAILY_EXPENSE_AGGREGATE_COLUMNS = [
+  { key: 'date', label: 'DATE / PERIOD', align: 'center', width: '130px' },
+  { key: 'rowType', label: 'RECORD TYPE', align: 'center', width: '135px', isBadge: true },
+  { key: 'transactionCount', label: 'TRANSACTIONS', align: 'center', width: '120px' },
+  { key: 'topCategory', label: 'TOP CATEGORY', align: 'left' },
+  { key: 'operatingExpenses', label: 'OPERATING (₹)', align: 'center', isCurrency: true },
+  { key: 'labourWages', label: 'LABOUR WAGES (₹)', align: 'center', isCurrency: true },
+  { key: 'machineryExpenses', label: 'MACHINERY (₹)', align: 'center', isCurrency: true },
+  { key: 'inputPurchases', label: 'INPUT PURCHASES (₹)', align: 'center', isCurrency: true },
+  { key: 'totalExpense', label: 'TOTAL EXPENSE (₹)', align: 'center', isCurrency: true, isHighlight: true }
+];
+
+const PERIOD_INCOME_COLUMNS = [
+  { key: 'period', label: 'PERIOD', align: 'center', width: '130px' },
+  { key: 'txnCount', label: 'TRANSACTIONS', align: 'center', width: '120px' },
+  { key: 'cropSales', label: 'CROP SALES (₹)', align: 'center', isCurrency: true },
+  { key: 'otherIncome', label: 'OTHER INCOME (₹)', align: 'center', isCurrency: true },
+  { key: 'grossAmount', label: 'GROSS INCOME (₹)', align: 'center', isCurrency: true },
+  { key: 'totalIncome', label: 'NET INCOME (₹)', align: 'center', isCurrency: true, isHighlight: true },
+  { key: 'topCrop', label: 'TOP CROP', align: 'left' },
+  { key: 'topFarm', label: 'TOP FARM', align: 'left' }
+];
+
+const PERIOD_EXPENSE_COLUMNS = [
+  { key: 'period', label: 'PERIOD', align: 'center', width: '130px' },
+  { key: 'voucherCount', label: 'TRANSACTIONS', align: 'center', width: '120px' },
+  { key: 'inputsCost', label: 'INPUT PURCHASES (₹)', align: 'center', isCurrency: true },
+  { key: 'labourCost', label: 'LABOUR WAGES (₹)', align: 'center', isCurrency: true },
+  { key: 'machineryCost', label: 'MACHINERY (₹)', align: 'center', isCurrency: true },
+  { key: 'overheadCost', label: 'OPERATING (₹)', align: 'center', isCurrency: true },
+  { key: 'totalExpense', label: 'TOTAL EXPENSE (₹)', align: 'center', isCurrency: true, isHighlight: true },
+  { key: 'topCategory', label: 'TOP CATEGORY', align: 'left' }
+];
+
+// ── Summary Cards Calculator based on Live Data & Backend Summaries ─────────
+function computeSummaryCards(reportId, rows = [], backendSummary = null, rowMode = 'default') {
   switch (reportId) {
     case 'daily-income': {
-      const total = backendSummary?.totalNetIncome !== undefined
+      if (rowMode === 'aggregate' && backendSummary) {
+        const total = Number(backendSummary.totalNetIncome) || 0;
+        const cropRev = Number(backendSummary.totalCropSalesRevenue) || 0;
+        const otherInc = Number(backendSummary.totalOtherIncome) || 0;
+        const txns = Number(backendSummary.totalTransactions) || 0;
+        return [
+          { label: 'Total Daily Income', value: formatINR(total), hint: `${txns} transactions recorded` },
+          { label: 'Crop Sales Revenue', value: formatINR(cropRev), hint: 'Harvest market realizations' },
+          { label: 'Other Farm Income', value: formatINR(otherInc), hint: 'Subsidies, rentals & miscellaneous' },
+          { label: 'Transactions Audited', value: formatNumber(txns), hint: `Peak: ${backendSummary.peakPeriod || '—'}` }
+        ];
+      }
+      const total = backendSummary?.totalNetIncome !== undefined && rowMode !== 'filtered-client'
         ? Number(backendSummary.totalNetIncome)
         : rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
       const cash = rows.filter((r) => String(r.paymentMode || '').toLowerCase() === 'cash').reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
       const bank = rows.filter((r) => String(r.paymentMode || '').toLowerCase() !== 'cash').reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
-      const txnCount = backendSummary?.totalTransactions !== undefined
+      const txnCount = backendSummary?.totalTransactions !== undefined && rowMode !== 'filtered-client'
         ? Number(backendSummary.totalTransactions)
         : rows.length;
       return [
@@ -360,125 +463,203 @@ function computeSummaryCards(reportId, rows = [], backendSummary = null) {
     }
 
     case 'daily-expense': {
-      const total = rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
-      const cash = rows.filter((r) => r.paymentMode === 'Cash').reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
-      const bank = rows.filter((r) => r.paymentMode !== 'Cash').reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+      if (rowMode === 'itemized') {
+        const total = rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+        const cash = rows.filter((r) => String(r.paymentMode || '').toLowerCase() === 'cash').reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+        const bank = rows.filter((r) => String(r.paymentMode || '').toLowerCase() !== 'cash').reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+        return [
+          { label: 'Total Daily Expense', value: formatINR(total), hint: `${rows.length} vouchers logged` },
+          { label: 'Cash Disbursements', value: formatINR(cash), hint: 'Petty cash field payments' },
+          { label: 'Bank / Cheque Payments', value: formatINR(bank), hint: 'Direct vendor settlement' },
+          { label: 'Expense Vouchers', value: formatNumber(rows.length), hint: 'Approved accounts payable' }
+        ];
+      }
+      const total = backendSummary?.totalExpense !== undefined
+        ? Number(backendSummary.totalExpense)
+        : rows.reduce((sum, r) => sum + (Number(r.totalExpense ?? r.amount) || 0), 0);
+      const labour = backendSummary?.totalLabourWages !== undefined
+        ? Number(backendSummary.totalLabourWages)
+        : rows.reduce((sum, r) => sum + (Number(r.labourWages) || 0), 0);
+      const other = backendSummary
+        ? (Number(backendSummary.totalOperatingExpenses) || 0) + (Number(backendSummary.totalMachineryExpenses) || 0) + (Number(backendSummary.totalInputPurchases) || 0)
+        : rows.reduce((sum, r) => sum + (Number(r.operatingExpenses) || 0) + (Number(r.machineryExpenses) || 0) + (Number(r.inputPurchases) || 0), 0);
+      const txns = backendSummary?.totalTransactions !== undefined
+        ? Number(backendSummary.totalTransactions)
+        : rows.reduce((sum, r) => sum + (Number(r.transactionCount) || 1), 0);
       return [
-        { label: 'Total Daily Expense', value: formatINR(total), hint: `${rows.length} vouchers logged` },
-        { label: 'Cash Disbursements', value: formatINR(cash), hint: 'Petty cash field payments' },
-        { label: 'Bank / Cheque Payments', value: formatINR(bank), hint: 'Direct vendor settlement' },
-        { label: 'Expense Vouchers', value: formatNumber(rows.length), hint: 'Approved accounts payable' }
+        { label: 'Total Daily Expense', value: formatINR(total), hint: `${txns} transaction(s) across ${rows.length} daily ${rows.length === 1 ? 'summary' : 'summaries'}` },
+        { label: 'Labour Wages', value: formatINR(labour), hint: 'Payroll & muster wages' },
+        { label: 'Operating / Inputs / Fleet', value: formatINR(other), hint: 'Expenses, purchases & machinery' },
+        { label: 'Transactions Audited', value: formatNumber(txns), hint: `${rows.length} daily summary ${rows.length === 1 ? 'row' : 'rows'} in table` }
       ];
     }
 
     case 'monthly-income': {
-      const total = rows.reduce((sum, r) => sum + (Number(r.totalIncome) || 0), 0);
-      const totalTxns = rows.reduce((sum, r) => sum + (Number(r.txnCount) || 0), 0);
+      const total = backendSummary?.totalNetIncome !== undefined
+        ? Number(backendSummary.totalNetIncome)
+        : rows.reduce((sum, r) => sum + (Number(r.totalIncome) || 0), 0);
+      const avg = backendSummary?.averagePerPeriod !== undefined
+        ? Number(backendSummary.averagePerPeriod)
+        : (rows.length ? total / rows.length : 0);
+      const totalTxns = backendSummary?.totalTransactions !== undefined
+        ? Number(backendSummary.totalTransactions)
+        : rows.reduce((sum, r) => sum + (Number(r.txnCount) || 0), 0);
+      const peakPeriod = backendSummary?.peakPeriod || rows[0]?.period || '—';
+      const peakAmt = backendSummary?.peakAmount !== undefined ? Number(backendSummary.peakAmount) : (rows[0]?.totalIncome || 0);
       return [
-        { label: 'Cumulative Period Revenue', value: formatINR(total), hint: `${rows.length} months aggregated` },
-        { label: 'Average Monthly Revenue', value: formatINR(rows.length ? total / rows.length : 0), hint: 'Monthly steady run-rate' },
-        { label: 'Total Harvest Transactions', value: formatNumber(totalTxns), hint: 'Farm sale orders processed' },
-        { label: 'Top Performing Month', value: 'Oct 2025', hint: '₹12,85,000 peak turnover' }
+        { label: 'Cumulative Period Revenue', value: formatINR(total), hint: `${rows.length} month(s) aggregated` },
+        { label: 'Average Monthly Revenue', value: formatINR(avg), hint: 'Monthly steady run-rate' },
+        { label: 'Total Transactions', value: formatNumber(totalTxns), hint: 'Farm sales & income receipts' },
+        { label: 'Top Performing Month', value: peakPeriod, hint: `${formatINR(peakAmt)} peak turnover` }
       ];
     }
 
     case 'monthly-expense': {
-      const total = rows.reduce((sum, r) => sum + (Number(r.totalExpense) || 0), 0);
-      const totalVouchers = rows.reduce((sum, r) => sum + (Number(r.voucherCount) || 0), 0);
+      const total = backendSummary?.totalExpense !== undefined
+        ? Number(backendSummary.totalExpense)
+        : rows.reduce((sum, r) => sum + (Number(r.totalExpense) || 0), 0);
+      const avg = backendSummary?.averagePerPeriod !== undefined
+        ? Number(backendSummary.averagePerPeriod)
+        : (rows.length ? total / rows.length : 0);
+      const totalVouchers = backendSummary?.totalTransactions !== undefined
+        ? Number(backendSummary.totalTransactions)
+        : rows.reduce((sum, r) => sum + (Number(r.voucherCount) || 0), 0);
+      const peakPeriod = backendSummary?.peakPeriod || rows[0]?.period || '—';
+      const peakAmt = backendSummary?.peakAmount !== undefined ? Number(backendSummary.peakAmount) : (rows[0]?.totalExpense || 0);
       return [
-        { label: 'Cumulative Period Spend', value: formatINR(total), hint: `${rows.length} months of operations` },
-        { label: 'Average Monthly Cost', value: formatINR(rows.length ? total / rows.length : 0), hint: 'Standard monthly operating cost' },
-        { label: 'Expense Entries Logged', value: formatNumber(totalVouchers), hint: 'Muster & purchase bills' },
-        { label: 'Peak Spending Month', value: 'Oct 2025', hint: 'Harvesting & labor peak' }
+        { label: 'Cumulative Period Spend', value: formatINR(total), hint: `${rows.length} month(s) of operations` },
+        { label: 'Average Monthly Cost', value: formatINR(avg), hint: 'Standard monthly operating cost' },
+        { label: 'Expense Entries Logged', value: formatNumber(totalVouchers), hint: 'Expenses, wages, fleet & bills' },
+        { label: 'Peak Spending Month', value: peakPeriod, hint: `${formatINR(peakAmt)} peak spend` }
       ];
     }
 
     case 'annual-income': {
-      const latest = rows[0] || {};
+      const total = backendSummary?.totalNetIncome !== undefined
+        ? Number(backendSummary.totalNetIncome)
+        : rows.reduce((sum, r) => sum + (Number(r.totalIncome ?? r.totalRevenue) || 0), 0);
+      const gross = backendSummary?.totalGrossIncome !== undefined
+        ? Number(backendSummary.totalGrossIncome)
+        : rows.reduce((sum, r) => sum + (Number(r.grossAmount) || 0), 0);
+      const txns = backendSummary?.totalTransactions !== undefined
+        ? Number(backendSummary.totalTransactions)
+        : rows.reduce((sum, r) => sum + (Number(r.txnCount) || 0), 0);
+      const peakPeriod = backendSummary?.peakPeriod || rows[0]?.period || rows[0]?.fy || '—';
+      const peakAmt = backendSummary?.peakAmount !== undefined ? Number(backendSummary.peakAmount) : 0;
       return [
-        { label: 'Current FY Revenue', value: formatINR(latest.totalRevenue || 10163000), hint: 'FY 2025-2026 total turnover' },
-        { label: 'YoY Growth Rate', value: latest.growth || '+18.4%', hint: 'Compared to previous fiscal year' },
-        { label: 'Peak Quarter', value: 'Q3 (₹32,81,000)', hint: 'Post-Kharif harvest realization' },
-        { label: 'Commercial Crops', value: '5 Varieties', hint: 'Cotton, Paddy, Chilli, Cane, Maize' }
+        { label: 'Annual Net Revenue', value: formatINR(total), hint: `${rows.length} period(s) reported` },
+        { label: 'Annual Gross Revenue', value: formatINR(gross), hint: 'Before commissions & transport' },
+        { label: 'Total Transactions', value: formatNumber(txns), hint: 'Recorded annual transactions' },
+        { label: 'Peak Year', value: peakPeriod, hint: `${formatINR(peakAmt)} peak turnover` }
       ];
     }
 
     case 'annual-expense': {
-      const latest = rows[0] || {};
+      const total = backendSummary?.totalExpense !== undefined
+        ? Number(backendSummary.totalExpense)
+        : rows.reduce((sum, r) => sum + (Number(r.totalExpense) || 0), 0);
+      const labour = backendSummary?.totalLabourWages !== undefined
+        ? Number(backendSummary.totalLabourWages)
+        : rows.reduce((sum, r) => sum + (Number(r.labourCost) || 0), 0);
+      const txns = backendSummary?.totalTransactions !== undefined
+        ? Number(backendSummary.totalTransactions)
+        : rows.reduce((sum, r) => sum + (Number(r.voucherCount) || 0), 0);
+      const peakPeriod = backendSummary?.peakPeriod || rows[0]?.period || rows[0]?.fy || '—';
       return [
-        { label: 'Current FY Expenditure', value: formatINR(latest.totalExpense || 5366000), hint: 'FY 2025-2026 operating costs' },
-        { label: 'Operating Cost Ratio', value: '52.8%', hint: 'Expenditure as % of revenue' },
-        { label: 'Budget Variance', value: latest.variance || '-4.2% Under', hint: 'Within allocated financial budget' },
-        { label: 'Net Annual Savings', value: '₹2,34,000', hint: 'Procurement discounts realized' }
+        { label: 'Annual Expenditure', value: formatINR(total), hint: `${rows.length} period(s) reported` },
+        { label: 'Labour Wages Share', value: formatINR(labour), hint: 'Annual payroll & muster payouts' },
+        { label: 'Total Expense Entries', value: formatNumber(txns), hint: 'All verified disbursements' },
+        { label: 'Peak Year', value: peakPeriod, hint: `${formatINR(backendSummary?.peakAmount || 0)} peak spend` }
       ];
     }
 
     case 'pnl': {
-      const totalRev = rows.reduce((sum, r) => sum + (Number(r.revenue) || 0), 0);
-      const totalExp = rows.reduce((sum, r) => sum + (Number(r.expense) || 0), 0);
-      const net = totalRev - totalExp;
-      const margin = totalRev > 0 ? ((net / totalRev) * 100).toFixed(1) : '0';
+      const totalRev = backendSummary?.totalRevenue !== undefined
+        ? Number(backendSummary.totalRevenue)
+        : rows.reduce((sum, r) => sum + (Number(r.revenue) || 0), 0);
+      const totalExp = backendSummary?.totalExpenses !== undefined
+        ? Number(backendSummary.totalExpenses)
+        : rows.reduce((sum, r) => sum + (Number(r.expense) || 0), 0);
+      const net = backendSummary?.netProfit !== undefined ? Number(backendSummary.netProfit) : (totalRev - totalExp);
+      const margin = backendSummary?.profitMarginPercent !== undefined
+        ? Number(backendSummary.profitMarginPercent)
+        : (totalRev > 0 ? Number(((net / totalRev) * 100).toFixed(1)) : 0);
       return [
         { label: 'Total Farm Revenue', value: formatINR(totalRev), hint: 'Gross operational receipts' },
-        { label: 'Total Farm Expenses', value: formatINR(totalExp), hint: 'Direct inputs, labour & overhead' },
+        { label: 'Total Farm Expenses', value: formatINR(totalExp), hint: 'Operating, labour, fleet & interest' },
         { label: 'Net Farm Profit', value: formatINR(net), hint: 'Bottom line operating margin' },
         { label: 'Profit Margin', value: `${margin}%`, hint: 'Net margin on total revenue' }
       ];
     }
 
     case 'cash-flow': {
-      const totalIn = rows.reduce((sum, r) => sum + (Number(r.inflow) || 0), 0);
-      const totalOut = rows.reduce((sum, r) => sum + (Number(r.outflow) || 0), 0);
-      const latestBal = rows[0]?.balance || (totalIn - totalOut);
+      const totalIn = backendSummary?.totalCashInflow !== undefined
+        ? Number(backendSummary.totalCashInflow)
+        : rows.reduce((sum, r) => sum + (Number(r.inflow) || 0), 0);
+      const totalOut = backendSummary?.totalCashOutflow !== undefined
+        ? Number(backendSummary.totalCashOutflow)
+        : rows.reduce((sum, r) => sum + (Number(r.outflow) || 0), 0);
+      const net = backendSummary?.netCashFlow !== undefined ? Number(backendSummary.netCashFlow) : (totalIn - totalOut);
       return [
         { label: 'Total Cash Inflow', value: formatINR(totalIn), hint: 'Collections & bank credits' },
         { label: 'Total Cash Outflow', value: formatINR(totalOut), hint: 'Disbursements & payments' },
-        { label: 'Net Cash Flow', value: formatINR(totalIn - totalOut), hint: 'Period net cash delta' },
-        { label: 'Current Closing Balance', value: formatINR(latestBal), hint: 'Available liquid liquidity' }
+        { label: 'Net Cash Flow', value: formatINR(net), hint: 'Period net cash delta' },
+        { label: 'Total Transactions', value: formatNumber(rows.length), hint: 'Recent receipts & payments' }
       ];
     }
 
     case 'receivables': {
       const totalOut = rows.reduce((sum, r) => sum + (Number(r.outstanding) || 0), 0);
-      const overdue = rows.filter((r) => r.status === 'Overdue' || r.status === 'Critical').reduce((sum, r) => sum + (Number(r.outstanding) || 0), 0);
+      const totalCollected = rows.reduce((sum, r) => sum + (Number(r.receivedAmount) || 0), 0);
+      const overdue = rows.filter((r) => (Number(r.daysOutstanding) || 0) > 30 || r.status === 'Overdue' || r.status === 'Critical')
+        .reduce((sum, r) => sum + (Number(r.outstanding) || 0), 0);
+      const pendingCount = rows.filter((r) => (Number(r.outstanding) || 0) > 0).length;
+      const totalBilled = rows.reduce((sum, r) => sum + (Number(r.totalAmount) || 0), 0);
+      const rate = totalBilled > 0 ? ((totalCollected / totalBilled) * 100).toFixed(1) : '0';
       return [
-        { label: 'Total Receivables', value: formatINR(totalOut), hint: `${rows.length} unsettled buyer invoices` },
-        { label: 'Overdue Dues (>30d)', value: formatINR(overdue), hint: 'Action required for recovery' },
-        { label: 'Recovered This Month', value: '₹3,50,000', hint: 'Settled bank receipts' },
-        { label: 'Average Payment Turn', value: '18 Days', hint: 'Market collection turnaround' }
+        { label: 'Total Receivables', value: formatINR(totalOut), hint: `${pendingCount} unsettled invoice(s)` },
+        { label: 'Overdue Dues (>30d)', value: formatINR(overdue), hint: 'Invoices past 30 days' },
+        { label: 'Total Collected', value: formatINR(totalCollected), hint: `${rate}% collection rate` },
+        { label: 'Total Invoices', value: formatNumber(rows.length), hint: 'Matched sales & income' }
       ];
     }
 
     case 'payables': {
       const totalPay = rows.reduce((sum, r) => sum + (Number(r.outstanding) || 0), 0);
-      const overdue = rows.filter((r) => r.status === 'Overdue').reduce((sum, r) => sum + (Number(r.outstanding) || 0), 0);
+      const totalPaid = rows.reduce((sum, r) => sum + (Number(r.paidAmount) || 0), 0);
+      const overdue = rows.filter((r) => (Number(r.daysPending) || 0) > 30 || r.status === 'Overdue')
+        .reduce((sum, r) => sum + (Number(r.outstanding) || 0), 0);
       return [
-        { label: 'Total Accounts Payable', value: formatINR(totalPay), hint: `${rows.length} pending supplier bills` },
-        { label: 'Immediate Due / Overdue', value: formatINR(overdue), hint: 'Prioritized supplier payments' },
-        { label: 'Paid This Month', value: '₹60,000', hint: 'Disbursed via bank transfers' },
-        { label: 'Active Vendor Credit', value: '4 Suppliers', hint: 'IFFCO, Mahyco, Rasi, Spares' }
+        { label: 'Total Accounts Payable', value: formatINR(totalPay), hint: `${rows.length} outstanding item(s)` },
+        { label: 'Overdue (>30 Days)', value: formatINR(overdue), hint: 'Aged supplier / bill dues' },
+        { label: 'Total Paid / Settled', value: formatINR(totalPaid), hint: 'Settled against billed principal' },
+        { label: 'Active Payables Count', value: formatNumber(rows.length), hint: 'Purchases, ledger, labour & loans' }
       ];
     }
 
     case 'crop-wise-income': {
-      const gross = rows.reduce((sum, r) => sum + (Number(r.grossIncome) || 0), 0);
-      const net = rows.reduce((sum, r) => sum + (Number(r.netIncome) || 0), 0);
+      const salesRev = rows.reduce((sum, r) => sum + (Number(r.salesRevenue) || 0), 0);
+      const totalInc = rows.reduce((sum, r) => sum + (Number(r.totalIncome) || 0), 0);
+      const top = [...rows].sort((a, b) => (Number(b.totalIncome) || 0) - (Number(a.totalIncome) || 0))[0];
       return [
-        { label: 'Gross Crop Sales', value: formatINR(gross), hint: 'Total harvest market invoice value' },
-        { label: 'Net Crop Earnings', value: formatINR(net), hint: 'After mandi fee & transport' },
-        { label: 'Highest Revenue Crop', value: 'Sugarcane', hint: '₹55,80,000 total realization' },
+        { label: 'Total Crop Sales', value: formatINR(salesRev), hint: 'Direct crop harvest sales' },
+        { label: 'Total Crop Income', value: formatINR(totalInc), hint: 'Sales + other farm income' },
+        { label: 'Highest Revenue Crop', value: top?.crop || '—', hint: top ? formatINR(top.totalIncome) : 'No crop sales' },
         { label: 'Crops Marketed', value: `${rows.length} Crops`, hint: 'Commercial harvest volume' }
       ];
     }
 
     case 'crop-wise-expense': {
       const total = rows.reduce((sum, r) => sum + (Number(r.totalCost) || 0), 0);
-      const labour = rows.reduce((sum, r) => sum + (Number(r.labourCost) || 0), 0);
+      const activity = rows.reduce((sum, r) => sum + (Number(r.activityCost) || 0), 0);
+      const sorted = [...rows].sort((a, b) => (Number(b.totalCost) || 0) - (Number(a.totalCost) || 0));
+      const highest = sorted[0];
+      const lowest = sorted[sorted.length - 1];
       return [
-        { label: 'Total Cultivation Cost', value: formatINR(total), hint: `${rows.length} commercial crops audited` },
-        { label: 'Total Labour Share', value: formatINR(labour), hint: `${Math.round((labour / (total || 1)) * 100)}% of total cultivation spend` },
-        { label: 'Highest Cost Crop', value: 'Sugarcane', hint: '₹22,50,000 annual input & cutting' },
-        { label: 'Most Economical Crop', value: 'Maize', hint: '₹7,00,000 total cultivation cost' }
+        { label: 'Total Cultivation Cost', value: formatINR(total), hint: `${rows.length} crop(s) audited` },
+        { label: 'Crop Activity Costs', value: formatINR(activity), hint: `${Math.round((activity / (total || 1)) * 100)}% of total spend` },
+        { label: 'Highest Cost Crop', value: highest?.crop || '—', hint: highest ? formatINR(highest.totalCost) : 'No expenses' },
+        { label: 'Lowest Cost Crop', value: lowest?.crop || '—', hint: lowest ? formatINR(lowest.totalCost) : 'No expenses' }
       ];
     }
 
@@ -486,148 +667,232 @@ function computeSummaryCards(reportId, rows = [], backendSummary = null) {
       const totalRev = rows.reduce((sum, r) => sum + (Number(r.revenue) || 0), 0);
       const totalExp = rows.reduce((sum, r) => sum + (Number(r.expenses) || 0), 0);
       const profit = totalRev - totalExp;
+      const top = [...rows].sort((a, b) => (Number(b.netProfit) || 0) - (Number(a.netProfit) || 0))[0];
       return [
         { label: 'Cumulative Crop Revenue', value: formatINR(totalRev), hint: 'All commercial harvest sales' },
-        { label: 'Direct Production Costs', value: formatINR(totalExp), hint: 'Inputs, labour and operations' },
-        { label: 'Net Farm Harvest Profit', value: formatINR(profit), hint: 'Gross operating profit' },
-        { label: 'Top Margin Crop', value: 'Sugarcane (59.7%)', hint: 'Chilli close second at 57.3%' }
+        { label: 'Direct Production Costs', value: formatINR(totalExp), hint: 'Inputs, labour, activities' },
+        { label: 'Net Farm Harvest Profit', value: formatINR(profit), hint: 'Consolidated crop profit' },
+        { label: 'Top Profitable Crop', value: top ? `${top.crop} (${top.margin})` : '—', hint: top ? formatINR(top.netProfit) : 'No data' }
       ];
     }
 
     case 'farm-wise-profit': {
       const totalRev = rows.reduce((sum, r) => sum + (Number(r.revenue) || 0), 0);
       const totalExp = rows.reduce((sum, r) => sum + (Number(r.expenses) || 0), 0);
+      const top = [...rows].sort((a, b) => (Number(b.netProfit) || 0) - (Number(a.netProfit) || 0))[0];
       return [
-        { label: 'Total Farm Turnover', value: formatINR(totalRev), hint: `${rows.length} active farming locations` },
+        { label: 'Total Farm Turnover', value: formatINR(totalRev), hint: `${rows.length} farm location(s)` },
         { label: 'Total Farm Expenditure', value: formatINR(totalExp), hint: 'Combined operational overhead' },
         { label: 'Net Aggregated Profit', value: formatINR(totalRev - totalExp), hint: 'Consolidated farm return' },
-        { label: 'Top Performing Plot', value: 'Green Valley Farm', hint: '₹32,70,000 net profit (50.9% margin)' }
+        { label: 'Top Performing Plot', value: top?.farm || '—', hint: top ? `${formatINR(top.netProfit)} (${top.margin})` : 'No data' }
       ];
     }
 
     case 'season-wise-profit': {
-      const totalRev = rows.reduce((sum, r) => sum + (Number(r.revenue) || 0), 0);
-      const totalExp = rows.reduce((sum, r) => sum + (Number(r.expenses) || 0), 0);
+      const expRev = backendSummary?.totalExpectedRevenue !== undefined
+        ? Number(backendSummary.totalExpectedRevenue)
+        : rows.reduce((sum, r) => sum + (Number(r.expectedRevenue) || 0), 0);
+      const actRev = backendSummary?.totalActualRevenue !== undefined
+        ? Number(backendSummary.totalActualRevenue)
+        : rows.reduce((sum, r) => sum + (Number(r.revenue) || 0), 0);
+      const cost = backendSummary?.totalCost !== undefined
+        ? Number(backendSummary.totalCost)
+        : rows.reduce((sum, r) => sum + (Number(r.expenses) || 0), 0);
+      const profit = backendSummary?.totalNetProfit !== undefined ? Number(backendSummary.totalNetProfit) : (actRev - cost);
       return [
-        { label: 'Annualized Revenue', value: formatINR(totalRev), hint: '4 agricultural production cycles' },
-        { label: 'Annualized Costs', value: formatINR(totalExp), hint: 'Combined seasonal expenditure' },
-        { label: 'Annual Farm Profit', value: formatINR(totalRev - totalExp), hint: 'Consolidated seasonal net' },
-        { label: 'Highest Margin Season', value: 'Annual Crops (57.5%)', hint: 'Rabi season strong at 53.2%' }
+        { label: 'Expected Season Revenue', value: formatINR(expRev), hint: `${rows.length} crop season(s)` },
+        { label: 'Actual Revenue Realized', value: formatINR(actRev), hint: 'Sales & harvest receipts' },
+        { label: 'Total Season Cost', value: formatINR(cost), hint: 'Combined seasonal expenditure' },
+        { label: 'Net Seasonal Profit', value: formatINR(profit), hint: `${backendSummary?.overallMarginPercent ?? 0}% overall margin` }
       ];
     }
 
     case 'acre-wise-cost': {
-      const totalArea = rows.reduce((sum, r) => sum + (Number(r.area) || 0), 0);
-      const totalCost = rows.reduce((sum, r) => sum + (Number(r.totalCost) || 0), 0);
+      const rowCropArea = rows.filter((r) => r.groupType === 'Crop').reduce((sum, r) => sum + (Number(r.area) || 0), 0);
+      const rowAnyArea = rows.reduce((sum, r) => sum + (Number(r.area) || 0), 0);
+      const bsArea = Number(backendSummary?.totalAreaAcres) || 0;
+      const totalArea = (backendSummary?.totalAreaAcres !== undefined && rowMode !== 'filtered-client' && bsArea > 0)
+        ? bsArea
+        : (rowCropArea > 0 ? rowCropArea : rowAnyArea);
+      const totalCost = backendSummary?.totalAmount !== undefined && rowMode !== 'filtered-client'
+        ? Number(backendSummary.totalAmount)
+        : rows.reduce((sum, r) => sum + (Number(r.totalCost) || 0), 0);
+      const bsAvg = Number(backendSummary?.averagePerAcre) || 0;
+      const avg = (backendSummary?.averagePerAcre !== undefined && rowMode !== 'filtered-client' && bsArea > 0)
+        ? bsAvg
+        : (totalArea > 0 ? totalCost / totalArea : 0);
+      const top = [...rows].sort((a, b) => (Number(b.costPerAcre) || 0) - (Number(a.costPerAcre) || 0))[0];
       return [
-        { label: 'Average Cost / Acre', value: formatINR(totalArea ? totalCost / totalArea : 0), hint: 'Weighted operational average' },
-        { label: 'Lowest Cost / Acre', value: '₹28,000 / Acre', hint: 'Sunrise Acres (Maize Field)' },
-        { label: 'Highest Cost / Acre', value: '₹91,556 / Acre', hint: 'Riverbank Farm (Intensive Chilli)' },
-        { label: 'Total Cultivated Area', value: `${totalArea.toFixed(1)} Acres`, hint: 'Active field parcels' }
+        { label: 'Average Cost / Acre', value: formatINR(avg), hint: 'Weighted operational average' },
+        { label: 'Total Cost Tracked', value: formatINR(totalCost), hint: `${rows.length} group(s) analyzed` },
+        { label: 'Highest Cost / Acre', value: top ? formatINR(top.costPerAcre) : '₹0', hint: top?.name || '—' },
+        { label: 'Total Cultivated Area', value: `${Number(totalArea).toFixed(1)} Acres`, hint: 'Registered farm & crop acreage' }
       ];
     }
 
     case 'acre-wise-revenue': {
-      const totalArea = rows.reduce((sum, r) => sum + (Number(r.area) || 0), 0);
-      const totalRev = rows.reduce((sum, r) => sum + (Number(r.totalRevenue) || 0), 0);
+      const rowCropArea = rows.filter((r) => r.groupType === 'Crop').reduce((sum, r) => sum + (Number(r.area) || 0), 0);
+      const rowAnyArea = rows.reduce((sum, r) => sum + (Number(r.area) || 0), 0);
+      const bsArea = Number(backendSummary?.totalAreaAcres) || 0;
+      const totalArea = (backendSummary?.totalAreaAcres !== undefined && rowMode !== 'filtered-client' && bsArea > 0)
+        ? bsArea
+        : (rowCropArea > 0 ? rowCropArea : rowAnyArea);
+      const totalRev = backendSummary?.totalAmount !== undefined && rowMode !== 'filtered-client'
+        ? Number(backendSummary.totalAmount)
+        : rows.reduce((sum, r) => sum + (Number(r.totalRevenue) || 0), 0);
+      const bsAvg = Number(backendSummary?.averagePerAcre) || 0;
+      const avg = (backendSummary?.averagePerAcre !== undefined && rowMode !== 'filtered-client' && bsArea > 0)
+        ? bsAvg
+        : (totalArea > 0 ? totalRev / totalArea : 0);
+      const top = [...rows].sort((a, b) => (Number(b.revPerAcre) || 0) - (Number(a.revPerAcre) || 0))[0];
       return [
-        { label: 'Average Revenue / Acre', value: formatINR(totalArea ? totalRev / totalArea : 0), hint: 'Across all crops and farms' },
-        { label: 'Highest Revenue / Acre', value: '₹2,14,578 / Acre', hint: 'Riverbank Farm (Chilli Teja)' },
-        { label: 'Average Net Profit / Acre', value: '₹58,410 / Acre', hint: 'Net return on farm land' },
-        { label: 'Total Harvested Area', value: `${totalArea.toFixed(1)} Acres`, hint: '100% productive acreage' }
+        { label: 'Average Revenue / Acre', value: formatINR(avg), hint: 'Across cultivated acreage' },
+        { label: 'Total Revenue Tracked', value: formatINR(totalRev), hint: `${rows.length} group(s) analyzed` },
+        { label: 'Highest Revenue / Acre', value: top ? formatINR(top.revPerAcre) : '₹0', hint: top?.name || '—' },
+        { label: 'Total Cultivated Area', value: `${Number(totalArea).toFixed(1)} Acres`, hint: 'Active farm & crop acreage' }
       ];
     }
 
     case 'yield-report': {
+      const expected = backendSummary?.totalExpectedYield !== undefined
+        ? Number(backendSummary.totalExpectedYield)
+        : rows.reduce((sum, r) => sum + (Number(r.expectedYieldVal) || 0), 0);
+      const actual = backendSummary?.totalActualYield !== undefined
+        ? Number(backendSummary.totalActualYield)
+        : rows.reduce((sum, r) => sum + (Number(r.actualYieldVal) || 0), 0);
+      const area = backendSummary?.totalAreaAcres !== undefined
+        ? Number(backendSummary.totalAreaAcres)
+        : rows.reduce((sum, r) => sum + (Number(r.area) || 0), 0);
+      const avgYield = backendSummary?.averageYieldPerAcre !== undefined
+        ? Number(backendSummary.averageYieldPerAcre)
+        : (area > 0 ? actual / area : 0);
       return [
-        { label: 'Total Production Recorded', value: '4,460 Quintals', hint: 'Plus 1,800 Tonnes Sugarcane' },
-        { label: 'Average Paddy Yield', value: '22.0 Qtl / Acre', hint: 'Benchmark state average: 18.5 Qtl' },
-        { label: 'Average Cotton Yield', value: '10.7 Qtl / Acre', hint: 'High quality long staple grade' },
-        { label: 'Top Yielding Field Parcel', value: 'Sunrise Acres Block A', hint: '22.7 Qtl/Acre superfine paddy' }
+        { label: 'Expected Harvest Yield', value: formatNumber(expected), hint: `${rows.length} crop season(s)` },
+        { label: 'Actual Yield Recorded', value: formatNumber(actual), hint: `${backendSummary?.overallAchievementPercent ?? 0}% achievement` },
+        { label: 'Average Yield / Acre', value: `${avgYield.toFixed(1)}`, hint: 'Units per cultivated acre' },
+        { label: 'Total Planted Area', value: `${Number(area).toFixed(1)} Acres`, hint: 'Active season parcels' }
       ];
     }
 
     case 'labour-cost-report': {
-      const totalCost = rows.reduce((sum, r) => sum + (Number(r.totalCost) || 0), 0);
-      const totalMen = rows.reduce((sum, r) => sum + (Number(r.menCount) || 0), 0);
-      const totalWomen = rows.reduce((sum, r) => sum + (Number(r.womenCount) || 0), 0);
+      const totalPaid = backendSummary?.totalPaidWages !== undefined
+        ? Number(backendSummary.totalPaidWages)
+        : rows.reduce((sum, r) => sum + (Number(r.paidWages) || 0), 0);
+      const totalCalc = backendSummary?.totalCalculatedWages !== undefined
+        ? Number(backendSummary.totalCalculatedWages)
+        : rows.reduce((sum, r) => sum + (Number(r.earnedWages) || 0), 0);
+      const outstanding = backendSummary?.outstandingWages !== undefined
+        ? Number(backendSummary.outstandingWages)
+        : rows.reduce((sum, r) => sum + (Number(r.balanceWages) || 0), 0);
+      const workersCount = backendSummary?.totalWorkers !== undefined ? Number(backendSummary.totalWorkers) : rows.length;
+      const activeCount = backendSummary?.activeWorkers !== undefined ? Number(backendSummary.activeWorkers) : rows.length;
       return [
-        { label: 'Total Labour Payouts', value: formatINR(totalCost), hint: `${rows.length} muster vouchers audited` },
-        { label: 'Total Man-Days Deployed', value: `${totalMen + totalWomen} Workers`, hint: `${totalMen} men • ${totalWomen} women workers` },
-        { label: 'Average Daily Wage Rate', value: '₹466 / Day', hint: 'State statutory minimum compliant' },
-        { label: 'Peak Labour Demand', value: 'Cotton Harvesting', hint: '30 workers daily field crew' }
+        { label: 'Total Wages Paid', value: formatINR(totalPaid), hint: `${backendSummary?.totalAttendanceEntries ?? 0} attendance entries` },
+        { label: 'Calculated Earned Wages', value: formatINR(totalCalc), hint: 'Based on attendance muster' },
+        { label: 'Outstanding Wages', value: formatINR(outstanding), hint: 'Pending worker settlements' },
+        { label: 'Total Workforce', value: `${workersCount} Workers`, hint: `${activeCount} currently active` }
       ];
     }
 
     case 'input-cost-report': {
-      const total = rows.reduce((sum, r) => sum + (Number(r.totalCost) || 0), 0);
+      const total = backendSummary?.totalInputCost !== undefined ? Number(backendSummary.totalInputCost) : rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+      const pur = backendSummary?.totalPurchaseInputCost !== undefined ? Number(backendSummary.totalPurchaseInputCost) : 0;
+      const dir = backendSummary?.totalDirectInputExpenses !== undefined ? Number(backendSummary.totalDirectInputExpenses) : 0;
+      const cons = backendSummary?.totalStockConsumptionCost !== undefined ? Number(backendSummary.totalStockConsumptionCost) : 0;
       return [
-        { label: 'Total Inputs Consumed', value: formatINR(total), hint: `${rows.length} issues to fields` },
-        { label: 'Fertilizers & Nutrients', value: '₹51,220', hint: '60% of current input spend' },
-        { label: 'Crop Protection & Bio', value: '₹25,500', hint: 'Coragen & Bio-Nutrients' },
-        { label: 'Foundation Certified Seeds', value: '₹13,800', hint: 'High germination grade BPT' }
+        { label: 'Total Input Cost', value: formatINR(total), hint: `${rows.length} breakdown item(s)` },
+        { label: 'Purchase Orders Input', value: formatINR(pur), hint: `${backendSummary?.purchaseOrdersCount ?? 0} purchase orders` },
+        { label: 'Direct Input Expenses', value: formatINR(dir), hint: `${backendSummary?.directExpenseCount ?? 0} direct vouchers` },
+        { label: 'Stock Consumption Cost', value: formatINR(cons), hint: `${backendSummary?.consumptionEventsCount ?? 0} issue events` }
       ];
     }
 
     case 'machinery-cost-report': {
-      const total = rows.reduce((sum, r) => sum + (Number(r.totalCost) || 0), 0);
-      const fuel = rows.reduce((sum, r) => sum + (Number(r.fuelCost) || 0), 0);
-      const maint = rows.reduce((sum, r) => sum + (Number(r.maintenance) || 0), 0);
+      const machinesCount = rows.length;
+      const activeCount = rows.filter((r) => String(r.status || '').toLowerCase() === 'active').length;
+      const totalPurchase = rows.reduce((sum, r) => sum + (Number(r.purchaseCost) || 0), 0);
+      const totalValue = rows.reduce((sum, r) => sum + (Number(r.currentValue) || 0), 0);
+      const totalOp = backendSummary?.totalCombinedMachineryCost !== undefined && rowMode !== 'filtered-client'
+        ? Number(backendSummary.totalCombinedMachineryCost)
+        : rows.reduce((sum, r) => sum + (Number(r.totalOperatingCost) || 0), 0);
       return [
-        { label: 'Total Fleet Running Cost', value: formatINR(total), hint: `${rows.length} agricultural machines active` },
-        { label: 'Fuel & Diesel Outlay', value: formatINR(fuel), hint: '1,555 Litres consumed' },
-        { label: 'Servicing & Repairs', value: formatINR(maint), hint: 'Preventative & scheduled overhaul' },
-        { label: 'Cumulative Operating Hours', value: '574 Hours', hint: 'Tractor and harvester field run' }
+        { label: 'Fleet Machines', value: `${machinesCount} Machines`, hint: `${activeCount} active in fleet` },
+        { label: 'Fleet Purchase Cost', value: formatINR(totalPurchase), hint: 'Historical acquisition value' },
+        { label: 'Fleet Current Value', value: formatINR(totalValue), hint: 'Depreciated valuation' },
+        { label: 'Operating & Maint. Cost', value: formatINR(totalOp), hint: `${backendSummary?.expenseEntriesCount ?? 0} expense entries` }
       ];
     }
 
     case 'stock-report': {
-      const val = rows.reduce((sum, r) => sum + (Number(r.valuation) || 0), 0);
-      const lowStockCount = rows.filter((r) => r.status === 'Low Stock' || r.status === 'Critical').length;
+      const val = backendSummary?.totalStockValuation !== undefined
+        ? Number(backendSummary.totalStockValuation)
+        : rows.reduce((sum, r) => sum + (Number(r.valuation) || 0), 0);
+      const lowStockCount = backendSummary?.lowStockCount !== undefined
+        ? Number(backendSummary.lowStockCount)
+        : rows.filter((r) => r.status === 'Low Stock' || r.status === 'Critical').length;
+      const outCount = backendSummary?.outOfStockCount !== undefined ? Number(backendSummary.outOfStockCount) : 0;
       return [
-        { label: 'Total Items in Catalog', value: formatNumber(rows.length), hint: 'Active stock keeping units (SKUs)' },
-        { label: 'Total Inventory Valuation', value: formatINR(val), hint: 'At purchase / moving average rate' },
-        { label: 'Low Stock Alarms', value: formatNumber(lowStockCount), hint: 'Items below safety threshold' },
-        { label: 'Warehouse Storage Health', value: '98.5% Optimal', hint: 'Main barn central warehouse' }
+        { label: 'Total Items in Catalog', value: formatNumber(rows.length), hint: 'Active stock keeping units' },
+        { label: 'Total Inventory Valuation', value: formatINR(val), hint: 'At standard cost rate' },
+        { label: 'Low Stock Alerts', value: formatNumber(lowStockCount), hint: 'Items below reorder level' },
+        { label: 'Out of Stock Items', value: formatNumber(outCount), hint: 'Zero on-hand inventory' }
       ];
     }
 
     case 'stock-ledger': {
+      const entries = backendSummary?.totalEntries !== undefined ? Number(backendSummary.totalEntries) : rows.length;
+      const inQty = backendSummary?.totalStockInQty !== undefined ? Number(backendSummary.totalStockInQty) : 0;
+      const outQty = backendSummary?.totalStockOutQty !== undefined ? Number(backendSummary.totalStockOutQty) : 0;
+      const inVal = backendSummary?.totalInwardValue !== undefined ? Number(backendSummary.totalInwardValue) : 0;
       return [
-        { label: 'Audit Trail Entries', value: formatNumber(rows.length), hint: 'Chronological inventory ledger' },
-        { label: 'Primary Item Analyzed', value: 'NPK 19:19:19', hint: '84 Bags currently available' },
-        { label: 'Recent Stock Inward', value: '+50 Bags', hint: '15 Nov 2026 purchase order' },
-        { label: 'Recent Field Issue', value: '-20 Bags', hint: '18 Nov 2026 Green Valley cotton' }
+        { label: 'Audit Trail Entries', value: formatNumber(entries), hint: 'Chronological inventory ledger' },
+        { label: 'Total Stock In Qty', value: formatNumber(inQty), hint: 'Inward stock receipts' },
+        { label: 'Total Stock Out Qty', value: formatNumber(outQty), hint: 'Outward field issues' },
+        { label: 'Total Inward Value', value: formatINR(inVal), hint: 'Gross inward inventory value' }
       ];
     }
 
     case 'purchase-report': {
-      const total = rows.reduce((sum, r) => sum + (Number(r.totalAmount) || 0), 0);
+      const total = backendSummary?.totalAmount !== undefined ? Number(backendSummary.totalAmount) : rows.reduce((sum, r) => sum + (Number(r.totalAmount) || 0), 0);
+      const paid = backendSummary?.totalPaid !== undefined ? Number(backendSummary.totalPaid) : rows.reduce((sum, r) => sum + (Number(r.paidAmount) || 0), 0);
+      const balance = backendSummary?.totalBalance !== undefined ? Number(backendSummary.totalBalance) : rows.reduce((sum, r) => sum + (Number(r.balanceAmount) || 0), 0);
+      const orders = backendSummary?.totalOrders !== undefined ? Number(backendSummary.totalOrders) : rows.length;
       return [
-        { label: 'Total Purchase Outlay', value: formatINR(total), hint: `${rows.length} procurement orders` },
-        { label: 'Paid Procurement Value', value: formatINR(total - 28500), hint: 'Settled vendor vouchers' },
-        { label: 'Pending Supplier Invoices', value: '₹28,500', hint: 'Rasi Agro Chemicals (Due in 4d)' },
-        { label: 'Active Preferred Vendors', value: '5 Suppliers', hint: 'IFFCO, BPCL, Mahyco, Rasi' }
+        { label: 'Total Purchase Outlay', value: formatINR(total), hint: `${orders} procurement order(s)` },
+        { label: 'Paid Procurement Value', value: formatINR(paid), hint: 'Settled vendor vouchers' },
+        { label: 'Pending Balance Due', value: formatINR(balance), hint: 'Unpaid supplier invoices' },
+        { label: 'Purchase Orders', value: formatNumber(orders), hint: 'Verified inward PO bills' }
       ];
     }
 
     case 'consumption-report': {
-      const total = rows.reduce((sum, r) => sum + (Number(r.totalValue) || 0), 0);
+      const total = backendSummary?.totalConsumptionValue !== undefined ? Number(backendSummary.totalConsumptionValue) : rows.reduce((sum, r) => sum + (Number(r.totalValue) || 0), 0);
+      const qty = backendSummary?.totalConsumedQuantity !== undefined ? Number(backendSummary.totalConsumedQuantity) : 0;
+      const products = backendSummary?.distinctProducts !== undefined ? Number(backendSummary.distinctProducts) : 0;
+      const events = backendSummary?.totalEvents !== undefined ? Number(backendSummary.totalEvents) : rows.length;
       return [
-        { label: 'Total Consumed Value', value: formatINR(total), hint: `${rows.length} field issues logged` },
-        { label: 'Top Consuming Farm', value: 'Sunrise Acres', hint: 'Paddy nursery & DAP top dressing' },
-        { label: 'Top Consumed Category', value: 'Fertilizers (₹69,500)', hint: 'Urea, DAP, NPK' },
-        { label: 'Store Issue Adherence', value: '100% Authorized', hint: 'Signed by field supervisors' }
+        { label: 'Total Consumed Value', value: formatINR(total), hint: `${events} field issue(s)` },
+        { label: 'Total Consumed Qty', value: formatNumber(qty), hint: 'Units issued to fields' },
+        { label: 'Distinct Products', value: formatNumber(products), hint: 'Unique consumables issued' },
+        { label: 'Consumption Events', value: formatNumber(events), hint: 'Authorized store stock-outs' }
       ];
     }
 
     case 'low-stock': {
-      const criticalCount = rows.filter((r) => r.status === 'Critical' || r.status === 'Depleted').length;
+      const criticalCount = backendSummary?.criticalLowCount !== undefined
+        ? Number(backendSummary.criticalLowCount)
+        : rows.filter((r) => r.status === 'Critical Low' || r.status === 'Critical').length;
+      const outCount = backendSummary?.outOfStockCount !== undefined
+        ? Number(backendSummary.outOfStockCount)
+        : rows.filter((r) => r.status === 'Out of Stock' || r.status === 'Depleted').length;
+      const estCost = backendSummary?.totalEstimatedReorderCost !== undefined
+        ? Number(backendSummary.totalEstimatedReorderCost)
+        : rows.reduce((sum, r) => sum + (Number(r.estimatedReorderCost) || 0), 0);
       return [
-        { label: 'Critical Shortages', value: `${criticalCount} Items`, hint: 'Stock below 50% safety reorder' },
-        { label: 'Warning Threshold', value: `${rows.length - criticalCount} Items`, hint: 'Reorder suggested this week' },
-        { label: 'Estimated Restock Budget', value: '₹48,500', hint: 'To restore buffer inventory' },
-        { label: 'Avg Vendor Lead Time', value: '4.2 Days', hint: 'Local agro distributor turnaround' }
+        { label: 'Total Low Stock Items', value: formatNumber(rows.length), hint: 'Items at or below reorder level' },
+        { label: 'Critical Shortages', value: `${criticalCount} Items`, hint: 'Below 50% safety threshold' },
+        { label: 'Out of Stock', value: `${outCount} Items`, hint: 'Immediate restock needed' },
+        { label: 'Estimated Reorder Cost', value: formatINR(estCost), hint: 'To restore reorder levels' }
       ];
     }
 
@@ -661,170 +926,58 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
   let isAuthoritativeBackend = false;
   let backendNotice = '';
   let backendSummary = null;
+  let effectiveColumns = catalogEntry.columns;
+  let rowMode = 'default';
+  let applyClientFilters = {
+    date: false,
+    farm: false,
+    crop: false,
+    paymentMode: false,
+    category: false,
+    status: false
+  };
 
   try {
-    // 1. Try Live Backend Endpoints
-    if (reportId === 'pnl') {
-      const params = {};
-      if (filters.fromDate) params.fromDate = filters.fromDate;
-      if (filters.toDate) params.toDate = filters.toDate;
-      const res = await api.get('/api/Reports/pnl', { params, signal });
-      const data = res.data;
-      if (data && (data.TotalRevenue !== undefined || data.totalRevenue !== undefined)) {
-        isAuthoritativeBackend = true;
-        const totalRev = Number(data.totalRevenue ?? data.TotalRevenue) || 0;
-        const cropSales = Number(data.cropSalesRevenue ?? data.CropSalesRevenue) || 0;
-        const otherInc = Number(data.otherFarmIncome ?? data.OtherFarmIncome) || 0;
-        const totalExp = Number(data.totalExpenses ?? data.TotalExpenses) || 0;
-        const opExp = Number(data.operatingExpenses ?? data.OperatingExpenses) || 0;
-        const labour = Number(data.labourWages ?? data.LabourWages) || 0;
-
-        rawRows = [
-          { id: 1, accountHead: 'Crop Sales Revenue (Direct Harvest Realizations)', category: 'Direct Revenue', revenue: cropSales, expense: 0, net: cropSales, margin: totalRev > 0 ? `${((cropSales / totalRev) * 100).toFixed(1)}%` : '0%' },
-          { id: 2, accountHead: 'Other Farm Income & Agricultural Services', category: 'Other Income', revenue: otherInc, expense: 0, net: otherInc, margin: totalRev > 0 ? `${((otherInc / totalRev) * 100).toFixed(1)}%` : '0%' },
-          { id: 3, accountHead: 'General Farm Operating Expenses & Inputs', category: 'Operating Expenses', revenue: 0, expense: opExp, net: -opExp, margin: totalRev > 0 ? `-${((opExp / totalRev) * 100).toFixed(1)}%` : '0%' },
-          { id: 4, accountHead: 'Field Labour Wages & Muster Payroll', category: 'Labour Wages', revenue: 0, expense: labour, net: -labour, margin: totalRev > 0 ? `-${((labour / totalRev) * 100).toFixed(1)}%` : '0%' }
-        ];
-        backendNotice = 'Live data from ASP.NET Core endpoint /api/Reports/pnl';
-      }
-    } else if (reportId === 'cash-flow') {
-      const params = {};
-      if (filters.fromDate) params.fromDate = filters.fromDate;
-      if (filters.toDate) params.toDate = filters.toDate;
-      const res = await api.get('/api/Reports/cash-flow', { params, signal });
-      const data = res.data;
-      if (data && (data.recentReceipts || data.RecentReceipts || data.totalCashInflow !== undefined)) {
-        isAuthoritativeBackend = true;
-        const receipts = data.recentReceipts || data.RecentReceipts || [];
-        const payments = data.recentPayments || data.RecentPayments || [];
-        const combined = [
-          ...receipts.map((r, i) => ({
-            id: `r-${r.id || i}`,
-            date: formatDate(r.date || r.Date),
-            refNo: r.receiptNo || r.ReceiptNo || `REC-2026-${r.id || i + 100}`,
-            description: r.description || r.Description || 'Crop harvest sale settlement',
-            counterparty: r.receivedFrom || r.ReceivedFrom || 'Market Buyer',
-            inflow: Number(r.amount || r.Amount) || 0,
-            outflow: 0,
-            balance: 0
-          })),
-          ...payments.map((p, i) => ({
-            id: `p-${p.id || i}`,
-            date: formatDate(p.date || p.Date),
-            refNo: p.paymentNo || p.PaymentNo || `PAY-2026-${p.id || i + 100}`,
-            description: p.description || p.Description || 'Operating disbursement voucher',
-            counterparty: p.paidTo || p.PaidTo || 'Farm Vendor',
-            inflow: 0,
-            outflow: Number(p.amount || p.Amount) || 0,
-            balance: 0
-          }))
-        ];
-        let running = Number(data.totalCashInflow || data.TotalCashInflow || 0) - Number(data.totalCashOutflow || data.TotalCashOutflow || 0);
-        rawRows = combined.map((c) => {
-          c.balance = running;
-          running = running - c.inflow + c.outflow;
-          return c;
-        });
-        backendNotice = 'Live data from ASP.NET Core endpoint /api/Reports/cash-flow';
-      }
-    } else if (reportId === 'crop-wise-profit') {
-      const res = await api.get('/api/Reports/crop-profit', { signal });
-      const list = Array.isArray(res.data) ? res.data : [];
-      if (list.length > 0) {
-        isAuthoritativeBackend = true;
-        rawRows = list.map((item, idx) => ({
-          id: idx + 1,
-          crop: item.crop || item.Crop || 'Unnamed Crop',
-          acreage: item.acreage || item.Acreage || '—',
-          revenue: Number(item.revenue ?? item.Revenue) || 0,
-          expenses: Number(item.expenses ?? item.Expenses) || 0,
-          netProfit: Number(item.netProfit ?? item.NetProfit) || 0,
-          margin: `${item.profitMarginPercent ?? item.ProfitMarginPercent ?? 0}%`,
-          roi: `${Math.round(((item.revenue || 0) / (item.expenses || 1)) * 100)}%`
-        }));
-        backendNotice = 'Live data from ASP.NET Core endpoint /api/Reports/crop-profit';
-      }
-    } else if (reportId === 'farm-wise-profit') {
-      const res = await api.get('/api/Reports/farm-profit', { signal });
-      const list = Array.isArray(res.data) ? res.data : [];
-      if (list.length > 0) {
-        isAuthoritativeBackend = true;
-        rawRows = list.map((item, idx) => ({
-          id: idx + 1,
-          farm: item.farm || item.Farm || 'Farm Plot',
-          location: item.location || item.Location || 'Registered Land',
-          acreage: item.acreage || item.Acreage || '—',
-          revenue: Number(item.revenue ?? item.Revenue) || 0,
-          expenses: Number(item.expenses ?? item.Expenses) || 0,
-          netProfit: Number(item.netProfit ?? item.NetProfit) || 0,
-          margin: `${item.profitMarginPercent ?? item.ProfitMarginPercent ?? 0}%`
-        }));
-        backendNotice = 'Live data from ASP.NET Core endpoint /api/Reports/farm-profit';
-      }
-    } else if (reportId === 'daily-income') {
-      const params = {};
+    // 1. Live Backend Integration for all 26 Module 19 Reports
+    if (reportId === 'daily-income') {
+      const params = { page: 1, pageSize: 500 };
       if (filters.date) {
         params.date = filters.date;
         params.fromDate = `${filters.date}T00:00:00`;
         params.toDate = `${filters.date}T23:59:59`;
       }
-      if (filters.farm && filters.farm !== 'All Farms') {
+      if (!isAllOption(filters.farm)) {
         params.farm = filters.farm;
         params.search = filters.farm;
       }
-      if (filters.crop && filters.crop !== 'All Crops') params.crop = filters.crop;
-      if (filters.paymentMode && filters.paymentMode !== 'All Modes') params.paymentMode = filters.paymentMode;
+      if (!isAllOption(filters.crop)) params.crop = filters.crop;
+      if (!isAllOption(filters.paymentMode)) params.paymentMode = filters.paymentMode;
 
-      // Try live endpoints in order: 1) /api/Reports/financial/daily-income, 2) /api/Reports/daily-income, 3) /api/income
-      let res = null;
-      let usedEndpoint = '';
-      let fetchError = null;
-
-      try {
-        res = await api.get('/api/Reports/financial/daily-income', { params, signal });
-        usedEndpoint = '/api/Reports/financial/daily-income';
-      } catch (err1) {
-        if (err1.name === 'CanceledError' || err1.name === 'AbortError') throw err1;
-        try {
-          res = await api.get('/api/Reports/daily-income', { params, signal });
-          usedEndpoint = '/api/Reports/daily-income';
-        } catch (err2) {
-          if (err2.name === 'CanceledError' || err2.name === 'AbortError') throw err2;
-          try {
-            res = await api.get('/api/income', { params: { fromDate: params.fromDate, toDate: params.toDate, search: params.search }, signal });
-            usedEndpoint = '/api/income';
-          } catch (err3) {
-            if (err3.name === 'CanceledError' || err3.name === 'AbortError') throw err3;
-            fetchError = err1 || err2 || err3;
-          }
-        }
-      }
-
-      if (fetchError && !isDevPreviewEnabled) {
-        throw fetchError;
-      }
-
+      const res = await api.get('/api/Reports/financial/daily-income', { params, signal });
       if (res && res.data) {
         isAuthoritativeBackend = true;
         backendSummary = res.data.summary || null;
 
-        // Try to fetch individual transaction entries from sales and income for detailed line items
         let itemizedRows = [];
         try {
-          const itemParams = {
-            fromDate: params.fromDate || (filters.date ? `${filters.date}T00:00:00` : undefined),
-            toDate: params.toDate || (filters.date ? `${filters.date}T23:59:59` : undefined)
-          };
-          if (params.search) itemParams.search = params.search;
+          const itemParams = {};
+          if (filters.date) {
+            itemParams.fromDate = `${filters.date}T00:00:00`;
+            itemParams.toDate = `${filters.date}T23:59:59`;
+          }
+          if (!isAllOption(filters.farm)) itemParams.search = filters.farm;
+
           const [salesRes, incRes] = await Promise.allSettled([
-            api.get('/api/sales', { params: itemParams, signal }),
+            api.get('/api/sales', { params: { ...itemParams, pageSize: 200 }, signal }),
             api.get('/api/income', { params: itemParams, signal })
           ]);
+
           if (salesRes.status === 'fulfilled' && salesRes.value?.data) {
             const sList = salesRes.value.data.items || (Array.isArray(salesRes.value.data) ? salesRes.value.data : []);
             sList.forEach((s, idx) => {
+              const mode = s.paymentMode || s.payments?.[0]?.paymentMode || (s.paymentStatus === 'Paid' ? 'Bank Transfer' : s.paymentStatus) || '—';
               itemizedRows.push({
-                id: s.id || `sale-${idx + 1}`,
+                id: `sale-${s.id || idx + 1}`,
                 rawDate: (s.salesDate || s.date || '').slice(0, 10),
                 date: formatDate(s.salesDate || s.date),
                 incomeNo: s.salesNo || `SAL-${s.id}`,
@@ -834,7 +987,7 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
                 incomeType: 'Crop Harvest Sale',
                 buyer: s.buyer || s.buyerName || 'Direct Buyer',
                 amount: Number(s.netAmount ?? s.amount ?? 0),
-                paymentMode: s.paymentMode || s.paymentStatus || 'Bank Transfer',
+                paymentMode: mode,
                 status: s.paymentStatus || s.status || 'Received'
               });
             });
@@ -843,7 +996,7 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
             const incList = Array.isArray(incRes.value.data) ? incRes.value.data : (incRes.value.data.items || []);
             incList.forEach((inc, idx) => {
               itemizedRows.push({
-                id: inc.id || `inc-${idx + 1}`,
+                id: `inc-${inc.id || idx + 1}`,
                 rawDate: (inc.date || inc.incomeDate || '').slice(0, 10),
                 date: formatDate(inc.date || inc.incomeDate),
                 incomeNo: inc.incomeNo || `INC-${inc.id}`,
@@ -859,89 +1012,900 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
             });
           }
         } catch {
-          // If itemized lookup fails, continue with response rows
+          // Preserve report aggregate response if itemized sub-queries fail
         }
 
         if (itemizedRows.length > 0) {
           rawRows = itemizedRows;
+          applyClientFilters = {
+            date: Boolean(filters.date),
+            farm: !isAllOption(filters.farm),
+            crop: !isAllOption(filters.crop),
+            paymentMode: !isAllOption(filters.paymentMode),
+            category: false,
+            status: false
+          };
+          if (!isAllOption(filters.paymentMode)) rowMode = 'filtered-client';
         } else {
-          const list = res.data?.rows || (Array.isArray(res.data) ? res.data : res.data?.data || []);
-          rawRows = list.map((item, idx) => ({
-            id: item.id || idx + 1,
-            rawDate: item.date ? String(item.date).slice(0, 10) : (item.periodKey || filters.date || ''),
-            date: formatDate(item.date || item.Date || item.periodKey),
-            incomeNo: item.incomeNo || item.IncomeNo || item.periodLabel || `INC-2026-0${item.id || idx + 10}`,
-            farmer: item.farmer || item.Farmer || 'N/A',
-            farm: item.farm || item.Farm || item.topFarm || '—',
-            crop: item.crop || item.Crop || item.topCrop || '—',
-            incomeType: item.incomeType || item.IncomeType || 'Crop Harvest Sale',
-            buyer: item.buyer || item.Buyer || 'Balaji Agro Mandi',
-            amount: Number(item.amount ?? item.Amount ?? item.netAmount ?? item.NetAmount ?? item.grossAmount ?? item.GrossAmount) || 0,
-            paymentMode: item.paymentMode || item.PaymentMode || 'Bank Transfer',
-            status: item.status || item.Status || 'Received'
-          }));
+          // Aggregate daily rows from /api/Reports/financial/daily-income — keep strictly distinct from individual transactions
+          const aggList = res.data.rows || [];
+          if (aggList.length > 0) {
+            rowMode = 'aggregate';
+            effectiveColumns = DAILY_INCOME_AGGREGATE_COLUMNS;
+            rawRows = aggList.map((item, idx) => ({
+              id: `agg-inc-${item.periodKey || idx}`,
+              rawDate: item.periodKey || '',
+              date: item.periodLabel || formatDate(item.periodKey),
+              rowType: 'Daily Summary',
+              transactionCount: Number(item.totalTransactions) || 0,
+              cropSalesRevenue: Number(item.cropSalesRevenue) || 0,
+              otherIncome: Number(item.otherIncome) || 0,
+              grossAmount: Number(item.grossAmount) || 0,
+              netAmount: Number(item.netAmount) || 0,
+              amount: Number(item.netAmount) || 0,
+              crop: item.topCrop || '—',
+              farm: item.topFarm || '—'
+            }));
+          }
         }
       }
     } else if (reportId === 'daily-expense') {
-      const params = {};
+      const todayIST = getTodayIST();
+      const params = { page: 1, pageSize: 500 };
       if (filters.date) {
-        params.fromDate = filters.date;
-        params.toDate = filters.date;
+        params.date = filters.date;
+        params.fromDate = `${filters.date}T00:00:00`;
+        params.toDate = `${filters.date}T23:59:59`;
+      } else {
+        // All Dates: fetch all eligible expenses through end-of-day today in Asia/Kolkata
+        params.toDate = `${todayIST}T23:59:59`;
       }
-      const res = await api.get('/api/expenses', { params, signal });
-      const list = Array.isArray(res.data) ? res.data : res.data?.items || res.data?.data || [];
-      if (list.length > 0) {
+      if (!isAllOption(filters.farm)) params.farm = filters.farm;
+      if (!isAllOption(filters.category)) params.category = filters.category;
+      if (!isAllOption(filters.paymentMode)) params.paymentMode = filters.paymentMode;
+
+      const res = await api.get('/api/Reports/financial/daily-expense', { params, signal });
+      if (res && res.data) {
         isAuthoritativeBackend = true;
-        rawRows = list.map((item, idx) => ({
-          id: item.id || idx + 1,
-          date: formatDate(item.expenseDate || item.date || item.Date),
-          voucherNo: item.expenseNo || item.voucherNo || `EXP-${item.id}`,
-          farm: item.farmName || item.farm || '—',
-          crop: item.cropName || item.crop || '—',
-          category: item.categoryName || item.category || 'General',
-          payee: item.vendorName || item.supplier || item.payee || 'Vendor',
-          amount: Number(item.amount || item.Amount) || 0,
-          paymentMode: item.paymentMode || item.PaymentMode || 'Cash',
-          status: item.status || 'Paid'
+        backendSummary = res.data.summary || null;
+
+        // Check /api/expenses only for itemized vouchers; NEVER let empty /api/expenses overwrite valid report response
+        let itemizedExp = [];
+        try {
+          const expParams = { pageSize: 200 };
+          if (filters.date) {
+            expParams.fromDate = `${filters.date}T00:00:00`;
+            expParams.toDate = `${filters.date}T23:59:59`;
+          } else {
+            expParams.toDate = `${todayIST}T23:59:59`;
+          }
+          const expRes = await api.get('/api/expenses', { params: expParams, signal });
+          const expList = Array.isArray(expRes.data) ? expRes.data : (expRes.data?.data || expRes.data?.items || []);
+          if (expList.length > 0) {
+            itemizedExp = expList.map((item, idx) => ({
+              id: `exp-${item.id || idx + 1}`,
+              rawDate: (item.expenseDate || item.date || item.Date || '').slice(0, 10),
+              date: formatDate(item.expenseDate || item.date || item.Date),
+              voucherNo: item.expenseNo || item.voucherNo || `EXP-${item.id}`,
+              farm: item.farmName || item.farm || '—',
+              crop: item.cropName || item.crop || '—',
+              category: item.expenseCategory || item.categoryName || item.category || 'General',
+              payee: item.supplier || item.vendorName || item.payee || 'Vendor',
+              amount: Number(item.amount || item.Amount) || 0,
+              paymentMode: item.paymentMode || item.PaymentMode || 'Cash',
+              status: item.status || 'Paid'
+            }));
+          }
+        } catch {
+          // Preserve report aggregate response if itemized lookup fails
+        }
+
+        if (itemizedExp.length > 0 && Number(backendSummary?.totalLabourWages || 0) === 0 && Number(backendSummary?.totalMachineryExpenses || 0) === 0 && Number(backendSummary?.totalInputPurchases || 0) === 0) {
+          rowMode = 'itemized';
+          rawRows = itemizedExp;
+          applyClientFilters = {
+            date: Boolean(filters.date),
+            farm: !isAllOption(filters.farm),
+            crop: false,
+            paymentMode: !isAllOption(filters.paymentMode),
+            category: !isAllOption(filters.category),
+            status: false
+          };
+        } else {
+          // Keep daily aggregate rows distinct from individual transaction vouchers
+          const aggRows = res.data.rows || [];
+          rowMode = 'aggregate';
+          effectiveColumns = DAILY_EXPENSE_AGGREGATE_COLUMNS;
+          rawRows = aggRows.map((item, idx) => ({
+            id: `agg-exp-${item.periodKey || idx}`,
+            rawDate: item.periodKey || '',
+            date: item.periodLabel || formatDate(item.periodKey),
+            rowType: 'Daily Summary',
+            transactionCount: Number(item.totalTransactions) || 0,
+            topCategory: item.topCategory || '—',
+            operatingExpenses: Number(item.operatingExpenses) || 0,
+            labourWages: Number(item.labourWages) || 0,
+            machineryExpenses: Number(item.machineryExpenses) || 0,
+            inputPurchases: Number(item.inputPurchases) || 0,
+            totalExpense: Number(item.totalExpense) || 0
+          }));
+        }
+      }
+    } else if (reportId === 'monthly-income') {
+      const params = { page: 1, pageSize: 500 };
+      const monthNum = parseMonthNumber(filters.month);
+      if (monthNum) params.month = monthNum;
+      applyYearOrFyParams(params, filters.year, false);
+      if (!isAllOption(filters.farm)) params.farm = filters.farm;
+
+      const res = await api.get('/api/Reports/financial/monthly-income', { params, signal });
+      if (res && res.data) {
+        isAuthoritativeBackend = true;
+        backendSummary = res.data.summary || null;
+        effectiveColumns = PERIOD_INCOME_COLUMNS;
+        rawRows = (res.data.rows || []).map((item, idx) => ({
+          id: item.periodKey || idx + 1,
+          period: item.periodLabel || item.periodKey,
+          txnCount: Number(item.totalTransactions) || 0,
+          cropSales: Number(item.cropSalesRevenue) || 0,
+          otherIncome: Number(item.otherIncome) || 0,
+          grossAmount: Number(item.grossAmount) || 0,
+          totalIncome: Number(item.netAmount) || 0,
+          topCrop: item.topCrop || '—',
+          topFarm: item.topFarm || '—'
         }));
-        backendNotice = 'Live data from ASP.NET Core endpoint /api/expenses';
+      }
+    } else if (reportId === 'monthly-expense') {
+      const todayIST = getTodayIST();
+      const currentYear = todayIST.slice(0, 4);
+      const currentMonth = Number(todayIST.slice(5, 7));
+      const params = { page: 1, pageSize: 500 };
+      const monthNum = parseMonthNumber(filters.month);
+      if (monthNum) params.month = monthNum;
+      applyYearOrFyParams(params, filters.year, false);
+      if (!monthNum && (!params.year || String(params.year) === currentYear)) {
+        if (params.year) params.fromDate = `${params.year}-01-01T00:00:00`;
+        params.toDate = `${todayIST}T23:59:59`;
+      } else if (monthNum && String(params.year) === currentYear && monthNum === currentMonth) {
+        const mm = String(monthNum).padStart(2, '0');
+        params.fromDate = `${currentYear}-${mm}-01T00:00:00`;
+        params.toDate = `${todayIST}T23:59:59`;
+      }
+      if (!isAllOption(filters.farm)) params.farm = filters.farm;
+
+      const res = await api.get('/api/Reports/financial/monthly-expense', { params, signal });
+      if (res && res.data) {
+        isAuthoritativeBackend = true;
+        backendSummary = res.data.summary || null;
+        effectiveColumns = PERIOD_EXPENSE_COLUMNS;
+        let monthRows = res.data.rows || [];
+        if (monthNum && !params.year) {
+          monthRows = monthRows.filter((item) => Number(item.month) === monthNum);
+          backendSummary = null;
+        }
+        rawRows = monthRows.map((item, idx) => ({
+          id: item.periodKey || idx + 1,
+          period: item.periodLabel || item.periodKey,
+          voucherCount: Number(item.totalTransactions) || 0,
+          inputsCost: Number(item.inputPurchases) || 0,
+          labourCost: Number(item.labourWages) || 0,
+          machineryCost: Number(item.machineryExpenses) || 0,
+          overheadCost: Number(item.operatingExpenses) || 0,
+          totalExpense: Number(item.totalExpense) || 0,
+          topCategory: item.topCategory || '—'
+        }));
+      }
+    } else if (reportId === 'annual-income') {
+      const params = { page: 1, pageSize: 500 };
+      applyYearOrFyParams(params, filters.financialYear, false);
+      if (!isAllOption(filters.farm)) params.farm = filters.farm;
+
+      const res = await api.get('/api/Reports/financial/annual-income', { params, signal });
+      if (res && res.data) {
+        isAuthoritativeBackend = true;
+        backendSummary = res.data.summary || null;
+        effectiveColumns = PERIOD_INCOME_COLUMNS;
+        rawRows = (res.data.rows || []).map((item, idx) => ({
+          id: item.periodKey || idx + 1,
+          period: item.periodLabel || String(item.year || item.periodKey),
+          txnCount: Number(item.totalTransactions) || 0,
+          cropSales: Number(item.cropSalesRevenue) || 0,
+          otherIncome: Number(item.otherIncome) || 0,
+          grossAmount: Number(item.grossAmount) || 0,
+          totalIncome: Number(item.netAmount) || 0,
+          topCrop: item.topCrop || '—',
+          topFarm: item.topFarm || '—'
+        }));
+      }
+    } else if (reportId === 'annual-expense') {
+      const todayIST = getTodayIST();
+      const params = { page: 1, pageSize: 500 };
+      applyYearOrFyParams(params, filters.financialYear, false);
+      if (!params.toDate && (!params.year || String(params.year) === todayIST.slice(0, 4))) {
+        if (params.year) params.fromDate = `${params.year}-01-01T00:00:00`;
+        params.toDate = `${todayIST}T23:59:59`;
+      }
+      if (!isAllOption(filters.farm)) params.farm = filters.farm;
+
+      const res = await api.get('/api/Reports/financial/annual-expense', { params, signal });
+      if (res && res.data) {
+        isAuthoritativeBackend = true;
+        backendSummary = res.data.summary || null;
+        effectiveColumns = PERIOD_EXPENSE_COLUMNS;
+        rawRows = (res.data.rows || []).map((item, idx) => ({
+          id: item.periodKey || idx + 1,
+          period: item.periodLabel || String(item.year || item.periodKey),
+          voucherCount: Number(item.totalTransactions) || 0,
+          inputsCost: Number(item.inputPurchases) || 0,
+          labourCost: Number(item.labourWages) || 0,
+          machineryCost: Number(item.machineryExpenses) || 0,
+          overheadCost: Number(item.operatingExpenses) || 0,
+          totalExpense: Number(item.totalExpense) || 0,
+          topCategory: item.topCategory || '—'
+        }));
+      }
+    } else if (reportId === 'pnl') {
+      const params = {};
+      if (filters.fromDate) params.fromDate = `${filters.fromDate}T00:00:00`;
+      if (filters.toDate) params.toDate = `${filters.toDate}T23:59:59`;
+      if (!isAllOption(filters.farm)) params.farm = filters.farm;
+
+      const res = await api.get('/api/Reports/pnl', { params, signal });
+      const data = res.data;
+      if (data && (data.TotalRevenue !== undefined || data.totalRevenue !== undefined)) {
+        isAuthoritativeBackend = true;
+        backendSummary = data;
+        const totalRev = Number(data.totalRevenue ?? data.TotalRevenue) || 0;
+        const totalExp = Number(data.totalExpenses ?? data.TotalExpenses) || 0;
+        const cropSales = Number(data.cropSalesRevenue ?? data.CropSalesRevenue) || 0;
+        const otherInc = Number(data.otherFarmIncome ?? data.OtherFarmIncome) || 0;
+        const opExp = Number(data.operatingExpenses ?? data.OperatingExpenses) || 0;
+        const labour = Number(data.labourWages ?? data.LabourWages) || 0;
+        const mach = Number(data.machineryExpenses ?? data.MachineryExpenses) || 0;
+        const inp = Number(data.inputPurchases ?? data.InputPurchases) || 0;
+        const interest = Number(data.loanInterestPaid ?? data.LoanInterestPaid) || 0;
+
+        rawRows = [
+          { id: 1, accountHead: 'Crop Sales Revenue (Direct Harvest Realizations)', category: 'Direct Revenue', revenue: cropSales, expense: 0, net: cropSales, margin: totalRev > 0 ? `${((cropSales / totalRev) * 100).toFixed(1)}%` : '0%' },
+          { id: 2, accountHead: 'Other Farm Income & Agricultural Services', category: 'Other Income', revenue: otherInc, expense: 0, net: otherInc, margin: totalRev > 0 ? `${((otherInc / totalRev) * 100).toFixed(1)}%` : '0%' },
+          { id: 3, accountHead: 'General Farm Operating Expenses', category: 'Operating Expenses', revenue: 0, expense: opExp, net: -opExp, margin: totalExp > 0 ? `-${((opExp / totalExp) * 100).toFixed(1)}%` : '0%' },
+          { id: 4, accountHead: 'Field Labour Wages & Muster Payroll', category: 'Labour Wages', revenue: 0, expense: labour, net: -labour, margin: totalExp > 0 ? `-${((labour / totalExp) * 100).toFixed(1)}%` : '0%' },
+          { id: 5, accountHead: 'Machinery & Equipment Expenses', category: 'Machinery Costs', revenue: 0, expense: mach, net: -mach, margin: totalExp > 0 ? `-${((mach / totalExp) * 100).toFixed(1)}%` : '0%' },
+          { id: 6, accountHead: 'Input Purchases (Seeds, Fertilizers, Pesticides)', category: 'Input Purchases', revenue: 0, expense: inp, net: -inp, margin: totalExp > 0 ? `-${((inp / totalExp) * 100).toFixed(1)}%` : '0%' },
+          { id: 7, accountHead: 'Loan Interest & Penalties Paid', category: 'Finance Cost', revenue: 0, expense: interest, net: -interest, margin: totalExp > 0 ? `-${((interest / totalExp) * 100).toFixed(1)}%` : '0%' }
+        ];
+      }
+    } else if (reportId === 'cash-flow') {
+      const params = {};
+      if (filters.fromDate) params.fromDate = `${filters.fromDate}T00:00:00`;
+      if (filters.toDate) params.toDate = `${filters.toDate}T23:59:59`;
+      if (!isAllOption(filters.account)) params.paymentMode = filters.account;
+
+      const res = await api.get('/api/Reports/cash-flow', { params, signal });
+      const data = res.data;
+      if (data) {
+        isAuthoritativeBackend = true;
+        backendSummary = data;
+        const receipts = data.recentReceipts || data.RecentReceipts || [];
+        const payments = data.recentPayments || data.RecentPayments || [];
+        const combined = [
+          ...receipts.map((r, i) => ({
+            id: `r-${r.id || i}`,
+            date: formatDate(r.date || r.Date),
+            refNo: r.voucherNo || r.receiptNo || `REC-${r.id || i + 1}`,
+            description: r.source || r.description || 'Receipt',
+            counterparty: r.party || r.receivedFrom || 'Payer',
+            inflow: Number(r.amount || r.Amount) || 0,
+            outflow: 0,
+            balance: 0
+          })),
+          ...payments.map((p, i) => ({
+            id: `p-${p.id || i}`,
+            date: formatDate(p.date || p.Date),
+            refNo: p.voucherNo || p.paymentNo || `PAY-${p.id || i + 1}`,
+            description: p.source || p.description || 'Payment',
+            counterparty: p.party || p.paidTo || 'Payee',
+            inflow: 0,
+            outflow: Number(p.amount || p.Amount) || 0,
+            balance: 0
+          }))
+        ];
+        let running = Number(data.netCashFlow ?? ((Number(data.totalCashInflow) || 0) - (Number(data.totalCashOutflow) || 0)));
+        rawRows = combined.map((c) => {
+          c.balance = running;
+          running = running - c.inflow + c.outflow;
+          return c;
+        });
+      }
+    } else if (reportId === 'receivables') {
+      const params = { page: 1, pageSize: 500 };
+      if (!isAllOption(filters.buyer)) params.party = filters.buyer;
+      if (!isAllOption(filters.status)) params.status = filters.status;
+
+      const res = await api.get('/api/Reports/financial/receivables', { params, signal });
+      if (res && res.data) {
+        isAuthoritativeBackend = true;
+        backendSummary = res.data.summary || null;
+        effectiveColumns = [
+          { key: 'invoiceNo', label: 'INVOICE NO', align: 'center', width: '130px' },
+          { key: 'date', label: 'INVOICE DATE', align: 'center', width: '110px' },
+          { key: 'buyer', label: 'BUYER / TRADER', align: 'left' },
+          { key: 'farm', label: 'FARM', align: 'left' },
+          { key: 'crop', label: 'CROP', align: 'left' },
+          { key: 'totalAmount', label: 'INVOICE (₹)', align: 'center', isCurrency: true },
+          { key: 'receivedAmount', label: 'COLLECTED (₹)', align: 'center', isCurrency: true },
+          { key: 'outstanding', label: 'OUTSTANDING (₹)', align: 'center', isCurrency: true, isHighlight: true },
+          { key: 'agingDays', label: 'AGING', align: 'center', width: '130px' },
+          { key: 'status', label: 'STATUS', align: 'center', isBadge: true, width: '120px' }
+        ];
+        rawRows = (res.data.rows || []).map((item, idx) => ({
+          id: `${item.referenceNo}-${idx}`,
+          invoiceNo: item.referenceNo,
+          date: formatDate(item.date),
+          buyer: item.party || '—',
+          farm: item.farm || '—',
+          crop: item.crop || '—',
+          totalAmount: Number(item.totalAmount) || 0,
+          receivedAmount: Number(item.collectedAmount) || 0,
+          outstanding: Number(item.balanceAmount) || 0,
+          daysOutstanding: Number(item.daysOutstanding) || 0,
+          agingDays: item.daysOutstanding > 0 ? `${item.daysOutstanding}d (${item.agingBucket})` : (item.agingBucket || 'Settled'),
+          status: item.status || 'Pending'
+        }));
+      }
+    } else if (reportId === 'payables') {
+      const params = { page: 1, pageSize: 500 };
+      if (!isAllOption(filters.supplier)) params.party = filters.supplier;
+      if (!isAllOption(filters.status)) params.status = filters.status;
+
+      const res = await api.get('/api/Reports/financial/payables', { params, signal });
+      if (res && res.data) {
+        isAuthoritativeBackend = true;
+        backendSummary = res.data.summary || null;
+        effectiveColumns = [
+          { key: 'billNo', label: 'REF / BILL NO', align: 'center', width: '130px' },
+          { key: 'date', label: 'DATE', align: 'center', width: '110px' },
+          { key: 'supplier', label: 'SUPPLIER / LENDER', align: 'left' },
+          { key: 'category', label: 'SOURCE TYPE', align: 'center', width: '130px' },
+          { key: 'totalAmount', label: 'TOTAL AMOUNT (₹)', align: 'center', isCurrency: true },
+          { key: 'paidAmount', label: 'PAID (₹)', align: 'center', isCurrency: true },
+          { key: 'outstanding', label: 'PAYABLE (₹)', align: 'center', isCurrency: true, isHighlight: true },
+          { key: 'agingDays', label: 'AGING', align: 'center', width: '130px' },
+          { key: 'status', label: 'STATUS', align: 'center', isBadge: true, width: '125px' }
+        ];
+        rawRows = (res.data.rows || []).map((item, idx) => ({
+          id: `${item.referenceNo}-${idx}`,
+          billNo: item.referenceNo,
+          date: formatDate(item.date),
+          supplier: item.party || '—',
+          category: item.sourceType || '—',
+          totalAmount: Number(item.totalAmount) || 0,
+          paidAmount: Number(item.paidAmount) || 0,
+          outstanding: Number(item.balanceAmount) || 0,
+          daysPending: Number(item.daysPending) || 0,
+          agingDays: `${item.daysPending || 0}d (${item.agingBucket || '0-30 days'})`,
+          status: item.status || 'Pending'
+        }));
+      }
+    } else if (reportId === 'crop-wise-income') {
+      const params = { page: 1, pageSize: 500 };
+      if (!isAllOption(filters.crop)) params.crop = filters.crop;
+      applyYearOrFyParams(params, filters.year, false);
+
+      const res = await api.get('/api/Reports/agriculture/crop-income', { params, signal });
+      if (res && res.data) {
+        isAuthoritativeBackend = true;
+        backendSummary = res.data.summary || null;
+        effectiveColumns = [
+          { key: 'crop', label: 'CROP NAME', align: 'left' },
+          { key: 'salesCount', label: 'SALES COUNT', align: 'center', width: '115px' },
+          { key: 'quantitySold', label: 'QTY SOLD', align: 'center', width: '120px' },
+          { key: 'salesRevenue', label: 'SALES REVENUE (₹)', align: 'center', isCurrency: true },
+          { key: 'otherIncome', label: 'OTHER INCOME (₹)', align: 'center', isCurrency: true },
+          { key: 'totalIncome', label: 'TOTAL INCOME (₹)', align: 'center', isCurrency: true, isHighlight: true },
+          { key: 'sharePercent', label: 'SHARE %', align: 'center', width: '100px' }
+        ];
+        rawRows = (res.data.rows || []).map((item, idx) => ({
+          id: `${item.crop}-${idx}`,
+          crop: item.crop,
+          salesCount: Number(item.salesCount) || 0,
+          quantitySold: formatNumber(item.totalQuantitySold || 0),
+          salesRevenue: Number(item.salesRevenue) || 0,
+          otherIncome: Number(item.otherIncome) || 0,
+          totalIncome: Number(item.totalIncome) || 0,
+          sharePercent: `${item.sharePercent ?? 0}%`
+        }));
+      }
+    } else if (reportId === 'crop-wise-expense') {
+      const params = { page: 1, pageSize: 500 };
+      if (!isAllOption(filters.crop)) params.crop = filters.crop;
+      if (!isAllOption(filters.farm)) params.farm = filters.farm;
+
+      const res = await api.get('/api/Reports/agriculture/crop-expense', { params, signal });
+      if (res && res.data) {
+        isAuthoritativeBackend = true;
+        backendSummary = res.data.summary || null;
+        effectiveColumns = [
+          { key: 'crop', label: 'CROP NAME', align: 'left' },
+          { key: 'operatingExpenses', label: 'OPERATING (₹)', align: 'center', isCurrency: true },
+          { key: 'labourCost', label: 'LABOUR (₹)', align: 'center', isCurrency: true },
+          { key: 'inputPurchases', label: 'INPUTS (₹)', align: 'center', isCurrency: true },
+          { key: 'activityCost', label: 'ACTIVITY COST (₹)', align: 'center', isCurrency: true },
+          { key: 'totalCost', label: 'TOTAL COST (₹)', align: 'center', isCurrency: true, isHighlight: true },
+          { key: 'sharePercent', label: 'SHARE %', align: 'center', width: '100px' }
+        ];
+        rawRows = (res.data.rows || []).map((item, idx) => ({
+          id: `${item.crop}-${idx}`,
+          crop: item.crop,
+          operatingExpenses: Number(item.operatingExpenses) || 0,
+          labourCost: Number(item.labourCost) || 0,
+          inputPurchases: Number(item.inputPurchases) || 0,
+          activityCost: Number(item.activityCost) || 0,
+          totalCost: Number(item.totalExpense) || 0,
+          sharePercent: `${item.sharePercent ?? 0}%`
+        }));
+      }
+    } else if (reportId === 'crop-wise-profit') {
+      const params = {};
+      if (!isAllOption(filters.crop)) params.crop = filters.crop;
+
+      const res = await api.get('/api/Reports/agriculture/crop-profit', { params, signal });
+      if (Array.isArray(res.data)) {
+        isAuthoritativeBackend = true;
+        rawRows = res.data.map((item, idx) => {
+          const rev = Number(item.revenue ?? item.Revenue) || 0;
+          const exp = Number(item.expenses ?? item.Expenses) || 0;
+          const net = Number(item.netProfit ?? item.NetProfit) || 0;
+          return {
+            id: idx + 1,
+            crop: item.crop || item.Crop || 'Unnamed Crop',
+            acreage: item.areaAcres != null ? `${item.areaAcres}` : (item.acreage || '0'),
+            revenue: rev,
+            expenses: exp,
+            netProfit: net,
+            margin: `${item.profitMarginPercent ?? item.ProfitMarginPercent ?? 0}%`,
+            roi: exp > 0 ? `${Math.round((net / exp) * 100)}%` : '—'
+          };
+        });
+      }
+    } else if (reportId === 'farm-wise-profit') {
+      const params = {};
+      if (!isAllOption(filters.farm)) params.farm = filters.farm;
+      applyYearOrFyParams(params, filters.year, false);
+
+      const res = await api.get('/api/Reports/agriculture/farm-profit', { params, signal });
+      if (Array.isArray(res.data)) {
+        isAuthoritativeBackend = true;
+        effectiveColumns = [
+          { key: 'farm', label: 'FARM NAME', align: 'left' },
+          { key: 'acreage', label: 'AREA (ACRES)', align: 'center', width: '120px' },
+          { key: 'salesRevenue', label: 'SALES REVENUE (₹)', align: 'center', isCurrency: true },
+          { key: 'otherIncome', label: 'OTHER INCOME (₹)', align: 'center', isCurrency: true },
+          { key: 'expenses', label: 'EXPENSES (₹)', align: 'center', isCurrency: true },
+          { key: 'netProfit', label: 'NET PROFIT (₹)', align: 'center', isCurrency: true, isHighlight: true },
+          { key: 'margin', label: 'PROFIT MARGIN %', align: 'center', width: '130px' }
+        ];
+        rawRows = res.data.map((item, idx) => ({
+          id: item.farmId || idx + 1,
+          farm: item.farm || item.Farm || 'Farm Plot',
+          acreage: item.areaAcres != null ? `${item.areaAcres} Acres` : '0 Acres',
+          salesRevenue: Number(item.salesRevenue) || 0,
+          otherIncome: Number(item.otherIncome) || 0,
+          revenue: Number(item.revenue ?? item.Revenue) || 0,
+          expenses: Number(item.expenses ?? item.Expenses) || 0,
+          netProfit: Number(item.netProfit ?? item.NetProfit) || 0,
+          margin: `${item.profitMarginPercent ?? item.ProfitMarginPercent ?? 0}%`
+        }));
+      }
+    } else if (reportId === 'season-wise-profit') {
+      const params = { page: 1, pageSize: 500 };
+      if (!isAllOption(filters.season)) params.season = filters.season;
+      applyYearOrFyParams(params, filters.year, true);
+
+      const res = await api.get('/api/Reports/agriculture/season-profit', { params, signal });
+      if (res && res.data) {
+        isAuthoritativeBackend = true;
+        backendSummary = res.data.summary || null;
+        effectiveColumns = [
+          { key: 'season', label: 'SEASON', align: 'center', width: '120px' },
+          { key: 'farmName', label: 'FARM', align: 'left' },
+          { key: 'cropName', label: 'CROP', align: 'left' },
+          { key: 'acreage', label: 'AREA (ACRES)', align: 'center', width: '115px' },
+          { key: 'expectedRevenue', label: 'EXPECTED REV (₹)', align: 'center', isCurrency: true },
+          { key: 'revenue', label: 'ACTUAL REV (₹)', align: 'center', isCurrency: true },
+          { key: 'expenses', label: 'TOTAL COST (₹)', align: 'center', isCurrency: true },
+          { key: 'netProfit', label: 'NET PROFIT (₹)', align: 'center', isCurrency: true, isHighlight: true },
+          { key: 'status', label: 'STATUS', align: 'center', isBadge: true, width: '115px' }
+        ];
+        rawRows = (res.data.rows || []).map((item) => ({
+          id: item.seasonId,
+          season: item.seasonName,
+          farmName: item.farmName || '—',
+          cropName: item.cropName || '—',
+          acreage: `${item.areaAcres ?? 0} Acres`,
+          expectedRevenue: Number(item.expectedRevenue) || 0,
+          revenue: Number(item.actualRevenue) || 0,
+          expenses: Number(item.totalCost) || 0,
+          netProfit: Number(item.netProfit) || 0,
+          status: item.status || 'Active'
+        }));
+      }
+    } else if (reportId === 'acre-wise-cost') {
+      const params = { page: 1, pageSize: 500 };
+      if (!isAllOption(filters.farm)) params.farm = filters.farm;
+      if (!isAllOption(filters.crop)) params.crop = filters.crop;
+
+      const res = await api.get('/api/Reports/agriculture/acre-cost', { params, signal });
+      if (res && res.data) {
+        isAuthoritativeBackend = true;
+        backendSummary = res.data.summary || null;
+        effectiveColumns = [
+          { key: 'groupType', label: 'GROUP', align: 'center', width: '95px' },
+          { key: 'name', label: 'FARM / CROP NAME', align: 'left' },
+          { key: 'area', label: 'AREA (ACRES)', align: 'center', width: '115px' },
+          { key: 'operatingCost', label: 'OPERATING (₹)', align: 'center', isCurrency: true },
+          { key: 'labourCost', label: 'LABOUR (₹)', align: 'center', isCurrency: true },
+          { key: 'inputCost', label: 'INPUTS (₹)', align: 'center', isCurrency: true },
+          { key: 'activityCost', label: 'ACTIVITY (₹)', align: 'center', isCurrency: true },
+          { key: 'totalCost', label: 'TOTAL COST (₹)', align: 'center', isCurrency: true },
+          { key: 'costPerAcre', label: 'COST / ACRE (₹)', align: 'center', isCurrency: true, isHighlight: true }
+        ];
+        rawRows = (res.data.rows || []).map((item, idx) => ({
+          id: `${item.groupType}-${item.name}-${idx}`,
+          groupType: item.groupType,
+          name: item.name,
+          area: item.areaAcres ?? 0,
+          operatingCost: Number(item.operatingCost) || 0,
+          labourCost: Number(item.labourCost) || 0,
+          inputCost: Number(item.inputCost) || 0,
+          activityCost: Number(item.activityCost) || 0,
+          totalCost: Number(item.totalCost) || 0,
+          costPerAcre: Number(item.costPerAcre) || 0
+        }));
+      }
+    } else if (reportId === 'acre-wise-revenue') {
+      const params = { page: 1, pageSize: 500 };
+      if (!isAllOption(filters.farm)) params.farm = filters.farm;
+      if (!isAllOption(filters.crop)) params.crop = filters.crop;
+
+      const res = await api.get('/api/Reports/agriculture/acre-revenue', { params, signal });
+      if (res && res.data) {
+        isAuthoritativeBackend = true;
+        backendSummary = res.data.summary || null;
+        effectiveColumns = [
+          { key: 'groupType', label: 'GROUP', align: 'center', width: '95px' },
+          { key: 'name', label: 'FARM / CROP NAME', align: 'left' },
+          { key: 'area', label: 'AREA (ACRES)', align: 'center', width: '115px' },
+          { key: 'salesRevenue', label: 'SALES REV (₹)', align: 'center', isCurrency: true },
+          { key: 'otherIncome', label: 'OTHER INCOME (₹)', align: 'center', isCurrency: true },
+          { key: 'totalRevenue', label: 'TOTAL REVENUE (₹)', align: 'center', isCurrency: true },
+          { key: 'revPerAcre', label: 'REV / ACRE (₹)', align: 'center', isCurrency: true, isHighlight: true },
+          { key: 'soldQuantity', label: 'SOLD QTY', align: 'center', width: '105px' },
+          { key: 'yieldPerAcre', label: 'YIELD / ACRE', align: 'center', width: '110px' }
+        ];
+        rawRows = (res.data.rows || []).map((item, idx) => ({
+          id: `${item.groupType}-${item.name}-${idx}`,
+          groupType: item.groupType,
+          name: item.name,
+          area: item.areaAcres ?? 0,
+          salesRevenue: Number(item.salesRevenue) || 0,
+          otherIncome: Number(item.otherIncome) || 0,
+          totalRevenue: Number(item.totalRevenue) || 0,
+          revPerAcre: Number(item.revenuePerAcre) || 0,
+          soldQuantity: formatNumber(item.soldQuantity || 0),
+          yieldPerAcre: item.yieldPerAcre ?? 0
+        }));
+      }
+    } else if (reportId === 'yield-report') {
+      const params = { page: 1, pageSize: 500 };
+      if (!isAllOption(filters.crop)) params.crop = filters.crop;
+      if (!isAllOption(filters.farm)) params.farm = filters.farm;
+      if (!isAllOption(filters.season)) params.season = filters.season;
+      applyYearOrFyParams(params, filters.year, true);
+
+      const res = await api.get('/api/Reports/agriculture/yield', { params, signal });
+      if (res && res.data) {
+        isAuthoritativeBackend = true;
+        backendSummary = res.data.summary || null;
+        effectiveColumns = [
+          { key: 'season', label: 'SEASON', align: 'center', width: '115px' },
+          { key: 'farm', label: 'FARM / PLOT', align: 'left' },
+          { key: 'crop', label: 'CROP', align: 'left' },
+          { key: 'area', label: 'AREA (ACRES)', align: 'center', width: '110px' },
+          { key: 'unit', label: 'UNIT', align: 'center', width: '110px' },
+          { key: 'expectedYield', label: 'EXPECTED YIELD', align: 'center', width: '130px' },
+          { key: 'actualYield', label: 'ACTUAL YIELD', align: 'center', width: '125px' },
+          { key: 'soldQuantity', label: 'SOLD QTY', align: 'center', width: '105px' },
+          { key: 'yieldPerAcre', label: 'YIELD / ACRE', align: 'center', width: '115px', isHighlight: true },
+          { key: 'status', label: 'STATUS', align: 'center', isBadge: true, width: '115px' }
+        ];
+        rawRows = (res.data.rows || []).map((item) => ({
+          id: item.seasonId,
+          season: item.seasonName,
+          farm: item.farmName || '—',
+          crop: item.cropName || '—',
+          area: item.areaAcres ?? 0,
+          unit: item.unit || 'Units',
+          expectedYieldVal: Number(item.expectedYield) || 0,
+          actualYieldVal: Number(item.actualYield) || 0,
+          expectedYield: formatNumber(item.expectedYield || 0),
+          actualYield: formatNumber(item.actualYield || 0),
+          soldQuantity: formatNumber(item.soldQuantity || 0),
+          yieldPerAcre: item.yieldPerAcre ?? 0,
+          status: item.status || 'Active'
+        }));
+      }
+    } else if (reportId === 'labour-cost-report') {
+      const params = {};
+      if (!isAllOption(filters.farm)) params.farm = filters.farm;
+      if (!isAllOption(filters.crop)) params.crop = filters.crop;
+      if (!isAllOption(filters.activity)) params.category = filters.activity;
+      if (filters.fromDate) params.fromDate = `${filters.fromDate}T00:00:00`;
+      if (filters.toDate) params.toDate = `${filters.toDate}T23:59:59`;
+
+      const res = await api.get('/api/Reports/agriculture/labour-cost', { params, signal });
+      if (res && res.data) {
+        isAuthoritativeBackend = true;
+        backendSummary = res.data;
+        effectiveColumns = [
+          { key: 'labourCode', label: 'CODE', align: 'center', width: '105px' },
+          { key: 'labourName', label: 'WORKER NAME', align: 'left' },
+          { key: 'dailyRate', label: 'DAILY RATE (₹)', align: 'center', isCurrency: true, width: '125px' },
+          { key: 'attendanceDays', label: 'ATTENDANCE DAYS', align: 'center', width: '130px' },
+          { key: 'totalUnitsWorked', label: 'UNITS WORKED', align: 'center', width: '120px' },
+          { key: 'earnedWages', label: 'EARNED WAGES (₹)', align: 'center', isCurrency: true },
+          { key: 'paidWages', label: 'PAID WAGES (₹)', align: 'center', isCurrency: true, isHighlight: true },
+          { key: 'balanceWages', label: 'BALANCE (₹)', align: 'center', isCurrency: true },
+          { key: 'status', label: 'STATUS', align: 'center', isBadge: true, width: '110px' }
+        ];
+        rawRows = (res.data.byWorker || []).map((w) => ({
+          id: w.labourId,
+          labourCode: w.labourCode,
+          labourName: w.labourName,
+          dailyRate: Number(w.dailyRate) || 0,
+          attendanceDays: Number(w.attendanceDays) || 0,
+          totalUnitsWorked: Number(w.totalUnitsWorked) || 0,
+          earnedWages: Number(w.earnedWages) || 0,
+          paidWages: Number(w.paidWages) || 0,
+          balanceWages: Number(w.balanceWages) || 0,
+          status: w.status || 'Active'
+        }));
+      }
+    } else if (reportId === 'input-cost-report') {
+      const params = {};
+      if (!isAllOption(filters.category)) params.category = filters.category;
+      if (!isAllOption(filters.farm)) params.farm = filters.farm;
+      if (!isAllOption(filters.crop)) params.crop = filters.crop;
+      if (filters.fromDate) params.fromDate = `${filters.fromDate}T00:00:00`;
+      if (filters.toDate) params.toDate = `${filters.toDate}T23:59:59`;
+
+      const res = await api.get('/api/Reports/agriculture/input-cost', { params, signal });
+      if (res && res.data) {
+        isAuthoritativeBackend = true;
+        backendSummary = res.data;
+        effectiveColumns = [
+          { key: 'dimension', label: 'GROUPING', align: 'center', width: '120px' },
+          { key: 'category', label: 'CATEGORY / ITEM / SUPPLIER', align: 'left' },
+          { key: 'count', label: 'ENTRIES', align: 'center', width: '100px' },
+          { key: 'amount', label: 'TOTAL COST (₹)', align: 'center', isCurrency: true, isHighlight: true },
+          { key: 'sharePercent', label: 'SHARE %', align: 'center', width: '100px' }
+        ];
+        const rowsCombined = [
+          ...(res.data.byProduct || []).map((x, i) => ({ id: `p-${i}`, dimension: 'Product', category: x.category, count: x.count, amount: Number(x.amount) || 0, sharePercent: `${x.sharePercent ?? 0}%` })),
+          ...(res.data.byCategory || []).map((x, i) => ({ id: `c-${i}`, dimension: 'Category', category: x.category, count: x.count, amount: Number(x.amount) || 0, sharePercent: `${x.sharePercent ?? 0}%` })),
+          ...(res.data.byFarm || []).map((x, i) => ({ id: `f-${i}`, dimension: 'Farm', category: x.category, count: x.count, amount: Number(x.amount) || 0, sharePercent: `${x.sharePercent ?? 0}%` })),
+          ...(res.data.byCrop || []).map((x, i) => ({ id: `cr-${i}`, dimension: 'Crop', category: x.category, count: x.count, amount: Number(x.amount) || 0, sharePercent: `${x.sharePercent ?? 0}%` }))
+        ];
+        rawRows = rowsCombined;
+      }
+    } else if (reportId === 'machinery-cost-report') {
+      const params = {};
+      if (filters.fromDate) params.fromDate = `${filters.fromDate}T00:00:00`;
+      if (filters.toDate) params.toDate = `${filters.toDate}T23:59:59`;
+
+      const res = await api.get('/api/Reports/agriculture/machinery-cost', { params, signal });
+      if (res && res.data) {
+        isAuthoritativeBackend = true;
+        backendSummary = res.data;
+        effectiveColumns = [
+          { key: 'machineCode', label: 'MACHINE ID', align: 'center', width: '110px' },
+          { key: 'machineName', label: 'MACHINE NAME', align: 'left' },
+          { key: 'type', label: 'TYPE', align: 'center', width: '130px' },
+          { key: 'purchaseCost', label: 'PURCHASE COST (₹)', align: 'center', isCurrency: true },
+          { key: 'currentValue', label: 'CURRENT VALUE (₹)', align: 'center', isCurrency: true },
+          { key: 'expenseCount', label: 'EXPENSES', align: 'center', width: '100px' },
+          { key: 'totalOperatingCost', label: 'OPERATING COST (₹)', align: 'center', isCurrency: true, isHighlight: true },
+          { key: 'status', label: 'STATUS', align: 'center', isBadge: true, width: '150px' }
+        ];
+        rawRows = (res.data.byMachine || []).map((m, idx) => ({
+          id: m.machineryId || idx + 1,
+          machineCode: `MCH-${String(m.machineryId || idx + 1).padStart(3, '0')}`,
+          machineName: m.machineName,
+          type: m.machineType || '—',
+          purchaseCost: Number(m.purchaseCost) || 0,
+          currentValue: Number(m.currentValue) || 0,
+          expenseCount: Number(m.expenseCount) || 0,
+          totalOperatingCost: Number(m.totalOperatingCost) || 0,
+          status: m.status || 'Active'
+        }));
+        if (!isAllOption(filters.machineType)) {
+          rowMode = 'filtered-client';
+          rawRows = rawRows.filter((r) => String(r.type || '').toLowerCase().includes(filters.machineType.toLowerCase()));
+        }
       }
     } else if (reportId === 'stock-report') {
-      const res = await api.get('/api/inventory', { signal });
-      const list = Array.isArray(res.data) ? res.data : res.data?.items || res.data?.data || [];
-      if (list.length > 0) {
+      const params = { page: 1, pageSize: 500 };
+      if (!isAllOption(filters.category)) params.category = filters.category;
+      if (!isAllOption(filters.status)) params.status = filters.status;
+
+      const res = await api.get('/api/Reports/inventory/stock', { params, signal });
+      if (res && res.data) {
         isAuthoritativeBackend = true;
-        rawRows = list.map((item, idx) => ({
-          id: item.id || idx + 1,
-          itemCode: item.productCode || item.code || `PRD-${item.id || idx + 1}`,
-          itemName: item.productName || item.name || 'Material Item',
-          category: item.categoryName || item.category || 'General',
-          unit: item.unitName || item.unit || 'Units',
-          availableQty: item.currentStock ?? item.quantity ?? 0,
-          reorderLevel: item.reorderLevel ?? item.minStock ?? 10,
-          unitPrice: Number(item.unitPrice || item.price || 0),
-          valuation: (Number(item.currentStock ?? item.quantity ?? 0)) * (Number(item.unitPrice || item.price || 0)),
-          status: (item.currentStock ?? 0) <= (item.reorderLevel ?? 10) ? 'Low Stock' : 'In Stock'
+        backendSummary = res.data.summary || null;
+        effectiveColumns = [
+          { key: 'itemCode', label: 'ITEM CODE', align: 'center', width: '110px' },
+          { key: 'itemName', label: 'PRODUCT / MATERIAL', align: 'left' },
+          { key: 'category', label: 'CATEGORY', align: 'left' },
+          { key: 'storageLocation', label: 'LOCATION', align: 'left' },
+          { key: 'unit', label: 'UNIT', align: 'center', width: '90px' },
+          { key: 'availableQty', label: 'AVAILABLE QTY', align: 'center', width: '120px' },
+          { key: 'reorderLevel', label: 'MIN LEVEL', align: 'center', width: '100px' },
+          { key: 'unitPrice', label: 'UNIT RATE (₹)', align: 'center', isCurrency: true, width: '120px' },
+          { key: 'valuation', label: 'VALUATION (₹)', align: 'center', isCurrency: true, isHighlight: true },
+          { key: 'status', label: 'STATUS', align: 'center', isBadge: true, width: '115px' }
+        ];
+        rawRows = (res.data.rows || []).map((item, idx) => ({
+          id: item.inventoryId || idx + 1,
+          itemCode: item.productCode || `PRD-${item.productId || idx + 1}`,
+          itemName: item.productName || 'Material Item',
+          category: item.categoryName || 'General',
+          storageLocation: item.storageLocation || 'Main Store',
+          unit: item.unit || 'Units',
+          availableQty: item.availableStock ?? item.currentStock ?? 0,
+          reorderLevel: item.reorderLevel ?? 0,
+          unitPrice: Number(item.standardCost) || 0,
+          valuation: Number(item.stockValue) || 0,
+          status: item.stockStatus || 'In Stock'
         }));
-        backendNotice = 'Live data from ASP.NET Core endpoint /api/inventory';
+      }
+    } else if (reportId === 'stock-ledger') {
+      const params = { page: 1, pageSize: 500 };
+      if (!isAllOption(filters.product)) params.search = filters.product;
+      if (!isAllOption(filters.movementType)) {
+        params.transactionType = filters.movementType.replace(/\s*\(.*?\)/g, '').replace(/\s+/g, '');
+      }
+      if (filters.fromDate) params.fromDate = `${filters.fromDate}T00:00:00`;
+      if (filters.toDate) params.toDate = `${filters.toDate}T23:59:59`;
+
+      const res = await api.get('/api/Reports/inventory/stock-ledger', { params, signal });
+      if (res && res.data) {
+        isAuthoritativeBackend = true;
+        backendSummary = res.data.summary || null;
+        effectiveColumns = [
+          { key: 'date', label: 'DATE', align: 'center', width: '110px' },
+          { key: 'product', label: 'MATERIAL NAME', align: 'left' },
+          { key: 'movementType', label: 'TYPE', align: 'center', width: '115px' },
+          { key: 'refNo', label: 'REFERENCE', align: 'center', width: '130px' },
+          { key: 'qty', label: 'QUANTITY', align: 'center', width: '105px' },
+          { key: 'unitPrice', label: 'UNIT PRICE (₹)', align: 'center', isCurrency: true },
+          { key: 'totalValue', label: 'TOTAL VALUE (₹)', align: 'center', isCurrency: true },
+          { key: 'closingQty', label: 'CLOSING BAL', align: 'center', width: '115px', isHighlight: true },
+          { key: 'remarks', label: 'LOCATION / NOTES', align: 'left' }
+        ];
+        rawRows = (res.data.rows || []).map((item) => ({
+          id: item.id,
+          date: formatDate(item.transactionDate),
+          product: item.productName || item.productCode || '—',
+          movementType: item.transactionType || '—',
+          refNo: item.referenceNumber || item.referenceType || '—',
+          qty: `${item.quantity ?? 0} ${item.unit || ''}`.trim(),
+          unitPrice: Number(item.unitPrice) || 0,
+          totalValue: Number(item.totalValue) || 0,
+          closingQty: `${item.balanceAfterTransaction ?? 0} ${item.unit || ''}`.trim(),
+          remarks: [item.storageLocation, item.notes].filter(Boolean).join(' • ') || '—'
+        }));
+      }
+    } else if (reportId === 'purchase-report') {
+      const params = { page: 1, pageSize: 500 };
+      if (!isAllOption(filters.supplier)) params.party = filters.supplier;
+      if (!isAllOption(filters.category)) params.search = filters.category;
+      if (filters.fromDate) params.fromDate = `${filters.fromDate}T00:00:00`;
+      if (filters.toDate) params.toDate = `${filters.toDate}T23:59:59`;
+
+      const res = await api.get('/api/Reports/inventory/purchases', { params, signal });
+      if (res && res.data) {
+        isAuthoritativeBackend = true;
+        backendSummary = res.data.summary || null;
+        effectiveColumns = [
+          { key: 'date', label: 'PURCHASE DATE', align: 'center', width: '120px' },
+          { key: 'poNo', label: 'PO / BILL NO', align: 'center', width: '130px' },
+          { key: 'supplier', label: 'SUPPLIER NAME', align: 'left' },
+          { key: 'item', label: 'ITEMS SUMMARY', align: 'left' },
+          { key: 'itemCount', label: 'ITEMS', align: 'center', width: '80px' },
+          { key: 'totalAmount', label: 'TOTAL AMOUNT (₹)', align: 'center', isCurrency: true, isHighlight: true },
+          { key: 'paidAmount', label: 'PAID (₹)', align: 'center', isCurrency: true },
+          { key: 'balanceAmount', label: 'BALANCE (₹)', align: 'center', isCurrency: true },
+          { key: 'paymentStatus', label: 'STATUS', align: 'center', isBadge: true, width: '115px' }
+        ];
+        rawRows = (res.data.rows || []).map((item) => ({
+          id: item.id,
+          date: formatDate(item.purchaseDate),
+          poNo: item.purchaseNo,
+          supplier: item.supplierName || '—',
+          item: item.itemsSummary || '—',
+          itemCount: item.itemCount ?? 0,
+          totalAmount: Number(item.totalAmount) || 0,
+          paidAmount: Number(item.paidAmount) || 0,
+          balanceAmount: Number(item.balanceAmount) || 0,
+          paymentStatus: item.paymentStatus || 'Pending'
+        }));
+      }
+    } else if (reportId === 'consumption-report') {
+      const params = { page: 1, pageSize: 500 };
+      if (!isAllOption(filters.farm)) params.farm = filters.farm;
+      if (!isAllOption(filters.crop)) params.crop = filters.crop;
+      if (!isAllOption(filters.category)) params.category = filters.category;
+      if (filters.fromDate) params.fromDate = `${filters.fromDate}T00:00:00`;
+      if (filters.toDate) params.toDate = `${filters.toDate}T23:59:59`;
+
+      const res = await api.get('/api/Reports/inventory/consumption', { params, signal });
+      if (res && res.data) {
+        isAuthoritativeBackend = true;
+        backendSummary = res.data.summary || null;
+        effectiveColumns = [
+          { key: 'date', label: 'ISSUE DATE', align: 'center', width: '110px' },
+          { key: 'issueNo', label: 'REFERENCE', align: 'center', width: '120px' },
+          { key: 'farm', label: 'DESTINATION FARM', align: 'left' },
+          { key: 'crop', label: 'TARGET CROP', align: 'left' },
+          { key: 'item', label: 'MATERIAL ISSUED', align: 'left' },
+          { key: 'qty', label: 'QUANTITY', align: 'center', width: '110px' },
+          { key: 'costRate', label: 'COST RATE (₹)', align: 'center', isCurrency: true, width: '120px' },
+          { key: 'totalValue', label: 'TOTAL VALUE (₹)', align: 'center', isCurrency: true, isHighlight: true }
+        ];
+        rawRows = (res.data.rows || []).map((item) => ({
+          id: item.transactionId,
+          date: formatDate(item.date),
+          issueNo: item.referenceNumber || `ISS-${item.transactionId}`,
+          farm: item.farm || item.storageLocation || '—',
+          crop: item.crop || '—',
+          item: item.productName || '—',
+          qty: `${item.consumedQuantity ?? 0} ${item.unit || ''}`.trim(),
+          costRate: Number(item.unitCost) || 0,
+          totalValue: Number(item.totalValue) || 0
+        }));
       }
     } else if (reportId === 'low-stock') {
-      const res = await api.get('/api/inventory/low-stock', { signal });
-      const list = Array.isArray(res.data) ? res.data : res.data?.items || [];
-      if (list.length > 0) {
+      const params = { page: 1, pageSize: 500 };
+      if (!isAllOption(filters.category)) params.category = filters.category;
+      if (!isAllOption(filters.severity)) {
+        params.status = filters.severity.replace(/\s*\(.*?\)/g, '').trim();
+      }
+
+      const res = await api.get('/api/Reports/inventory/low-stock', { params, signal });
+      if (res && res.data) {
         isAuthoritativeBackend = true;
-        rawRows = list.map((item, idx) => ({
-          id: item.id || idx + 1,
-          itemCode: item.productCode || item.code || `PRD-${idx + 1}`,
-          itemName: item.productName || item.name || 'Material Item',
-          category: item.categoryName || item.category || 'Input',
-          availableQty: `${item.currentStock ?? 0} ${item.unitName || 'Units'}`,
-          reorderLevel: `${item.reorderLevel ?? 10} ${item.unitName || 'Units'}`,
-          deficit: `${Math.max(0, (item.reorderLevel ?? 10) - (item.currentStock ?? 0))} ${item.unitName || 'Units'}`,
-          leadTime: item.leadTimeDays || '3 Days',
-          status: (item.currentStock ?? 0) === 0 ? 'Depleted' : 'Critical'
+        backendSummary = res.data.summary || null;
+        effectiveColumns = [
+          { key: 'itemCode', label: 'ITEM CODE', align: 'center', width: '110px' },
+          { key: 'itemName', label: 'PRODUCT / MATERIAL', align: 'left' },
+          { key: 'category', label: 'CATEGORY', align: 'left' },
+          { key: 'availableQty', label: 'CURRENT STOCK', align: 'center', width: '130px' },
+          { key: 'reorderLevel', label: 'MIN REORDER', align: 'center', width: '120px' },
+          { key: 'deficit', label: 'DEFICIT QTY', align: 'center', width: '120px' },
+          { key: 'estimatedReorderCost', label: 'REORDER COST (₹)', align: 'center', isCurrency: true },
+          { key: 'status', label: 'URGENCY', align: 'center', isBadge: true, width: '125px' }
+        ];
+        rawRows = (res.data.rows || []).map((item, idx) => ({
+          id: item.productId || idx + 1,
+          itemCode: item.productCode || `PRD-${idx + 1}`,
+          itemName: item.productName || 'Material Item',
+          category: item.categoryName || 'General',
+          availableQty: `${item.currentStock ?? 0} ${item.unit || 'Units'}`.trim(),
+          reorderLevel: `${item.reorderLevel ?? 0} ${item.unit || 'Units'}`.trim(),
+          deficit: `${item.deficitQuantity ?? 0} ${item.unit || 'Units'}`.trim(),
+          estimatedReorderCost: Number(item.estimatedReorderCost) || 0,
+          status: item.severity || 'Low Stock'
         }));
-        backendNotice = 'Live data from ASP.NET Core endpoint /api/inventory/low-stock';
       }
     }
   } catch (apiError) {
@@ -958,59 +1922,75 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
   if (!isAuthoritativeBackend && isDevPreviewEnabled) {
     rawRows = generateSampleRows(reportId, filters);
     backendNotice = `Showing development records for ${catalogEntry.name}. (API: ${catalogEntry.endpoint})`;
+    applyClientFilters = {
+      date: Boolean(filters.date),
+      farm: !isAllOption(filters.farm),
+      crop: !isAllOption(filters.crop),
+      paymentMode: !isAllOption(filters.paymentMode),
+      category: !isAllOption(filters.category),
+      status: !isAllOption(filters.status)
+    };
   } else {
     rawRows = rawRows || [];
     backendNotice = '';
   }
 
-  // 3. Client-side Multi-filter Processing (Date AND Farm AND Crop AND Payment Mode AND Category AND Status)
+  // 3. Client-side Multi-filter Processing (only where backend doesn't already filter or on itemized sub-queries)
   let filteredRows = [...rawRows];
 
-  // Transaction Date filter
-  if (filters.date) {
+  if (applyClientFilters.date && filters.date) {
     filteredRows = filteredRows.filter((r) => {
       if (r.rawDate) return r.rawDate === filters.date;
       return String(r.date || '').includes(formatDate(filters.date));
     });
   }
-
-  // Farm / Land filter
-  if (filters.farm && filters.farm !== 'All Farms' && filters.farm !== '') {
+  if (applyClientFilters.farm && !isAllOption(filters.farm)) {
     filteredRows = filteredRows.filter((r) =>
       String(r.farm || '').toLowerCase().includes(filters.farm.toLowerCase())
     );
   }
-
-  // Crop filter
-  if (filters.crop && filters.crop !== 'All Crops' && filters.crop !== '') {
+  if (applyClientFilters.crop && !isAllOption(filters.crop)) {
     filteredRows = filteredRows.filter((r) =>
       String(r.crop || '').toLowerCase().includes(filters.crop.toLowerCase())
     );
   }
-
-  // Payment Mode filter (Cash, Bank Transfer, UPI, Cheque)
-  if (filters.paymentMode && filters.paymentMode !== 'All Modes' && filters.paymentMode !== '') {
+  if (applyClientFilters.paymentMode && !isAllOption(filters.paymentMode)) {
     filteredRows = filteredRows.filter((r) =>
       String(r.paymentMode || '').toLowerCase().includes(filters.paymentMode.toLowerCase())
     );
   }
-
-  // Expense Category filter
-  if (filters.category && filters.category !== 'All Categories' && filters.category !== '') {
+  if (applyClientFilters.category && !isAllOption(filters.category)) {
     filteredRows = filteredRows.filter((r) =>
       String(r.category || '').toLowerCase().includes(filters.category.toLowerCase())
     );
   }
-
-  // Status filter
-  if (filters.status && filters.status !== 'All Statuses' && filters.status !== '') {
+  if (applyClientFilters.status && !isAllOption(filters.status)) {
     filteredRows = filteredRows.filter((r) =>
       String(r.status || '').toLowerCase() === filters.status.toLowerCase()
     );
   }
 
-  // Authoritative Totals (Calculated from ALL matching filtered rows, NOT page-sliced)
-  const summaryCards = computeSummaryCards(reportId, filteredRows, backendSummary);
+  // Aging bucket filter for receivables & payables
+  if ((reportId === 'receivables' || reportId === 'payables') && !isAllOption(filters.aging)) {
+    const aging = filters.aging;
+    const daysKey = reportId === 'receivables' ? 'daysOutstanding' : 'daysPending';
+    filteredRows = filteredRows.filter((r) => {
+      const days = Number(r[daysKey]) || 0;
+      const bal = Number(r.outstanding) || 0;
+      if (bal <= 0) return false;
+      if (aging.includes('< 15')) return days < 15;
+      if (aging.includes('15–30') || aging.includes('15-30')) return days >= 15 && days <= 30;
+      if (aging.includes('< 30')) return days <= 30;
+      if (aging.includes('30–60') || aging.includes('31–60') || aging.includes('30-60') || aging.includes('31-60')) return days > 30 && days <= 60;
+      if (aging.includes('61–90') || aging.includes('61-90')) return days > 60 && days <= 90;
+      if (aging.includes('> 60')) return days > 60;
+      if (aging.includes('> 90')) return days > 90;
+      return true;
+    });
+  }
+
+  // Authoritative Totals (Calculated from ALL matching filtered rows or authoritative backend summary)
+  const summaryCards = computeSummaryCards(reportId, filteredRows, backendSummary, rowMode);
 
   // Pagination Slice
   const totalCount = filteredRows.length;
@@ -1023,7 +2003,9 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
   return {
     reportId,
     reportName: catalogEntry.name,
-    columns: catalogEntry.columns,
+    columns: effectiveColumns,
+    rowMode,
+    totalTransactions: backendSummary?.totalTransactions !== undefined ? Number(backendSummary.totalTransactions) : undefined,
     summaryCards,
     rows: paginatedRows,
     allFilteredRows: filteredRows,

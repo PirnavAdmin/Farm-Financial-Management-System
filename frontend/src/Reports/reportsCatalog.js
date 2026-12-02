@@ -34,7 +34,7 @@ export const REPORTS_CATALOG = [
     iconName: 'TrendingUp',
     description: 'Audit day-by-day farm earnings, crop sales, and operational receipts with payment mode breakdown.',
     endpoint: '/api/Reports/financial/daily-income',
-    fallbackReason: 'Connected to live /api/Reports/financial/daily-income and /api/income. Filtered by selected date.',
+    fallbackReason: 'Connected to live /api/Reports/financial/daily-income, /api/sales, and /api/income.',
     defaultFilters: {
       date: new Date().toISOString().slice(0, 10),
       farm: 'All Farms',
@@ -43,9 +43,9 @@ export const REPORTS_CATALOG = [
     },
     filterConfig: [
       { key: 'date', label: 'Transaction Date', type: 'date' },
-      { key: 'farm', label: 'Farm / Land', type: 'select', options: ['All Farms', 'Green Valley Farm', 'Sunrise Acres', 'Riverbank Farm', 'North Ridge Orchard'] },
-      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Cotton', 'Paddy', 'Chilli', 'Sugarcane', 'Maize', 'Groundnut'] },
-      { key: 'paymentMode', label: 'Payment Mode', type: 'select', options: ['All Modes', 'Cash', 'Bank Transfer', 'UPI', 'Cheque'] }
+      { key: 'farm', label: 'Farm / Land', type: 'select', options: ['All Farms', 'Farm 1 (North Block)', 'Farm 2 (Canal Block)', 'Farm 1 (South Block)', 'Farm 2 (Canal Belt)', 'Sunrise Farms (East Block)', 'bhargav', 'Rain', 'Farm 1'] },
+      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Tomato', 'Paddy', 'Cotton', 'Chilli', 'Sugarcane', 'Maize', 'Groundnut'] },
+      { key: 'paymentMode', label: 'Payment Mode', type: 'select', options: ['All Modes', 'Cash', 'Bank Transfer', 'UPI', 'Cheque', 'Paid', 'Partially Paid'] }
     ],
     columns: [
       { key: 'date', label: 'DATE', align: 'center', width: '110px' },
@@ -67,18 +67,18 @@ export const REPORTS_CATALOG = [
     category: 'financial',
     iconName: 'TrendingDown',
     description: 'Day-by-day cash outlays, operational vouchers, field purchases, and supplier disbursements.',
-    endpoint: '/api/expenses',
-    fallbackReason: 'Connected to live /api/expenses. Filtered by selected date.',
+    endpoint: '/api/Reports/financial/daily-expense',
+    fallbackReason: 'Connected to live /api/Reports/financial/daily-expense and /api/expenses.',
     defaultFilters: {
-      date: new Date().toISOString().slice(0, 10),
-      farm: '',
-      category: '',
-      paymentMode: ''
+      date: '',
+      farm: 'All Farms',
+      category: 'All Categories',
+      paymentMode: 'All Modes'
     },
     filterConfig: [
-      { key: 'date', label: 'Expense Date', type: 'date' },
-      { key: 'farm', label: 'Farm / Land', type: 'select', options: ['All Farms', 'Green Valley Farm', 'Sunrise Acres', 'Riverbank Farm', 'North Ridge Orchard'] },
-      { key: 'category', label: 'Expense Category', type: 'select', options: ['All Categories', 'Seeds', 'Fertilizers', 'Pesticides', 'Labour Wages', 'Machinery Fuel', 'Equipment Repair', 'Irrigation'] },
+      { key: 'date', label: 'Expense Date', type: 'date', allowAllDates: true, autoApplyOnChange: true, maxToday: true },
+      { key: 'farm', label: 'Farm / Land', type: 'select', options: ['All Farms', 'Farm 1 (North Block)', 'Farm 2 (Canal Block)', 'Farm 1 (South Block)', 'Farm 2 (Canal Belt)', 'Sunrise Farms (East Block)', 'bhargav', 'Rain'] },
+      { key: 'category', label: 'Expense Category', type: 'select', options: ['All Categories', 'Labour Wages', 'Seeds', 'Fertilizers', 'Pesticides', 'Machinery Fuel', 'Equipment Repair', 'Irrigation'] },
       { key: 'paymentMode', label: 'Payment Mode', type: 'select', options: ['All Modes', 'Cash', 'Bank Transfer', 'UPI', 'Cheque'] }
     ],
     columns: [
@@ -100,17 +100,17 @@ export const REPORTS_CATALOG = [
     category: 'financial',
     iconName: 'CalendarDays',
     description: 'Month-wise revenue stream aggregations, crop harvest realizations, and seasonal earnings trend.',
-    endpoint: '/api/income',
-    fallbackReason: 'Aggregated from /api/income by calendar month.',
+    endpoint: '/api/Reports/financial/monthly-income',
+    fallbackReason: 'Connected to live /api/Reports/financial/monthly-income.',
     defaultFilters: {
-      month: String(new Date().getMonth() + 1).padStart(2, '0'),
-      year: String(new Date().getFullYear()),
-      farm: ''
+      month: 'All Months',
+      year: '2026',
+      farm: 'All Farms'
     },
     filterConfig: [
-      { key: 'month', label: 'Month', type: 'select', options: ['01 - January', '02 - February', '03 - March', '04 - April', '05 - May', '06 - June', '07 - July', '08 - August', '09 - September', '10 - October', '11 - November', '12 - December'] },
-      { key: 'year', label: 'Year', type: 'select', options: ['2026', '2025', '2024'] },
-      { key: 'farm', label: 'Farm / Land', type: 'select', options: ['All Farms', 'Green Valley Farm', 'Sunrise Acres', 'Riverbank Farm'] }
+      { key: 'month', label: 'Month', type: 'select', options: ['All Months', '01 - January', '02 - February', '03 - March', '04 - April', '05 - May', '06 - June', '07 - July', '08 - August', '09 - September', '10 - October', '11 - November', '12 - December'] },
+      { key: 'year', label: 'Year', type: 'select', options: ['All Years', '2026', '2025', '2024'] },
+      { key: 'farm', label: 'Farm / Land', type: 'select', options: ['All Farms', 'Farm 1 (North Block)', 'Farm 2 (Canal Block)', 'Farm 1 (South Block)', 'Farm 2 (Canal Belt)', 'Sunrise Farms (East Block)', 'bhargav', 'Rain', 'Farm 1'] }
     ],
     columns: [
       { key: 'period', label: 'MONTH / YEAR', align: 'center', width: '140px' },
@@ -129,17 +129,17 @@ export const REPORTS_CATALOG = [
     category: 'financial',
     iconName: 'CalendarDays',
     description: 'Monthly operational cost burn, input purchases, machinery maintenance, and labour wage ledger.',
-    endpoint: '/api/expenses',
-    fallbackReason: 'Aggregated from /api/expenses by calendar month.',
+    endpoint: '/api/Reports/financial/monthly-expense',
+    fallbackReason: 'Connected to live /api/Reports/financial/monthly-expense.',
     defaultFilters: {
-      month: String(new Date().getMonth() + 1).padStart(2, '0'),
-      year: String(new Date().getFullYear()),
-      farm: ''
+      month: 'All Months',
+      year: '2026',
+      farm: 'All Farms'
     },
     filterConfig: [
-      { key: 'month', label: 'Month', type: 'select', options: ['01 - January', '02 - February', '03 - March', '04 - April', '05 - May', '06 - June', '07 - July', '08 - August', '09 - September', '10 - October', '11 - November', '12 - December'] },
-      { key: 'year', label: 'Year', type: 'select', options: ['2026', '2025', '2024'] },
-      { key: 'farm', label: 'Farm / Land', type: 'select', options: ['All Farms', 'Green Valley Farm', 'Sunrise Acres', 'Riverbank Farm'] }
+      { key: 'month', label: 'Month', type: 'select', autoApplyOnChange: true, options: ['All Months', '01 - January', '02 - February', '03 - March', '04 - April', '05 - May', '06 - June', '07 - July', '08 - August', '09 - September', '10 - October', '11 - November', '12 - December'] },
+      { key: 'year', label: 'Year', type: 'select', autoApplyOnChange: true, options: ['2026', '2025', '2024', 'All Years'] },
+      { key: 'farm', label: 'Farm / Land', type: 'select', options: ['All Farms', 'Farm 1 (North Block)', 'Farm 2 (Canal Block)', 'Farm 1 (South Block)', 'Farm 2 (Canal Belt)', 'Sunrise Farms (East Block)', 'bhargav', 'Rain'] }
     ],
     columns: [
       { key: 'period', label: 'MONTH / YEAR', align: 'center', width: '140px' },
@@ -158,15 +158,15 @@ export const REPORTS_CATALOG = [
     category: 'financial',
     iconName: 'CalendarRange',
     description: 'Quarterly and annual consolidated farm turnover, year-on-year revenue growth, and yield monetization.',
-    endpoint: '/api/income',
-    fallbackReason: 'Aggregated quarterly revenue from farm financial records.',
+    endpoint: '/api/Reports/financial/annual-income',
+    fallbackReason: 'Connected to live /api/Reports/financial/annual-income.',
     defaultFilters: {
-      financialYear: '2025-2026',
-      farm: ''
+      financialYear: '2026',
+      farm: 'All Farms'
     },
     filterConfig: [
-      { key: 'financialYear', label: 'Financial Year', type: 'select', options: ['2025-2026', '2024-2025', '2023-2024'] },
-      { key: 'farm', label: 'Farm / Land', type: 'select', options: ['All Farms', 'Green Valley Farm', 'Sunrise Acres', 'Riverbank Farm'] }
+      { key: 'financialYear', label: 'Financial Year', type: 'select', options: ['All Years', '2026', '2026-2027', '2025-2026', '2025', '2024'] },
+      { key: 'farm', label: 'Farm / Land', type: 'select', options: ['All Farms', 'Farm 1 (North Block)', 'Farm 2 (Canal Block)', 'Farm 1 (South Block)', 'Farm 2 (Canal Belt)', 'Sunrise Farms (East Block)', 'bhargav', 'Rain', 'Farm 1'] }
     ],
     columns: [
       { key: 'fy', label: 'FINANCIAL YEAR', align: 'center', width: '140px' },
@@ -185,15 +185,15 @@ export const REPORTS_CATALOG = [
     category: 'financial',
     iconName: 'CalendarRange',
     description: 'Multi-quarter farm expenditure trends, budget allocation variance, and seasonal cost distribution.',
-    endpoint: '/api/expenses',
-    fallbackReason: 'Aggregated quarterly expenses from farm financial records.',
+    endpoint: '/api/Reports/financial/annual-expense',
+    fallbackReason: 'Connected to live /api/Reports/financial/annual-expense.',
     defaultFilters: {
-      financialYear: '2025-2026',
-      farm: ''
+      financialYear: '2026',
+      farm: 'All Farms'
     },
     filterConfig: [
-      { key: 'financialYear', label: 'Financial Year', type: 'select', options: ['2025-2026', '2024-2025', '2023-2024'] },
-      { key: 'farm', label: 'Farm / Land', type: 'select', options: ['All Farms', 'Green Valley Farm', 'Sunrise Acres', 'Riverbank Farm'] }
+      { key: 'financialYear', label: 'Year', type: 'select', autoApplyOnChange: true, options: ['2026', '2025', '2024', 'All Years', '2026-2027', '2025-2026'] },
+      { key: 'farm', label: 'Farm / Land', type: 'select', options: ['All Farms', 'Farm 1 (North Block)', 'Farm 2 (Canal Block)', 'Farm 1 (South Block)', 'Farm 2 (Canal Belt)', 'Sunrise Farms (East Block)', 'bhargav', 'Rain'] }
     ],
     columns: [
       { key: 'fy', label: 'FINANCIAL YEAR', align: 'center', width: '140px' },
@@ -217,12 +217,12 @@ export const REPORTS_CATALOG = [
     defaultFilters: {
       fromDate: '',
       toDate: '',
-      farm: ''
+      farm: 'All Farms'
     },
     filterConfig: [
       { key: 'fromDate', label: 'From Date', type: 'date' },
       { key: 'toDate', label: 'To Date', type: 'date' },
-      { key: 'farm', label: 'Farm', type: 'select', options: ['All Farms', 'Green Valley Farm', 'Sunrise Acres', 'Riverbank Farm'] }
+      { key: 'farm', label: 'Farm', type: 'select', options: ['All Farms', 'Farm 1 (North Block)', 'Farm 2 (Canal Block)', 'Farm 1 (South Block)', 'Farm 2 (Canal Belt)', 'Sunrise Farms (East Block)', 'bhargav', 'Rain', 'Farm 1'] }
     ],
     columns: [
       { key: 'accountHead', label: 'ACCOUNT HEAD / REVENUE STREAM', align: 'left' },
@@ -269,16 +269,16 @@ export const REPORTS_CATALOG = [
     category: 'financial',
     iconName: 'ArrowDownToLine',
     description: 'Monitor pending customer payments, crop buyer dues, invoice aging buckets, and collection status.',
-    endpoint: '/api/sales',
-    fallbackReason: 'Computed from unpaid sales invoices and buyer transaction ledgers.',
+    endpoint: '/api/Reports/financial/receivables',
+    fallbackReason: 'Connected to live /api/Reports/financial/receivables.',
     defaultFilters: {
-      buyer: '',
-      status: 'Pending',
-      aging: ''
+      buyer: 'All Buyers',
+      status: 'All Statuses',
+      aging: 'All Aging'
     },
     filterConfig: [
-      { key: 'buyer', label: 'Buyer / Customer', type: 'select', options: ['All Buyers', 'Ramesh Agro Traders', 'Balaji Cotton Ginning', 'Kisan Mandi Depot', 'Supreme Grains Corp'] },
-      { key: 'status', label: 'Payment Status', type: 'select', options: ['All Statuses', 'Pending', 'Partially Paid', 'Overdue'] },
+      { key: 'buyer', label: 'Buyer / Customer', type: 'select', options: ['All Buyers', 'Annapurna Rice Millers', 'Sri Lakshmi Traders'] },
+      { key: 'status', label: 'Payment Status', type: 'select', options: ['All Statuses', 'Pending', 'Partially Paid', 'Paid', 'Overdue'] },
       { key: 'aging', label: 'Aging Bucket', type: 'select', options: ['All Aging', '< 30 Days', '30–60 Days', '61–90 Days', '> 90 Days'] }
     ],
     columns: [
@@ -300,16 +300,16 @@ export const REPORTS_CATALOG = [
     category: 'financial',
     iconName: 'ArrowUpFromLine',
     description: 'Outstanding vendor liabilities, fertilizer & seed supplier invoices, workshop bills, and due dates.',
-    endpoint: '/api/purchases',
-    fallbackReason: 'Computed from pending purchase orders and supplier bills.',
+    endpoint: '/api/Reports/financial/payables',
+    fallbackReason: 'Connected to live /api/Reports/financial/payables.',
     defaultFilters: {
-      supplier: '',
-      status: 'Pending',
-      aging: ''
+      supplier: 'All Suppliers',
+      status: 'All Statuses',
+      aging: 'All Aging'
     },
     filterConfig: [
-      { key: 'supplier', label: 'Supplier / Vendor', type: 'select', options: ['All Suppliers', 'IFFCO Fertilizer Outlet', 'Mahyco Seed Depot', 'Rasi Agro Chemicals', 'Jai Kisan Tractor Spares'] },
-      { key: 'status', label: 'Bill Status', type: 'select', options: ['All Statuses', 'Pending', 'Partially Paid', 'Overdue'] },
+      { key: 'supplier', label: 'Supplier / Vendor', type: 'select', options: ['All Suppliers', 'State Bank of India', 'Coromandel Agro Chemicals'] },
+      { key: 'status', label: 'Bill Status', type: 'select', options: ['All Statuses', 'Active', 'Partially Paid', 'Pending', 'Overdue'] },
       { key: 'aging', label: 'Aging Bucket', type: 'select', options: ['All Aging', '< 15 Days', '15–30 Days', '31–60 Days', '> 60 Days'] }
     ],
     columns: [
@@ -334,17 +334,17 @@ export const REPORTS_CATALOG = [
     category: 'agriculture',
     iconName: 'Sprout',
     description: 'Detailed earnings breakdown per agricultural crop, yield marketed volume, and average sale realizations.',
-    endpoint: '/api/sales',
-    fallbackReason: 'Grouped crop income from sales and market receipts.',
+    endpoint: '/api/Reports/agriculture/crop-income',
+    fallbackReason: 'Connected to live /api/Reports/agriculture/crop-income.',
     defaultFilters: {
-      crop: '',
-      season: '',
+      crop: 'All Crops',
+      season: 'All Seasons',
       year: '2026'
     },
     filterConfig: [
-      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Cotton', 'Paddy', 'Chilli', 'Sugarcane', 'Maize', 'Groundnut'] },
+      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Tomato', 'Paddy', 'Cotton', 'Chilli', 'Sugarcane', 'Maize', 'Groundnut'] },
       { key: 'season', label: 'Season', type: 'select', options: ['All Seasons', 'Kharif', 'Rabi', 'Zaid', 'Annual'] },
-      { key: 'year', label: 'Year', type: 'select', options: ['2026', '2025', '2024'] }
+      { key: 'year', label: 'Year', type: 'select', options: ['All Years', '2026', '2025', '2024'] }
     ],
     columns: [
       { key: 'crop', label: 'CROP NAME', align: 'left' },
@@ -363,17 +363,17 @@ export const REPORTS_CATALOG = [
     category: 'agriculture',
     iconName: 'Sprout',
     description: 'Analyze input costs, labour wages, spray treatments, and machine hire charges segregated by crop.',
-    endpoint: '/api/expenses',
-    fallbackReason: 'Grouped crop expenses from farm activities and expense vouchers.',
+    endpoint: '/api/Reports/agriculture/crop-expense',
+    fallbackReason: 'Connected to live /api/Reports/agriculture/crop-expense.',
     defaultFilters: {
-      crop: '',
-      season: '',
-      farm: ''
+      crop: 'All Crops',
+      season: 'All Seasons',
+      farm: 'All Farms'
     },
     filterConfig: [
-      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Cotton', 'Paddy', 'Chilli', 'Sugarcane', 'Maize', 'Groundnut'] },
+      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Tomato', 'Paddy', 'Cotton', 'Chilli', 'Sugarcane', 'Maize', 'Groundnut'] },
       { key: 'season', label: 'Season', type: 'select', options: ['All Seasons', 'Kharif', 'Rabi', 'Zaid', 'Annual'] },
-      { key: 'farm', label: 'Farm', type: 'select', options: ['All Farms', 'Green Valley Farm', 'Sunrise Acres', 'Riverbank Farm'] }
+      { key: 'farm', label: 'Farm', type: 'select', options: ['All Farms', 'Farm 1 (North Block)', 'Farm 2 (Canal Block)', 'Farm 1 (South Block)', 'Farm 2 (Canal Belt)', 'Sunrise Farms (East Block)', 'bhargav', 'Rain'] }
     ],
     columns: [
       { key: 'crop', label: 'CROP NAME', align: 'left' },
@@ -392,14 +392,14 @@ export const REPORTS_CATALOG = [
     category: 'agriculture',
     iconName: 'Wheat',
     description: 'Compare revenue, input expenditures, and net return on investment (ROI) across every cultivated crop.',
-    endpoint: '/api/Reports/crop-profit',
-    fallbackReason: 'Live backend endpoint /api/Reports/crop-profit verified.',
+    endpoint: '/api/Reports/agriculture/crop-profit',
+    fallbackReason: 'Live backend endpoint /api/Reports/agriculture/crop-profit verified.',
     defaultFilters: {
-      crop: '',
-      season: ''
+      crop: 'All Crops',
+      season: 'All Seasons'
     },
     filterConfig: [
-      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Cotton', 'Paddy', 'Chilli', 'Sugarcane', 'Maize', 'Groundnut'] },
+      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Tomato', 'Paddy', 'Cotton', 'Chilli', 'Sugarcane', 'Maize', 'Groundnut'] },
       { key: 'season', label: 'Season', type: 'select', options: ['All Seasons', 'Kharif', 'Rabi', 'Zaid', 'Annual'] }
     ],
     columns: [
@@ -419,15 +419,15 @@ export const REPORTS_CATALOG = [
     category: 'agriculture',
     iconName: 'MapPin',
     description: 'Unit economics and land parcel profitability comparing yields, revenues, and operating costs per farm plot.',
-    endpoint: '/api/Reports/farm-profit',
-    fallbackReason: 'Live backend endpoint /api/Reports/farm-profit verified.',
+    endpoint: '/api/Reports/agriculture/farm-profit',
+    fallbackReason: 'Live backend endpoint /api/Reports/agriculture/farm-profit verified.',
     defaultFilters: {
-      farm: '',
+      farm: 'All Farms',
       year: '2026'
     },
     filterConfig: [
-      { key: 'farm', label: 'Farm', type: 'select', options: ['All Farms', 'Green Valley Farm', 'Sunrise Acres', 'Riverbank Farm', 'North Ridge Orchard'] },
-      { key: 'year', label: 'Year', type: 'select', options: ['2026', '2025', '2024'] }
+      { key: 'farm', label: 'Farm', type: 'select', options: ['All Farms', 'Farm 1 (North Block)', 'Farm 2 (Canal Block)', 'Farm 1 (South Block)', 'Farm 2 (Canal Belt)', 'Sunrise Farms (East Block)', 'bhargav', 'Rain', 'Farm 1'] },
+      { key: 'year', label: 'Year', type: 'select', options: ['All Years', '2026', '2025', '2024'] }
     ],
     columns: [
       { key: 'farm', label: 'FARM NAME', align: 'left' },
@@ -446,15 +446,15 @@ export const REPORTS_CATALOG = [
     category: 'agriculture',
     iconName: 'CalendarRange',
     description: 'Financial performance across Kharif, Rabi, and Zaid seasons to optimize crop rotation scheduling.',
-    endpoint: '/api/Reports/pnl',
-    fallbackReason: 'Computed across seasonal production cycles.',
+    endpoint: '/api/Reports/agriculture/season-profit',
+    fallbackReason: 'Connected to live /api/Reports/agriculture/season-profit.',
     defaultFilters: {
       season: 'All Seasons',
       year: '2026'
     },
     filterConfig: [
       { key: 'season', label: 'Crop Season', type: 'select', options: ['All Seasons', 'Kharif', 'Rabi', 'Zaid', 'Annual'] },
-      { key: 'year', label: 'Year', type: 'select', options: ['2026', '2025', '2024'] }
+      { key: 'year', label: 'Year', type: 'select', options: ['All Years', '2026', '2025', '2024'] }
     ],
     columns: [
       { key: 'season', label: 'SEASON', align: 'center', width: '110px' },
@@ -474,16 +474,16 @@ export const REPORTS_CATALOG = [
     category: 'agriculture',
     iconName: 'Ruler',
     description: 'Normalized input and operational expenditure per acre to pinpoint field inefficiencies and high-cost areas.',
-    endpoint: '/api/expenses',
-    fallbackReason: 'Computed per-acre cultivation expenses from land area and expense logs.',
+    endpoint: '/api/Reports/agriculture/acre-cost',
+    fallbackReason: 'Connected to live /api/Reports/agriculture/acre-cost.',
     defaultFilters: {
-      farm: '',
-      crop: '',
-      season: ''
+      farm: 'All Farms',
+      crop: 'All Crops',
+      season: 'All Seasons'
     },
     filterConfig: [
-      { key: 'farm', label: 'Farm', type: 'select', options: ['All Farms', 'Green Valley Farm', 'Sunrise Acres', 'Riverbank Farm'] },
-      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Cotton', 'Paddy', 'Chilli', 'Sugarcane', 'Maize'] },
+      { key: 'farm', label: 'Farm', type: 'select', options: ['All Farms', 'Farm 1 (North Block)', 'Farm 2 (Canal Block)', 'Farm 1 (South Block)', 'Farm 2 (Canal Belt)', 'Sunrise Farms (East Block)', 'bhargav', 'Rain', 'Farm 1'] },
+      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Tomato', 'Paddy', 'Cotton', 'Chilli', 'Sugarcane', 'Maize'] },
       { key: 'season', label: 'Season', type: 'select', options: ['All Seasons', 'Kharif', 'Rabi', 'Zaid'] }
     ],
     columns: [
@@ -503,16 +503,16 @@ export const REPORTS_CATALOG = [
     category: 'agriculture',
     iconName: 'Ruler',
     description: 'Gross and net returns realized per acre of land, identifying the highest-yielding commercial acreage.',
-    endpoint: '/api/sales',
-    fallbackReason: 'Computed per-acre gross and net revenues from crop sales and acreage.',
+    endpoint: '/api/Reports/agriculture/acre-revenue',
+    fallbackReason: 'Connected to live /api/Reports/agriculture/acre-revenue.',
     defaultFilters: {
-      farm: '',
-      crop: '',
-      season: ''
+      farm: 'All Farms',
+      crop: 'All Crops',
+      season: 'All Seasons'
     },
     filterConfig: [
-      { key: 'farm', label: 'Farm', type: 'select', options: ['All Farms', 'Green Valley Farm', 'Sunrise Acres', 'Riverbank Farm'] },
-      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Cotton', 'Paddy', 'Chilli', 'Sugarcane', 'Maize'] },
+      { key: 'farm', label: 'Farm', type: 'select', options: ['All Farms', 'Farm 1 (North Block)', 'Farm 2 (Canal Block)', 'Farm 1 (South Block)', 'Farm 2 (Canal Belt)', 'Sunrise Farms (East Block)', 'bhargav', 'Rain', 'Farm 1'] },
+      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Tomato', 'Paddy', 'Cotton', 'Chilli', 'Sugarcane', 'Maize'] },
       { key: 'season', label: 'Season', type: 'select', options: ['All Seasons', 'Kharif', 'Rabi', 'Zaid'] }
     ],
     columns: [
@@ -532,19 +532,19 @@ export const REPORTS_CATALOG = [
     category: 'agriculture',
     iconName: 'Wheat',
     description: 'Harvested volume tracking, productivity benchmarks per acre (Quintals/Acre), and produce quality grading.',
-    endpoint: '/api/crops',
-    fallbackReason: 'Agronomic harvest telemetry and yield productivity statistics.',
+    endpoint: '/api/Reports/agriculture/yield',
+    fallbackReason: 'Connected to live /api/Reports/agriculture/yield.',
     defaultFilters: {
-      crop: '',
-      farm: '',
-      season: '',
+      crop: 'All Crops',
+      farm: 'All Farms',
+      season: 'All Seasons',
       year: '2026'
     },
     filterConfig: [
-      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Cotton', 'Paddy', 'Chilli', 'Sugarcane', 'Maize'] },
-      { key: 'farm', label: 'Farm', type: 'select', options: ['All Farms', 'Green Valley Farm', 'Sunrise Acres', 'Riverbank Farm'] },
+      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Tomato', 'Paddy', 'Cotton', 'Chilli', 'Sugarcane', 'Maize'] },
+      { key: 'farm', label: 'Farm', type: 'select', options: ['All Farms', 'Farm 1 (North Block)', 'Farm 2 (Canal Block)', 'Farm 1 (South Block)', 'Farm 2 (Canal Belt)', 'Sunrise Farms (East Block)', 'bhargav', 'Rain'] },
       { key: 'season', label: 'Season', type: 'select', options: ['All Seasons', 'Kharif', 'Rabi', 'Zaid'] },
-      { key: 'year', label: 'Year', type: 'select', options: ['2026', '2025', '2024'] }
+      { key: 'year', label: 'Year', type: 'select', options: ['All Years', '2026', '2025', '2024'] }
     ],
     columns: [
       { key: 'crop', label: 'CROP', align: 'left' },
@@ -564,18 +564,18 @@ export const REPORTS_CATALOG = [
     category: 'agriculture',
     iconName: 'Users',
     description: 'Workforce expenditures, man-days, gender wage parity, and operational activity allocation breakdown.',
-    endpoint: '/api/labour',
-    fallbackReason: 'Aggregated labour attendance and field activity muster logs.',
+    endpoint: '/api/Reports/agriculture/labour-cost',
+    fallbackReason: 'Connected to live /api/Reports/agriculture/labour-cost.',
     defaultFilters: {
-      farm: '',
-      crop: '',
-      activity: '',
+      farm: 'All Farms',
+      crop: 'All Crops',
+      activity: 'All Activities',
       fromDate: '',
       toDate: ''
     },
     filterConfig: [
-      { key: 'farm', label: 'Farm', type: 'select', options: ['All Farms', 'Green Valley Farm', 'Sunrise Acres', 'Riverbank Farm'] },
-      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Cotton', 'Paddy', 'Chilli', 'Sugarcane'] },
+      { key: 'farm', label: 'Farm', type: 'select', options: ['All Farms', 'Farm 1 (North Block)', 'Farm 2 (Canal Block)', 'Farm 1 (South Block)', 'Farm 2 (Canal Belt)', 'Sunrise Farms (East Block)', 'bhargav', 'Rain'] },
+      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Tomato', 'Paddy', 'Cotton', 'Chilli', 'Sugarcane'] },
       { key: 'activity', label: 'Activity', type: 'select', options: ['All Activities', 'Sowing / Planting', 'Weeding', 'Spraying', 'Harvesting', 'Irrigation'] },
       { key: 'fromDate', label: 'From Date', type: 'date' },
       { key: 'toDate', label: 'To Date', type: 'date' }
@@ -599,19 +599,19 @@ export const REPORTS_CATALOG = [
     category: 'agriculture',
     iconName: 'Package',
     description: 'Field consumption cost of fertilizers, seeds, fungicides, bio-stimulants, and crop protection chemicals.',
-    endpoint: '/api/inventory/stock-out',
-    fallbackReason: 'Direct input issue logs and consumption transactions from store.',
+    endpoint: '/api/Reports/agriculture/input-cost',
+    fallbackReason: 'Connected to live /api/Reports/agriculture/input-cost.',
     defaultFilters: {
-      category: '',
-      farm: '',
-      crop: '',
+      category: 'All Categories',
+      farm: 'All Farms',
+      crop: 'All Crops',
       fromDate: '',
       toDate: ''
     },
     filterConfig: [
       { key: 'category', label: 'Input Category', type: 'select', options: ['All Categories', 'Fertilizer', 'Pesticide', 'Seed', 'Bio-Nutrient'] },
-      { key: 'farm', label: 'Farm', type: 'select', options: ['All Farms', 'Green Valley Farm', 'Sunrise Acres', 'Riverbank Farm'] },
-      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Cotton', 'Paddy', 'Chilli', 'Sugarcane'] },
+      { key: 'farm', label: 'Farm', type: 'select', options: ['All Farms', 'Farm 1 (North Block)', 'Farm 2 (Canal Block)', 'Farm 1 (South Block)', 'Farm 2 (Canal Belt)', 'Sunrise Farms (East Block)', 'bhargav', 'Rain'] },
+      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Tomato', 'Paddy', 'Cotton', 'Chilli', 'Sugarcane'] },
       { key: 'fromDate', label: 'From Date', type: 'date' },
       { key: 'toDate', label: 'To Date', type: 'date' }
     ],
@@ -633,15 +633,15 @@ export const REPORTS_CATALOG = [
     category: 'agriculture',
     iconName: 'Tractor',
     description: 'Equipment diesel consumption, servicing bills, operator charges, and operational hour utilization.',
-    endpoint: '/api/Machinery/expenses',
-    fallbackReason: 'Direct telemetry from Machinery & Equipment module expense registers.',
+    endpoint: '/api/Reports/agriculture/machinery-cost',
+    fallbackReason: 'Connected to live /api/Reports/agriculture/machinery-cost.',
     defaultFilters: {
-      machineType: '',
+      machineType: 'All Types',
       fromDate: '',
       toDate: ''
     },
     filterConfig: [
-      { key: 'machineType', label: 'Machine Type', type: 'select', options: ['All Types', 'Tractor', 'Power Tiller', 'Sprayer', 'Harvester', 'Rotavator'] },
+      { key: 'machineType', label: 'Machine Type', type: 'select', options: ['All Types', 'Tractor', 'Implements', 'Sprayer', 'Power Weeder', 'Power Tiller', 'Harvester', 'Rotavator'] },
       { key: 'fromDate', label: 'From Date', type: 'date' },
       { key: 'toDate', label: 'To Date', type: 'date' }
     ],
@@ -665,11 +665,11 @@ export const REPORTS_CATALOG = [
     category: 'inventory',
     iconName: 'Boxes',
     description: 'Warehouse item balances, reorder thresholds, inventory valuation, and on-hand supply visibility.',
-    endpoint: '/api/inventory',
-    fallbackReason: 'Live backend endpoint /api/inventory with stock balances and valuation.',
+    endpoint: '/api/Reports/inventory/stock',
+    fallbackReason: 'Live backend endpoint /api/Reports/inventory/stock with stock balances and valuation.',
     defaultFilters: {
-      category: '',
-      status: ''
+      category: 'All Categories',
+      status: 'All Statuses'
     },
     filterConfig: [
       { key: 'category', label: 'Product Category', type: 'select', options: ['All Categories', 'Fertilizer', 'Pesticide', 'Seed', 'Equipment Spares', 'Fuel'] },
@@ -694,11 +694,11 @@ export const REPORTS_CATALOG = [
     category: 'inventory',
     iconName: 'ClipboardList',
     description: 'Audit complete historical material movements with chronological opening, stock in, stock out, and balance.',
-    endpoint: '/api/inventory/ledger',
-    fallbackReason: 'Live backend endpoint /api/inventory/ledger tracking FIFO/batch stock movements.',
+    endpoint: '/api/Reports/inventory/stock-ledger',
+    fallbackReason: 'Live backend endpoint /api/Reports/inventory/stock-ledger tracking stock movements.',
     defaultFilters: {
-      product: '',
-      movementType: '',
+      product: 'All Products',
+      movementType: 'All Movements',
       fromDate: '',
       toDate: ''
     },
@@ -727,11 +727,11 @@ export const REPORTS_CATALOG = [
     category: 'inventory',
     iconName: 'ShoppingCart',
     description: 'Procurement bills audit, vendor deliveries, purchase quantities, and inward item unit prices.',
-    endpoint: '/api/purchases',
-    fallbackReason: 'Connected to live /api/purchases and inventory inward vouchers.',
+    endpoint: '/api/Reports/inventory/purchases',
+    fallbackReason: 'Connected to live /api/Reports/inventory/purchases.',
     defaultFilters: {
-      supplier: '',
-      category: '',
+      supplier: 'All Suppliers',
+      category: 'All Categories',
       fromDate: '',
       toDate: ''
     },
@@ -759,18 +759,18 @@ export const REPORTS_CATALOG = [
     category: 'inventory',
     iconName: 'PackageMinus',
     description: 'Warehouse issues to fields, crop nutrient applications, and chemical dose utilization logs.',
-    endpoint: '/api/inventory/stock-out',
-    fallbackReason: 'Direct outward goods issue notes and farm plot application vouchers.',
+    endpoint: '/api/Reports/inventory/consumption',
+    fallbackReason: 'Connected to live /api/Reports/inventory/consumption.',
     defaultFilters: {
-      farm: '',
-      crop: '',
-      category: '',
+      farm: 'All Farms',
+      crop: 'All Crops',
+      category: 'All Categories',
       fromDate: '',
       toDate: ''
     },
     filterConfig: [
-      { key: 'farm', label: 'Farm', type: 'select', options: ['All Farms', 'Green Valley Farm', 'Sunrise Acres', 'Riverbank Farm'] },
-      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Cotton', 'Paddy', 'Chilli', 'Sugarcane'] },
+      { key: 'farm', label: 'Farm', type: 'select', options: ['All Farms', 'Farm 1 (North Block)', 'Farm 2 (Canal Block)', 'Farm 1 (South Block)', 'Farm 2 (Canal Belt)', 'Sunrise Farms (East Block)', 'bhargav', 'Rain'] },
+      { key: 'crop', label: 'Crop', type: 'select', options: ['All Crops', 'Tomato', 'Paddy', 'Cotton', 'Chilli', 'Sugarcane'] },
       { key: 'category', label: 'Category', type: 'select', options: ['All Categories', 'Fertilizer', 'Pesticide', 'Seed', 'Bio-Nutrient'] },
       { key: 'fromDate', label: 'From Date', type: 'date' },
       { key: 'toDate', label: 'To Date', type: 'date' }
@@ -793,11 +793,11 @@ export const REPORTS_CATALOG = [
     category: 'inventory',
     iconName: 'TriangleAlert',
     description: 'Immediate replenishment alarms for raw materials, fertilizers, and spares reaching critical minimums.',
-    endpoint: '/api/inventory/low-stock',
-    fallbackReason: 'Live backend endpoint /api/inventory/low-stock tracking reorder safety thresholds.',
+    endpoint: '/api/Reports/inventory/low-stock',
+    fallbackReason: 'Live backend endpoint /api/Reports/inventory/low-stock tracking reorder safety thresholds.',
     defaultFilters: {
-      category: '',
-      severity: ''
+      category: 'All Categories',
+      severity: 'All Urgencies'
     },
     filterConfig: [
       { key: 'category', label: 'Category', type: 'select', options: ['All Categories', 'Fertilizer', 'Pesticide', 'Seed', 'Spares'] },

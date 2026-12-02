@@ -674,12 +674,44 @@
   flex: 1 1 170px;
 }
 
+.rpt-filter-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .rpt-filter-label {
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.5px;
   color: #475569;
+}
+
+.rpt-date-all-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.rpt-date-all-pill:hover {
+  border-color: #166534;
+  color: #166534;
+  background: #f0fdf4;
+}
+
+.rpt-date-all-pill.active {
+  background: #eaf5ee;
+  border-color: #86efac;
+  color: #166534;
 }
 
 .rpt-filter-input,

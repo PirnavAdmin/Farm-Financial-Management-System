@@ -20,6 +20,8 @@ function escapeHtml(str) {
 
 export function generateReportHtml({
   reportMeta,
+  columns = null,
+  rowMode = 'default',
   appliedFilters = {},
   rows = [],
   totalAmount = 0,
@@ -31,7 +33,7 @@ export function generateReportHtml({
   totalPages = 1,
   totalCount = 0
 }) {
-  const isDailyIncome = reportMeta?.id === 'daily-income';
+  const isDailyIncome = reportMeta?.id === 'daily-income' && rowMode !== 'aggregate';
   const reportTitle = isDailyIncome ? 'Daily Income Report' : (reportMeta?.name || 'Report Document');
 
   const now = new Date();
@@ -150,7 +152,7 @@ export function generateReportHtml({
     `;
   } else {
     // Generic table fallback
-    const cols = reportMeta?.columns || [];
+    const cols = columns || reportMeta?.columns || [];
     const theadCols = cols.map(c => `
       <th class="${c.isCurrency ? 'text-right' : c.align === 'center' ? 'text-center' : 'text-left'}">
         ${escapeHtml(c.label)}
