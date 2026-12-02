@@ -1,6 +1,14 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import './Navbar.css'
 import { useTheme } from '../ThemeContext'
+import { useInventoryContext } from '../Inventory/InventoryContext'
+import {
+  fetchProjectNotifications,
+  formatReadableDate,
+  getReadNotificationIds,
+  saveReadNotificationIds,
+  NOTIF_UPDATED_EVENT
+} from '../Notifications/notificationFeed'
 
 export default function Navbar({
   active = 'Dashboard',
@@ -71,33 +79,41 @@ export default function Navbar({
   const [supportFeedback, setSupportFeedback] = useState('')
   const [faqExpanded, setFaqExpanded] = useState({ 0: true })
 
-  // Notifications list with dynamic read/unread status
-  const [notifications, setNotifications] = useState([
-    {
-      id: 1,
-      title: 'Crop Season Review',
-      message: 'Kharif 2026 planting schedule is ready for administrative review.',
-      time: '15m ago',
-      icon: '🌾',
-      read: false
-    },
-    {
-      id: 2,
-      title: 'Low Stock Alert',
-      message: 'NPK 19:19:19 Fertilizer is below minimum reorder level (8 bags left in Main Barn).',
-      time: '1h ago',
-      icon: '⚠️',
-      read: false
-    },
-    {
-      id: 3,
-      title: 'Payment Received',
-      message: '₹45,000 received from Ramesh Agro Traders for Cotton harvest delivery.',
-      time: '3h ago',
-      icon: '💰',
-      read: false
+  const inventoryCtx = useInventoryContext()
+  const contextLowStock = inventoryCtx?.lowStockProducts || []
+
+  // Live recent 5 project notifications with shared read/unread status
+  const [recentFeed, setRecentFeed] = useState([])
+  const [readIds, setReadIds] = useState(() => getReadNotificationIds())
+
+  const loadTopNotifications = useCallback(async () => {
+    try {
+      const items = await fetchProjectNotifications(contextLowStock)
+      setRecentFeed(
+        items.slice(0, 5).map((item) => ({
+          ...item,
+          time: `${item.typeLabel} • ${formatReadableDate(item.date)}${item.timeText ? ` • ${item.timeText}` : ''}`
+        }))
+      )
+    } catch (err) {
+      console.warn('[Navbar] Unable to load recent notifications:', err)
     }
-  ])
+  }, [contextLowStock])
+
+  useEffect(() => {
+    loadTopNotifications()
+  }, [loadTopNotifications])
+
+  useEffect(() => {
+    const syncRead = () => setReadIds(getReadNotificationIds())
+    window.addEventListener(NOTIF_UPDATED_EVENT, syncRead)
+    return () => window.removeEventListener(NOTIF_UPDATED_EVENT, syncRead)
+  }, [])
+
+  const notifications = recentFeed.map((item) => ({
+    ...item,
+    read: readIds.has(item.id)
+  }))
 
   const unreadCount = notifications.filter((n) => !n.read).length
 
@@ -133,17 +149,29 @@ export default function Navbar({
 
   // Notification actions
   const handleMarkAllRead = () => {
-    setNotifications((prev) => prev.map((item) => ({ ...item, read: true })))
+    const next = new Set(readIds)
+    recentFeed.forEach((item) => next.add(item.id))
+    setReadIds(next)
+    saveReadNotificationIds(next)
   }
 
   const handleClearAll = () => {
-    setNotifications([])
+    const next = new Set(readIds)
+    recentFeed.forEach((item) => next.add(item.id))
+    setReadIds(next)
+    saveReadNotificationIds(next)
+    setRecentFeed([])
   }
 
-  const handleItemRead = (id) => {
-    setNotifications((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, read: true } : item))
-    )
+  const handleItemRead = (item) => {
+    const next = new Set(readIds)
+    next.add(item.id)
+    setReadIds(next)
+    saveReadNotificationIds(next)
+    if (item?.targetNav && selectItem) {
+      setShowNotifMenu(false)
+      selectItem(item.targetNav)
+    }
   }
 
   // Profile modal save
@@ -303,7 +331,11 @@ export default function Navbar({
               aria-label={`${unreadCount} unread notifications`}
               onClick={(e) => {
                 e.stopPropagation()
-                setShowNotifMenu((prev) => !prev)
+                setShowNotifMenu((prev) => {
+                  const opening = !prev
+                  if (opening) loadTopNotifications()
+                  return opening
+                })
                 setShowUserMenu(false)
               }}
             >
@@ -364,13 +396,13 @@ export default function Navbar({
 
                 <div className="notif-items-list">
                   {notifications.length === 0 ? (
-                    <div className="notif-empty-state">No notifications</div>
+                    <div className="notif-empty-state">No recent notifications right now.</div>
                   ) : (
                     notifications.map((item) => (
                       <div
                         key={item.id}
                         className={`notif-item ${item.read ? 'read' : 'unread'}`}
-                        onClick={() => handleItemRead(item.id)}
+                        onClick={() => handleItemRead(item)}
                       >
                         <span className="notif-icon">{item.icon}</span>
                         <div className="notif-item-body">

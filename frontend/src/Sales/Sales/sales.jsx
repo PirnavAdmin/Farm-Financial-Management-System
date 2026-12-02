@@ -267,10 +267,21 @@ export default function Sales({ onNavigate }) {
   const totalDeductions = sales.reduce((sum, s) => sum + (Number(s.commission) || 0) + (Number(s.transport) || 0), 0);
   const totalNet = sales.reduce((sum, s) => sum + (Number(s.netAmount) || 0), 0);
 
-  // Filtered Sales
+  // Natural ascending sort by Sales No (SAL-2026-001, SAL-2026-002, ...)
+  const compareSalesNo = (a, b) => {
+    const cmp = String(a?.salesNo || '').localeCompare(String(b?.salesNo || ''), undefined, {
+      numeric: true,
+      sensitivity: 'base'
+    });
+    if (cmp !== 0) return cmp;
+    return (Number(a?.id) || 0) - (Number(b?.id) || 0);
+  };
+
+  // Filtered Sales (sorted in ascending Sales No order)
   const filteredSales = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return sales.filter((s) => {
+    return sales
+      .filter((s) => {
       // Search
       const matchSearch =
         !q ||
@@ -295,7 +306,8 @@ export default function Sales({ onNavigate }) {
         (s.paymentStatus || 'Pending').toLowerCase() === statusFilter.toLowerCase();
 
       return matchSearch && matchFrom && matchTo && matchBuyer && matchFarm && matchCrop && matchStatus;
-    });
+    })
+      .sort(compareSalesNo);
   }, [sales, query, fromDate, toDate, buyerFilter, farmFilter, cropFilter, statusFilter]);
 
   // Pagination calculations

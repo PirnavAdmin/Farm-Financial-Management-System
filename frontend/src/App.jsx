@@ -38,6 +38,7 @@ import AuditLog from './Settings/Audit Log/audit log.jsx'
 import Company from './Settings/Company/company.jsx'
 import Roles from './Settings/Roles/roles.jsx'
 import Labour from './Agriculture/Labour Attendance/Labour.jsx'
+import Notifications from './Notifications/index.jsx'
 import Sidebar, { defaultSidebarMenuGroups } from './Sidebar/Sidebar.jsx'
 import Navbar from './Navbar/Navbar.jsx'
 
@@ -578,6 +579,8 @@ function App() {
             <Suppliers onNavigate={selectItem} />
           ) : active === 'Machinery and Equipments' || active === 'Machinery & Equipments' || active === 'Agriculture Machinery' || active === 'Machinery' || active === 'Machinery & Equipment' || active === 'Machinery Usage' ? (
             <Machinery onNavigate={selectItem} />
+          ) : active === 'Notifications' ? (
+              <Notifications onNavigate={selectItem} />
           ) : active === 'Dashboard' ? (
               <Dashboard onNavigate={selectItem} userName={userName} />
             ) : (

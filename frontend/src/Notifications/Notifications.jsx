@@ -1,0 +1,412 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useInventoryContext } from '../Inventory/InventoryContext';
+import {
+  fetchProjectNotifications,
+  formatReadableDate,
+  getReadNotificationIds,
+  saveReadNotificationIds,
+  NOTIF_UPDATED_EVENT
+} from './notificationFeed';
+import './notifications.css';
+
+export default function Notifications({ onNavigate }) {
+  const inventoryCtx = useInventoryContext();
+  const contextLowStock = inventoryCtx?.lowStockProducts || [];
+
+  const [notifications, setNotifications] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [readIds, setReadIds] = useState(() => getReadNotificationIds());
+
+  // Filters
+  const [categoryTab, setCategoryTab] = useState('All');
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const filterDropdownRef = useRef(null);
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('All'); // All | Unread | Read | High
+  const [page, setPage] = useState(1);
+  const pageSize = 8;
+
+  const loadNotifications = useCallback(async () => {
+    setLoading(true);
+    try {
+      const items = await fetchProjectNotifications(contextLowStock);
+      setNotifications(items);
+    } catch (err) {
+      console.error('[Notifications] Failed loading project notifications:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [contextLowStock]);
+
+  useEffect(() => {
+    loadNotifications();
+  }, [loadNotifications]);
+
+  // Keep read state synced with top Navbar bell dropdown
+  useEffect(() => {
+    const syncRead = () => setReadIds(getReadNotificationIds());
+    window.addEventListener(NOTIF_UPDATED_EVENT, syncRead);
+    return () => window.removeEventListener(NOTIF_UPDATED_EVENT, syncRead);
+  }, []);
+
+  // Close Filters dropdown on outside click or Escape
+  useEffect(() => {
+    if (!isFilterOpen) return undefined;
+    const handleOutside = (e) => {
+      if (filterDropdownRef.current && !filterDropdownRef.current.contains(e.target)) {
+        setIsFilterOpen(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setIsFilterOpen(false);
+    };
+    window.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [isFilterOpen]);
+
+  // Computed metrics
+  const totalCount = notifications.length;
+  const unreadCount = useMemo(
+    () => notifications.filter((n) => !readIds.has(n.id)).length,
+    [notifications, readIds]
+  );
+
+  const categoryTabs = useMemo(
+    () => [
+      { id: 'All', label: 'All Notifications', count: totalCount },
+      {
+        id: 'Upcoming & Payments',
+        label: 'Upcoming & Payments',
+        count: notifications.filter((n) => n.category === 'Upcoming & Payments').length
+      },
+      {
+        id: 'Sales & Receivables',
+        label: 'Sales & Receivables',
+        count: notifications.filter((n) => n.category === 'Sales & Receivables').length
+      },
+      {
+        id: 'Low Stock',
+        label: 'Low Stock',
+        count: notifications.filter((n) => n.category === 'Low Stock').length
+      },
+      {
+        id: 'Crops & Seasons',
+        label: 'Crops & Seasons',
+        count: notifications.filter((n) => n.category === 'Crops & Seasons').length
+      },
+      {
+        id: 'Loans & Receipts',
+        label: 'Loans & Receipts',
+        count: notifications.filter((n) => n.category === 'Loans & Receipts').length
+      }
+    ],
+    [notifications, totalCount]
+  );
+
+  const filteredNotifications = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return notifications.filter((n) => {
+      const isRead = readIds.has(n.id);
+      if (categoryTab !== 'All' && n.category !== categoryTab) return false;
+      if (statusFilter === 'Unread' && isRead) return false;
+      if (statusFilter === 'Read' && !isRead) return false;
+      if (statusFilter === 'High' && n.priority !== 1) return false;
+
+      if (q) {
+        const hay = `${n.title} ${n.message} ${n.typeLabel} ${n.sourceModule}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [notifications, readIds, categoryTab, statusFilter, query]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [categoryTab, statusFilter, query]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredNotifications.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const pageRows = filteredNotifications.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  );
+
+  const toggleRead = (id) => {
+    setReadIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      saveReadNotificationIds(next);
+      return next;
+    });
+  };
+
+  const handleMarkAllRead = () => {
+    const next = new Set(readIds);
+    notifications.forEach((n) => next.add(n.id));
+    setReadIds(next);
+    saveReadNotificationIds(next);
+  };
+
+  const handleOpenModule = (notif) => {
+    if (!readIds.has(notif.id)) {
+      toggleRead(notif.id);
+    }
+    if (onNavigate && notif.targetNav) {
+      onNavigate(notif.targetNav);
+    }
+  };
+
+  return (
+    <div className="ntf-page">
+      {/* Header */}
+      <div className="ntf-header">
+        <div>
+          <div className="ntf-eyebrow">
+            WORKSPACE <span>/</span> NOTIFICATIONS
+          </div>
+          <div className="ntf-title-row">
+            <h1 className="ntf-title">Notifications</h1>
+            <span className="ntf-unread-pill">{unreadCount} Unread</span>
+          </div>
+          <p className="ntf-subtitle">
+            Live project notifications generated from upcoming payments, customer receivables, low stock inventory, and crop schedules.
+          </p>
+        </div>
+
+        <div className="ntf-head-actions">
+          <button
+            type="button"
+            className="ntf-btn-secondary"
+            onClick={loadNotifications}
+            disabled={loading}
+          >
+            {loading ? 'Refreshing...' : '↻ Refresh'}
+          </button>
+          <button
+            type="button"
+            className="ntf-btn-primary"
+            onClick={handleMarkAllRead}
+            disabled={unreadCount === 0}
+          >
+            ✓ Mark All Read
+          </button>
+        </div>
+      </div>
+
+      {/* Main Notifications Panel */}
+      <section className="ntf-panel">
+        <div className="ntf-toolbar">
+          <div className="ntf-search-box">
+            <span className="ntf-search-icon" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+            </span>
+            <input
+              type="text"
+              className="ntf-search-input"
+              placeholder="Search notifications by payment, crop, product, buyer..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {query && (
+              <button
+                type="button"
+                className="ntf-search-clear"
+                onClick={() => setQuery('')}
+                title="Clear search"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+
+          <div className="ntf-filters-right">
+            <select
+              className="ntf-select"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filter notifications by status"
+            >
+              <option value="All">All Statuses</option>
+              <option value="Unread">Unread Only</option>
+              <option value="Read">Read Only</option>
+              <option value="High">High Priority</option>
+            </select>
+
+            {/* Unified Filters Dropdown beside All Statuses */}
+            <div className="ntf-filters-dropdown-wrap" ref={filterDropdownRef}>
+              <button
+                type="button"
+                className={`ntf-filters-btn ${isFilterOpen ? 'active' : ''} ${categoryTab !== 'All' ? 'has-active' : ''}`}
+                onClick={() => setIsFilterOpen((prev) => !prev)}
+                aria-haspopup="true"
+                aria-expanded={isFilterOpen}
+              >
+                <span>Filters</span>
+                {categoryTab !== 'All' && <span className="ntf-filters-active-dot" />}
+                <svg
+                  className={`ntf-filters-chevron ${isFilterOpen ? 'rotated' : ''}`}
+                  width="10"
+                  height="10"
+                  viewBox="0 0 12 12"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path d="M2.4 4.5h7.2a.5.5 0 0 1 .38.83l-3.6 4.1a.5.5 0 0 1-.76 0l-3.6-4.1a.5.5 0 0 1 .38-.83z" />
+                </svg>
+              </button>
+
+              {isFilterOpen && (
+                <div className="ntf-filters-menu" role="menu">
+                  <div className="ntf-filters-menu-header">
+                    <span>Filters</span>
+                    {categoryTab !== 'All' && (
+                      <button
+                        type="button"
+                        className="ntf-filters-reset-link"
+                        onClick={() => {
+                          setCategoryTab('All');
+                          setIsFilterOpen(false);
+                        }}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                  <div className="ntf-filters-options">
+                    {categoryTabs.map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="menuitem"
+                        className={`ntf-filters-option ${categoryTab === tab.id ? 'selected' : ''}`}
+                        onClick={() => {
+                          setCategoryTab(tab.id);
+                          setIsFilterOpen(false);
+                        }}
+                      >
+                        <span>{tab.label}</span>
+                        <span className="ntf-filters-opt-count">{tab.count}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Notifications List */}
+        {loading ? (
+          <div className="ntf-empty">
+            <strong>Loading live project notifications...</strong>
+            <p>Checking upcoming payments, receivables, inventory stock, and crop schedules.</p>
+          </div>
+        ) : pageRows.length === 0 ? (
+          <div className="ntf-empty">
+            <span style={{ fontSize: '26px' }}>🔔</span>
+            <strong>No notifications found</strong>
+            <p>All alerts matching this filter are cleared or none match your search.</p>
+            {(categoryTab !== 'All' || statusFilter !== 'All' || query) && (
+              <button
+                type="button"
+                className="ntf-btn-secondary"
+                onClick={() => {
+                  setCategoryTab('All');
+                  setStatusFilter('All');
+                  setQuery('');
+                }}
+              >
+                Reset Filters
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="ntf-list">
+            {pageRows.map((item) => {
+              const isRead = readIds.has(item.id);
+              return (
+                <article key={item.id} className={`ntf-item ${isRead ? 'read' : 'unread'}`}>
+                  <div className="ntf-item-left">
+                    <span className={`ntf-item-icon ${item.severity}`} aria-hidden="true">
+                      {item.icon}
+                    </span>
+                    <div className="ntf-item-body">
+                      <div className="ntf-item-top">
+                        <span className="ntf-item-title">{item.title}</span>
+                        {!isRead && <span className="ntf-unread-dot" title="Unread" />}
+                        <span className={`ntf-badge ${item.severity}`}>{item.typeLabel}</span>
+                        <span className="ntf-module-tag">{item.sourceModule}</span>
+                      </div>
+                      <p className="ntf-item-msg">{item.message}</p>
+                      <div className="ntf-item-meta">
+                        <span>📅 {formatReadableDate(item.date)}</span>
+                        {item.timeText && <span>🕒 {item.timeText}</span>}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="ntf-item-actions">
+                    <button
+                      type="button"
+                      className="ntf-action-link"
+                      onClick={() => handleOpenModule(item)}
+                    >
+                      Open {item.targetNav} →
+                    </button>
+                    <button
+                      type="button"
+                      className="ntf-read-toggle"
+                      onClick={() => toggleRead(item.id)}
+                    >
+                      {isRead ? 'Mark Unread' : 'Mark Read'}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Footer & Pagination */}
+        {!loading && filteredNotifications.length > 0 && (
+          <div className="ntf-footer">
+            <span>
+              Showing <strong>{(currentPage - 1) * pageSize + 1}</strong>–
+              <strong>{Math.min(currentPage * pageSize, filteredNotifications.length)}</strong> of{' '}
+              <strong>{filteredNotifications.length}</strong> notifications
+            </span>
+            <div className="ntf-pagination">
+              <button
+                type="button"
+                className="ntf-page-btn"
+                disabled={currentPage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                ‹ Prev
+              </button>
+              <span style={{ padding: '0 6px', fontWeight: 600 }}>
+                Page {currentPage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                className="ntf-page-btn"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                Next ›
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
