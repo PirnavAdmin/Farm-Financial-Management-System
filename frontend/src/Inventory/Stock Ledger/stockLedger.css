@@ -1,0 +1,639 @@
+/* ==========================================================================
+   AGRIMAN - Inventory -> Stock Ledger & Audit Trail (Scoped UI Styles)
+   Scope: Only applies to .sl-page so other Inventory modules remain untouched
+   ========================================================================== */
+
+.sl-page {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+
+/* 1. Page Header */
+.sl-page .sl-header {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding-top: 4px;
+  margin-bottom: 24px;
+}
+
+.sl-page .sl-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.sl-page .sl-header-top .inv-breadcrumb {
+  margin-bottom: 0;
+  flex-wrap: wrap;
+}
+
+.sl-page .sl-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.sl-page .sl-export-btn {
+  height: 38px;
+  padding: 0 14px;
+  font-size: 13px;
+  gap: 7px;
+}
+
+.sl-page .sl-header-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  width: 100%;
+}
+
+.sl-page .sl-header-center h1 {
+  justify-content: center;
+  text-align: center;
+  margin: 0;
+  line-height: 1.25;
+}
+
+.sl-page .sl-header-center p {
+  margin: 6px auto 0;
+  text-align: center;
+  max-width: 680px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* 2. KPI Cards */
+.sl-page .sl-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 22px;
+  align-items: stretch;
+}
+
+.sl-page .sl-stat-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px;
+  height: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--inv-border);
+  border-radius: var(--inv-radius);
+  background: var(--inv-bg-card);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.sl-page .sl-stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 8px -2px rgba(0, 0, 0, 0.06);
+  border-color: #cbd5e1;
+}
+
+.sl-page .sl-stat-card .inv-stat-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+}
+
+.sl-page .sl-stat-card .inv-stat-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sl-page .sl-stat-card .inv-stat-info small {
+  color: var(--inv-text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  line-height: 1.3;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: break-word;
+}
+
+.sl-page .sl-stat-card .inv-stat-info strong {
+  color: var(--inv-text-dark);
+  font-size: 22px;
+  font-weight: 750;
+  letter-spacing: -0.3px;
+  line-height: 1.15;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.sl-page .sl-stat-card .inv-stat-info span {
+  color: var(--inv-text-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* 3. Search & Two-Row Filter Toolbar */
+.sl-page .inv-panel {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sl-page .sl-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 18px;
+  background: #fbfdfc;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.sl-page .sl-toolbar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.sl-page .sl-search {
+  position: relative;
+  flex: 1.5 1 280px;
+  min-width: 240px;
+}
+
+.sl-page .sl-search-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #94a3b8;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sl-page .sl-search input {
+  width: 100%;
+  height: 40px;
+  border: 1px solid #d1d5db;
+  border-radius: 7px;
+  padding: 0 12px 0 36px;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  background: #ffffff;
+  color: var(--inv-text-dark);
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sl-page .sl-search input::placeholder {
+  color: #94a3b8;
+}
+
+.sl-page .sl-search input:focus {
+  border-color: var(--inv-primary);
+  box-shadow: 0 0 0 3px rgba(36, 90, 54, 0.15);
+}
+
+.sl-page .sl-select {
+  height: 40px;
+  padding: 0 34px 0 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 7px;
+  background-color: #ffffff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 15px 15px;
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  color: var(--inv-text-dark);
+  font-size: 13px;
+  font-family: inherit;
+  font-weight: 500;
+  outline: none;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sl-page .sl-select-product {
+  flex: 1.2 1 230px;
+  min-width: 210px;
+  max-width: 340px;
+}
+
+.sl-page .sl-select-category {
+  flex: 0.8 1 165px;
+  min-width: 160px;
+}
+
+.sl-page .sl-select-type {
+  flex: 0.9 1 185px;
+  min-width: 175px;
+}
+
+.sl-page .sl-select:focus {
+  border-color: var(--inv-primary);
+  box-shadow: 0 0 0 3px rgba(36, 90, 54, 0.15);
+}
+
+/* Date Range Row */
+.sl-page .sl-date-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sl-page .sl-date-label {
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sl-page .sl-date-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.sl-page .sl-date-icon {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #64748b;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sl-page .sl-date-input {
+  height: 40px;
+  min-width: 162px;
+  padding: 0 10px 0 34px;
+  border: 1px solid #d1d5db;
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--inv-text-dark);
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sl-page .sl-date-input:focus {
+  border-color: var(--inv-primary);
+  box-shadow: 0 0 0 3px rgba(36, 90, 54, 0.15);
+}
+
+.sl-page .sl-reset-btn {
+  margin-left: auto;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #475569;
+  font-size: 13px;
+  font-family: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition: all 0.15s ease;
+  box-sizing: border-box;
+}
+
+.sl-page .sl-reset-btn:hover {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: var(--inv-text-dark);
+}
+
+/* 4. Ledger Table */
+.sl-page .sl-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+}
+
+.sl-page .sl-table-wrap::-webkit-scrollbar {
+  height: 8px;
+}
+
+.sl-page .sl-table-wrap::-webkit-scrollbar-track {
+  background: #f8fafc;
+}
+
+.sl-page .sl-table-wrap::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
+
+.sl-page .sl-table-wrap::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+.sl-page .sl-table {
+  width: 100%;
+  min-width: 1792px;
+  table-layout: fixed;
+  margin: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-family: inherit;
+  font-size: 13.5px;
+}
+
+.sl-page .sl-table thead th {
+  padding: 12px 14px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  vertical-align: middle;
+  box-sizing: border-box;
+}
+
+.sl-page .sl-table tbody tr {
+  height: 66px;
+}
+
+.sl-page .sl-table tbody td {
+  padding: 10px 14px;
+  border-bottom: 1px solid #f1f5f9;
+  color: #334155;
+  font-size: 13.5px;
+  vertical-align: middle;
+  background: #ffffff;
+  box-sizing: border-box;
+  transition: background 0.12s ease;
+}
+
+.sl-page .sl-table tbody tr:hover td {
+  background: #f9fbf9;
+}
+
+.sl-page .sl-table th:first-child,
+.sl-page .sl-table td:first-child {
+  padding-left: 14px;
+}
+
+.sl-page .sl-table th:last-child,
+.sl-page .sl-table td:last-child {
+  padding-right: 16px;
+}
+
+.sl-page .sl-col-center {
+  text-align: center !important;
+}
+
+.sl-page .sl-col-left {
+  text-align: left !important;
+}
+
+.sl-page .sl-col-right {
+  text-align: right !important;
+}
+
+/* Date & Transaction ID */
+.sl-page .sl-date-text {
+  font-weight: 600;
+  font-size: 13.5px;
+  color: var(--inv-text-dark);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.sl-page .sl-table .inv-code-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+/* Product Details */
+.sl-page .sl-product-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  text-align: left;
+}
+
+.sl-page .sl-product-name {
+  color: var(--inv-text-dark);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.sl-page .sl-product-code {
+  color: #64748b;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+/* Category & Transaction Type Badges */
+.sl-page .sl-table .inv-cat-pill,
+.sl-page .sl-table .sl-type-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+/* Quantities & Balance */
+.sl-page .sl-qty-val {
+  font-size: 13.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sl-page .sl-qty-muted {
+  color: #94a3b8;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+
+.sl-page .sl-balance-val {
+  color: var(--inv-text-dark);
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sl-page .sl-unit-text {
+  color: #64748b;
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Party / Location / Reference & Remarks (2-line clamp with tooltip) */
+.sl-page .sl-text-clamp-2 {
+  color: #334155;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+  text-align: left;
+}
+
+.sl-page .sl-remarks-text {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+  text-align: left;
+}
+
+/* Footer & Pagination */
+.sl-page .sl-pagination-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px;
+  border-top: 1px solid #f1f5f9;
+  background: #ffffff;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.sl-page .sl-pagination-summary {
+  color: #64748b;
+  font-size: 12.5px;
+}
+
+/* ==========================================================================
+   Responsive Breakpoints
+   ========================================================================== */
+
+@media (max-width: 1120px) {
+  .sl-page .sl-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sl-page .sl-select-product,
+  .sl-page .sl-select-category,
+  .sl-page .sl-select-type {
+    flex: 1 1 200px;
+    max-width: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .sl-page .sl-reset-btn {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .sl-page .sl-stats-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .sl-page .sl-header-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .sl-page .sl-toolbar-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sl-page .sl-search,
+  .sl-page .sl-select,
+  .sl-page .sl-date-group,
+  .sl-page .sl-date-wrap,
+  .sl-page .sl-date-input,
+  .sl-page .sl-reset-btn {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .sl-page .sl-date-group {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+
+  .sl-page .sl-pagination-footer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

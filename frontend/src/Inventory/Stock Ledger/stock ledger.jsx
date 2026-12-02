@@ -1,7 +1,21 @@
-import { ArrowLeftRight, BookText, Check, ChevronLeft, ChevronRight, ClipboardList, Download, Package, PackageMinus, PackageOpen, PackagePlus, RotateCcw, Scale, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import {
+  ArrowLeftRight,
+  BookOpen,
+  BookText,
+  CalendarDays,
+  Download,
+  FileText,
+  PackageMinus,
+  PackageOpen,
+  PackagePlus,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+} from 'lucide-react'
 import { useInventoryContext } from '../InventoryContext'
 import '../inventory.css'
+import './stockLedger.css'
 
 function getCategoryClass(cat = '') {
   const c = cat.toLowerCase()
@@ -24,9 +38,9 @@ function getTypeBadge(type = '') {
     case 'Stock Adjustment':
       return { className: 'inv-cat-chemicals', label: 'Stock Adjustment', Icon: SlidersHorizontal }
     case 'Opening Stock':
-      return { className: 'inv-cat-consumables', label: 'Opening Stock', Icon: Package }
+      return { className: 'inv-cat-consumables', label: 'Opening Stock', Icon: PackageOpen }
     default:
-      return { className: 'inv-cat-consumables', label: type, Icon: BookText }
+      return { className: 'inv-cat-consumables', label: type, Icon: FileText }
   }
 }
 
@@ -166,38 +180,47 @@ export default function StockLedger() {
   }
 
   return (
-    <div className="inv-page">
+    <div className="inv-page sl-page">
       {/* 1. Header */}
-      <div className="inv-header">
-        <div className="inv-breadcrumb">
-          <span>INVENTORY</span>
-          <span>/</span>
-          <strong>STOCK LEDGER</strong>
-          <span className="inv-badge-live">
-            <i /> Real-time Audit Trail
-          </span>
+      <div className="inv-header sl-header">
+        <div className="sl-header-top">
+          <div className="inv-breadcrumb">
+            <span>INVENTORY</span>
+            <span>/</span>
+            <strong>STOCK LEDGER</strong>
+            <span className="inv-badge-live">
+              <i /> Real-time Audit Trail
+            </span>
+          </div>
+          <div className="inv-header-actions sl-header-actions">
+            <button
+              className="inv-secondary-btn sl-export-btn"
+              type="button"
+              onClick={handleExportCSV}
+              title="Download CSV"
+            >
+              <Download size={15} strokeWidth={2} aria-hidden="true" />
+              Export CSV
+            </button>
+          </div>
         </div>
-        <div className="inv-header-center">
+        <div className="sl-header-center">
           <h1>
-            <BookText size={24} aria-hidden="true" />
-            <span>Stock Ledger & Audit Trail</span>
+            <BookText size={22} color="#245a36" strokeWidth={2.2} aria-hidden="true" />
+            Stock Ledger &amp; Audit Trail
           </h1>
           <p>
             Complete chronologic ledger of all stock transactions. Track opening stocks, incoming receipts, farm consumption, inter-warehouse transfers, and periodic reconciliations.
           </p>
         </div>
-        <div className="inv-header-actions">
-          <button className="inv-secondary-btn" type="button" onClick={handleExportCSV} title="Download CSV">
-            <Download size={18} aria-hidden="true" />
-            Export CSV
-          </button>
-        </div>
       </div>
 
       {/* 2. KPI Summary Cards */}
-      <div className="inv-stats-grid">
-        <div className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-green"><PackagePlus size={20} aria-hidden="true" /></div>
+      <div className="inv-stats-grid sl-stats-grid">
+        <div className="inv-stat-card sl-stat-card">
+          <div className="inv-stat-icon inv-icon-green" aria-hidden="true">
+            <PackagePlus size={20} strokeWidth={2} />
+          </div>
           <div className="inv-stat-info">
             <small>Total Inward Stock</small>
             <strong>+{metrics.totalInward.toLocaleString()}</strong>
@@ -205,8 +228,10 @@ export default function StockLedger() {
           </div>
         </div>
 
-        <div className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-orange"><PackageMinus size={20} aria-hidden="true" /></div>
+        <div className="inv-stat-card sl-stat-card">
+          <div className="inv-stat-icon inv-icon-orange" aria-hidden="true">
+            <PackageMinus size={20} strokeWidth={2} />
+          </div>
           <div className="inv-stat-info">
             <small>Total Outward Stock</small>
             <strong>-{metrics.totalOutward.toLocaleString()}</strong>
@@ -214,8 +239,10 @@ export default function StockLedger() {
           </div>
         </div>
 
-        <div className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-blue"><Scale size={20} aria-hidden="true" /></div>
+        <div className="inv-stat-card sl-stat-card">
+          <div className="inv-stat-icon inv-icon-blue" aria-hidden="true">
+            <ArrowLeftRight size={20} strokeWidth={2} />
+          </div>
           <div className="inv-stat-info">
             <small>Net Movement</small>
             <strong style={{ color: metrics.netMovement >= 0 ? '#15803d' : '#dc2626' }}>
@@ -226,8 +253,10 @@ export default function StockLedger() {
           </div>
         </div>
 
-        <div className="inv-stat-card">
-          <div className="inv-stat-icon inv-icon-purple"><ClipboardList size={20} aria-hidden="true" /></div>
+        <div className="inv-stat-card sl-stat-card">
+          <div className="inv-stat-icon inv-icon-purple" aria-hidden="true">
+            <BookOpen size={20} strokeWidth={2} />
+          </div>
           <div className="inv-stat-info">
             <small>Total Ledger Entries</small>
             <strong>{metrics.totalEntries}</strong>
@@ -238,200 +267,230 @@ export default function StockLedger() {
 
       {/* 3. Filter Toolbar & Ledger Table Panel */}
       <section className="inv-panel">
-        <div className="inv-toolbar">
-          {/* Search */}
-          <div className="inv-search">
-            <Search size={18} aria-hidden="true" />
-            <input
-              aria-label="Search Stock Ledger"
-              type="text"
-              placeholder="Search by product, code, trans ID, party or remarks..."
-              value={query}
+        <div className="sl-toolbar">
+          <div className="sl-toolbar-row">
+            {/* Search */}
+            <div className="sl-search">
+              <span className="sl-search-icon" aria-hidden="true">
+                <Search size={16} strokeWidth={2} />
+              </span>
+              <input
+                aria-label="Search Stock Ledger"
+                type="text"
+                placeholder="Search by product, code, trans ID, party or remarks..."
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value)
+                  setPage(1)
+                }}
+              />
+            </div>
+
+            {/* Product Filter */}
+            <select
+              className="sl-select sl-select-product"
+              value={selectedProductCode}
               onChange={(e) => {
-                setQuery(e.target.value)
+                setSelectedProductCode(e.target.value)
                 setPage(1)
               }}
-            />
+              title="Filter by Product"
+            >
+              <option value="All">All Products ({products.length})</option>
+              {products.map((p) => (
+                <option key={p.id} value={p.productCode}>
+                  {p.productCode} - {p.productName}
+                </option>
+              ))}
+            </select>
+
+            {/* Category Filter */}
+            <select
+              className="sl-select sl-select-category"
+              value={selectedCategory}
+              onChange={(e) => {
+                setSelectedCategory(e.target.value)
+                setPage(1)
+              }}
+              title="Filter by Category"
+            >
+              <option value="All">All Categories ({categories.length})</option>
+              {categories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+
+            {/* Transaction Type Filter */}
+            <select
+              className="sl-select sl-select-type"
+              value={selectedType}
+              onChange={(e) => {
+                setSelectedType(e.target.value)
+                setPage(1)
+              }}
+              title="Filter by Transaction Type"
+            >
+              <option value="All">All Transaction Types</option>
+              <option value="Stock In">Stock In (Receipts)</option>
+              <option value="Stock Out">Stock Out (Issues)</option>
+              <option value="Stock Transfer">Stock Transfer</option>
+              <option value="Stock Adjustment">Stock Adjustment</option>
+              <option value="Opening Stock">Opening Stock</option>
+            </select>
           </div>
 
-          {/* Product Filter */}
-          <select
-            value={selectedProductCode}
-            onChange={(e) => {
-              setSelectedProductCode(e.target.value)
-              setPage(1)
-            }}
-            title="Filter by Product"
-          >
-            <option value="All">All Products ({products.length})</option>
-            {products.map((p) => (
-              <option key={p.id} value={p.productCode}>
-                {p.productCode} - {p.productName}
-              </option>
-            ))}
-          </select>
+          <div className="sl-toolbar-row">
+            {/* Date Range */}
+            <div className="sl-date-group">
+              <label className="sl-date-label" htmlFor="sl-from-date">
+                From Date
+              </label>
+              <div className="sl-date-wrap">
+                <span className="sl-date-icon" aria-hidden="true">
+                  <CalendarDays size={15} strokeWidth={2} />
+                </span>
+                <input
+                  id="sl-from-date"
+                  className="sl-date-input"
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => {
+                    setFromDate(e.target.value)
+                    setPage(1)
+                  }}
+                  title="From Date"
+                />
+              </div>
+            </div>
 
-          {/* Category Filter */}
-          <select
-            value={selectedCategory}
-            onChange={(e) => {
-              setSelectedCategory(e.target.value)
-              setPage(1)
-            }}
-            title="Filter by Category"
-          >
-            <option value="All">All Categories (6)</option>
-            {categories.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
-              </option>
-            ))}
-          </select>
+            <div className="sl-date-group">
+              <label className="sl-date-label" htmlFor="sl-to-date">
+                To Date
+              </label>
+              <div className="sl-date-wrap">
+                <span className="sl-date-icon" aria-hidden="true">
+                  <CalendarDays size={15} strokeWidth={2} />
+                </span>
+                <input
+                  id="sl-to-date"
+                  className="sl-date-input"
+                  type="date"
+                  value={toDate}
+                  onChange={(e) => {
+                    setToDate(e.target.value)
+                    setPage(1)
+                  }}
+                  title="To Date"
+                />
+              </div>
+            </div>
 
-          {/* Transaction Type Filter */}
-          <select
-            value={selectedType}
-            onChange={(e) => {
-              setSelectedType(e.target.value)
-              setPage(1)
-            }}
-            title="Filter by Transaction Type"
-          >
-            <option value="All">All Transaction Types</option>
-            <option value="Stock In">Stock In (Receipts)</option>
-            <option value="Stock Out">Stock Out (Issues)</option>
-            <option value="Stock Transfer">Stock Transfer</option>
-            <option value="Stock Adjustment">Stock Adjustment</option>
-            <option value="Opening Stock">Opening Stock</option>
-          </select>
-
-          {/* Date Range */}
-          <div className="inv-date-range">
-            <input
-              type="date"
-              value={fromDate}
-              onChange={(e) => {
-                setFromDate(e.target.value)
-                setPage(1)
-              }}
-              title="From Date"
-            />
-            <span style={{ color: '#94a3b8', fontSize: '11px' }}>to</span>
-            <input
-              type="date"
-              value={toDate}
-              onChange={(e) => {
-                setToDate(e.target.value)
-                setPage(1)
-              }}
-              title="To Date"
-            />
+            {/* Reset Filters */}
+            <button className="inv-reset-btn sl-reset-btn" type="button" onClick={handleResetFilters}>
+              <RotateCcw size={15} strokeWidth={2} aria-hidden="true" />
+              Reset Filters
+            </button>
           </div>
-
-          {/* Reset Filters */}
-          <button className="inv-reset-btn" type="button" onClick={handleResetFilters}>
-            <RotateCcw size={18} aria-hidden="true" /> Reset Filters
-          </button>
         </div>
 
         {/* Ledger Table */}
-        <div className="inv-table-wrap" tabIndex={0} role="region" aria-label="Stock Ledger table">
-          <table className="inv-table" style={{ minWidth: 1895 }}>
+        <div className="inv-table-wrap sl-table-wrap" tabIndex={0} role="region" aria-label="Stock Ledger table">
+          <table className="inv-table sl-table">
             <colgroup>
-              <col style={{ width: 135 }} />
-              <col style={{ width: 170 }} />
-              <col style={{ width: 265 }} />
-              <col style={{ width: 170 }} />
-              <col style={{ width: 175 }} />
-              <col style={{ width: 130 }} />
-              <col style={{ width: 130 }} />
-              <col style={{ width: 130 }} />
-              <col style={{ width: 100 }} />
-              <col style={{ width: 245 }} />
-              <col style={{ width: 245 }} />
+              <col style={{ width: '118px' }} />
+              <col style={{ width: '142px' }} />
+              <col style={{ width: '270px' }} />
+              <col style={{ width: '158px' }} />
+              <col style={{ width: '168px' }} />
+              <col style={{ width: '122px' }} />
+              <col style={{ width: '130px' }} />
+              <col style={{ width: '126px' }} />
+              <col style={{ width: '88px' }} />
+              <col style={{ width: '240px' }} />
+              <col style={{ width: '230px' }} />
             </colgroup>
             <thead>
               <tr>
-                <th scope="col" className="col-align-center">Date</th>
-                <th scope="col" className="col-align-center">Trans. ID</th>
-                <th scope="col" className="col-align-left">Product Details</th>
-                <th scope="col" className="col-align-center">Category</th>
-                <th scope="col" className="col-align-center">Trans. Type</th>
-                <th scope="col" className="col-align-right cell-nowrap">Inward Qty</th>
-                <th scope="col" className="col-align-right cell-nowrap">Outward Qty</th>
-                <th scope="col" className="col-align-right cell-nowrap">Closing Bal.</th>
-                <th scope="col" className="col-align-left">Unit</th>
-                <th scope="col" className="col-align-left">Party / Location / Reference</th>
-                <th scope="col" className="col-align-left">Remarks</th>
+                <th scope="col" className="sl-col-center">Date</th>
+                <th scope="col" className="sl-col-center">Trans. ID</th>
+                <th scope="col" className="sl-col-left">Product Details</th>
+                <th scope="col" className="sl-col-center">Category</th>
+                <th scope="col" className="sl-col-center">Trans. Type</th>
+                <th scope="col" className="sl-col-right">Inward Qty</th>
+                <th scope="col" className="sl-col-right">Outward Qty</th>
+                <th scope="col" className="sl-col-right">Closing Bal.</th>
+                <th scope="col" className="sl-col-center">Unit</th>
+                <th scope="col" className="sl-col-left">Party / Location / Reference</th>
+                <th scope="col" className="sl-col-left">Remarks</th>
               </tr>
             </thead>
             <tbody>
               {pagedRecords.map((record) => {
                 const badge = getTypeBadge(record.type)
+                const TypeIcon = badge.Icon
                 return (
                   <tr key={record.id}>
-                    <td className="col-align-center cell-nowrap">
-                      <span style={{ fontWeight: 600, color: 'var(--inv-text-dark)', whiteSpace: 'nowrap' }}>
-                        {record.date}
-                      </span>
+                    <td className="sl-col-center">
+                      <span className="sl-date-text">{record.date}</span>
                     </td>
-                    <td className="col-align-center cell-nowrap">
+                    <td className="sl-col-center">
                       <span className="inv-code-chip">{record.transactionId}</span>
                     </td>
-                    <td className="col-align-left">
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                        <strong className="inv-product-name">
-                        {record.productName}
+                    <td className="sl-col-left">
+                      <div className="sl-product-cell">
+                        <strong className="sl-product-name" title={record.productName}>
+                          {record.productName}
                         </strong>
-                        <span className="inv-product-detail">
-                        {record.productCode}
-                        </span>
+                        <span className="sl-product-code">{record.productCode}</span>
                       </div>
                     </td>
-                    <td className="col-align-center">
+                    <td className="sl-col-center">
                       <span className={`inv-cat-pill ${getCategoryClass(record.category)}`}>
                         {record.category}
                       </span>
                     </td>
-                    <td className="col-align-center">
-                      <span className={`inv-cat-pill ${badge.className}`}>
-                        <badge.Icon size={14} aria-hidden="true" /> {badge.label}
+                    <td className="sl-col-center">
+                      <span className={`inv-cat-pill sl-type-pill ${badge.className}`}>
+                        <TypeIcon size={16} strokeWidth={2} aria-hidden="true" />
+                        {badge.label}
                       </span>
                     </td>
-                    <td className="col-align-right cell-nowrap">
+                    <td className="sl-col-right">
                       {Number(record.inwardQty) > 0 ? (
-                        <span className="inv-inward-num">
+                        <span className="inv-inward-num sl-qty-val">
                           +{Number(record.inwardQty).toLocaleString()}
                         </span>
                       ) : (
-                        <span style={{ color: '#94a3b8' }}>—</span>
+                        <span className="sl-qty-muted">—</span>
                       )}
                     </td>
-                    <td className="col-align-right cell-nowrap">
+                    <td className="sl-col-right">
                       {Number(record.outwardQty) > 0 ? (
-                        <span className="inv-outward-num">
+                        <span className="inv-outward-num sl-qty-val">
                           -{Number(record.outwardQty).toLocaleString()}
                         </span>
                       ) : (
-                        <span style={{ color: '#94a3b8' }}>—</span>
+                        <span className="sl-qty-muted">—</span>
                       )}
                     </td>
-                    <td className="col-align-right cell-nowrap">
-                      <strong style={{ color: 'var(--inv-text-dark)', fontSize: '13px' }}>
+                    <td className="sl-col-right">
+                      <strong className="sl-balance-val">
                         {Number(record.balance).toLocaleString()}
                       </strong>
                     </td>
-                    <td className="col-align-left">
-                      <span style={{ color: '#64748b', fontWeight: 550 }}>{record.unit}</span>
+                    <td className="sl-col-center">
+                      <span className="sl-unit-text">{record.unit}</span>
                     </td>
-                    <td className="col-align-left">
-                      <span style={{ color: '#334155', fontSize: '11.5px', fontWeight: 500 }}>
+                    <td className="sl-col-left">
+                      <span className="sl-text-clamp-2" title={record.partyOrLocation || ''}>
                         {record.partyOrLocation || '—'}
                       </span>
                     </td>
-                    <td className="col-align-left">
-                      <span className="inv-remarks" title={record.remarks || undefined}>
-                      {record.remarks || '—'}
+                    <td className="sl-col-left">
+                      <span className="sl-remarks-text" title={record.remarks || ''}>
+                        {record.remarks || '—'}
                       </span>
                     </td>
                   </tr>
@@ -442,7 +501,9 @@ export default function StockLedger() {
                 <tr>
                   <td colSpan={11}>
                     <div className="inv-empty">
-                      <div className="inv-empty-icon"><PackageOpen size={22} aria-hidden="true" /></div>
+                      <div className="inv-empty-icon">
+                        <Search size={22} strokeWidth={2} aria-hidden="true" />
+                      </div>
                       <strong>No stock ledger transactions match your criteria</strong>
                       <p>Try clearing filters or searching with a different product or date range.</p>
                       <button className="inv-secondary-btn" type="button" onClick={handleResetFilters}>
@@ -457,19 +518,8 @@ export default function StockLedger() {
         </div>
 
         {/* Footer & Pagination */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '12px 18px',
-            borderTop: '1px solid #f1f5f9',
-            background: '#ffffff',
-            flexWrap: 'wrap',
-            gap: '12px',
-          }}
-        >
-          <span style={{ color: '#64748b', fontSize: '11.5px' }}>
+        <div className="sl-pagination-footer">
+          <span className="sl-pagination-summary">
             Showing{' '}
             <strong>
               {filteredRecords.length ? (currentPage - 1) * pageSize + 1 : 0}–
@@ -487,7 +537,7 @@ export default function StockLedger() {
               disabled={currentPage === 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
-              <ChevronLeft size={16} aria-hidden="true" /> Previous
+              ‹ Previous
             </button>
             {Array.from({ length: pageCount }, (_, i) => i + 1)
               .filter((p) => p === 1 || p === pageCount || Math.abs(p - currentPage) <= 1)
@@ -524,7 +574,7 @@ export default function StockLedger() {
               disabled={currentPage === pageCount}
               onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
             >
-              Next <ChevronRight size={16} aria-hidden="true" />
+              Next ›
             </button>
           </div>
         </div>
@@ -533,10 +583,10 @@ export default function StockLedger() {
       {/* Floating Toast Notification */}
       {toast && (
         <div className="user-toast" role="status">
-          <span><Check size={14} aria-hidden="true" /></span>
+          <span>✓</span>
           {toast}
           <button type="button" aria-label="Dismiss notification" onClick={() => setToast('')}>
-            <X size={18} aria-hidden="true" />
+            ×
           </button>
         </div>
       )}

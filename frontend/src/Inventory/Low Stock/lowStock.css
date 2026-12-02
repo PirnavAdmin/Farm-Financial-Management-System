@@ -1,0 +1,575 @@
+/* ==========================================================================
+   AGRIMAN - Inventory -> Low Stock Alerts (Scoped UI & Alignment Styles)
+   Scope: Only applies to .ls-page so other Inventory modules remain untouched
+   ========================================================================== */
+
+.ls-page {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+
+/* 1. Page Header */
+.ls-page .ls-header {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding-top: 4px;
+  margin-bottom: 24px;
+}
+
+.ls-page .ls-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.ls-page .ls-header-top .inv-breadcrumb {
+  margin-bottom: 0;
+  flex-wrap: wrap;
+}
+
+.ls-page .ls-header-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  width: 100%;
+}
+
+.ls-page .ls-header-center h1 {
+  justify-content: center;
+  text-align: center;
+  margin: 0;
+  line-height: 1.25;
+}
+
+.ls-page .ls-header-center p {
+  margin: 6px auto 0;
+  text-align: center;
+  max-width: 660px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* 2. KPI Cards */
+.ls-page .ls-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 22px;
+  align-items: stretch;
+}
+
+.ls-page .ls-stat-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px;
+  height: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--inv-border);
+  border-radius: var(--inv-radius);
+  background: var(--inv-bg-card);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.ls-page .ls-stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 8px -2px rgba(0, 0, 0, 0.06);
+  border-color: #cbd5e1;
+}
+
+.ls-page .ls-stat-card .inv-stat-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+}
+
+.ls-page .ls-icon-amber {
+  background: #fefce8;
+  color: #ca8a04;
+  border: 1px solid #fef08a;
+}
+
+.ls-page .ls-stat-card .inv-stat-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ls-page .ls-stat-card .inv-stat-info small {
+  color: var(--inv-text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  line-height: 1.3;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: break-word;
+}
+
+.ls-page .ls-stat-card .inv-stat-info strong {
+  color: var(--inv-text-dark);
+  font-size: 22px;
+  font-weight: 750;
+  letter-spacing: -0.3px;
+  line-height: 1.15;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.ls-page .ls-stat-card .inv-stat-info span {
+  color: var(--inv-text-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* 3. Search & Filter Toolbar */
+.ls-page .inv-panel {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ls-page .ls-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  background: #fbfdfc;
+  border-bottom: 1px solid #f1f5f9;
+  flex-wrap: wrap;
+}
+
+.ls-page .ls-search {
+  position: relative;
+  flex: 1 1 280px;
+  min-width: 230px;
+  max-width: 390px;
+}
+
+.ls-page .ls-search-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #94a3b8;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ls-page .ls-search input {
+  width: 100%;
+  height: 40px;
+  border: 1px solid #d1d5db;
+  border-radius: 7px;
+  padding: 0 12px 0 36px;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  background: #ffffff;
+  color: var(--inv-text-dark);
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ls-page .ls-search input::placeholder {
+  color: #94a3b8;
+}
+
+.ls-page .ls-search input:focus {
+  border-color: var(--inv-primary);
+  box-shadow: 0 0 0 3px rgba(36, 90, 54, 0.15);
+}
+
+.ls-page .ls-select {
+  height: 40px;
+  min-width: 185px;
+  max-width: 240px;
+  padding: 0 34px 0 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 7px;
+  background-color: #ffffff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 15px 15px;
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  color: var(--inv-text-dark);
+  font-size: 13px;
+  font-family: inherit;
+  font-weight: 500;
+  outline: none;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ls-page .ls-select:focus {
+  border-color: var(--inv-primary);
+  box-shadow: 0 0 0 3px rgba(36, 90, 54, 0.15);
+}
+
+.ls-page .ls-reset-btn {
+  margin-left: auto;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #475569;
+  font-size: 13px;
+  font-family: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition: all 0.15s ease;
+  box-sizing: border-box;
+}
+
+.ls-page .ls-reset-btn:hover {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: var(--inv-text-dark);
+}
+
+/* 4. Low Stock Table */
+.ls-page .ls-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+}
+
+.ls-page .ls-table-wrap::-webkit-scrollbar {
+  height: 8px;
+}
+
+.ls-page .ls-table-wrap::-webkit-scrollbar-track {
+  background: #f8fafc;
+}
+
+.ls-page .ls-table-wrap::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
+
+.ls-page .ls-table-wrap::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+.ls-page .ls-table {
+  width: 100%;
+  min-width: 1544px;
+  table-layout: fixed;
+  margin: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-family: inherit;
+  font-size: 13.5px;
+}
+
+.ls-page .ls-table thead th {
+  padding: 12px 14px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  vertical-align: middle;
+  box-sizing: border-box;
+}
+
+.ls-page .ls-table tbody tr {
+  height: 66px;
+}
+
+.ls-page .ls-table tbody td {
+  padding: 10px 14px;
+  border-bottom: 1px solid #f1f5f9;
+  color: #334155;
+  font-size: 13.5px;
+  vertical-align: middle;
+  background: #ffffff;
+  box-sizing: border-box;
+  transition: background 0.12s ease;
+}
+
+.ls-page .ls-table tbody tr:hover td {
+  background: #f9fbf9;
+}
+
+/* Flush left alignment on first column and sufficient right padding on last column */
+.ls-page .ls-table th:first-child,
+.ls-page .ls-table td:first-child {
+  padding-left: 14px;
+}
+
+.ls-page .ls-table th:last-child,
+.ls-page .ls-table td:last-child {
+  padding-right: 16px;
+}
+
+/* Column alignment classes */
+.ls-page .ls-col-center {
+  text-align: center !important;
+}
+
+.ls-page .ls-col-left {
+  text-align: left !important;
+}
+
+/* Badges & Chips inside Table */
+.ls-page .ls-table .inv-status-pill,
+.ls-page .ls-table .inv-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.ls-page .ls-table .inv-code-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+/* Product Name & 2-Line Description */
+.ls-page .ls-product-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  text-align: left;
+}
+
+.ls-page .ls-product-name {
+  color: var(--inv-text-dark);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.ls-page .ls-product-desc {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+/* Numeric & Unit Cells */
+.ls-page .ls-stock-num {
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ls-page .ls-min-level {
+  color: #475569;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ls-page .ls-deficit-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: #fef2f2;
+  border: 1px solid #fee2e2;
+  color: #dc2626;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+/* Stock Health Progress Group */
+.ls-page .ls-health-group {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.ls-page .ls-health-group .inv-health-bar {
+  width: 76px;
+  height: 6px;
+  margin-right: 0;
+  flex-shrink: 0;
+}
+
+.ls-page .ls-health-pct {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #64748b;
+  min-width: 36px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.ls-page .ls-unit-text {
+  color: #64748b;
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ls-page .ls-table .inv-reorder-btn {
+  height: 36px;
+  min-width: 108px;
+  padding: 0 14px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.ls-page .ls-table .inv-reorder-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(36, 90, 54, 0.22);
+}
+
+.ls-page .ls-table .inv-reorder-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Footer & Pagination */
+.ls-page .ls-pagination-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px;
+  border-top: 1px solid #f1f5f9;
+  background: #ffffff;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.ls-page .ls-pagination-summary {
+  color: #64748b;
+  font-size: 12.5px;
+}
+
+/* ==========================================================================
+   Responsive Breakpoints
+   ========================================================================== */
+
+@media (max-width: 1120px) {
+  .ls-page .ls-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ls-page .ls-search {
+    flex: 1 1 240px;
+    max-width: none;
+  }
+
+  .ls-page .ls-reset-btn {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .ls-page .ls-stats-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ls-page .ls-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ls-page .ls-search {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .ls-page .ls-select {
+    width: 100%;
+    max-width: none;
+  }
+
+  .ls-page .ls-reset-btn {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .ls-page .ls-pagination-footer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

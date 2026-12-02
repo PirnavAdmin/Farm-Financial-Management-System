@@ -46,19 +46,6 @@ function BarChartIcon() {
   )
 }
 
-function WeatherIcon() {
-  return (
-    <svg className="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M17.5 13.5H7a4 4 0 0 1-1-7.87 5 5 0 0 1 9.5-1.5A3.5 3.5 0 0 1 17.5 13.5Z" />
-      <circle cx="8" cy="17" r="0.75" fill="currentColor" stroke="none" />
-      <circle cx="12" cy="17" r="0.75" fill="currentColor" stroke="none" />
-      <circle cx="16" cy="17" r="0.75" fill="currentColor" stroke="none" />
-      <circle cx="10" cy="20.5" r="0.75" fill="currentColor" stroke="none" />
-      <circle cx="14" cy="20.5" r="0.75" fill="currentColor" stroke="none" />
-    </svg>
-  )
-}
-
 function LayersIcon() {
   return (
     <svg className="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
@@ -249,7 +236,7 @@ export default function Login({ onLogin, onBackToHome }) {
           </p>
         </div>
 
-        {/* Four Feature Highlights in one horizontal row with vertical separators */}
+        {/* Three Feature Highlights evenly spaced in a compact 3-column grid */}
         <div className="agriman-features-row" role="region" aria-label="Key Features">
           <div className="feature-item">
             <div className="feature-icon-wrapper">
@@ -258,25 +245,12 @@ export default function Login({ onLogin, onBackToHome }) {
             <span className="feature-label">Crop<br />Management</span>
           </div>
 
-          <div className="feature-separator" aria-hidden="true" />
-
           <div className="feature-item">
             <div className="feature-icon-wrapper">
               <BarChartIcon />
             </div>
             <span className="feature-label">Farm<br />Analytics</span>
           </div>
-
-          <div className="feature-separator" aria-hidden="true" />
-
-          <div className="feature-item">
-            <div className="feature-icon-wrapper">
-              <WeatherIcon />
-            </div>
-            <span className="feature-label">Weather<br />Updates</span>
-          </div>
-
-          <div className="feature-separator" aria-hidden="true" />
 
           <div className="feature-item">
             <div className="feature-icon-wrapper">
