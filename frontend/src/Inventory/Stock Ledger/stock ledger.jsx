@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Search,
   SlidersHorizontal,
+  TriangleAlert,
 } from 'lucide-react'
 import { useInventoryContext } from '../InventoryContext'
 import '../inventory.css'
@@ -45,7 +46,16 @@ function getTypeBadge(type = '') {
 }
 
 export default function StockLedger() {
-  const { stockLedgerRecords, categories, products } = useInventoryContext()
+  const {
+    stockLedgerRecords,
+    categories,
+    products,
+    loading,
+    error,
+    endpointErrors,
+    refreshInventoryData,
+  } = useInventoryContext()
+  const ledgerError = endpointErrors?.stockLedger || error
 
   // Filters state
   const [query, setQuery] = useState('')
@@ -502,13 +512,35 @@ export default function StockLedger() {
                   <td colSpan={11}>
                     <div className="inv-empty">
                       <div className="inv-empty-icon">
-                        <Search size={22} strokeWidth={2} aria-hidden="true" />
+                        {ledgerError ? (
+                          <TriangleAlert size={22} strokeWidth={2} aria-hidden="true" />
+                        ) : (
+                          <Search size={22} strokeWidth={2} aria-hidden="true" />
+                        )}
                       </div>
-                      <strong>No stock ledger transactions match your criteria</strong>
-                      <p>Try clearing filters or searching with a different product or date range.</p>
-                      <button className="inv-secondary-btn" type="button" onClick={handleResetFilters}>
-                        Clear All Filters
-                      </button>
+                      <strong>
+                        {loading
+                          ? 'Loading stock ledger...'
+                          : ledgerError
+                          ? 'Unable to load stock ledger'
+                          : 'No stock ledger transactions match your criteria'}
+                      </strong>
+                      <p>
+                        {ledgerError ||
+                          (stockLedgerRecords.length === 0
+                            ? 'No inventory ledger transactions have been recorded yet.'
+                            : 'Try clearing filters or searching with a different product or date range.')}
+                      </p>
+                      <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+                        {ledgerError && (
+                          <button className="inv-secondary-btn" type="button" onClick={refreshInventoryData}>
+                            Retry
+                          </button>
+                        )}
+                        <button className="inv-secondary-btn" type="button" onClick={handleResetFilters}>
+                          Clear All Filters
+                        </button>
+                      </div>
                     </div>
                   </td>
                 </tr>

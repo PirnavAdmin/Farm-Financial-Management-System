@@ -1,15 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import {
   ADJUSTMENT_REASONS,
-  INITIAL_PRODUCTS,
-  INITIAL_STOCK_ADJUSTMENT,
-  INITIAL_STOCK_IN,
-  INITIAL_STOCK_LEDGER,
-  INITIAL_STOCK_OUT,
-  INITIAL_STOCK_TRANSFER,
-  INVENTORY_CATEGORIES,
   INVENTORY_LOCATIONS,
-  INVENTORY_UNITS,
   USAGE_PURPOSES,
 } from './inventoryMockData.js'
 import {
@@ -34,23 +26,29 @@ function mapLedgerTypeToUi(rawType = '') {
 }
 
 export function InventoryProvider({ children }) {
-  const [products, setProducts] = useState(INITIAL_PRODUCTS)
-  const [categories, setCategories] = useState(INVENTORY_CATEGORIES)
+  const [products, setProducts] = useState([])
+  const [categories, setCategories] = useState([])
   const [locations, setLocations] = useState(['Main Warehouse', ...INVENTORY_LOCATIONS])
-  const [units, setUnits] = useState(INVENTORY_UNITS)
+  const [units, setUnits] = useState([])
   const [suppliers, setSuppliers] = useState([])
-  const [stockInRecords, setStockInRecords] = useState(INITIAL_STOCK_IN)
-  const [stockOutRecords, setStockOutRecords] = useState(INITIAL_STOCK_OUT)
-  const [stockTransferRecords, setStockTransferRecords] = useState(INITIAL_STOCK_TRANSFER)
-  const [stockAdjustmentRecords, setStockAdjustmentRecords] = useState(INITIAL_STOCK_ADJUSTMENT)
-  const [stockLedgerRecords, setStockLedgerRecords] = useState(INITIAL_STOCK_LEDGER)
+  const [stockInRecords, setStockInRecords] = useState([])
+  const [stockOutRecords, setStockOutRecords] = useState([])
+  const [stockTransferRecords, setStockTransferRecords] = useState([])
+  const [stockAdjustmentRecords, setStockAdjustmentRecords] = useState([])
+  const [stockLedgerRecords, setStockLedgerRecords] = useState([])
   const [apiLowStock, setApiLowStock] = useState(null)
   const [prefilledStockInProduct, setPrefilledStockInProduct] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [endpointErrors, setEndpointErrors] = useState({})
 
   const refreshInventoryData = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    setEndpointErrors({})
     try {
       const data = await fetchInventoryWorkspaceApi()
+      setEndpointErrors(data.endpointErrors || {})
 
       // Build per-product primary storage location map from live Inventory directory
       const locByProduct = new Map()
@@ -219,7 +217,7 @@ export function InventoryProvider({ children }) {
         })
       )
 
-      if (Array.isArray(data.lowStock)) {
+      if (!data.endpointErrors?.lowStock && Array.isArray(data.lowStock)) {
         setApiLowStock(
           data.lowStock.map((item) => ({
             id: item.productId,
@@ -238,9 +236,11 @@ export function InventoryProvider({ children }) {
             healthPercent: Number(item.healthPercent) || 0,
           }))
         )
+      } else {
+        setApiLowStock(null)
       }
     } catch (err) {
-      console.warn('[InventoryContext] Using fallback inventory data:', err?.message || err)
+      setError(err?.friendlyMessage || err?.message || 'Unable to load inventory data from backend.')
     } finally {
       setLoading(false)
     }
@@ -415,6 +415,8 @@ export function InventoryProvider({ children }) {
     stockLedgerRecords,
     lowStockProducts,
     loading,
+    error,
+    endpointErrors,
     prefilledStockInProduct,
     setPrefilledStockInProduct,
     refreshInventoryData,

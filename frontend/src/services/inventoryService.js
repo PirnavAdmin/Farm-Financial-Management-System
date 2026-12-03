@@ -126,7 +126,7 @@ export async function loadInventory(screen) {
 
       const records = purchasesList.map((row) => {
         const firstItem = Array.isArray(row.items) && row.items.length > 0 ? row.items[0] : null
-        const supplierName = row.supplier?.name || supplierById.get(Number(row.supplierId)) || ''
+        const supplierName = row.supplier?.supplierName || row.supplier?.name || supplierById.get(Number(row.supplierId)) || ''
         const farmName = row.farmId ? (farmById.get(Number(row.farmId)) || `Farm #${row.farmId}`) : ''
         const cropName = row.cropId ? (cropById.get(Number(row.cropId)) || `Crop #${row.cropId}`) : ''
 
@@ -285,44 +285,57 @@ export async function deletePurchase(purchaseId) {
 // =========================================================================
 
 export async function fetchInventoryWorkspaceApi() {
-  const [
-    productsRes,
-    directoryRes,
-    categoriesRes,
-    unitsRes,
-    suppliersRes,
-    stockInRes,
-    stockOutRes,
-    transferRes,
-    adjRes,
-    ledgerRes,
-    lowStockRes
-  ] = await Promise.all([
-    api.get('/api/Products?page=1&pageSize=100', options()),
-    api.get('/api/Inventory?page=1&pageSize=100', options()).catch(() => ({ data: { items: [] } })),
-    api.get('/api/ProductCategories', options()).catch(() => ({ data: [] })),
-    api.get('/api/Units', options()).catch(() => ({ data: [] })),
-    api.get('/api/Suppliers', options()).catch(() => ({ data: [] })),
-    api.get('/api/Inventory/stock-in?page=1&pageSize=100', options()).catch(() => ({ data: { items: [] } })),
-    api.get('/api/Inventory/stock-out?page=1&pageSize=100', options()).catch(() => ({ data: { items: [] } })),
-    api.get('/api/Inventory/stock-transfer?page=1&pageSize=100', options()).catch(() => ({ data: { items: [] } })),
-    api.get('/api/Inventory/stock-adjustment?page=1&pageSize=100', options()).catch(() => ({ data: { items: [] } })),
-    api.get('/api/Inventory/ledger?page=1&pageSize=100', options()).catch(() => ({ data: { items: [] } })),
-    api.get('/api/Inventory/low-stock', options()).catch(() => ({ data: [] }))
-  ])
+  const requests = [
+    ['products', api.get('/api/Products?page=1&pageSize=100', options())],
+    ['directory', api.get('/api/Inventory?page=1&pageSize=100', options())],
+    ['categories', api.get('/api/ProductCategories', options())],
+    ['units', api.get('/api/Units', options())],
+    ['suppliers', api.get('/api/Suppliers', options())],
+    ['stockIn', api.get('/api/Inventory/stock-in?page=1&pageSize=100', options())],
+    ['stockOut', api.get('/api/Inventory/stock-out?page=1&pageSize=100', options())],
+    ['stockTransfer', api.get('/api/Inventory/stock-transfer?page=1&pageSize=100', options())],
+    ['stockAdjustment', api.get('/api/Inventory/stock-adjustment?page=1&pageSize=100', options())],
+    ['stockLedger', api.get('/api/Inventory/ledger?page=1&pageSize=100', options())],
+    ['lowStock', api.get('/api/Inventory/low-stock', options())]
+  ]
+
+  const settled = await Promise.allSettled(requests.map(([, promise]) => promise))
+  const results = {}
+  const endpointErrors = {}
+
+  requests.forEach(([key], idx) => {
+    const outcome = settled[idx]
+    if (outcome.status === 'fulfilled') {
+      results[key] = unwrapList(outcome.value?.data)
+    } else {
+      const err = outcome.reason
+      results[key] = []
+      endpointErrors[key] =
+        err?.friendlyMessage ||
+        err?.response?.data?.message ||
+        err?.message ||
+        `Failed to load ${key}.`
+    }
+  })
+
+  const coreKeys = ['products', 'stockIn', 'stockOut', 'stockTransfer', 'stockAdjustment', 'stockLedger', 'lowStock']
+  if (coreKeys.every((key) => Boolean(endpointErrors[key]))) {
+    throw new Error(endpointErrors.products || 'Unable to reach inventory backend endpoints.')
+  }
 
   return {
-    products: unwrapList(productsRes.data),
-    directory: unwrapList(directoryRes.data),
-    categories: unwrapList(categoriesRes.data),
-    units: unwrapList(unitsRes.data),
-    suppliers: unwrapList(suppliersRes.data),
-    stockIn: unwrapList(stockInRes.data),
-    stockOut: unwrapList(stockOutRes.data),
-    stockTransfer: unwrapList(transferRes.data),
-    stockAdjustment: unwrapList(adjRes.data),
-    stockLedger: unwrapList(ledgerRes.data),
-    lowStock: unwrapList(lowStockRes.data)
+    products: results.products,
+    directory: results.directory,
+    categories: results.categories,
+    units: results.units,
+    suppliers: results.suppliers,
+    stockIn: results.stockIn,
+    stockOut: results.stockOut,
+    stockTransfer: results.stockTransfer,
+    stockAdjustment: results.stockAdjustment,
+    stockLedger: results.stockLedger,
+    lowStock: results.lowStock,
+    endpointErrors
   }
 }
 

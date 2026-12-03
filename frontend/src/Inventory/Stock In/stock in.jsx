@@ -38,11 +38,21 @@ const STOCK_IN_COLUMNS = [
 export default function StockIn() {
   const {
     products,
+    categories,
     stockInRecords,
     recordStockIn,
+    loading,
+    error,
+    endpointErrors,
+    refreshInventoryData,
     prefilledStockInProduct,
     setPrefilledStockInProduct,
   } = useInventoryContext()
+  const stockInError = endpointErrors?.stockIn || error
+  const categoryOptions = useMemo(
+    () => (categories?.length ? categories : [...new Set(stockInRecords.map((r) => r.category).filter(Boolean))]),
+    [categories, stockInRecords]
+  )
 
   // Modal open state
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -471,13 +481,11 @@ export default function StockIn() {
               }}
             >
               <option value="All">All Categories</option>
-              {['Seeds', 'Fertilizers', 'Pesticides', 'Sprayer Chemicals', 'Spare Parts', 'Other Consumables'].map(
-                (cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                )
-              )}
+              {categoryOptions.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
             </select>
 
             <button
@@ -567,20 +575,33 @@ export default function StockIn() {
                   <td colSpan={STOCK_IN_COLUMNS.length}>
                     <div className="inv-empty">
                       <span className="inv-empty-icon" aria-hidden="true">
-                        <Search size={22} strokeWidth={2} />
+                        {stockInError ? <TriangleAlert size={22} strokeWidth={2} /> : <Search size={22} strokeWidth={2} />}
                       </span>
-                      <strong>No stock in records found</strong>
-                      <p>Record a new consignment above or clear search filters.</p>
-                      <button
-                        className="inv-secondary-btn"
-                        type="button"
-                        onClick={() => {
-                          setQuery('')
-                          setSelectedCategory('All')
-                        }}
-                      >
-                        Clear Filters
-                      </button>
+                      <strong>
+                        {loading
+                          ? 'Loading stock in records...'
+                          : stockInError
+                          ? 'Unable to load stock in records'
+                          : 'No stock in records found'}
+                      </strong>
+                      <p>{stockInError || 'Record a new consignment above or clear search filters.'}</p>
+                      <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+                        {stockInError && (
+                          <button className="inv-secondary-btn" type="button" onClick={refreshInventoryData}>
+                            Retry
+                          </button>
+                        )}
+                        <button
+                          className="inv-secondary-btn"
+                          type="button"
+                          onClick={() => {
+                            setQuery('')
+                            setSelectedCategory('All')
+                          }}
+                        >
+                          Clear Filters
+                        </button>
+                      </div>
                     </div>
                   </td>
                 </tr>

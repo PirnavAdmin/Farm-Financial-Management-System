@@ -241,7 +241,7 @@ function InventoryModal({ values, editing, onClose, onSave, inventory, suppliers
 }
 
 export default function Purchases() {
-  const { records, inventory, suppliers, farms, crops, loading, error, saving, save, remove } = useInventory(screenName)
+  const { records, inventory, suppliers, farms, crops, loading, error, isLocalFallback, saving, save, remove, reload } = useInventory(screenName)
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
   const [paymentStatus, setPaymentStatus] = useState('All payment statuses')
@@ -398,7 +398,7 @@ export default function Purchases() {
                 }}
               >
                 <option>All payment statuses</option>
-                {[...new Set(records.map((record) => record['Payment Status']).filter(Boolean))].map((value) => (
+                {[...new Set(['Paid', 'Part Paid', 'Pending', 'Overdue', ...records.map((record) => record['Payment Status']).filter(Boolean)])].map((value) => (
                   <option key={value}>{value}</option>
                 ))}
               </select>
@@ -464,7 +464,17 @@ export default function Purchases() {
                           title={field !== 'Payment Status' ? String(displayVal) : undefined}
                         >
                           {field === 'Payment Status' ? (
-                            <span className={`status-badge ${record[field] === 'Paid' ? 'active' : 'inactive'}`}>
+                            <span
+                              className={`status-badge ${
+                                record[field] === 'Paid'
+                                  ? 'active'
+                                  : record[field] === 'Part Paid'
+                                  ? 'part-paid'
+                                  : record[field] === 'Overdue'
+                                  ? 'overdue'
+                                  : 'inactive'
+                              }`}
+                            >
                               <i />
                               {record[field] || 'Pending'}
                             </span>
@@ -523,16 +533,28 @@ export default function Purchases() {
                           : `No ${screenName.toLowerCase()} records found`}
                       </strong>
                       <p>{error || 'Add a record or change your search.'}</p>
-                      <button
-                        className="inv-secondary-btn"
-                        type="button"
-                        onClick={() => {
-                          setQuery('')
-                          setPaymentStatus('All payment statuses')
-                        }}
-                      >
-                        Clear filters
-                      </button>
+                      <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+                        {error && (
+                          <button
+                            className="inv-secondary-btn"
+                            type="button"
+                            onClick={() => reload().catch(() => {})}
+                          >
+                            Retry
+                          </button>
+                        )}
+                        <button
+                          className="inv-secondary-btn"
+                          type="button"
+                          onClick={() => {
+                            setQuery('')
+                            setPaymentStatus('All payment statuses')
+                            setPage(1)
+                          }}
+                        >
+                          Clear filters
+                        </button>
+                      </div>
                     </div>
                   </td>
                 </tr>
@@ -582,7 +604,11 @@ export default function Purchases() {
       </section>
 
       <div className="users-disclaimer">
-        Demo workspace <span>&bull;</span> Inventory records are saved in this browser.
+        {isLocalFallback ? (
+          <>Offline preview mode <span>&bull;</span> Changes saved in this browser.</>
+        ) : (
+          <>Live backend synced <span>&bull;</span> Purchase records update backend inventory.</>
+        )}
       </div>
 
       {modal && (
