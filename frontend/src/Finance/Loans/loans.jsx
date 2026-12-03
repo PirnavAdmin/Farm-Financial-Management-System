@@ -443,6 +443,10 @@ export default function Loans() {
     }
 
     const rate = parseRate(formData.get('interestRate'))
+    if (rate < 0 || rate > 100) {
+      alert('Interest rate must be between 0% and 100%.')
+      return
+    }
     const tenure = parseInt(formData.get('tenureMonths'), 10) || 12
     const frequency = formData.get('repaymentFrequency') || 'Monthly'
     const disbursed = formData.get('disbursedAmount') !== '' ? parseAmount(formData.get('disbursedAmount')) : sanction
@@ -455,6 +459,10 @@ export default function Loans() {
     const emiVal = formData.get('emi') !== '' ? parseAmount(formData.get('emi')) : undefined
     const startDate = formData.get('startDate') || todayDate()
     const endDateStr = formData.get('endDate') || undefined
+    if (endDateStr && endDateStr < startDate) {
+      alert('Loan End Date cannot be earlier than Start Date.')
+      return
+    }
     const outVal = formData.get('outstandingAmount') !== '' ? parseAmount(formData.get('outstandingAmount')) : undefined
 
     const newLoanObj = {
@@ -1893,7 +1901,34 @@ export default function Loans() {
 
                     <label>
                       Target Loan <em>*</em>
-                      <select name="loanNo" defaultValue={paymentModal.data.loanNo} required>
+                      <select
+                        name="loanNo"
+                        value={paymentModal.data.loanNo}
+                        onChange={(e) => {
+                          const selectedNo = e.target.value
+                          const target = loans.find((l) => l.loanNo === selectedNo)
+                          let defPrincipal = ''
+                          let defInterest = ''
+                          if (target && target.emi > 0) {
+                            const periodsPerYear = target.repaymentFrequency === 'Quarterly' ? 4 : target.repaymentFrequency === 'Half-Yearly' ? 2 : target.repaymentFrequency === 'Yearly' ? 1 : 12
+                            const periodicRate = (target.interestRate / 100) / periodsPerYear
+                            const estInterest = Math.round(((target.outstandingPrincipal || target.sanctionAmount) * periodicRate + Number.EPSILON) * 100) / 100
+                            defInterest = Math.min(target.emi, estInterest)
+                            defPrincipal = Math.round((Math.max(0, target.emi - defInterest) + Number.EPSILON) * 100) / 100
+                          }
+                          setPaymentModal((prev) => ({
+                            ...prev,
+                            data: {
+                              ...prev.data,
+                              loanNo: selectedNo,
+                              principal: defPrincipal,
+                              interest: defInterest,
+                              totalPayment: Math.round(((Number(defPrincipal || 0) + Number(defInterest || 0) + Number(prev.data.penalty || 0)) + Number.EPSILON) * 100) / 100,
+                            },
+                          }))
+                        }}
+                        required
+                      >
                         {loans.map(l => (
                           <option key={l.loanNo} value={l.loanNo}>
                             {l.loanNo} – {l.bankName} (Bal: {formatCurrency(l.outstandingPrincipal || l.outstandingAmount)})
@@ -1949,8 +1984,20 @@ export default function Loans() {
                       <input
                         type="number"
                         step="0.01"
+                        min="0"
                         name="principal"
-                        defaultValue={paymentModal.data.principal}
+                        value={paymentModal.data.principal}
+                        onChange={(e) => {
+                          const p = e.target.value
+                          setPaymentModal((prev) => ({
+                            ...prev,
+                            data: {
+                              ...prev.data,
+                              principal: p,
+                              totalPayment: Math.round(((parseAmount(p) + parseAmount(prev.data.interest) + parseAmount(prev.data.penalty)) + Number.EPSILON) * 100) / 100,
+                            },
+                          }))
+                        }}
                         required
                         placeholder="Reduces outstanding principal"
                       />
@@ -1961,8 +2008,20 @@ export default function Loans() {
                       <input
                         type="number"
                         step="0.01"
+                        min="0"
                         name="interest"
-                        defaultValue={paymentModal.data.interest}
+                        value={paymentModal.data.interest}
+                        onChange={(e) => {
+                          const intr = e.target.value
+                          setPaymentModal((prev) => ({
+                            ...prev,
+                            data: {
+                              ...prev.data,
+                              interest: intr,
+                              totalPayment: Math.round(((parseAmount(prev.data.principal) + parseAmount(intr) + parseAmount(prev.data.penalty)) + Number.EPSILON) * 100) / 100,
+                            },
+                          }))
+                        }}
                         required
                         placeholder="Financing cost"
                       />
@@ -1973,9 +2032,31 @@ export default function Loans() {
                       <input
                         type="number"
                         step="0.01"
+                        min="0"
                         name="penalty"
-                        defaultValue={paymentModal.data.penalty || 0}
+                        value={paymentModal.data.penalty ?? 0}
+                        onChange={(e) => {
+                          const pen = e.target.value
+                          setPaymentModal((prev) => ({
+                            ...prev,
+                            data: {
+                              ...prev.data,
+                              penalty: pen,
+                              totalPayment: Math.round(((parseAmount(prev.data.principal) + parseAmount(prev.data.interest) + parseAmount(pen)) + Number.EPSILON) * 100) / 100,
+                            },
+                          }))
+                        }}
                         placeholder="Optional penalty"
+                      />
+                    </label>
+
+                    <label>
+                      Total Payment (₹)
+                      <input
+                        type="text"
+                        readOnly
+                        value={formatCurrency((parseAmount(paymentModal.data.principal) + parseAmount(paymentModal.data.interest) + parseAmount(paymentModal.data.penalty)))}
+                        style={{ background: '#f8fafc', fontWeight: 700, color: '#0f172a' }}
                       />
                     </label>
 

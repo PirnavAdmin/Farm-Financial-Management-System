@@ -20,6 +20,7 @@
         public string PaymentMode { get; set; } = string.Empty;
         public string? BankOrCash { get; set; }
         public string? ReferenceNumber { get; set; }
+        public decimal? AmountReceived { get; set; }
         public string? Remarks { get; set; }
         public string Status { get; set; } = "Completed";
     }

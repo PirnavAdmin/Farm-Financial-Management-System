@@ -435,6 +435,7 @@ public class CropProfitabilityService : ICropProfitabilityService
             .Include(t => t.Items)
             .AsNoTracking()
             .Where(t => t.Status != "Cancelled" && t.Status != "Canceled")
+            .Where(t => t.Category == null || t.Category.Name.ToLower() != "loan received")
             .AsQueryable();
 
         if (fromDate.HasValue) incomeQuery = incomeQuery.Where(t => t.IncomeDate >= fromDate.Value);

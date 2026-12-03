@@ -5,6 +5,7 @@ using AgriMan.Expenses.Api.Data;
 using Agriman.Machinery.Api.Data;
 using FarmManagementApi.Data;
 using FarmManagementApi.DTOs.Reports;
+using FarmManagementApi.Models;
 using Microsoft.EntityFrameworkCore;
 using SalesApi.Data;
 
@@ -193,6 +194,20 @@ public class ReportsService : IReportsService
         return c.Contains("machinery") || c.Contains("equipment") || c.Contains("fuel") || c.Contains("diesel");
     }
 
+    private static bool IsLoanInterestCategory(string? category)
+    {
+        if (string.IsNullOrWhiteSpace(category)) return false;
+        var c = category.ToLowerInvariant();
+        return c.Contains("loan") && (c.Contains("interest") || c.Contains("penalty") || c.Contains("finance"));
+    }
+
+    private static bool IsLoanReceivedCategory(string? category)
+    {
+        if (string.IsNullOrWhiteSpace(category)) return false;
+        var c = category.Trim().ToLowerInvariant();
+        return c == "loan received" || c == "loan_received" || c == "loan proceeds";
+    }
+
     // =========================================================================
     // A. FINANCIAL REPORTS (1 - 10)
     // =========================================================================
@@ -226,7 +241,8 @@ public class ReportsService : IReportsService
         }
 
         var sales = (await salesQuery.ToListAsync())
-            .Where(s => MatchesFilter(s.Farm, query.Farm) && MatchesFilter(s.Crop, query.Crop) &&
+            .Where(s => IsNotCancelled(s.PaymentStatus) &&
+                        MatchesFilter(s.Farm, query.Farm) && MatchesFilter(s.Crop, query.Crop) &&
                         MatchesFilter(s.Buyer, query.Party) && MatchesFilter(s.PaymentStatus, query.Status) &&
                         (string.IsNullOrWhiteSpace(query.Search) ||
                          s.SalesNo.Contains(query.Search, StringComparison.OrdinalIgnoreCase) ||
@@ -236,6 +252,7 @@ public class ReportsService : IReportsService
 
         var incomes = (await incomeQuery.ToListAsync())
             .Where(i => IsNotCancelled(i.Status) &&
+                        !IsLoanReceivedCategory(i.Category?.Name) &&
                         MatchesFilter(i.Farm, query.Farm) && MatchesFilter(i.Crop, query.Crop) &&
                         MatchesFilter(i.Category?.Name, query.Category) && MatchesFilter(i.Buyer, query.Party) &&
                         MatchesFilter(i.Status, query.Status) &&
@@ -356,6 +373,7 @@ public class ReportsService : IReportsService
         var labourQuery = _farmDb.LabourPayments.AsNoTracking().AsQueryable();
         var machQuery = _machineryDb.MachineryExpenses.AsNoTracking().AsQueryable();
         var purchaseQuery = _farmDb.Purchases.AsNoTracking().AsQueryable();
+        var loanPayQuery = _farmDb.LoanPayments.AsNoTracking().AsQueryable();
 
         if (from.HasValue)
         {
@@ -363,6 +381,7 @@ public class ReportsService : IReportsService
             labourQuery = labourQuery.Where(l => l.PaymentDate >= from.Value);
             machQuery = machQuery.Where(m => m.Date >= from.Value);
             purchaseQuery = purchaseQuery.Where(p => p.PurchaseDate >= from.Value);
+            loanPayQuery = loanPayQuery.Where(lp => lp.PaymentDate >= from.Value);
         }
         if (to.HasValue)
         {
@@ -370,6 +389,7 @@ public class ReportsService : IReportsService
             labourQuery = labourQuery.Where(l => l.PaymentDate <= to.Value);
             machQuery = machQuery.Where(m => m.Date <= to.Value);
             purchaseQuery = purchaseQuery.Where(p => p.PurchaseDate <= to.Value);
+            loanPayQuery = loanPayQuery.Where(lp => lp.PaymentDate <= to.Value);
         }
 
         var farmLookup = await _farmDb.Farms.AsNoTracking().ToDictionaryAsync(f => (long)f.Id, f => f.FarmName);
@@ -383,10 +403,13 @@ public class ReportsService : IReportsService
                         MatchesFilter(e.Supplier, query.Party))
             .ToList();
 
-        // LabourPayments, MachineryExpenses, and Purchases are included unless filtered out by incompatible dimension
+        // LabourPayments, MachineryExpenses, Purchases, and Loan Interest are included unless filtered out by incompatible dimension
         var includeLabour = string.IsNullOrWhiteSpace(query.Category) || IsLabourExpenseCategory(query.Category);
         var includeMachinery = string.IsNullOrWhiteSpace(query.Category) || IsMachineryExpenseCategory(query.Category);
         var includePurchases = string.IsNullOrWhiteSpace(query.Category) || IsInputExpenseCategory(query.Category);
+        var includeLoanInterest = string.IsNullOrWhiteSpace(query.Category) || IsLoanInterestCategory(query.Category);
+
+        var hasDimFilter = !string.IsNullOrWhiteSpace(query.Farm) || !string.IsNullOrWhiteSpace(query.Crop) || !string.IsNullOrWhiteSpace(query.Party);
 
         var labourPayments = includeLabour && string.IsNullOrWhiteSpace(query.Farm) && string.IsNullOrWhiteSpace(query.Crop)
             ? await labourQuery.ToListAsync()
@@ -401,6 +424,10 @@ public class ReportsService : IReportsService
                 MatchesFilter(p.FarmId.HasValue && farmLookup.TryGetValue(p.FarmId.Value, out var fn) ? fn : null, query.Farm) &&
                 MatchesFilter(p.CropId.HasValue && cropLookup.TryGetValue(p.CropId.Value, out var cn) ? cn : null, query.Crop))
                 .ToList()
+            : new();
+
+        var loanPayments = includeLoanInterest && !hasDimFilter
+            ? (await loanPayQuery.ToListAsync()).Where(lp => (lp.Interest + lp.Penalty) > 0m).ToList()
             : new();
 
         string FormatKey(DateTime d) => granularity switch
@@ -426,6 +453,8 @@ public class ReportsService : IReportsService
             items.Add((m.Date, FormatKey(m.Date), FormatLabel(m.Date), "Machinery", $"Machinery - {m.ExpenseType}", m.Amount));
         foreach (var p in purchases)
             items.Add((p.PurchaseDate, FormatKey(p.PurchaseDate), FormatLabel(p.PurchaseDate), "Purchase", "Input Purchases", p.TotalAmount));
+        foreach (var lp in loanPayments)
+            items.Add((lp.PaymentDate, FormatKey(lp.PaymentDate), FormatLabel(lp.PaymentDate), "LoanInterest", "Loan Interest", lp.Interest + lp.Penalty));
 
         var grouped = items
             .GroupBy(i => i.Key)
@@ -442,6 +471,7 @@ public class ReportsService : IReportsService
                 var lab = g.Where(x => x.Source == "Labour").Sum(x => x.Amount);
                 var mach = g.Where(x => x.Source == "Machinery").Sum(x => x.Amount);
                 var pur = g.Where(x => x.Source == "Purchase").Sum(x => x.Amount);
+                var lnInt = g.Where(x => x.Source == "LoanInterest").Sum(x => x.Amount);
 
                 return new PeriodExpenseRowDto
                 {
@@ -453,8 +483,9 @@ public class ReportsService : IReportsService
                     LabourWages = Math.Round(lab, 2),
                     MachineryExpenses = Math.Round(mach, 2),
                     InputPurchases = Math.Round(pur, 2),
+                    LoanInterest = Math.Round(lnInt, 2),
                     TotalTransactions = g.Count(),
-                    TotalExpense = Math.Round(op + lab + mach + pur, 2),
+                    TotalExpense = Math.Round(op + lab + mach + pur + lnInt, 2),
                     TopCategory = topCat
                 };
             })
@@ -481,6 +512,7 @@ public class ReportsService : IReportsService
                 TotalLabourWages = Math.Round(orderedRows.Sum(r => r.LabourWages), 2),
                 TotalMachineryExpenses = Math.Round(orderedRows.Sum(r => r.MachineryExpenses), 2),
                 TotalInputPurchases = Math.Round(orderedRows.Sum(r => r.InputPurchases), 2),
+                TotalLoanInterest = Math.Round(orderedRows.Sum(r => r.LoanInterest), 2),
                 TotalExpense = total,
                 TotalTransactions = orderedRows.Sum(r => r.TotalTransactions),
                 PeriodCount = orderedRows.Count,
@@ -526,9 +558,9 @@ public class ReportsService : IReportsService
         }
 
         var sales = (await salesQuery.ToListAsync())
-            .Where(s => MatchesFilter(s.Farm, query.Farm) && MatchesFilter(s.Crop, query.Crop)).ToList();
+            .Where(s => IsNotCancelled(s.PaymentStatus) && MatchesFilter(s.Farm, query.Farm) && MatchesFilter(s.Crop, query.Crop)).ToList();
         var incomes = (await incomeQuery.ToListAsync())
-            .Where(i => IsNotCancelled(i.Status) && MatchesFilter(i.Farm, query.Farm) && MatchesFilter(i.Crop, query.Crop)).ToList();
+            .Where(i => IsNotCancelled(i.Status) && !IsLoanReceivedCategory(i.Category?.Name) && MatchesFilter(i.Farm, query.Farm) && MatchesFilter(i.Crop, query.Crop)).ToList();
         var expenses = (await expenseQuery.ToListAsync())
             .Where(e => IsNotCancelled(e.Status) && MatchesFilter(e.Farm, query.Farm) && MatchesFilter(e.Crop, query.Crop)).ToList();
 
@@ -657,27 +689,89 @@ public class ReportsService : IReportsService
 
         var finReceipts = await _farmDb.FinanceReceipts.AsNoTracking().ToListAsync();
         var salesPayments = await _salesDb.SalesPayments.AsNoTracking().ToListAsync();
+        var salesLookup = await _salesDb.Sales.AsNoTracking().ToDictionaryAsync(s => s.Id, s => (s.SalesNo, s.PaymentStatus));
         var incomePayments = await _farmDb.IncomePayments.AsNoTracking().ToListAsync();
+        var incomeTxMeta = await _farmDb.IncomeTransactions.Include(i => i.Category).AsNoTracking()
+            .ToDictionaryAsync(i => i.Id, i => (i.IncomeNo, Category: i.Category?.Name ?? string.Empty, i.Status));
+        var loanDisbursements = await _farmDb.LoanDisbursements.AsNoTracking().ToListAsync();
+        var loansLookup = await _farmDb.Loans.AsNoTracking().ToDictionaryAsync(l => l.Id, l => (l.LoanNo, l.BankLender));
 
         var finPayments = await _farmDb.FinancePayments.AsNoTracking().ToListAsync();
         var expPayments = await _expenseDb.ExpensePayments.AsNoTracking().ToListAsync();
+        var expTxLookup = await _expenseDb.ExpenseTransactions.AsNoTracking()
+            .ToDictionaryAsync(e => e.Id, e => (e.ExpenseNo, e.Status));
         var supPayments = await _farmDb.SupplierPayments.AsNoTracking().ToListAsync();
         var purPayments = await _farmDb.PurchasePayments.AsNoTracking().ToListAsync();
         var labPayments = await _farmDb.LabourPayments.AsNoTracking().ToListAsync();
         var loanPayments = await _farmDb.LoanPayments.AsNoTracking().ToListAsync();
 
         bool InRange(DateTime d) => (!from.HasValue || d >= from.Value) && (!to.HasValue || d <= to.Value);
+        static bool IsCompletedCashStatus(string? s) =>
+            string.Equals(s?.Trim(), "Completed", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(s?.Trim(), "Paid", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(s?.Trim(), "Received", StringComparison.OrdinalIgnoreCase);
 
-        var fRec = finReceipts.Where(r => InRange(r.Date) && IsSettledCashStatus(r.Status)).ToList();
-        var sPay = salesPayments.Where(p => InRange(p.PaymentDate)).ToList();
-        var iPay = incomePayments.Where(p => InRange(p.PaymentDate)).ToList();
+        // Only actual completed/settled receipts & payments represent cash flow!
+        var fRec = finReceipts.Where(r => InRange(r.Date) && IsCompletedCashStatus(r.Status)).ToList();
+        var fPay = finPayments.Where(p => InRange(p.Date) && IsCompletedCashStatus(p.Status)).ToList();
 
-        var fPay = finPayments.Where(p => InRange(p.Date) && IsSettledCashStatus(p.Status)).ToList();
-        var ePay = expPayments.Where(p => InRange(p.PaymentDate) && IsNotCancelled(p.Status)).ToList();
+        // Build reference sets from completed FinanceReceipts & FinancePayments to prevent double-counting linked rows
+        var completedSalesRefs = new HashSet<string>(
+            fRec.Where(r => r.RefType.Equals("Sales Invoice", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(r.Reference))
+                .Select(r => r.Reference!.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+        var completedIncomeRefs = new HashSet<string>(
+            fRec.Where(r => r.RefType.Equals("Income Record", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(r.Reference))
+                .Select(r => r.Reference!.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+        var completedLoanInflowRefs = new HashSet<string>(
+            fRec.Where(r => r.RefType.Equals("Loan", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(r.Reference))
+                .Select(r => r.Reference!.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+
+        var completedExpenseRefs = new HashSet<string>(
+            fPay.Where(p => p.RefType.Equals("Expense", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(p.ReferenceTransaction))
+                .Select(p => p.ReferenceTransaction!.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+        var completedLoanPayRefs = new HashSet<string>(
+            fPay.Where(p => p.RefType.Equals("Loan", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(p.ReferenceTransaction))
+                .Select(p => p.ReferenceTransaction!.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+
+        var sPay = salesPayments
+            .Where(p => InRange(p.PaymentDate) &&
+                        (!p.SaleId.HasValue || !salesLookup.TryGetValue(p.SaleId.Value, out var sMeta) || IsNotCancelled(sMeta.PaymentStatus)) &&
+                        !completedSalesRefs.Contains(p.SalesNo) &&
+                        !(p.SaleId.HasValue && salesLookup.TryGetValue(p.SaleId.Value, out var sRefMeta) && completedSalesRefs.Contains(sRefMeta.SalesNo)))
+            .ToList();
+
+        var iPay = incomePayments
+            .Where(p => InRange(p.PaymentDate) &&
+                        incomeTxMeta.TryGetValue(p.TransactionId, out var incMeta) &&
+                        IsNotCancelled(incMeta.Status) &&
+                        !completedIncomeRefs.Contains(incMeta.IncomeNo))
+            .ToList();
+
+        var lDisb = loanDisbursements
+            .Where(d => InRange(d.DisbursementDate) && d.DisbursedAmount > 0m &&
+                        !completedLoanInflowRefs.Contains(d.DisbursementNo) &&
+                        !(loansLookup.TryGetValue(d.LoanId, out var lMeta) && completedLoanInflowRefs.Contains(lMeta.LoanNo)))
+            .ToList();
+
+        var ePay = expPayments
+            .Where(p => InRange(p.PaymentDate) && IsNotCancelled(p.Status) &&
+                        expTxLookup.TryGetValue(p.ExpenseId, out var expMeta) &&
+                        IsNotCancelled(expMeta.Status) &&
+                        !completedExpenseRefs.Contains(expMeta.ExpenseNo))
+            .ToList();
         var spPay = supPayments.Where(p => InRange(p.PaymentDate)).ToList();
         var puPay = purPayments.Where(p => InRange(p.PaymentDate)).ToList();
         var lbPay = labPayments.Where(p => InRange(p.PaymentDate)).ToList();
-        var lnPay = loanPayments.Where(p => InRange(p.PaymentDate)).ToList();
+        var lnPay = loanPayments
+            .Where(p => InRange(p.PaymentDate) &&
+                        !completedLoanPayRefs.Contains(p.VoucherNo) &&
+                        !(loansLookup.TryGetValue(p.LoanId, out var lMeta) && completedLoanPayRefs.Contains(lMeta.LoanNo)))
+            .ToList();
 
         static decimal EffectiveReceiptAmount(FarmManagementApi.Models.FinanceReceipt r) =>
             r.FinalAmount > 0m ? r.FinalAmount : Math.Max(0m, Math.Round(r.Amount - r.Discount + r.OtherCharges, 2));
@@ -692,7 +786,14 @@ public class ReportsService : IReportsService
             return (r.Date, NormalizeKey(r.PaymentMode, "Bank"), net, (object)new { r.Id, VoucherNo = r.ReceiptNo, r.Date, Party = r.From, r.PaymentMode, Amount = net, Source = "FinanceReceipt" });
         }));
         inflows.AddRange(sPay.Select(p => (p.PaymentDate, NormalizeKey(p.PaymentMode, "Bank"), p.PaymentAmount, (object)new { p.Id, VoucherNo = p.PaymentNo, Date = p.PaymentDate, Party = p.Buyer, p.PaymentMode, Amount = p.PaymentAmount, Source = "SalesPayment" })));
-        inflows.AddRange(iPay.Select(p => (p.PaymentDate, NormalizeKey(p.PaymentMode, "Cash"), p.Amount, (object)new { p.Id, VoucherNo = $"INC-PAY-{p.Id}", Date = p.PaymentDate, Party = p.BankOrCash ?? "Farm Income", p.PaymentMode, p.Amount, Source = "IncomePayment" })));
+        inflows.AddRange(iPay.Select(p => {
+            var meta = incomeTxMeta.TryGetValue(p.TransactionId, out var m) ? m : (IncomeNo: $"INC-PAY-{p.Id}", Category: "Farm Income", Status: "Completed");
+            return (p.PaymentDate, NormalizeKey(p.PaymentMode, "Cash"), p.Amount, (object)new { p.Id, VoucherNo = meta.IncomeNo, Date = p.PaymentDate, Party = p.BankOrCash ?? meta.Category, p.PaymentMode, p.Amount, Source = "IncomePayment" });
+        }));
+        inflows.AddRange(lDisb.Select(d => {
+            var lName = loansLookup.TryGetValue(d.LoanId, out var lMeta) ? lMeta.BankLender : $"Loan #{d.LoanId}";
+            return (d.DisbursementDate, "Bank", d.DisbursedAmount, (object)new { d.Id, VoucherNo = d.DisbursementNo, Date = d.DisbursementDate, Party = lName, PaymentMode = "Bank", Amount = d.DisbursedAmount, Source = "LoanDisbursement" });
+        }));
 
         var outflows = new List<(DateTime Date, string Mode, decimal Amount, object Raw)>();
         outflows.AddRange(fPay.Select(p =>
@@ -700,11 +801,17 @@ public class ReportsService : IReportsService
             var net = EffectivePaymentAmount(p);
             return (p.Date, NormalizeKey(p.PaymentMode, "Bank"), net, (object)new { p.Id, VoucherNo = p.PaymentNo, p.Date, p.Party, p.PaymentMode, Amount = net, Source = "FinancePayment" });
         }));
-        outflows.AddRange(ePay.Select(p => (p.PaymentDate, NormalizeKey(p.PaymentMode, "Cash"), p.Amount, (object)new { p.Id, VoucherNo = $"EXP-PAY-{p.Id}", Date = p.PaymentDate, Party = p.BankOrCash, p.PaymentMode, p.Amount, Source = "ExpensePayment" })));
+        outflows.AddRange(ePay.Select(p => {
+            var expNo = expTxLookup.TryGetValue(p.ExpenseId, out var m) ? m.ExpenseNo : $"EXP-PAY-{p.Id}";
+            return (p.PaymentDate, NormalizeKey(p.PaymentMode, "Cash"), p.Amount, (object)new { p.Id, VoucherNo = expNo, Date = p.PaymentDate, Party = p.BankOrCash, p.PaymentMode, p.Amount, Source = "ExpensePayment" });
+        }));
         outflows.AddRange(spPay.Select(p => (p.PaymentDate, NormalizeKey(p.PaymentMode, "Bank"), p.AmountPaid, (object)new { p.Id, VoucherNo = p.PaymentCode, Date = p.PaymentDate, Party = p.SupplierName, p.PaymentMode, Amount = p.AmountPaid, Source = "SupplierPayment" })));
         outflows.AddRange(puPay.Select(p => (p.PaymentDate, NormalizeKey(p.PaymentMode, "Cash"), p.Amount, (object)new { p.Id, VoucherNo = $"PUR-PAY-{p.Id}", Date = p.PaymentDate, Party = p.BankOrCash, p.PaymentMode, p.Amount, Source = "PurchasePayment" })));
         outflows.AddRange(lbPay.Select(p => (p.PaymentDate, NormalizeKey(p.PaymentMode, "Cash"), p.AmountPaid, (object)new { p.Id, VoucherNo = p.PaymentCode, Date = p.PaymentDate, Party = $"Labour #{p.LabourId}", p.PaymentMode, Amount = p.AmountPaid, Source = "LabourPayment" })));
-        outflows.AddRange(lnPay.Select(p => (p.PaymentDate, NormalizeKey(p.PaymentMode, "Bank"), p.TotalPayment, (object)new { p.Id, VoucherNo = p.VoucherNo, Date = p.PaymentDate, Party = $"Loan #{p.LoanId}", p.PaymentMode, Amount = p.TotalPayment, Source = "LoanPayment" })));
+        outflows.AddRange(lnPay.Select(p => {
+            var lender = loansLookup.TryGetValue(p.LoanId, out var lMeta) ? $"{lMeta.BankLender} ({lMeta.LoanNo})" : $"Loan #{p.LoanId}";
+            return (p.PaymentDate, NormalizeKey(p.PaymentMode, "Bank"), p.TotalPayment, (object)new { p.Id, VoucherNo = p.VoucherNo, Date = p.PaymentDate, Party = lender, p.PaymentMode, Amount = p.TotalPayment, Source = "LoanPayment" });
+        }));
 
         var totalIn = Math.Round(inflows.Sum(x => x.Amount), 2);
         var totalOut = Math.Round(outflows.Sum(x => x.Amount), 2);
@@ -749,6 +856,7 @@ public class ReportsService : IReportsService
             FinanceReceiptsInflow = Math.Round(fRec.Sum(EffectiveReceiptAmount), 2),
             SalesCollectionsInflow = Math.Round(sPay.Sum(x => x.PaymentAmount), 2),
             IncomePaymentsInflow = Math.Round(iPay.Sum(x => x.Amount), 2),
+            LoanDisbursementsInflow = Math.Round(lDisb.Sum(x => x.DisbursedAmount), 2),
             FinancePaymentsOutflow = Math.Round(fPay.Sum(EffectivePaymentAmount), 2),
             ExpensePaymentsOutflow = Math.Round(ePay.Sum(x => x.Amount), 2),
             SupplierPaymentsOutflow = Math.Round(spPay.Sum(x => x.AmountPaid), 2),

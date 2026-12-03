@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FarmManagementApi.Data;
+using FarmManagementApi.DTOs.Reports;
+using FarmManagementApi.Services.Reports;
 using AgriMan.Expenses.Api.Data;
 using AgriMan.Unified.Api.DTOs.Crops;
 using AgriMan.Unified.Api.Services.Crops;
@@ -19,6 +21,7 @@ namespace FarmManagementApi.Controllers
         private readonly ExpenseDbContext _expenseDb;
         private readonly SalesDbContext _salesDb;
         private readonly MachineryDbContext _machineryDb;
+        private readonly IReportsService _reportsService;
         private readonly ICropProfitabilityService _cropProfitability;
         private readonly ILogger<DashboardController> _logger;
 
@@ -27,6 +30,7 @@ namespace FarmManagementApi.Controllers
             ExpenseDbContext expenseDb,
             SalesDbContext salesDb,
             MachineryDbContext machineryDb,
+            IReportsService reportsService,
             ICropProfitabilityService cropProfitability,
             ILogger<DashboardController> logger)
         {
@@ -34,6 +38,7 @@ namespace FarmManagementApi.Controllers
             _expenseDb = expenseDb;
             _salesDb = salesDb;
             _machineryDb = machineryDb;
+            _reportsService = reportsService;
             _cropProfitability = cropProfitability;
             _logger = logger;
         }
@@ -49,38 +54,24 @@ namespace FarmManagementApi.Controllers
         [HttpGet("total-income")]
         public async Task<IActionResult> GetTotalIncome()
         {
-            var incomeTx = await _farmDb.IncomeTransactions.SumAsync(t => (decimal?)t.GrossAmount) ?? 0m;
-            var salesTx = await _salesDb.Sales.SumAsync(s => (decimal?)s.GrossAmount) ?? 0m;
-            var total = incomeTx + salesTx;
-            return Ok(new { totalIncome = total });
+            var pnl = await _reportsService.GetProfitAndLossReportAsync(new ReportQueryParameters());
+            return Ok(new { totalIncome = pnl.TotalRevenue });
         }
 
         // GET: api/Dashboard/total-expenditure
         [HttpGet("total-expenditure")]
         public async Task<IActionResult> GetTotalExpenditure()
         {
-            var expenses = await _expenseDb.ExpenseTransactions.SumAsync(e => (decimal?)e.Amount) ?? 0m;
-            var purchases = await _farmDb.Purchases.SumAsync(p => (decimal?)p.TotalAmount) ?? 0m;
-            var machinery = await _machineryDb.MachineryExpenses.SumAsync(m => (decimal?)m.Amount) ?? 0m;
-            var labour = await _farmDb.LabourPayments.SumAsync(l => (decimal?)l.AmountPaid) ?? 0m;
-            var total = expenses + purchases + machinery + labour;
-            return Ok(new { totalExpenditure = total });
+            var pnl = await _reportsService.GetProfitAndLossReportAsync(new ReportQueryParameters());
+            return Ok(new { totalExpenditure = pnl.TotalExpenses });
         }
 
         // GET: api/Dashboard/net-profit
         [HttpGet("net-profit")]
         public async Task<IActionResult> GetNetProfit()
         {
-            var income = (await _farmDb.IncomeTransactions.SumAsync(t => (decimal?)t.GrossAmount) ?? 0m)
-                       + (await _salesDb.Sales.SumAsync(s => (decimal?)s.GrossAmount) ?? 0m);
-
-            var expenses = (await _expenseDb.ExpenseTransactions.SumAsync(e => (decimal?)e.Amount) ?? 0m)
-                         + (await _farmDb.Purchases.SumAsync(p => (decimal?)p.TotalAmount) ?? 0m)
-                         + (await _machineryDb.MachineryExpenses.SumAsync(m => (decimal?)m.Amount) ?? 0m)
-                         + (await _farmDb.LabourPayments.SumAsync(l => (decimal?)l.AmountPaid) ?? 0m);
-
-            var profit = income - expenses;
-            return Ok(new { netProfit = profit });
+            var pnl = await _reportsService.GetProfitAndLossReportAsync(new ReportQueryParameters());
+            return Ok(new { netProfit = pnl.NetProfit });
         }
 
         // GET: api/Dashboard/total-farms
@@ -209,26 +200,15 @@ namespace FarmManagementApi.Controllers
         [HttpGet("summary")]
         public async Task<IActionResult> GetSummary()
         {
-            var incomeTx = await _farmDb.IncomeTransactions.SumAsync(t => (decimal?)t.GrossAmount) ?? 0m;
-            var salesTx = await _salesDb.Sales.SumAsync(s => (decimal?)s.GrossAmount) ?? 0m;
-            var totalIncome = incomeTx + salesTx;
-
-            var expenses = await _expenseDb.ExpenseTransactions.SumAsync(e => (decimal?)e.Amount) ?? 0m;
-            var purchases = await _farmDb.Purchases.SumAsync(p => (decimal?)p.TotalAmount) ?? 0m;
-            var machinery = await _machineryDb.MachineryExpenses.SumAsync(m => (decimal?)m.Amount) ?? 0m;
-            var labour = await _farmDb.LabourPayments.SumAsync(l => (decimal?)l.AmountPaid) ?? 0m;
-            var totalExpenditure = expenses + purchases + machinery + labour;
-
-            var netProfit = totalIncome - totalExpenditure;
+            var pnl = await _reportsService.GetProfitAndLossReportAsync(new ReportQueryParameters());
+            var totalIncome = pnl.TotalRevenue;
+            var totalExpenditure = pnl.TotalExpenses;
+            var netProfit = pnl.NetProfit;
 
             var area = await _farmDb.FarmLandDetails.SumAsync(l => (decimal?)l.LandArea) ?? 0m;
-            if (area == 0m) area = 15.00m;
-
             var cropsCount = await _farmDb.Crops.CountAsync();
-            if (cropsCount == 0) cropsCount = 3;
 
-            var totalSales = await _salesDb.Sales.SumAsync(s => (decimal?)s.NetAmount) ?? 0m;
-
+            var totalSales = pnl.CropSalesRevenue;
             var pendingSales = await ComputeOutstandingSalesReceivablesAsync();
 
             var pendingPurchases = await _farmDb.Purchases
@@ -250,12 +230,13 @@ namespace FarmManagementApi.Controllers
                 totalFarmArea = new[] { new { totalArea = area, areaUnit = "Acres" } },
                 activeCrops = cropsCount,
                 totalSales,
-                totalPurchases = purchases,
+                totalPurchases = pnl.InputPurchases,
                 outstandingReceivables = pendingSales,
                 outstandingPayables = pendingPurchases,
-                labourCost = labour > 0 ? labour : (totalExpenditure * 0.25m),
-                inputCost = purchases > 0 ? purchases : (totalExpenditure * 0.50m),
-                machineryCost = machinery > 0 ? machinery : (totalExpenditure * 0.20m),
+                labourCost = pnl.LabourWages,
+                inputCost = pnl.InputPurchases,
+                machineryCost = pnl.MachineryExpenses,
+                loanInterestCost = pnl.LoanInterestPaid,
                 lowStockCount,
                 inventoryValuation
             });
@@ -307,17 +288,23 @@ namespace FarmManagementApi.Controllers
 
         // GET: api/Dashboard/monthly-income-expense
         [HttpGet("monthly-income-expense")]
-        public IActionResult GetMonthlyIncomeExpense()
+        public async Task<IActionResult> GetMonthlyIncomeExpense()
         {
-            var months = new[]
-            {
-                new { month = "1", monthName = "Jan", year = 2026, totalIncome = 45000m, totalExpenses = 18000m, netProfit = 27000m },
-                new { month = "2", monthName = "Feb", year = 2026, totalIncome = 52000m, totalExpenses = 22000m, netProfit = 30000m },
-                new { month = "3", monthName = "Mar", year = 2026, totalIncome = 61000m, totalExpenses = 25000m, netProfit = 36000m },
-                new { month = "4", monthName = "Apr", year = 2026, totalIncome = 48000m, totalExpenses = 19000m, netProfit = 29000m },
-                new { month = "5", monthName = "May", year = 2026, totalIncome = 70000m, totalExpenses = 31000m, netProfit = 39000m },
-                new { month = "6", monthName = "Jun", year = 2026, totalIncome = 85000m, totalExpenses = 34000m, netProfit = 51000m }
-            };
+            var pnl = await _reportsService.GetProfitAndLossReportAsync(new ReportQueryParameters());
+            var months = pnl.MonthlyTrend
+                .OrderBy(m => m.Year)
+                .ThenBy(m => m.Month)
+                .Select(m => new
+                {
+                    month = m.Month.ToString(),
+                    monthName = new DateTime(m.Year, m.Month, 1).ToString("MMM"),
+                    year = m.Year,
+                    totalIncome = m.Revenue,
+                    totalExpenses = m.Expenses,
+                    netProfit = m.NetProfit
+                })
+                .ToList();
+
             return Ok(months);
         }
 

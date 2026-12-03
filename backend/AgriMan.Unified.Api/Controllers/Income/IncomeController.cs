@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using FarmManagementApi.Data;
 using FarmManagementApi.DTOs;
 using FarmManagementApi.Models;
+using FarmManagementApi.Services.Finance;
 
 namespace FarmManagementApi.Controllers
 {
@@ -60,10 +61,19 @@ namespace FarmManagementApi.Controllers
         [HttpPost("categories")]
         public async Task<IActionResult> CreateCategory([FromBody] IncomeCategory category)
         {
+            if (string.IsNullOrWhiteSpace(category.Name))
+                return BadRequest(new { message = "Category name is required." });
+
+            var trimmedName = category.Name.Trim();
+            var exists = await _context.IncomeCategories.AnyAsync(c => c.Name.ToLower() == trimmedName.ToLower());
+            if (exists)
+                return Conflict(new { message = $"Income category '{trimmedName}' already exists." });
+
+            category.Name = trimmedName;
             if (string.IsNullOrWhiteSpace(category.Code))
             {
-                var count = await _context.IncomeCategories.CountAsync() + 1;
-                category.Code = $"INC-CAT-{count:D3}";
+                var nextNum = (await _context.IncomeCategories.MaxAsync(c => (int?)c.Id) ?? 0) + 1;
+                category.Code = $"INC-CAT-{nextNum:D3}";
             }
             if (string.IsNullOrWhiteSpace(category.Status))
             {
@@ -83,12 +93,20 @@ namespace FarmManagementApi.Controllers
             var category = await _context.IncomeCategories.FindAsync(id);
             if (category == null) return NotFound();
 
-            category.Name = updated.Name;
-            category.Code = string.IsNullOrWhiteSpace(updated.Code) ? category.Code : updated.Code;
+            if (string.IsNullOrWhiteSpace(updated.Name))
+                return BadRequest(new { message = "Category name is required." });
+
+            var trimmedName = updated.Name.Trim();
+            var duplicate = await _context.IncomeCategories.AnyAsync(c => c.Id != id && c.Name.ToLower() == trimmedName.ToLower());
+            if (duplicate)
+                return Conflict(new { message = $"Income category '{trimmedName}' already exists." });
+
+            category.Name = trimmedName;
+            category.Code = string.IsNullOrWhiteSpace(updated.Code) ? category.Code : updated.Code.Trim();
             category.Source = updated.Source;
             category.Description = updated.Description;
-            category.Status = updated.Status ?? "Active";
-            category.IsActive = category.Status == "Active";
+            category.Status = string.IsNullOrWhiteSpace(updated.Status) ? "Active" : updated.Status;
+            category.IsActive = string.Equals(category.Status, "Active", StringComparison.OrdinalIgnoreCase);
 
             await _context.SaveChangesAsync();
             return Ok(category);
@@ -100,6 +118,10 @@ namespace FarmManagementApi.Controllers
         {
             var category = await _context.IncomeCategories.FindAsync(id);
             if (category == null) return NotFound();
+
+            var inUse = await _context.IncomeTransactions.AnyAsync(t => t.CategoryId == id);
+            if (inUse)
+                return BadRequest(new { message = "Cannot delete category while income transactions reference it." });
 
             _context.IncomeCategories.Remove(category);
             await _context.SaveChangesAsync();
@@ -136,12 +158,15 @@ namespace FarmManagementApi.Controllers
 
             if (fromDate.HasValue)
             {
-                query = query.Where(t => t.IncomeDate >= fromDate.Value);
+                query = query.Where(t => t.IncomeDate >= fromDate.Value.Date);
             }
 
             if (toDate.HasValue)
             {
-                query = query.Where(t => t.IncomeDate <= toDate.Value);
+                var inclusiveEnd = toDate.Value.TimeOfDay == TimeSpan.Zero
+                    ? toDate.Value.Date.AddDays(1).AddTicks(-1)
+                    : toDate.Value;
+                query = query.Where(t => t.IncomeDate <= inclusiveEnd);
             }
 
             var list = await query
@@ -214,68 +239,148 @@ namespace FarmManagementApi.Controllers
             return Ok(detail);
         }
 
+        private static (bool IsValid, string? ErrorMessage, decimal Gross, decimal Net, decimal PaymentAmount) ValidateIncomeInput(CreateIncomeTransactionDto dto)
+        {
+            if (dto.IncomeDate == default || dto.IncomeDate < new DateTime(1990, 1, 1) || dto.IncomeDate > DateTime.UtcNow.AddYears(1))
+                return (false, "Income date is invalid or out of acceptable range.", 0m, 0m, 0m);
+
+            if (dto.CategoryId <= 0)
+                return (false, "A valid income category is required.", 0m, 0m, 0m);
+
+            if (dto.Quantity <= 0)
+                return (false, "Quantity must be greater than zero.", 0m, 0m, 0m);
+
+            if (dto.Rate < 0 || dto.Discount < 0 || dto.OtherCharges < 0)
+                return (false, "Rate, discount, and other charges cannot be negative.", 0m, 0m, 0m);
+
+            decimal gross = Math.Round(dto.Quantity * dto.Rate, 2, MidpointRounding.AwayFromZero);
+            if (dto.Discount > gross + dto.OtherCharges)
+                return (false, "Discount cannot exceed gross amount plus other charges.", 0m, 0m, 0m);
+
+            decimal net = Math.Round(gross - dto.Discount + dto.OtherCharges, 2, MidpointRounding.AwayFromZero);
+            if (net <= 0)
+                return (false, "Net income amount must be greater than zero.", 0m, 0m, 0m);
+
+            var status = (dto.Status ?? "Completed").Trim();
+            bool isPendingOrCancelled = status.Equals("Pending", StringComparison.OrdinalIgnoreCase)
+                || status.Equals("Cancelled", StringComparison.OrdinalIgnoreCase);
+
+            decimal paymentAmount = 0m;
+            if (!isPendingOrCancelled)
+            {
+                if (dto.AmountReceived.HasValue)
+                {
+                    if (dto.AmountReceived.Value < 0 || dto.AmountReceived.Value > net)
+                        return (false, "Amount received must be between 0 and the net income amount.", 0m, 0m, 0m);
+                    paymentAmount = Math.Round(dto.AmountReceived.Value, 2, MidpointRounding.AwayFromZero);
+                }
+                else if (status.Equals("Partially Paid", StringComparison.OrdinalIgnoreCase) || status.Equals("Partial", StringComparison.OrdinalIgnoreCase))
+                {
+                    paymentAmount = 0m;
+                }
+                else
+                {
+                    paymentAmount = net;
+                }
+            }
+
+            return (true, null, gross, net, paymentAmount);
+        }
+
+        private async Task<string> GenerateNextIncomeNoAsync()
+        {
+            string datePrefix = $"INC-{DateTime.UtcNow:yyyyMMdd}-";
+            var existingNos = await _context.IncomeTransactions
+                .AsNoTracking()
+                .Where(t => t.IncomeNo.StartsWith(datePrefix))
+                .Select(t => t.IncomeNo)
+                .ToListAsync();
+
+            int maxSeq = 0;
+            foreach (var no in existingNos)
+            {
+                var suffix = no.Substring(datePrefix.Length);
+                if (int.TryParse(suffix, out int seq) && seq > maxSeq)
+                    maxSeq = seq;
+            }
+
+            return $"{datePrefix}{(maxSeq + 1):D4}";
+        }
+
         // POST: api/income (Add Income)
         [HttpPost]
         public async Task<IActionResult> CreateIncome([FromBody] CreateIncomeTransactionDto dto)
         {
             if (!ModelState.IsValid)
-            {
                 return BadRequest(ModelState);
+
+            var (isValid, errorMessage, gross, net, paymentAmount) = ValidateIncomeInput(dto);
+            if (!isValid)
+                return BadRequest(new { message = errorMessage });
+
+            var categoryExists = await _context.IncomeCategories.AnyAsync(c => c.Id == dto.CategoryId);
+            if (!categoryExists)
+                return BadRequest(new { message = $"Income category ID {dto.CategoryId} does not exist." });
+
+            if (dto.FarmerId.HasValue)
+            {
+                var farmerExists = await _context.Farmers.AnyAsync(f => f.Id == dto.FarmerId.Value);
+                if (!farmerExists)
+                    return BadRequest(new { message = $"Farmer ID {dto.FarmerId.Value} does not exist." });
             }
 
-            decimal gross = dto.Quantity * dto.Rate;
-            decimal net = gross - dto.Discount + dto.OtherCharges;
-
-            // Generate clean unique income reference: INC-YYYYMMDD-XXXX
-            string datePrefix = DateTime.UtcNow.ToString("yyyyMMdd");
-            int todayCount = await _context.IncomeTransactions
-                .CountAsync(t => t.IncomeNo.StartsWith($"INC-{datePrefix}"));
-            string incomeNo = $"INC-{datePrefix}-{(todayCount + 1):D4}";
-
-            var tx = new IncomeTransaction
+            return await EfTransactionHelper.ExecuteAsync(_context, async () =>
             {
-                IncomeNo = incomeNo,
-                IncomeDate = dto.IncomeDate,
-                CategoryId = dto.CategoryId,
-                FarmerId = dto.FarmerId,
-                Farm = dto.Farm,
-                Crop = dto.Crop,
-                Buyer = dto.Buyer,
-                GrossAmount = gross,
-                Discount = dto.Discount,
-                OtherCharges = dto.OtherCharges,
-                NetAmount = net,
-                Status = dto.Status,
-                Remarks = dto.Remarks,
-                CreatedAt = DateTime.UtcNow,
-                Items = new List<IncomeTransactionItem>
-                {
-                    new()
-                    {
-                        ItemName = dto.Crop ?? "Income Item",
-                        Quantity = dto.Quantity,
-                        Unit = dto.Unit,
-                        Rate = dto.Rate,
-                        TotalAmount = gross
-                    }
-                },
-                Payments = new List<IncomePayment>
-                {
-                    new()
-                    {
-                        Amount = net,
-                        PaymentMode = dto.PaymentMode,
-                        BankOrCash = dto.BankOrCash,
-                        ReferenceNumber = dto.ReferenceNumber,
-                        PaymentDate = dto.IncomeDate
-                    }
-                }
-            };
+                string incomeNo = await GenerateNextIncomeNoAsync();
+                string normalizedStatus = string.IsNullOrWhiteSpace(dto.Status) ? "Completed" : dto.Status.Trim();
 
-            _context.IncomeTransactions.Add(tx);
-            await _context.SaveChangesAsync();
+                var tx = new IncomeTransaction
+                {
+                    IncomeNo = incomeNo,
+                    IncomeDate = dto.IncomeDate,
+                    CategoryId = dto.CategoryId,
+                    FarmerId = dto.FarmerId,
+                    Farm = dto.Farm,
+                    Crop = dto.Crop,
+                    Buyer = dto.Buyer,
+                    GrossAmount = gross,
+                    Discount = Math.Round(dto.Discount, 2, MidpointRounding.AwayFromZero),
+                    OtherCharges = Math.Round(dto.OtherCharges, 2, MidpointRounding.AwayFromZero),
+                    NetAmount = net,
+                    Status = normalizedStatus,
+                    Remarks = dto.Remarks,
+                    CreatedAt = DateTime.UtcNow,
+                    Items = new List<IncomeTransactionItem>
+                    {
+                        new()
+                        {
+                            ItemName = string.IsNullOrWhiteSpace(dto.Crop) ? "Income Item" : dto.Crop!,
+                            Quantity = dto.Quantity,
+                            Unit = dto.Unit,
+                            Rate = Math.Round(dto.Rate, 2, MidpointRounding.AwayFromZero),
+                            TotalAmount = gross
+                        }
+                    },
+                    Payments = paymentAmount > 0m
+                        ? new List<IncomePayment>
+                        {
+                            new()
+                            {
+                                Amount = paymentAmount,
+                                PaymentMode = string.IsNullOrWhiteSpace(dto.PaymentMode) ? "Cash" : dto.PaymentMode,
+                                BankOrCash = dto.BankOrCash,
+                                ReferenceNumber = dto.ReferenceNumber,
+                                PaymentDate = dto.IncomeDate
+                            }
+                        }
+                        : new List<IncomePayment>()
+                };
 
-            return CreatedAtAction(nameof(GetIncomeById), new { id = tx.Id }, new { id = tx.Id, incomeNo = tx.IncomeNo });
+                _context.IncomeTransactions.Add(tx);
+                await _context.SaveChangesAsync();
+
+                return (true, CreatedAtAction(nameof(GetIncomeById), new { id = tx.Id }, new { id = tx.Id, incomeNo = tx.IncomeNo }));
+            });
         }
 
         // PUT: api/income/{id}
@@ -283,75 +388,122 @@ namespace FarmManagementApi.Controllers
         public async Task<IActionResult> UpdateIncome(long id, [FromBody] CreateIncomeTransactionDto dto)
         {
             if (!ModelState.IsValid)
-            {
                 return BadRequest(ModelState);
-            }
 
-            var tx = await _context.IncomeTransactions
-                .Include(t => t.Items)
-                .Include(t => t.Payments)
-                .FirstOrDefaultAsync(t => t.Id == id);
+            var (isValid, errorMessage, gross, net, paymentAmount) = ValidateIncomeInput(dto);
+            if (!isValid)
+                return BadRequest(new { message = errorMessage });
 
-            if (tx == null)
+            var categoryExists = await _context.IncomeCategories.AnyAsync(c => c.Id == dto.CategoryId);
+            if (!categoryExists)
+                return BadRequest(new { message = $"Income category ID {dto.CategoryId} does not exist." });
+
+            if (dto.FarmerId.HasValue)
             {
-                return NotFound(new { message = $"Income transaction with ID {id} was not found." });
+                var farmerExists = await _context.Farmers.AnyAsync(f => f.Id == dto.FarmerId.Value);
+                if (!farmerExists)
+                    return BadRequest(new { message = $"Farmer ID {dto.FarmerId.Value} does not exist." });
             }
 
-            decimal gross = dto.Quantity * dto.Rate;
-            decimal net = gross - dto.Discount + dto.OtherCharges;
-
-            tx.IncomeDate = dto.IncomeDate;
-            tx.CategoryId = dto.CategoryId;
-            tx.FarmerId = dto.FarmerId;
-            tx.Farm = dto.Farm;
-            tx.Crop = dto.Crop;
-            tx.Buyer = dto.Buyer;
-            tx.GrossAmount = gross;
-            tx.Discount = dto.Discount;
-            tx.OtherCharges = dto.OtherCharges;
-            tx.NetAmount = net;
-            tx.Status = dto.Status;
-            tx.Remarks = dto.Remarks;
-
-            // Update associated item
-            var item = tx.Items.FirstOrDefault();
-            if (item != null)
+            return await EfTransactionHelper.ExecuteAsync(_context, async () =>
             {
-                item.ItemName = dto.Crop ?? "Income Item";
-                item.Quantity = dto.Quantity;
-                item.Unit = dto.Unit;
-                item.Rate = dto.Rate;
-                item.TotalAmount = gross;
-            }
+                var tx = await _context.IncomeTransactions
+                    .Include(t => t.Items)
+                    .Include(t => t.Payments)
+                    .FirstOrDefaultAsync(t => t.Id == id);
 
-            // Update associated payment
-            var payment = tx.Payments.FirstOrDefault();
-            if (payment != null)
-            {
-                payment.Amount = net;
-                payment.PaymentMode = dto.PaymentMode;
-                payment.BankOrCash = dto.BankOrCash;
-                payment.ReferenceNumber = dto.ReferenceNumber;
-            }
+                if (tx == null)
+                    return (false, NotFound(new { message = $"Income transaction with ID {id} was not found." }));
 
-            await _context.SaveChangesAsync();
-            return NoContent();
+                tx.IncomeDate = dto.IncomeDate;
+                tx.CategoryId = dto.CategoryId;
+                tx.FarmerId = dto.FarmerId;
+                tx.Farm = dto.Farm;
+                tx.Crop = dto.Crop;
+                tx.Buyer = dto.Buyer;
+                tx.GrossAmount = gross;
+                tx.Discount = Math.Round(dto.Discount, 2, MidpointRounding.AwayFromZero);
+                tx.OtherCharges = Math.Round(dto.OtherCharges, 2, MidpointRounding.AwayFromZero);
+                tx.NetAmount = net;
+                tx.Status = string.IsNullOrWhiteSpace(dto.Status) ? "Completed" : dto.Status.Trim();
+                tx.Remarks = dto.Remarks;
+
+                // Update associated item
+                var item = tx.Items.FirstOrDefault();
+                if (item != null)
+                {
+                    item.ItemName = string.IsNullOrWhiteSpace(dto.Crop) ? "Income Item" : dto.Crop!;
+                    item.Quantity = dto.Quantity;
+                    item.Unit = dto.Unit;
+                    item.Rate = Math.Round(dto.Rate, 2, MidpointRounding.AwayFromZero);
+                    item.TotalAmount = gross;
+                }
+                else
+                {
+                    tx.Items.Add(new IncomeTransactionItem
+                    {
+                        ItemName = string.IsNullOrWhiteSpace(dto.Crop) ? "Income Item" : dto.Crop!,
+                        Quantity = dto.Quantity,
+                        Unit = dto.Unit,
+                        Rate = Math.Round(dto.Rate, 2, MidpointRounding.AwayFromZero),
+                        TotalAmount = gross
+                    });
+                }
+
+                // Synchronize associated payment with status & payment amount
+                var payment = tx.Payments.FirstOrDefault();
+                if (paymentAmount > 0m)
+                {
+                    if (payment != null)
+                    {
+                        payment.Amount = paymentAmount;
+                        payment.PaymentMode = string.IsNullOrWhiteSpace(dto.PaymentMode) ? "Cash" : dto.PaymentMode;
+                        payment.BankOrCash = dto.BankOrCash;
+                        payment.ReferenceNumber = dto.ReferenceNumber;
+                        payment.PaymentDate = dto.IncomeDate;
+                    }
+                    else
+                    {
+                        tx.Payments.Add(new IncomePayment
+                        {
+                            Amount = paymentAmount,
+                            PaymentMode = string.IsNullOrWhiteSpace(dto.PaymentMode) ? "Cash" : dto.PaymentMode,
+                            BankOrCash = dto.BankOrCash,
+                            ReferenceNumber = dto.ReferenceNumber,
+                            PaymentDate = dto.IncomeDate
+                        });
+                    }
+                }
+                else if (tx.Payments.Count > 0)
+                {
+                    _context.IncomePayments.RemoveRange(tx.Payments);
+                }
+
+                await _context.SaveChangesAsync();
+                return (true, NoContent());
+            });
         }
 
         // DELETE: api/income/{id}
         [HttpDelete("{id:long}")]
         public async Task<IActionResult> DeleteIncome(long id)
         {
-            var tx = await _context.IncomeTransactions.FindAsync(id);
-            if (tx == null)
+            return await EfTransactionHelper.ExecuteAsync(_context, async () =>
             {
-                return NotFound(new { message = $"Income transaction with ID {id} was not found." });
-            }
+                var tx = await _context.IncomeTransactions
+                    .Include(t => t.Items)
+                    .Include(t => t.Payments)
+                    .FirstOrDefaultAsync(t => t.Id == id);
+                if (tx == null)
+                {
+                    return (false, NotFound(new { message = $"Income transaction with ID {id} was not found." }));
+                }
 
-            _context.IncomeTransactions.Remove(tx);
-            await _context.SaveChangesAsync();
+                _context.IncomeTransactions.Remove(tx);
+                await _context.SaveChangesAsync();
 
-            return NoContent();
+                return (true, NoContent());
+            });
         }
     }
 }

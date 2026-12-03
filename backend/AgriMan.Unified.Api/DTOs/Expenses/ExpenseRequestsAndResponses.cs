@@ -111,6 +111,12 @@ public class ExpenseCreateRequest
     public string? Status { get; set; } = "Paid";
 
     /// <summary>
+    /// Optional actual amount paid when creating a Paid or Partially Paid expense.
+    /// Defaults to full Amount for Paid status or 0 for Pending/Cancelled.
+    /// </summary>
+    public decimal? AmountPaid { get; set; }
+
+    /// <summary>
     /// Optional line item breakdown for individual products/services in this expense.
     /// </summary>
     public List<ExpenseItemDto>? Items { get; set; }
@@ -170,6 +176,8 @@ public class ExpenseUpdateRequest
 
     [MaxLength(50)]
     public string Status { get; set; } = "Paid";
+
+    public decimal? AmountPaid { get; set; }
 
     public List<ExpenseItemDto>? Items { get; set; }
 }

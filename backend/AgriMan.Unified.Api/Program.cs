@@ -650,6 +650,7 @@ using (var scope = app.Services.CreateScope())
         {
             await expenseDb.Database.EnsureCreatedAsync();
         }
+        await AgriMan.Expenses.Api.Data.ExpenseDbContext.EnsureExpenseSchemaAsync(expenseDb);
         logger.LogInformation("[agriman_db] 3. Expenses module ready.");
     }
     catch (Exception ex)

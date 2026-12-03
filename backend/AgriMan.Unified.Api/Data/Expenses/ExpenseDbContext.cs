@@ -235,4 +235,62 @@ public class ExpenseDbContext : DbContext
             }
         );
     }
+
+    public static async Task EnsureExpenseSchemaAsync(ExpenseDbContext context)
+    {
+        try
+        {
+            var specCategories = new (string Code, string Name, string Description)[]
+            {
+                ("SEEDS", "Seeds", "Certified seeds, hybrid varieties, nursery saplings, and planting materials"),
+                ("FERTILIZERS", "Fertilizers", "Nutrients, chemical fertilizers, organic compost, urea, potash, and micronutrients"),
+                ("PESTICIDES", "Pesticides", "Insecticides, fungicides, herbicides, biopesticides, and crop protectants"),
+                ("LABOUR", "Labour", "Daily wage labour, field workers, and contract labour"),
+                ("MACHINERY", "Machinery", "Tractor rental, combine harvesters, rotavator, thresher, and machinery hire charges"),
+                ("DIESEL", "Diesel", "Diesel and fuel for tractors, water pumps, and generators"),
+                ("ELECTRICITY", "Electricity", "Farm electricity bills and agricultural motor power charges"),
+                ("WATER", "Water", "Water charges, canal cess, irrigation water tanker, and borewell charges"),
+                ("TRANSPORTATION", "Transportation", "Freight, haulage, cartage, and produce transportation"),
+                ("LAND_PREPARATION", "Land Preparation", "Ploughing, harrowing, levelling, and field bed preparation"),
+                ("HARVESTING", "Harvesting", "Harvesting, picking, threshing, and post-harvest handling"),
+                ("RENT", "Rent", "Land lease rent, warehouse storage rent, and equipment rent"),
+                ("REPAIRS", "Repairs", "Machinery, implement, pump, and farm infrastructure repairs"),
+                ("MAINTENANCE", "Maintenance", "Routine servicing, oil changes, fencing, and equipment maintenance"),
+                ("LOAN_INTEREST", "Loan Interest", "Interest and finance charges paid on agricultural and equipment loans"),
+                ("OTHER_EXPENSES", "Other Expenses", "Other miscellaneous farm-related expenses")
+            };
+
+            var existing = await context.ExpenseCategories.AsNoTracking().ToListAsync();
+            var added = false;
+
+            foreach (var (code, name, desc) in specCategories)
+            {
+                var hasMatch = existing.Any(c =>
+                    string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(c.Code, code, StringComparison.OrdinalIgnoreCase));
+
+                if (!hasMatch)
+                {
+                    context.ExpenseCategories.Add(new ExpenseCategory
+                    {
+                        Code = code,
+                        Name = name,
+                        Description = desc,
+                        IsActive = true,
+                        CreatedAt = DateTime.UtcNow
+                    });
+                    added = true;
+                }
+            }
+
+            if (added)
+            {
+                await context.SaveChangesAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Expense Schema Ensure Note]: {ex.Message}");
+        }
+    }
 }

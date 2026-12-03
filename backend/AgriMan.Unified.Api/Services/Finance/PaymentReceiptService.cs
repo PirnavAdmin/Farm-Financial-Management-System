@@ -381,9 +381,9 @@ namespace FarmManagementApi.Services
                         _context.FinancePayments.Add(entity);
                         await _context.SaveChangesAsync();
 
-                        if (status == "Completed" && bankAccount != null)
+                        if (status == "Completed")
                         {
-                            await AdjustBankBalanceAsync(bankAccount.Id, -totalAmount);
+                            await AdjustLinkedAccountBalanceAsync(bankAccount, entity.BankAccount, entity.PaymentMode, -totalAmount);
                         }
 
                         return FinanceServiceResult<FinancePaymentResponseDto>.Ok(MapPayment(entity), 201);
@@ -457,6 +457,8 @@ namespace FarmManagementApi.Services
                     var oldBank = oldStatus == "Completed"
                         ? await ResolveBankAccountAsync(entity.BankAccountId, entity.BankAccount)
                         : null;
+                    var oldBankName = entity.BankAccount;
+                    var oldPayMode = entity.PaymentMode;
 
                     var amount = Math.Round(dto.Amount, 2);
                     var additionalCharges = Math.Max(0m, Math.Round(dto.AdditionalCharges, 2));
@@ -517,10 +519,10 @@ namespace FarmManagementApi.Services
                     }
                     else
                     {
-                        if (oldBank != null)
-                            await AdjustBankBalanceAsync(oldBank.Id, oldTotal);
-                        if (newStatus == "Completed" && newBank != null)
-                            await AdjustBankBalanceAsync(newBank.Id, -newTotal);
+                        if (oldStatus == "Completed")
+                            await AdjustLinkedAccountBalanceAsync(oldBank, oldBankName, oldPayMode, oldTotal);
+                        if (newStatus == "Completed")
+                            await AdjustLinkedAccountBalanceAsync(newBank, entity.BankAccount, entity.PaymentMode, -newTotal);
                     }
 
                     return FinanceServiceResult<FinancePaymentResponseDto>.Ok(MapPayment(entity));
@@ -583,13 +585,10 @@ namespace FarmManagementApi.Services
                 if (oldStatus != newStatus)
                 {
                     var bank = await ResolveBankAccountAsync(entity.BankAccountId, entity.BankAccount);
-                    if (bank != null)
-                    {
-                        var delta = 0m;
-                        if (oldStatus == "Completed") delta += effectiveTotal;
-                        if (newStatus == "Completed") delta -= effectiveTotal;
-                        await AdjustBankBalanceAsync(bank.Id, delta);
-                    }
+                    var delta = 0m;
+                    if (oldStatus == "Completed") delta += effectiveTotal;
+                    if (newStatus == "Completed") delta -= effectiveTotal;
+                    await AdjustLinkedAccountBalanceAsync(bank, entity.BankAccount, entity.PaymentMode, delta);
                 }
 
                 return FinanceServiceResult<FinancePaymentResponseDto>.Ok(MapPayment(entity));
@@ -639,13 +638,15 @@ namespace FarmManagementApi.Services
                 var bank = wasCompleted
                     ? await ResolveBankAccountAsync(entity.BankAccountId, entity.BankAccount)
                     : null;
+                var bankAccountName = entity.BankAccount;
+                var paymentMode = entity.PaymentMode;
 
                 _context.FinancePayments.Remove(entity);
                 await _context.SaveChangesAsync();
 
-                if (bank != null)
+                if (wasCompleted)
                 {
-                    await AdjustBankBalanceAsync(bank.Id, total);
+                    await AdjustLinkedAccountBalanceAsync(bank, bankAccountName, paymentMode, total);
                 }
 
                 return FinanceServiceResult<bool>.Ok(true);
@@ -1005,9 +1006,9 @@ namespace FarmManagementApi.Services
                         _context.FinanceReceipts.Add(entity);
                         await _context.SaveChangesAsync();
 
-                        if (status == "Completed" && bankAccount != null)
+                        if (status == "Completed")
                         {
-                            await AdjustBankBalanceAsync(bankAccount.Id, finalAmount);
+                            await AdjustLinkedAccountBalanceAsync(bankAccount, entity.BankAccount, entity.PaymentMode, finalAmount);
                         }
 
                         return FinanceServiceResult<FinanceReceiptResponseDto>.Ok(MapReceipt(entity), 201);
@@ -1081,6 +1082,8 @@ namespace FarmManagementApi.Services
                     var oldBank = oldStatus == "Completed"
                         ? await ResolveBankAccountAsync(entity.BankAccountId, entity.BankAccount)
                         : null;
+                    var oldBankName = entity.BankAccount;
+                    var oldPayMode = entity.PaymentMode;
 
                     var amount = Math.Round(dto.Amount, 2);
                     var discount = Math.Max(0m, Math.Round(dto.Discount, 2));
@@ -1139,10 +1142,10 @@ namespace FarmManagementApi.Services
                     }
                     else
                     {
-                        if (oldBank != null)
-                            await AdjustBankBalanceAsync(oldBank.Id, -oldFinal);
-                        if (newStatus == "Completed" && newBank != null)
-                            await AdjustBankBalanceAsync(newBank.Id, newFinal);
+                        if (oldStatus == "Completed")
+                            await AdjustLinkedAccountBalanceAsync(oldBank, oldBankName, oldPayMode, -oldFinal);
+                        if (newStatus == "Completed")
+                            await AdjustLinkedAccountBalanceAsync(newBank, entity.BankAccount, entity.PaymentMode, newFinal);
                     }
 
                     return FinanceServiceResult<FinanceReceiptResponseDto>.Ok(MapReceipt(entity));
@@ -1205,13 +1208,11 @@ namespace FarmManagementApi.Services
                 if (oldStatus != newStatus)
                 {
                     var bank = await ResolveBankAccountAsync(entity.BankAccountId, entity.BankAccount);
-                    if (bank != null)
-                    {
-                        var delta = 0m;
-                        if (oldStatus == "Completed") delta -= effectiveFinal;
-                        if (newStatus == "Completed") delta += effectiveFinal;
-                        await AdjustBankBalanceAsync(bank.Id, delta);
-                    }
+                    var delta = 0m;
+                    if (oldStatus == "Completed") delta -= effectiveFinal;
+                    if (newStatus == "Completed") delta += effectiveFinal;
+                    if (delta != 0m)
+                        await AdjustLinkedAccountBalanceAsync(bank, entity.BankAccount, entity.PaymentMode, delta);
                 }
 
                 return FinanceServiceResult<FinanceReceiptResponseDto>.Ok(MapReceipt(entity));
@@ -1258,6 +1259,8 @@ namespace FarmManagementApi.Services
                 receiptNo = entity.ReceiptNo;
                 finalAmt = GetEffectiveReceiptTotal(entity);
                 var wasCompleted = NormalizeStatus(entity.Status) == "Completed";
+                var bankAccountName = entity.BankAccount;
+                var paymentMode = entity.PaymentMode;
                 var bank = wasCompleted
                     ? await ResolveBankAccountAsync(entity.BankAccountId, entity.BankAccount)
                     : null;
@@ -1265,9 +1268,9 @@ namespace FarmManagementApi.Services
                 _context.FinanceReceipts.Remove(entity);
                 await _context.SaveChangesAsync();
 
-                if (bank != null)
+                if (wasCompleted)
                 {
-                    await AdjustBankBalanceAsync(bank.Id, -finalAmt);
+                    await AdjustLinkedAccountBalanceAsync(bank, bankAccountName, paymentMode, -finalAmt);
                 }
 
                 return FinanceServiceResult<bool>.Ok(true);
@@ -1481,6 +1484,13 @@ namespace FarmManagementApi.Services
         {
             if (dto.Amount <= 0)
                 return "Payment amount must be greater than zero.";
+            if (dto.AdditionalCharges < 0 || dto.Discount < 0)
+                return "Additional charges and discount cannot be negative.";
+            if (dto.Discount > dto.Amount + dto.AdditionalCharges)
+                return "Discount cannot exceed amount plus additional charges.";
+            var txDate = dto.PaymentDate ?? dto.Date;
+            if (txDate.HasValue && (txDate.Value < new DateTime(1990, 1, 1) || txDate.Value > DateTime.UtcNow.AddYears(1)))
+                return "Payment date is invalid or out of acceptable range.";
             if (string.IsNullOrWhiteSpace(dto.PayeeName) && string.IsNullOrWhiteSpace(dto.Party))
                 return "Payee name (Party) is required.";
             var mode = FirstNonEmpty(dto.PaymentMode, "Bank Transfer");
@@ -1493,6 +1503,13 @@ namespace FarmManagementApi.Services
         {
             if (dto.Amount <= 0)
                 return "Receipt amount must be greater than zero.";
+            if (dto.OtherCharges < 0 || dto.Discount < 0)
+                return "Other charges and discount cannot be negative.";
+            if (dto.Discount > dto.Amount + dto.OtherCharges)
+                return "Discount cannot exceed amount plus other charges.";
+            var txDate = dto.ReceiptDate ?? dto.Date;
+            if (txDate.HasValue && (txDate.Value < new DateTime(1990, 1, 1) || txDate.Value > DateTime.UtcNow.AddYears(1)))
+                return "Receipt date is invalid or out of acceptable range.";
             if (string.IsNullOrWhiteSpace(dto.PayerName) && string.IsNullOrWhiteSpace(dto.From))
                 return "Customer / Payer name (From) is required.";
             var mode = FirstNonEmpty(dto.CollectionMode, dto.PaymentMode, "Bank Transfer");
@@ -1546,7 +1563,7 @@ namespace FarmManagementApi.Services
                 var bank = await _context.BankAccounts.FirstOrDefaultAsync(b => b.Id == bankAccountId);
                 if (bank != null)
                 {
-                    bank.CurrentBalance = Math.Round(bank.CurrentBalance + delta, 2);
+                    bank.CurrentBalance = Math.Round(bank.CurrentBalance + delta, 2, MidpointRounding.AwayFromZero);
                     bank.UpdatedAt = now;
                     await _context.SaveChangesAsync();
                 }
@@ -1561,6 +1578,58 @@ namespace FarmManagementApi.Services
                 || msg.Contains("duplicate key", StringComparison.OrdinalIgnoreCase);
         }
 
+        private async Task<CashAccount?> ResolveCashAccountAsync(string? accountName, string? paymentMode)
+        {
+            if (!string.IsNullOrWhiteSpace(accountName))
+            {
+                var name = accountName.Trim().ToLower();
+                var byName = await _context.CashAccounts.FirstOrDefaultAsync(c =>
+                    c.AccountName.ToLower() == name || c.AccountCode.ToLower() == name);
+                if (byName != null) return byName;
+            }
+
+            if (string.Equals(paymentMode?.Trim(), "Cash", StringComparison.OrdinalIgnoreCase))
+            {
+                return await _context.CashAccounts
+                    .Where(c => c.Status == "Active")
+                    .OrderBy(c => c.Id)
+                    .FirstOrDefaultAsync();
+            }
+
+            return null;
+        }
+
+        private async Task AdjustLinkedAccountBalanceAsync(
+            BankAccount? bankAccount,
+            string? accountName,
+            string? paymentMode,
+            decimal signedDelta)
+        {
+            if (signedDelta == 0m) return;
+
+            if (bankAccount != null)
+            {
+                await AdjustBankBalanceAsync(bankAccount.Id, signedDelta);
+                return;
+            }
+
+            var cashAccount = await ResolveCashAccountAsync(accountName, paymentMode);
+            if (cashAccount != null)
+            {
+                var now = DateTime.UtcNow;
+                if (_context.Database.IsRelational())
+                {
+                    await _context.Database.ExecuteSqlInterpolatedAsync(
+                        $"UPDATE `cash_accounts` SET `CurrentBalance` = ROUND(`CurrentBalance` + {signedDelta}, 2), `UpdatedAt` = {now} WHERE `Id` = {cashAccount.Id}");
+                }
+                else
+                {
+                    cashAccount.CurrentBalance = Math.Round(cashAccount.CurrentBalance + signedDelta, 2, MidpointRounding.AwayFromZero);
+                    cashAccount.UpdatedAt = now;
+                    await _context.SaveChangesAsync();
+                }
+            }
+        }
         private async Task<BankAccount?> ResolveBankAccountAsync(int? bankAccountId, string? bankAccountName)
         {
             if (bankAccountId.HasValue && bankAccountId.Value > 0)

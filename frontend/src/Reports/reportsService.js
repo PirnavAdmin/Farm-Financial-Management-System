@@ -1264,15 +1264,17 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
         const mach = Number(data.machineryExpenses ?? data.MachineryExpenses) || 0;
         const inp = Number(data.inputPurchases ?? data.InputPurchases) || 0;
         const interest = Number(data.loanInterestPaid ?? data.LoanInterestPaid) || 0;
+        const netProfit = Number(data.netProfit ?? data.NetProfit) || 0;
 
         rawRows = [
           { id: 1, accountHead: 'Crop Sales Revenue (Direct Harvest Realizations)', category: 'Direct Revenue', revenue: cropSales, expense: 0, net: cropSales, margin: totalRev > 0 ? `${((cropSales / totalRev) * 100).toFixed(1)}%` : '0%' },
-          { id: 2, accountHead: 'Other Farm Income & Agricultural Services', category: 'Other Income', revenue: otherInc, expense: 0, net: otherInc, margin: totalRev > 0 ? `${((otherInc / totalRev) * 100).toFixed(1)}%` : '0%' },
+          { id: 2, accountHead: 'Other Farm Income (Milk, Animal, Subsidies, Rental)', category: 'Other Income', revenue: otherInc, expense: 0, net: otherInc, margin: totalRev > 0 ? `${((otherInc / totalRev) * 100).toFixed(1)}%` : '0%' },
           { id: 3, accountHead: 'General Farm Operating Expenses', category: 'Operating Expenses', revenue: 0, expense: opExp, net: -opExp, margin: totalExp > 0 ? `-${((opExp / totalExp) * 100).toFixed(1)}%` : '0%' },
           { id: 4, accountHead: 'Field Labour Wages & Muster Payroll', category: 'Labour Wages', revenue: 0, expense: labour, net: -labour, margin: totalExp > 0 ? `-${((labour / totalExp) * 100).toFixed(1)}%` : '0%' },
           { id: 5, accountHead: 'Machinery & Equipment Expenses', category: 'Machinery Costs', revenue: 0, expense: mach, net: -mach, margin: totalExp > 0 ? `-${((mach / totalExp) * 100).toFixed(1)}%` : '0%' },
           { id: 6, accountHead: 'Input Purchases (Seeds, Fertilizers, Pesticides)', category: 'Input Purchases', revenue: 0, expense: inp, net: -inp, margin: totalExp > 0 ? `-${((inp / totalExp) * 100).toFixed(1)}%` : '0%' },
-          { id: 7, accountHead: 'Loan Interest & Penalties Paid', category: 'Finance Cost', revenue: 0, expense: interest, net: -interest, margin: totalExp > 0 ? `-${((interest / totalExp) * 100).toFixed(1)}%` : '0%' }
+          { id: 7, accountHead: 'Loan Interest & Penalties Paid', category: 'Finance Cost', revenue: 0, expense: interest, net: -interest, margin: totalExp > 0 ? `-${((interest / totalExp) * 100).toFixed(1)}%` : '0%' },
+          { id: 8, accountHead: 'NET PROFIT / (LOSS) FOR PERIOD', category: 'Net Bottom Line', revenue: totalRev, expense: totalExp, net: netProfit, margin: totalRev > 0 ? `${((netProfit / totalRev) * 100).toFixed(1)}%` : '0%' }
         ];
       }
     } else if (reportId === 'cash-flow') {
@@ -1290,29 +1292,31 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
         const payments = data.recentPayments || data.RecentPayments || [];
         const combined = [
           ...receipts.map((r, i) => ({
-            id: `r-${r.id || i}`,
+            id: `r-${r.id || r.Id || i}`,
+            rawDate: String(r.date || r.Date || ''),
             date: formatDate(r.date || r.Date),
-            refNo: r.voucherNo || r.receiptNo || `REC-${r.id || i + 1}`,
-            description: r.source || r.description || 'Receipt',
-            counterparty: r.party || r.receivedFrom || 'Payer',
-            inflow: Number(r.amount || r.Amount) || 0,
+            refNo: r.voucherNo || r.VoucherNo || r.receiptNo || r.ReceiptNo || `REC-${r.id || i + 1}`,
+            description: `${r.source || r.Source || r.description || 'Receipt'} (${r.paymentMode || r.PaymentMode || 'Bank'})`,
+            counterparty: r.party || r.Party || r.receivedFrom || r.ReceivedFrom || 'Payer',
+            inflow: Number(r.amount ?? r.Amount) || 0,
             outflow: 0,
             balance: 0
           })),
           ...payments.map((p, i) => ({
-            id: `p-${p.id || i}`,
+            id: `p-${p.id || p.Id || i}`,
+            rawDate: String(p.date || p.Date || ''),
             date: formatDate(p.date || p.Date),
-            refNo: p.voucherNo || p.paymentNo || `PAY-${p.id || i + 1}`,
-            description: p.source || p.description || 'Payment',
-            counterparty: p.party || p.paidTo || 'Payee',
+            refNo: p.voucherNo || p.VoucherNo || p.paymentNo || p.PaymentNo || `PAY-${p.id || i + 1}`,
+            description: `${p.source || p.Source || p.description || 'Payment'} (${p.paymentMode || p.PaymentMode || 'Bank'})`,
+            counterparty: p.party || p.Party || p.paidTo || p.PaidTo || 'Payee',
             inflow: 0,
-            outflow: Number(p.amount || p.Amount) || 0,
+            outflow: Number(p.amount ?? p.Amount) || 0,
             balance: 0
           }))
-        ];
-        let running = Number(data.netCashFlow ?? ((Number(data.totalCashInflow) || 0) - (Number(data.totalCashOutflow) || 0)));
+        ].sort((a, b) => b.rawDate.localeCompare(a.rawDate));
+        let running = Number(data.netCashFlow ?? ((Number(data.totalCashInflow ?? data.TotalCashInflow) || 0) - (Number(data.totalCashOutflow ?? data.TotalCashOutflow) || 0)));
         rawRows = combined.map((c) => {
-          c.balance = running;
+          c.balance = Math.round((running + Number.EPSILON) * 100) / 100;
           running = running - c.inflow + c.outflow;
           return c;
         });
@@ -1445,6 +1449,115 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
           sharePercent: `${item.sharePercent ?? 0}%`
         }));
       }
+    } else if (reportId === 'monthly-income') {
+      const params = {};
+      if (filters.year) params.year = filters.year;
+      if (filters.farm && filters.farm !== 'All Farms') params.farm = filters.farm;
+      const res = await api.get('/api/Reports/monthly-income', { params, signal });
+      const rows = res.data?.rows || res.data?.Rows || [];
+      isAuthoritativeBackend = true;
+      rawRows = rows.map((r, i) => ({
+        id: i + 1,
+        period: r.periodLabel || r.PeriodLabel || r.periodKey,
+        txnCount: Number(r.totalTransactions ?? r.TotalTransactions) || 0,
+        cropSales: Number(r.cropSalesIncome ?? r.CropSalesIncome) || 0,
+        farmOps: Number(r.otherFarmIncome ?? r.OtherFarmIncome) || 0,
+        subsidies: 0,
+        rentalIncome: 0,
+        totalIncome: Number(r.netIncome ?? r.NetIncome) || 0
+      }));
+      backendNotice = 'Live data from ASP.NET Core endpoint /api/Reports/monthly-income';
+    } else if (reportId === 'annual-income') {
+      const params = {};
+      if (filters.farm && filters.farm !== 'All Farms') params.farm = filters.farm;
+      const res = await api.get('/api/Reports/annual-income', { params, signal });
+      const rows = res.data?.rows || res.data?.Rows || [];
+      isAuthoritativeBackend = true;
+      rawRows = rows.map((r, i) => ({
+        id: i + 1,
+        fy: r.periodLabel || r.PeriodLabel || r.periodKey,
+        q1: Number(r.cropSalesIncome ?? r.CropSalesIncome) || 0,
+        q2: Number(r.otherFarmIncome ?? r.OtherFarmIncome) || 0,
+        q3: 0,
+        q4: 0,
+        totalRevenue: Number(r.netIncome ?? r.NetIncome) || 0,
+        growth: r.changePercent != null ? `${r.changePercent}%` : '—'
+      }));
+      backendNotice = 'Live data from ASP.NET Core endpoint /api/Reports/annual-income';
+    } else if (reportId === 'monthly-expense') {
+      const params = {};
+      if (filters.year) params.year = filters.year;
+      if (filters.farm && filters.farm !== 'All Farms') params.farm = filters.farm;
+      const res = await api.get('/api/Reports/monthly-expense', { params, signal });
+      const rows = res.data?.rows || res.data?.Rows || [];
+      isAuthoritativeBackend = true;
+      rawRows = rows.map((r, i) => ({
+        id: i + 1,
+        period: r.periodLabel || r.PeriodLabel || r.periodKey,
+        voucherCount: Number(r.totalTransactions ?? r.TotalTransactions) || 0,
+        inputsCost: Number(r.inputPurchases ?? r.InputPurchases) || 0,
+        labourCost: Number(r.labourWages ?? r.LabourWages) || 0,
+        machineryCost: Number(r.machineryExpenses ?? r.MachineryExpenses) || 0,
+        overheadCost: (Number(r.operatingExpenses ?? r.OperatingExpenses) || 0) + (Number(r.loanInterest ?? r.LoanInterest) || 0),
+        totalExpense: Number(r.totalExpense ?? r.TotalExpense) || 0
+      }));
+      backendNotice = 'Live data from ASP.NET Core endpoint /api/Reports/monthly-expense';
+    } else if (reportId === 'annual-expense') {
+      const params = {};
+      if (filters.farm && filters.farm !== 'All Farms') params.farm = filters.farm;
+      const res = await api.get('/api/Reports/annual-expense', { params, signal });
+      const rows = res.data?.rows || res.data?.Rows || [];
+      isAuthoritativeBackend = true;
+      rawRows = rows.map((r, i) => ({
+        id: i + 1,
+        fy: r.periodLabel || r.PeriodLabel || r.periodKey,
+        q1: Number(r.operatingExpenses ?? r.OperatingExpenses) || 0,
+        q2: Number(r.labourWages ?? r.LabourWages) || 0,
+        q3: Number(r.machineryExpenses ?? r.MachineryExpenses) || 0,
+        q4: (Number(r.inputPurchases ?? r.InputPurchases) || 0) + (Number(r.loanInterest ?? r.LoanInterest) || 0),
+        totalExpense: Number(r.totalExpense ?? r.TotalExpense) || 0,
+        variance: r.changePercent != null ? `${r.changePercent}%` : '—'
+      }));
+      backendNotice = 'Live data from ASP.NET Core endpoint /api/Reports/annual-expense';
+    } else if (reportId === 'receivables') {
+      const params = {};
+      if (filters.status && filters.status !== 'All Statuses') params.status = filters.status;
+      const res = await api.get('/api/Reports/receivables', { params, signal });
+      const rows = res.data?.rows || res.data?.Rows || [];
+      isAuthoritativeBackend = true;
+      rawRows = rows.map((r, i) => ({
+        id: i + 1,
+        invoiceNo: r.referenceNo || r.ReferenceNo || `INV-${i + 1}`,
+        date: formatDate(r.date || r.Date),
+        buyer: r.party || r.Party || 'Buyer',
+        dueDate: formatDate(r.date || r.Date),
+        totalAmount: Number(r.totalAmount ?? r.TotalAmount) || 0,
+        receivedAmount: Number(r.collectedAmount ?? r.CollectedAmount) || 0,
+        outstanding: Number(r.balanceAmount ?? r.BalanceAmount) || 0,
+        agingDays: `${r.daysOutstanding ?? r.DaysOutstanding ?? 0}d`,
+        status: r.status || r.Status || 'Pending'
+      }));
+      backendNotice = 'Live data from ASP.NET Core endpoint /api/Reports/receivables';
+    } else if (reportId === 'payables') {
+      const params = {};
+      if (filters.status && filters.status !== 'All Statuses') params.status = filters.status;
+      const res = await api.get('/api/Reports/payables', { params, signal });
+      const rows = res.data?.rows || res.data?.Rows || [];
+      isAuthoritativeBackend = true;
+      rawRows = rows.map((r, i) => ({
+        id: i + 1,
+        billNo: r.referenceNo || r.ReferenceNo || `BILL-${i + 1}`,
+        date: formatDate(r.date || r.Date),
+        supplier: r.party || r.Party || 'Supplier',
+        category: r.sourceType || r.SourceType || 'Payable',
+        dueDate: formatDate(r.date || r.Date),
+        totalAmount: Number(r.totalAmount ?? r.TotalAmount) || 0,
+        paidAmount: Number(r.paidAmount ?? r.PaidAmount) || 0,
+        outstanding: Number(r.balanceAmount ?? r.BalanceAmount) || 0,
+        agingDays: `${r.daysPending ?? r.DaysPending ?? 0}d`,
+        status: r.status || r.Status || 'Pending'
+      }));
+      backendNotice = 'Live data from ASP.NET Core endpoint /api/Reports/payables';
     } else if (reportId === 'crop-wise-profit') {
       const params = {};
       if (!isAllOption(filters.crop)) params.crop = filters.crop;

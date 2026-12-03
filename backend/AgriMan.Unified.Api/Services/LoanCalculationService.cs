@@ -74,37 +74,58 @@ namespace FarmManagementApi.Services
         /// </summary>
         public static List<LoanInstallment> GenerateSchedule(Loan loan)
         {
-            var list = new List<LoanInstallment>();
             decimal principal = loan.OutstandingPrincipal > 0 ? loan.OutstandingPrincipal : (loan.DisbursedAmount > 0 ? loan.DisbursedAmount : loan.SanctionAmount);
-            if (principal <= 0) return list;
+            if (principal <= 0) return new List<LoanInstallment>();
 
             int totalPeriods = GetTotalPeriods(loan.TenureMonths, loan.RepaymentFrequency);
-            int periodsPerYear = GetPeriodsPerYear(loan.RepaymentFrequency);
-            decimal periodicRate = (loan.InterestRate / (100m * periodsPerYear));
             decimal emi = loan.EmiAmount > 0 ? loan.EmiAmount : CalculateEmi(principal, loan.InterestRate, loan.TenureMonths, loan.RepaymentFrequency);
+            return GenerateRemainingSchedule(loan, principal, 1, loan.StartDate, totalPeriods, emi);
+        }
+
+        /// <summary>
+        /// Generates remaining amortization installments starting at a specific installment number and anchor date,
+        /// preserving any previously paid or partially paid installments without duplicating InstallmentNumber.
+        /// </summary>
+        public static List<LoanInstallment> GenerateRemainingSchedule(
+            Loan loan,
+            decimal remainingPrincipal,
+            int startingInstallmentNumber,
+            DateTime anchorStartDate,
+            int remainingPeriods,
+            decimal? emiOverride = null)
+        {
+            var list = new List<LoanInstallment>();
+            decimal principal = Math.Round(remainingPrincipal, 2, MidpointRounding.AwayFromZero);
+            if (principal <= 0 || remainingPeriods <= 0) return list;
+
+            int periodsPerYear = GetPeriodsPerYear(loan.RepaymentFrequency);
+            int monthsPerPeriod = Math.Max(1, 12 / periodsPerYear);
+            decimal periodicRate = loan.InterestRate / (100m * periodsPerYear);
+            decimal emi = emiOverride.HasValue && emiOverride.Value > 0
+                ? Math.Round(emiOverride.Value, 2, MidpointRounding.AwayFromZero)
+                : CalculateEmi(principal, loan.InterestRate, remainingPeriods * monthsPerPeriod, loan.RepaymentFrequency);
 
             decimal currentPrincipal = principal;
             var now = DateTime.UtcNow.Date;
 
-            for (int i = 1; i <= totalPeriods; i++)
+            for (int offset = 1; offset <= remainingPeriods; offset++)
             {
-                var dueDate = GetPeriodDueDate(loan.StartDate, i, loan.RepaymentFrequency);
+                var dueDate = GetPeriodDueDate(anchorStartDate, offset, loan.RepaymentFrequency);
                 decimal openingPrincipal = currentPrincipal;
-
                 decimal interest = Math.Round(openingPrincipal * periodicRate, 2, MidpointRounding.AwayFromZero);
                 decimal principalPortion;
+                decimal scheduledEmi = emi;
 
-                if (i == totalPeriods || openingPrincipal + interest <= emi)
+                if (offset == remainingPeriods || openingPrincipal + interest <= emi)
                 {
-                    // Last installment settles remaining principal exactly
                     principalPortion = openingPrincipal;
-                    emi = principalPortion + interest;
-                    currentPrincipal = 0;
+                    scheduledEmi = Math.Round(principalPortion + interest, 2, MidpointRounding.AwayFromZero);
+                    currentPrincipal = 0m;
                 }
                 else
                 {
                     principalPortion = Math.Min(openingPrincipal, Math.Round(emi - interest, 2, MidpointRounding.AwayFromZero));
-                    currentPrincipal = Math.Max(0, openingPrincipal - principalPortion);
+                    currentPrincipal = Math.Round(Math.Max(0m, openingPrincipal - principalPortion), 2, MidpointRounding.AwayFromZero);
                 }
 
                 var status = dueDate < now ? "Overdue" : "Pending";
@@ -112,20 +133,20 @@ namespace FarmManagementApi.Services
                 list.Add(new LoanInstallment
                 {
                     LoanId = loan.Id,
-                    InstallmentNumber = i,
+                    InstallmentNumber = startingInstallmentNumber + offset - 1,
                     DueDate = dueDate,
                     OpeningPrincipal = openingPrincipal,
                     PrincipalAmount = principalPortion,
                     InterestAmount = interest,
-                    EmiAmount = emi,
-                    PaidAmount = 0,
-                    RemainingAmount = emi,
+                    EmiAmount = scheduledEmi,
+                    PaidAmount = 0m,
+                    RemainingAmount = scheduledEmi,
                     ClosingPrincipal = currentPrincipal,
                     Status = status,
                     CreatedAt = DateTime.UtcNow
                 });
 
-                if (currentPrincipal <= 0) break;
+                if (currentPrincipal <= 0m) break;
             }
 
             return list;

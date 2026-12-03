@@ -101,16 +101,18 @@ public class ExpenseCategoriesController : ControllerBase
         }
 
         var codeUpper = request.Code.Trim().ToUpperInvariant();
-        var exists = await _context.ExpenseCategories.AnyAsync(c => c.Code.ToUpper() == codeUpper);
+        var trimmedName = request.Name.Trim();
+        var exists = await _context.ExpenseCategories.AnyAsync(c =>
+            c.Code.ToUpper() == codeUpper || c.Name.ToLower() == trimmedName.ToLower());
         if (exists)
         {
-            return BadRequest(new { message = $"Category code '{request.Code}' already exists." });
+            return BadRequest(new { message = $"Category code '{request.Code}' or name '{trimmedName}' already exists." });
         }
 
         var entity = new ExpenseCategory
         {
             Code = codeUpper,
-            Name = request.Name.Trim(),
+            Name = trimmedName,
             Description = request.Description?.Trim(),
             IsActive = request.IsActive,
             CreatedAt = DateTime.UtcNow
@@ -144,7 +146,19 @@ public class ExpenseCategoriesController : ControllerBase
             return NotFound(new { message = $"Expense category with ID {id} was not found." });
         }
 
-        entity.Name = request.Name.Trim();
+        var trimmedName = request.Name.Trim();
+        if (string.IsNullOrWhiteSpace(trimmedName))
+        {
+            return BadRequest(new { message = "Category name is required." });
+        }
+
+        var duplicateName = await _context.ExpenseCategories.AnyAsync(c => c.Id != id && c.Name.ToLower() == trimmedName.ToLower());
+        if (duplicateName)
+        {
+            return BadRequest(new { message = $"Category name '{trimmedName}' already exists." });
+        }
+
+        entity.Name = trimmedName;
         entity.Description = request.Description?.Trim();
         entity.IsActive = request.IsActive;
 
@@ -173,6 +187,13 @@ public class ExpenseCategoriesController : ControllerBase
         if (entity == null)
         {
             return NotFound(new { message = $"Expense category with ID {id} was not found." });
+        }
+
+        var inUse = await _context.ExpenseTransactions.AnyAsync(t =>
+            t.CategoryId == id || t.ExpenseCategory.ToLower() == entity.Name.ToLower());
+        if (inUse)
+        {
+            return BadRequest(new { message = $"Cannot delete category '{entity.Name}' because existing expenses reference it." });
         }
 
         _context.ExpenseCategories.Remove(entity);

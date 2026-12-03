@@ -159,7 +159,7 @@ export default function BankAccounts() {
     try {
       const [accs, txns, fList] = await Promise.all([
         bankAccountService.getBankAccounts(),
-        Promise.resolve(bankAccountService.getTransactions()),
+        bankAccountService.getTransactions(),
         bankAccountService.getFarmers(),
       ]);
 
@@ -441,7 +441,7 @@ export default function BankAccounts() {
     });
   };
 
-  const handleSaveDeposit = (e) => {
+  const handleSaveDeposit = async (e) => {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
     const amount = bankAccountService.parseAmount(formData.get('amount'));
@@ -458,10 +458,11 @@ export default function BankAccounts() {
     }
 
     try {
-      bankAccountService.recordDeposit({
+      await bankAccountService.recordDeposit({
         accountId,
         accountNumber: targetAcc.accountNumber,
         bankName: targetAcc.bankName,
+        accountKind: targetAcc.accountKind,
         depositDate: formData.get('depositDate'),
         amount,
         mode: formData.get('mode'),
@@ -472,7 +473,7 @@ export default function BankAccounts() {
       });
       setDepositModal(null);
       setToast(`Deposit of ${bankAccountService.formatCurrency(amount)} recorded successfully.`);
-      loadData();
+      await loadData();
     } catch (err) {
       alert(`Deposit failed: ${err.message}`);
     }
@@ -503,7 +504,7 @@ export default function BankAccounts() {
     });
   };
 
-  const handleSaveWithdrawal = (e) => {
+  const handleSaveWithdrawal = async (e) => {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
     const amount = bankAccountService.parseAmount(formData.get('amount'));
@@ -520,17 +521,16 @@ export default function BankAccounts() {
     }
 
     if (amount > targetAcc.currentBalance) {
-      const confirmOverdraft = window.confirm(
-        `Withdrawal amount (${bankAccountService.formatCurrency(amount)}) exceeds available balance (${bankAccountService.formatCurrency(targetAcc.currentBalance)}). Proceed with overdraft?`
-      );
-      if (!confirmOverdraft) return;
+      alert(`Insufficient balance in ${targetAcc.accountName} (Available: ${bankAccountService.formatCurrency(targetAcc.currentBalance)}).`);
+      return;
     }
 
     try {
-      bankAccountService.recordWithdrawal({
+      await bankAccountService.recordWithdrawal({
         accountId,
         accountNumber: targetAcc.accountNumber,
         bankName: targetAcc.bankName,
+        accountKind: targetAcc.accountKind,
         withdrawalDate: formData.get('withdrawalDate'),
         amount,
         mode: formData.get('mode'),
@@ -541,7 +541,7 @@ export default function BankAccounts() {
       });
       setWithdrawalModal(null);
       setToast(`Withdrawal of ${bankAccountService.formatCurrency(amount)} recorded.`);
-      loadData();
+      await loadData();
     } catch (err) {
       alert(`Withdrawal failed: ${err.message}`);
     }
@@ -566,7 +566,7 @@ export default function BankAccounts() {
     });
   };
 
-  const handleSaveTransfer = (e) => {
+  const handleSaveTransfer = async (e) => {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
     const amount = bankAccountService.parseAmount(formData.get('amount'));
@@ -591,7 +591,7 @@ export default function BankAccounts() {
     }
 
     try {
-      bankAccountService.recordTransfer({
+      await bankAccountService.recordTransfer({
         fromAccountId,
         fromAccountNumber: sourceAcc.accountNumber,
         fromBankName: sourceAcc.bankName,
@@ -607,7 +607,7 @@ export default function BankAccounts() {
       });
       setTransferModal(null);
       setToast(`Internal transfer of ${bankAccountService.formatCurrency(amount)} completed.`);
-      loadData();
+      await loadData();
     } catch (err) {
       alert(`Transfer failed: ${err.message}`);
     }
@@ -634,9 +634,10 @@ export default function BankAccounts() {
   const reconDifference = reconSystemBalance - reconStatementNum;
   const isReconBalanced = Math.abs(reconDifference) < 0.01;
 
-  const handleToggleReconcile = (txnId, currentVal) => {
-    bankAccountService.reconcileTransaction(txnId, !currentVal);
-    setTransactions(bankAccountService.getTransactions());
+  const handleToggleReconcile = async (txnId, currentVal) => {
+    await bankAccountService.reconcileTransaction(txnId, !currentVal);
+    const refreshed = await bankAccountService.getTransactions();
+    setTransactions(refreshed);
   };
 
   const handleSaveReconStatement = () => {

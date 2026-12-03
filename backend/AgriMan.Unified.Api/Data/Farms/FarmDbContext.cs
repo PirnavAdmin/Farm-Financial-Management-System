@@ -63,6 +63,9 @@ namespace FarmManagementApi.Data
         public DbSet<LoanPayment> LoanPayments => Set<LoanPayment>();
         public DbSet<LoanDocument> LoanDocuments => Set<LoanDocument>();
         public DbSet<BankAccount> BankAccounts => Set<BankAccount>();
+        public DbSet<CashAccount> CashAccounts => Set<CashAccount>();
+        public DbSet<PaymentMode> PaymentModes => Set<PaymentMode>();
+        public DbSet<BankAccountTransaction> BankAccountTransactions => Set<BankAccountTransaction>();
         public DbSet<FinancePayment> FinancePayments => Set<FinancePayment>();
         public DbSet<FinanceReceipt> FinanceReceipts => Set<FinanceReceipt>();
 
@@ -769,6 +772,38 @@ namespace FarmManagementApi.Data
                 entity.ToTable("bank_accounts");
                 entity.HasKey(e => e.Id);
                 entity.HasIndex(e => e.AccountName);
+                entity.Property(e => e.OpeningBalance).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.CurrentBalance).HasColumnType("decimal(18,2)");
+            });
+
+            modelBuilder.Entity<CashAccount>(entity =>
+            {
+                entity.ToTable("cash_accounts");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.AccountCode).IsUnique();
+                entity.HasIndex(e => e.AccountName);
+                entity.Property(e => e.OpeningBalance).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.CurrentBalance).HasColumnType("decimal(18,2)");
+            });
+
+            modelBuilder.Entity<PaymentMode>(entity =>
+            {
+                entity.ToTable("payment_modes");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.Code).IsUnique();
+                entity.HasIndex(e => e.Name);
+            });
+
+            modelBuilder.Entity<BankAccountTransaction>(entity =>
+            {
+                entity.ToTable("bank_account_transactions");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.TransactionNo).IsUnique();
+                entity.HasIndex(e => e.TransactionDate);
+                entity.HasIndex(e => e.BankAccountId);
+                entity.HasIndex(e => e.CashAccountId);
+                entity.Property(e => e.Credit).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.Debit).HasColumnType("decimal(18,2)");
             });
 
             modelBuilder.Entity<FinancePayment>(entity =>
@@ -965,10 +1000,66 @@ CREATE TABLE IF NOT EXISTS `bank_accounts` (
     `UpdatedAt` DATETIME NULL,
     PRIMARY KEY (`Id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `cash_accounts` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `AccountCode` VARCHAR(50) NOT NULL,
+    `AccountName` VARCHAR(150) NOT NULL,
+    `Location` VARCHAR(150) NOT NULL DEFAULT 'Main Farm Office',
+    `Custodian` VARCHAR(120) NULL,
+    `OpeningBalance` DECIMAL(18,2) NOT NULL DEFAULT 0,
+    `CurrentBalance` DECIMAL(18,2) NOT NULL DEFAULT 0,
+    `Status` VARCHAR(30) NOT NULL DEFAULT 'Active',
+    `Remarks` VARCHAR(500) NULL,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `UpdatedAt` DATETIME NULL,
+    PRIMARY KEY (`Id`),
+    UNIQUE KEY `UX_cash_accounts_AccountCode` (`AccountCode`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `payment_modes` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `Code` VARCHAR(50) NOT NULL,
+    `Name` VARCHAR(80) NOT NULL,
+    `Description` VARCHAR(250) NULL,
+    `IsBankLinked` TINYINT(1) NOT NULL DEFAULT 1,
+    `IsActive` TINYINT(1) NOT NULL DEFAULT 1,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    UNIQUE KEY `UX_payment_modes_Code` (`Code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `bank_account_transactions` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `TransactionNo` VARCHAR(50) NOT NULL,
+    `AccountKind` VARCHAR(20) NOT NULL DEFAULT 'Bank',
+    `BankAccountId` INT NULL,
+    `CashAccountId` INT NULL,
+    `AccountName` VARCHAR(150) NOT NULL DEFAULT '',
+    `AccountNumber` VARCHAR(100) NOT NULL DEFAULT '',
+    `TransactionDate` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `TransactionType` VARCHAR(60) NOT NULL,
+    `Category` VARCHAR(100) NOT NULL DEFAULT 'General',
+    `Description` VARCHAR(300) NOT NULL DEFAULT '',
+    `ReferenceNo` VARCHAR(100) NULL,
+    `LinkedRef` VARCHAR(100) NULL,
+    `Credit` DECIMAL(18,2) NOT NULL DEFAULT 0,
+    `Debit` DECIMAL(18,2) NOT NULL DEFAULT 0,
+    `Status` VARCHAR(30) NOT NULL DEFAULT 'Completed',
+    `Reconciled` TINYINT(1) NOT NULL DEFAULT 0,
+    `ReconciledDate` DATETIME NULL,
+    `Remarks` VARCHAR(500) NULL,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    UNIQUE KEY `UX_bank_account_transactions_TransactionNo` (`TransactionNo`),
+    KEY `IX_bat_BankAccountId` (`BankAccountId`),
+    KEY `IX_bat_CashAccountId` (`CashAccountId`),
+    KEY `IX_bat_TransactionDate` (`TransactionDate`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 ";
                 await context.Database.ExecuteSqlRawAsync(sql);
 
-                // Add missing columns to income_categories safely
+                // Ensure missing columns on pre-existing income_categories before querying IncomeCategories
                 try
                 {
                     await EnsureColumnExistsAsync(context, "income_categories", "Code", "ALTER TABLE `income_categories` ADD COLUMN `Code` VARCHAR(50) NULL AFTER `Id`");
@@ -979,6 +1070,75 @@ CREATE TABLE IF NOT EXISTS `bank_accounts` (
                     await context.Database.ExecuteSqlRawAsync("UPDATE `income_categories` SET `Status` = 'Active' WHERE `Status` IS NULL OR `Status` = ''");
                 }
                 catch { }
+
+                // Ensure all 7 specification income categories exist
+                var specIncomeCategories = new (string Code, string Name, string Source, string Desc)[]
+                {
+                    ("INC-CAT-001", "Crop Sales", "Harvest Produce", "Revenue earned by selling harvested crops"),
+                    ("INC-CAT-002", "Milk Sales", "Dairy Operations", "Revenue from daily or cooperative milk sales"),
+                    ("INC-CAT-003", "Animal Sales", "Livestock Operations", "Revenue from livestock and cattle sales"),
+                    ("INC-CAT-004", "Government Subsidy", "Government Scheme", "Direct benefit transfers and agricultural subsidies"),
+                    ("INC-CAT-005", "Loan Received", "Bank / Lender", "Loan proceeds received into farm accounts (financing inflow)"),
+                    ("INC-CAT-006", "Rental Income", "Equipment / Land", "Leasing tractors, harvesters, or agricultural land"),
+                    ("INC-CAT-007", "Other Income", "Miscellaneous", "Miscellaneous farm receipts")
+                };
+
+                var existingIncCats = await context.IncomeCategories.ToListAsync();
+                var addedIncCat = false;
+                foreach (var (code, name, source, desc) in specIncomeCategories)
+                {
+                    if (!existingIncCats.Any(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        context.IncomeCategories.Add(new IncomeCategory
+                        {
+                            Code = code,
+                            Name = name,
+                            Source = source,
+                            Description = desc,
+                            IsActive = true,
+                            Status = "Active",
+                            CreatedAt = DateTime.UtcNow
+                        });
+                        addedIncCat = true;
+                    }
+                }
+                if (addedIncCat) await context.SaveChangesAsync();
+
+                // Seed default Cash Accounts if empty
+                if (!await context.CashAccounts.AnyAsync())
+                {
+                    context.CashAccounts.AddRange(
+                        new CashAccount
+                        {
+                            AccountCode = "CASH-001",
+                            AccountName = "Farm Cash",
+                            Location = "Main Farm Office",
+                            Custodian = "Farm Manager",
+                            OpeningBalance = 25000m,
+                            CurrentBalance = 38500m,
+                            Status = "Active",
+                            Remarks = "Primary petty cash account for field labour wages and local purchases",
+                            CreatedAt = DateTime.UtcNow
+                        }
+                    );
+                    await context.SaveChangesAsync();
+                }
+
+                // Seed default Payment Modes if empty
+                if (!await context.PaymentModes.AnyAsync())
+                {
+                    context.PaymentModes.AddRange(
+                        new PaymentMode { Code = "CASH", Name = "Cash", Description = "Physical cash disbursement or collection", IsBankLinked = false, IsActive = true },
+                        new PaymentMode { Code = "BANK_TRANSFER", Name = "Bank Transfer", Description = "Direct bank transfer / IMPS / RTGS / NEFT", IsBankLinked = true, IsActive = true },
+                        new PaymentMode { Code = "UPI", Name = "UPI", Description = "Unified Payments Interface instant transfer", IsBankLinked = true, IsActive = true },
+                        new PaymentMode { Code = "NEFT", Name = "NEFT", Description = "National Electronic Funds Transfer", IsBankLinked = true, IsActive = true },
+                        new PaymentMode { Code = "RTGS", Name = "RTGS", Description = "Real Time Gross Settlement", IsBankLinked = true, IsActive = true },
+                        new PaymentMode { Code = "CHEQUE", Name = "Cheque", Description = "Bank cheque payment or receipt", IsBankLinked = true, IsActive = true },
+                        new PaymentMode { Code = "ECS", Name = "Auto Debit / ECS", Description = "Electronic Clearing Service / NACH mandate", IsBankLinked = true, IsActive = true },
+                        new PaymentMode { Code = "OTHER", Name = "Other", Description = "Other payment method", IsBankLinked = false, IsActive = true }
+                    );
+                    await context.SaveChangesAsync();
+                }
 
                 // Seed default Bank Accounts if empty
                 if (!await context.BankAccounts.AnyAsync())

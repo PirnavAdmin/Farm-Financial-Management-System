@@ -88,6 +88,7 @@ public class PeriodExpenseSummaryDto
     public decimal TotalLabourWages { get; set; }
     public decimal TotalMachineryExpenses { get; set; }
     public decimal TotalInputPurchases { get; set; }
+    public decimal TotalLoanInterest { get; set; }
     public decimal TotalExpense { get; set; }
     public int TotalTransactions { get; set; }
     public int PeriodCount { get; set; }
@@ -106,6 +107,7 @@ public class PeriodExpenseRowDto
     public decimal LabourWages { get; set; }
     public decimal MachineryExpenses { get; set; }
     public decimal InputPurchases { get; set; }
+    public decimal LoanInterest { get; set; }
     public int TotalTransactions { get; set; }
     public decimal TotalExpense { get; set; }
     public decimal? ChangePercent { get; set; }
@@ -159,6 +161,7 @@ public class CashFlowReportDto
     public decimal FinanceReceiptsInflow { get; set; }
     public decimal SalesCollectionsInflow { get; set; }
     public decimal IncomePaymentsInflow { get; set; }
+    public decimal LoanDisbursementsInflow { get; set; }
     public decimal FinancePaymentsOutflow { get; set; }
     public decimal ExpensePaymentsOutflow { get; set; }
     public decimal SupplierPaymentsOutflow { get; set; }

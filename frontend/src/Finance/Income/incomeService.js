@@ -2,13 +2,11 @@
 
 export const STANDARD_AGRICULTURAL_CATEGORIES = [
   'Crop Sales',
-  'Fruits and Vegetables Sales',
-  'Dairy and Livestock Income',
-  'Agricultural By-product Sales',
-  'Government Subsidies and Grants',
-  'Insurance Claims',
-  'Farm Equipment Rental',
-  'Agricultural Services',
+  'Milk Sales',
+  'Animal Sales',
+  'Government Subsidy',
+  'Loan Received',
+  'Rental Income',
   'Other Income',
 ]
 
@@ -211,10 +209,11 @@ export async function listIncomeCrops() {
 }
 
 export function buildIncomePayload(values, categories, farmers, existing = null) {
-  // Resolve category
+  // Resolve category (exact or case-insensitive match)
+  const targetTypeLower = (values.incomeType || '').trim().toLowerCase()
   let category = categories.find((item) => item.name === values.incomeType && (existing?.incomeType !== values.incomeType || existing.categoryId == null || String(item.id) === String(existing.categoryId)))
   if (!category && categories.length > 0) {
-    category = categories.find((item) => item.name === values.incomeType) || categories[0]
+    category = categories.find((item) => (item.name || '').trim().toLowerCase() === targetTypeLower) || categories[0]
   }
   if (!category) throw new Error('Select an income type provided by the category API.')
 
@@ -288,6 +287,7 @@ export function buildIncomePayload(values, categories, farmers, existing = null)
     paymentMode: values.paymentMode,
     bankOrCash: values.bankCash || null,
     referenceNumber: values.referenceNumber || null,
+    ...(values.amountReceived !== undefined && values.amountReceived !== '' ? { amountReceived } : {}),
     remarks: finalRemarks || null,
     status,
   }

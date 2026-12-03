@@ -282,43 +282,113 @@ function setStoredJson(key, data) {
 
 export const bankAccountService = {
   /**
-   * Fetch all bank accounts strictly from backend /api/BankAccounts.
+   * Fetch all bank accounts and cash accounts strictly from backend (/api/BankAccounts and /api/CashAccounts).
    */
   async getBankAccounts(params = {}) {
-    const res = await api.get('/api/BankAccounts', { params });
-    const rows = Array.isArray(res.data) ? res.data : (Array.isArray(res.data?.data) ? res.data.data : []);
-    return rows.map((apiAcc) => ({
-      id: apiAcc.id,
-      farmerId: apiAcc.farmerId ?? null,
-      accountHolderName: apiAcc.accountHolderName || apiAcc.accountName || '',
-      accountName: apiAcc.accountName || `${apiAcc.bankName || 'Bank'} Account`,
-      bankName: apiAcc.bankName || '',
-      accountNumber: String(apiAcc.accountNumber || '').trim(),
-      ifsc: String(apiAcc.ifsc || '').toUpperCase(),
-      branch: apiAcc.branch || '',
-      branchAddress: apiAcc.branchAddress || '',
-      accountType: apiAcc.accountType || 'Current Account',
-      openingBalance: Number(apiAcc.openingBalance) || 0,
-      currentBalance: Number(apiAcc.currentBalance ?? apiAcc.openingBalance) || 0,
-      openingBalanceDate: apiAcc.openingBalanceDate || '',
-      minimumBalance: Number(apiAcc.minimumBalance) || 0,
-      status: apiAcc.status || 'Active',
-      remarks: apiAcc.remarks || '',
+    const [bankRes, cashRes] = await Promise.all([
+      api.get('/api/BankAccounts', { params }),
+      api.get('/api/CashAccounts').catch(() => ({ data: [] })),
+    ]);
+
+    const bankRows = Array.isArray(bankRes.data) ? bankRes.data : (Array.isArray(bankRes.data?.data) ? bankRes.data.data : []);
+    const cashRows = Array.isArray(cashRes.data) ? cashRes.data : (Array.isArray(cashRes.data?.data) ? cashRes.data.data : []);
+
+    const mappedBanks = bankRows.map((b) => ({
+      id: b.id,
+      apiId: b.id,
+      accountKind: b.accountType === 'Cash' || b.accountType === 'Cash Account' ? 'Cash' : 'Bank',
+      farmerId: b.farmerId ?? null,
+      accountHolderName: b.accountHolderName || b.accountName || '',
+      accountName: b.accountName || `${b.bankName || 'Bank'} Account`,
+      bankName: b.bankName || '',
+      accountNumber: String(b.accountNumber || '').trim(),
+      ifsc: String(b.ifsc || '').toUpperCase(),
+      branch: b.branch || '',
+      branchAddress: b.branchAddress || '',
+      accountType: b.accountType || 'Current Account',
+      openingBalance: Number(b.openingBalance) || 0,
+      currentBalance: Number(b.currentBalance ?? b.openingBalance) || 0,
+      backendCurrentBalance: Number(b.currentBalance ?? b.openingBalance) || 0,
+      openingBalanceDate: b.openingBalanceDate || (b.createdAt ? String(b.createdAt).slice(0, 10) : ''),
+      minimumBalance: Number(b.minimumBalance) || 0,
+      status: b.status || 'Active',
+      remarks: b.remarks || '',
     }));
+
+    const mappedCash = cashRows.map((c) => ({
+      id: 100000 + Number(c.id),
+      apiId: c.id,
+      accountKind: 'Cash',
+      farmerId: null,
+      accountHolderName: c.custodian || 'Farm Custodian',
+      accountName: c.accountName || 'Cash Account',
+      bankName: 'Cash Account',
+      accountNumber: String(c.accountCode || `CASH-${c.id}`),
+      ifsc: 'CASH',
+      branch: c.location || 'Main Farm Office',
+      branchAddress: '',
+      accountType: 'Cash Account',
+      openingBalance: Number(c.openingBalance) || 0,
+      currentBalance: Number(c.currentBalance ?? c.openingBalance) || 0,
+      backendCurrentBalance: Number(c.currentBalance ?? c.openingBalance) || 0,
+      openingBalanceDate: c.createdAt ? String(c.createdAt).slice(0, 10) : '',
+      minimumBalance: 0,
+      status: c.status || 'Active',
+      remarks: c.remarks || '',
+    }));
+
+    return [...mappedBanks, ...mappedCash];
   },
 
   /**
-   * Fetch single bank account by ID from backend /api/BankAccounts/{id}
+   * Fetch single bank account by ID from backend /api/BankAccounts/{id} or /api/CashAccounts/{id}
    */
   async getBankAccountById(id) {
+    const numId = Number(id);
+    if (numId >= 100000) {
+      const res = await api.get(`/api/CashAccounts/${numId - 100000}`);
+      return res.data?.data || res.data || null;
+    }
     const res = await api.get(`/api/BankAccounts/${encodeURIComponent(id)}`);
     return res.data?.data || res.data || null;
   },
 
   /**
-   * Create a new bank account via POST /api/BankAccounts.
+   * Create a new Bank Account (/api/BankAccounts) or Cash Account (/api/CashAccounts).
    */
   async createBankAccount(data) {
+    const isCash = data.accountType === 'Cash Account' || data.bankName === 'Cash Account' || data.accountKind === 'Cash';
+    const openingBalance = Number(data.openingBalance) || 0;
+
+    if (isCash) {
+      const res = await api.post('/api/CashAccounts', {
+        accountCode: String(data.accountNumber || '').trim() || undefined,
+        accountName: String(data.accountName || 'Cash Account').trim(),
+        location: String(data.branch || 'Main Farm Office').trim(),
+        custodian: String(data.accountHolderName || '').trim() || undefined,
+        openingBalance,
+        currentBalance: openingBalance,
+        status: data.status || 'Active',
+        remarks: data.remarks || '',
+      });
+      const c = res.data?.data || res.data;
+      return {
+        id: 100000 + Number(c.id),
+        apiId: c.id,
+        accountKind: 'Cash',
+        accountName: c.accountName,
+        bankName: 'Cash Account',
+        accountNumber: c.accountCode,
+        ifsc: 'CASH',
+        branch: c.location,
+        accountType: 'Cash Account',
+        openingBalance: Number(c.openingBalance) || 0,
+        currentBalance: Number(c.currentBalance ?? c.openingBalance) || 0,
+        status: c.status || 'Active',
+        remarks: c.remarks || '',
+      };
+    }
+
     const bankName = String(data.bankName || '').trim();
     const accountNumber = String(data.accountNumber || '').trim();
     if (!bankName) throw new Error('Bank name is required.');
@@ -331,27 +401,46 @@ export const bankAccountService = {
       accountNumber,
       ifsc: String(data.ifsc || '').trim().toUpperCase(),
       branch: data.branch || '',
-      branchAddress: data.branchAddress || '',
       accountType: data.accountType || 'Current Account',
-      openingBalance: Number(data.openingBalance) || 0,
-      currentBalance: Number(data.openingBalance) || 0,
+      openingBalance,
+      currentBalance: openingBalance,
       minimumBalance: Number(data.minimumBalance) || 0,
       status: data.status || 'Active',
       remarks: data.remarks || '',
     };
 
     const res = await api.post('/api/BankAccounts', payload);
-    return res.data?.data || res.data;
+    const created = res.data?.data || res.data;
+    return created ? { ...created, apiId: created.id, accountKind: 'Bank' } : created;
   },
 
   /**
-   * Update existing bank account via PUT /api/BankAccounts/{id}.
+   * Update existing bank or cash account strictly via backend API.
    */
   async updateBankAccount(id, data) {
+    const numId = Number(id);
+    const isCash = numId >= 100000 || data.accountType === 'Cash Account' || data.bankName === 'Cash Account' || data.accountKind === 'Cash';
+    const apiId = numId >= 100000 ? numId - 100000 : numId;
+
+    if (isCash) {
+      const res = await api.put(`/api/CashAccounts/${encodeURIComponent(apiId)}`, {
+        id: apiId,
+        accountCode: String(data.accountNumber || '').trim(),
+        accountName: String(data.accountName || '').trim(),
+        location: String(data.branch || 'Main Farm Office').trim(),
+        custodian: String(data.accountHolderName || '').trim() || undefined,
+        openingBalance: Number(data.openingBalance) || 0,
+        currentBalance: Number(data.currentBalance ?? data.openingBalance) || 0,
+        status: data.status || 'Active',
+        remarks: data.remarks || '',
+      });
+      return res.data?.data || res.data;
+    }
+
     const bankName = String(data.bankName || '').trim();
     const accountNumber = String(data.accountNumber || '').trim();
     const payload = {
-      id: Number(id),
+      id: apiId,
       accountName: data.accountName || `${bankName} Account`,
       accountHolderName: data.accountHolderName || '',
       bankName,
@@ -367,15 +456,18 @@ export const bankAccountService = {
       remarks: data.remarks || '',
     };
 
-    const res = await api.put(`/api/BankAccounts/${encodeURIComponent(id)}`, payload);
+    const res = await api.put(`/api/BankAccounts/${encodeURIComponent(apiId)}`, payload);
     return res.data?.data || res.data;
   },
 
   /**
-   * Delete bank account via DELETE /api/BankAccounts/{id}.
+   * Delete bank or cash account strictly via backend API.
    */
   async deleteBankAccount(id) {
-    await api.delete(`/api/BankAccounts/${encodeURIComponent(id)}`);
+    const numId = Number(id);
+    const isCash = numId >= 100000;
+    const apiId = isCash ? numId - 100000 : numId;
+    await api.delete(isCash ? `/api/CashAccounts/${encodeURIComponent(apiId)}` : `/api/BankAccounts/${encodeURIComponent(apiId)}`);
     return true;
   },
 
@@ -387,26 +479,122 @@ export const bankAccountService = {
     return Array.isArray(res.data) ? res.data : (Array.isArray(res.data?.data) ? res.data.data : []);
   },
 
-  // ── Transactions Ledger (Backend endpoints not yet implemented in BankAccountsController) ──
-
-  getTransactions() {
-    return [];
+  /**
+   * Fetch all transactions from backend /api/BankAccounts/transactions.
+   */
+  async getTransactions(accountId = null) {
+    const params = {};
+    if (accountId && accountId !== 'All') {
+      const numId = Number(accountId);
+      if (numId >= 100000) params.cashAccountId = numId - 100000;
+      else if (Number.isFinite(numId)) params.bankAccountId = numId;
+    }
+    const res = await api.get('/api/BankAccounts/transactions', { params });
+    const rows = Array.isArray(res.data) ? res.data : (res.data?.data ?? []);
+    return rows.map((t) => ({
+      id: t.id,
+      transactionNo: t.transactionNo,
+      accountId: t.cashAccountId ? (100000 + Number(t.cashAccountId)) : t.bankAccountId,
+      accountKind: t.accountKind || (t.cashAccountId ? 'Cash' : 'Bank'),
+      accountNumber: t.accountNumber || '',
+      bankName: t.accountName || '',
+      date: t.transactionDate ? String(t.transactionDate).slice(0, 10) : '',
+      referenceNo: t.referenceNo || t.transactionNo || '',
+      description: t.description || '',
+      type: t.transactionType || 'Direct Deposit',
+      category: t.category || 'General',
+      credit: Number(t.credit) || 0,
+      debit: Number(t.debit) || 0,
+      linkedRef: t.linkedRef || '',
+      status: t.reconciled ? 'Reconciled' : (t.status || 'Completed'),
+      reconciled: Boolean(t.reconciled),
+      reconciledDate: t.reconciledDate ? String(t.reconciledDate).slice(0, 10) : null,
+      remarks: t.remarks || '',
+    }));
   },
 
-  recordDeposit() {
-    throw new Error('Backend endpoint missing: POST /api/BankAccounts/{id}/transactions (Deposit) is not yet implemented on the server.');
+  /**
+   * Record a Direct Deposit (Money In) via backend /api/BankAccounts/deposit
+   */
+  async recordDeposit(deposit) {
+    const amount = Number(deposit.amount) || 0;
+    if (amount <= 0) throw new Error('Deposit amount must be greater than ₹0');
+
+    const numId = Number(deposit.accountId);
+    const isCash = numId >= 100000 || deposit.bankName === 'Cash Account' || deposit.accountKind === 'Cash';
+    const apiId = numId >= 100000 ? numId - 100000 : numId;
+
+    const res = await api.post('/api/BankAccounts/deposit', {
+      accountKind: isCash ? 'Cash' : 'Bank',
+      accountId: apiId,
+      amount,
+      transactionDate: deposit.depositDate || undefined,
+      category: deposit.category || 'Direct Deposit',
+      description: deposit.description || 'Direct Farm Deposit',
+      referenceNo: deposit.referenceNo || undefined,
+      remarks: deposit.remarks || undefined,
+    });
+    return res.data?.transaction || res.data;
   },
 
-  recordWithdrawal() {
-    throw new Error('Backend endpoint missing: POST /api/BankAccounts/{id}/transactions (Withdrawal) is not yet implemented on the server.');
+  /**
+   * Record a Direct Withdrawal (Money Out) via backend /api/BankAccounts/withdraw
+   */
+  async recordWithdrawal(withdrawal) {
+    const amount = Number(withdrawal.amount) || 0;
+    if (amount <= 0) throw new Error('Withdrawal amount must be greater than ₹0');
+
+    const numId = Number(withdrawal.accountId);
+    const isCash = numId >= 100000 || withdrawal.bankName === 'Cash Account' || withdrawal.accountKind === 'Cash';
+    const apiId = numId >= 100000 ? numId - 100000 : numId;
+
+    const res = await api.post('/api/BankAccounts/withdraw', {
+      accountKind: isCash ? 'Cash' : 'Bank',
+      accountId: apiId,
+      amount,
+      transactionDate: withdrawal.withdrawalDate || undefined,
+      category: withdrawal.category || 'Cash Withdrawal',
+      description: withdrawal.description || 'Direct Farm Cash Withdrawal',
+      referenceNo: withdrawal.referenceNo || undefined,
+      remarks: withdrawal.remarks || undefined,
+    });
+    return res.data?.transaction || res.data;
   },
 
-  recordTransfer() {
-    throw new Error('Backend endpoint missing: POST /api/BankAccounts/transfers is not yet implemented on the server.');
+  /**
+   * Record an Internal Transfer between Bank/Cash accounts via backend /api/BankAccounts/transfer
+   */
+  async recordTransfer(transfer) {
+    const amount = Number(transfer.amount) || 0;
+    if (amount <= 0) throw new Error('Transfer amount must be greater than ₹0');
+    if (transfer.fromAccountId === transfer.toAccountId) {
+      throw new Error('Source and destination accounts must be different');
+    }
+
+    const fromNumId = Number(transfer.fromAccountId);
+    const toNumId = Number(transfer.toAccountId);
+    const fromKind = fromNumId >= 100000 || transfer.fromBankName === 'Cash Account' ? 'Cash' : 'Bank';
+    const toKind = toNumId >= 100000 || transfer.toBankName === 'Cash Account' ? 'Cash' : 'Bank';
+
+    const res = await api.post('/api/BankAccounts/transfer', {
+      fromKind,
+      fromAccountId: fromNumId >= 100000 ? fromNumId - 100000 : fromNumId,
+      toKind,
+      toAccountId: toNumId >= 100000 ? toNumId - 100000 : toNumId,
+      amount,
+      transactionDate: transfer.transferDate || undefined,
+      description: transfer.description || 'Internal transfer',
+      referenceNo: transfer.referenceNo || undefined,
+    });
+    return res.data;
   },
 
-  reconcileTransaction() {
-    throw new Error('Backend endpoint missing: PATCH /api/BankAccounts/transactions/{id}/reconcile is not yet implemented on the server.');
+  /**
+   * Update reconciliation status for a transaction
+   */
+  async reconcileTransaction(transactionId, reconciled = true) {
+    const res = await api.patch(`/api/BankAccounts/transactions/${Number(transactionId)}/reconcile?reconciled=${Boolean(reconciled)}`);
+    return res.data;
   },
 
   saveReconciliation() {
@@ -423,14 +611,26 @@ export const bankAccountService = {
     return Array.isArray(transactions) ? transactions : [];
   },
 
-  computeAccountBalances(accounts) {
-    return (Array.isArray(accounts) ? accounts : []).map((acc) => ({
-      ...acc,
-      openingBalance: Number(acc.openingBalance) || 0,
-      totalCredits: Number(acc.totalCredits) || 0,
-      totalDebits: Number(acc.totalDebits) || 0,
-      currentBalance: Number(acc.currentBalance ?? acc.openingBalance) || 0,
-    }));
+  computeAccountBalances(accounts, transactions = []) {
+    const txList = Array.isArray(transactions) ? transactions : [];
+    return (Array.isArray(accounts) ? accounts : []).map((acc) => {
+      const accTxns = txList.filter(
+        (t) =>
+          (t.accountId === acc.id || String(t.accountNumber) === String(acc.accountNumber)) &&
+          t.status !== 'Cancelled' &&
+          t.type !== 'Opening Balance'
+      );
+      const totalCredits = accTxns.reduce((sum, t) => sum + (Number(t.credit) || 0), 0);
+      const totalDebits = accTxns.reduce((sum, t) => sum + (Number(t.debit) || 0), 0);
+      const openingBalance = Number(acc.openingBalance) || 0;
+      return {
+        ...acc,
+        openingBalance,
+        totalCredits: accTxns.length > 0 ? totalCredits : (Number(acc.totalCredits) || 0),
+        totalDebits: accTxns.length > 0 ? totalDebits : (Number(acc.totalDebits) || 0),
+        currentBalance: Number(acc.currentBalance ?? acc.backendCurrentBalance ?? acc.openingBalance) || 0,
+      };
+    });
   },
 
   computeSummaryKpis(accountsWithBalances) {
