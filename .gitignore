@@ -38,3 +38,6 @@ fix_columns.ps1
 
 # Local machine overrides
 **/appsettings.Local.json
+server-watchdog.ps1
+start-servers-forever.bat
+stop-servers.bat

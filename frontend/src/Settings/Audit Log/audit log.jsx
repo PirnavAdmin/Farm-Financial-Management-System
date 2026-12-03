@@ -29,19 +29,22 @@ export default function AuditLog() {
 
   useEffect(() => {
     let active = true
-    api.request({ baseURL: BUSINESS_API_BASE_URL, url: '/api/v1/audit-logs', method: 'GET' })
+    api.request({ baseURL: BUSINESS_API_BASE_URL, url: '/api/v1/audit-logs?page=1&pageSize=100', method: 'GET' })
       .then((res) => {
         if (!active) return
         const list = res.data?.items || res.data?.data || (Array.isArray(res.data) ? res.data : [])
-        if (Array.isArray(list) && list.length > 0) {
-          const formatted = list.map((item) => ({
-            time: item.timestamp ? new Date(item.timestamp).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : (item.time || ''),
-            user: item.userName || item.user || 'System',
-            action: item.action || 'Activity',
-            module: item.module || 'System',
-            details: item.details || '',
-            ip: item.ipAddress || item.ip || '127.0.0.1'
-          }))
+        if (Array.isArray(list)) {
+          const formatted = list.map((item) => {
+            const rawTs = item.createdAt || item.timestamp
+            return {
+              time: rawTs ? new Date(rawTs).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : (item.time || ''),
+              user: item.actorName || item.userName || item.user || 'System',
+              action: item.action || 'Activity',
+              module: item.entityType || item.module || 'System',
+              details: item.details || '',
+              ip: item.ipAddress || item.ip || '127.0.0.1'
+            }
+          })
           setAuditEntries(formatted)
         }
       })

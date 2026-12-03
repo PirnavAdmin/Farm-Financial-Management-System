@@ -14,20 +14,24 @@ function currencyForForm(value) {
   return value || defaults.currency
 }
 function currencyForApi(value, currentValue) {
-  if (value === 'INR (₹)') return 'rupee'
-  if (value === 'USD ($)') return 'dollar'
+  if (value === 'INR (₹)') return 'INR'
+  if (value === 'USD ($)') return 'USD'
   return currentValue || value
 }
 function companyFormValues(data, current) {
   return {
     ...current,
     companyName: data.companyName ?? current.companyName,
+    businessType: data.businessType ?? current.businessType,
     email: data.email ?? current.email,
     phone: data.phone ?? current.phone,
     address: data.address ?? current.address,
+    village: data.village ?? current.village,
     district: data.city ?? current.district,
+    state: data.state ?? current.state,
     pinCode: data.postalCode ?? current.pinCode,
     gstin: data.taxNumber ?? current.gstin,
+    financialYear: data.financialYear ?? current.financialYear,
     currency: currencyForForm(data.currency ?? current.currency),
   }
 }
@@ -71,15 +75,19 @@ export default function Company() {
     try {
       const payload = {
         companyName: company.companyName,
+        businessType: company.businessType,
         email: company.email,
         phone: company.phone,
         address: company.address,
+        village: company.village,
         city: company.district,
-        country: apiCompany.country ?? '',
+        state: company.state,
+        country: apiCompany.country ?? 'India',
         postalCode: company.pinCode,
         taxNumber: company.gstin,
+        financialYear: company.financialYear,
         currency: currencyForApi(company.currency, apiCompany.currency),
-        timezone: apiCompany.timezone ?? '',
+        timezone: apiCompany.timezone ?? 'Asia/Kolkata',
         website: apiCompany.website ?? '',
       }
       const response = await api.put('/api/v1/company', payload, { baseURL: companyApiBase })

@@ -47,20 +47,20 @@ export default function Roles() {
     try {
       const res = await api.request({ baseURL: BUSINESS_API_BASE_URL, url: '/api/v1/roles', method: 'GET' })
       const data = res.data?.data || res.data
-      if (Array.isArray(data) && data.length > 0) {
+      if (Array.isArray(data)) {
         const formatted = data.map(r => ({
           id: r.id,
           name: r.name,
           description: r.description || '',
           users: String(r.userCount ?? r.users ?? 0),
-          permissions: Array.isArray(r.permissions) ? r.permissions.join(', ') : (r.permissions || 'All modules'),
+          permissions: Array.isArray(r.permissions) && r.permissions.length > 0 ? r.permissions.join(', ') : (typeof r.permissions === 'string' ? r.permissions : ''),
           status: r.isActive === false || r.status === 'Inactive' ? 'Inactive' : 'Active'
         }))
         setRoles(formatted)
         localStorage.setItem(storageKey, JSON.stringify(formatted))
       }
     } catch {
-      // Keep local state
+      // Keep cached state if offline
     }
   }
 
@@ -78,20 +78,36 @@ export default function Roles() {
   const activeCount = roles.filter((role) => role.status === 'Active').length
 
   async function saveRole(values) {
+    const permissions = String(values.permissions || '')
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean)
+    const payload = {
+      name: values.name?.trim(),
+      description: values.description?.trim() || '',
+      isActive: values.status === 'Active',
+      permissions
+    }
+
     try {
       if (modal.index !== null) {
         const existing = roles[modal.index]
-        await api.request({ baseURL: BUSINESS_API_BASE_URL, url: `/api/v1/roles/${existing.id || modal.index}`, method: 'PUT', data: { name: values.name, description: values.description, isActive: values.status === 'Active' } })
+        await api.request({ baseURL: BUSINESS_API_BASE_URL, url: `/api/v1/roles/${existing.id || modal.index}`, method: 'PUT', data: payload })
       } else {
-        await api.request({ baseURL: BUSINESS_API_BASE_URL, url: '/api/v1/roles', method: 'POST', data: { name: values.name, description: values.description, isActive: values.status === 'Active' } })
+        await api.request({ baseURL: BUSINESS_API_BASE_URL, url: '/api/v1/roles', method: 'POST', data: payload })
       }
       setToast(`Role ${modal.index === null ? 'added' : 'updated'}.`)
-      fetchRoles()
-    } catch {
+      await fetchRoles()
+      setModal(null)
+    } catch (err) {
+      if (err?.response) {
+        setToast(err.friendlyMessage || err.response?.data?.message || 'Unable to save role.')
+        return
+      }
       setRoles((current) => modal.index === null ? [values, ...current] : current.map((role, index) => index === modal.index ? values : role))
       setToast(`Role ${modal.index === null ? 'added' : 'updated'} (locally).`)
+      setModal(null)
     }
-    setModal(null)
   }
 
   async function deleteRole(index) {
@@ -100,9 +116,13 @@ export default function Roles() {
       if (role.id) {
         await api.request({ baseURL: BUSINESS_API_BASE_URL, url: `/api/v1/roles/${role.id}`, method: 'DELETE' })
       }
-      fetchRoles()
+      await fetchRoles()
       setToast('Role deleted.')
-    } catch {
+    } catch (err) {
+      if (err?.response) {
+        setToast(err.friendlyMessage || err.response?.data?.message || 'Unable to delete role.')
+        return
+      }
       setRoles((current) => current.filter((_, rowIndex) => rowIndex !== index))
       setToast('Role deleted.')
     }
