@@ -301,6 +301,12 @@ public class ExpensesController : ControllerBase
         return (true, null, roundedAmount, paymentAmount);
     }
 
+    /// <summary>
+    /// Suggest the next auto-generated Expense voucher number (e.g., EXP-2026-0099).
+    /// </summary>
+    /// <response code="200">Generated voucher number</response>
+    [HttpGet("next-number")]
+    [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
     public async Task<ActionResult<object>> GetNextExpenseNumber()
     {
         var nextNo = await GenerateNextExpenseNoAsync(DateTime.UtcNow.Year);
