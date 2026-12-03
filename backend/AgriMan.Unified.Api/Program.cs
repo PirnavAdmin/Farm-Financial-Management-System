@@ -105,6 +105,7 @@ builder.Services.AddScoped<ISalesService, SalesService>();
 builder.Services.AddScoped<FarmManagementApi.Services.IInventoryService, FarmManagementApi.Services.InventoryService>();
 builder.Services.AddScoped<AgriMan.Unified.Api.Services.Crops.ICropProfitabilityService, AgriMan.Unified.Api.Services.Crops.CropProfitabilityService>();
 builder.Services.AddScoped<FarmManagementApi.Services.IPaymentReceiptService, FarmManagementApi.Services.PaymentReceiptService>();
+builder.Services.AddScoped<FarmManagementApi.Services.IBankAccountService, FarmManagementApi.Services.BankAccountService>();
 builder.Services.AddScoped<FarmManagementApi.Services.Reports.IReportsService, FarmManagementApi.Services.Reports.ReportsService>();
 builder.Services.AddScoped<AgriMan.Unified.Api.Services.Notifications.INotificationsService, AgriMan.Unified.Api.Services.Notifications.NotificationsService>();
 builder.Services.AddHttpContextAccessor();
@@ -391,7 +392,7 @@ builder.Services.AddSwaggerGen(c =>
         }
         if (docName == "finance")
         {
-            return name.StartsWith("Bank") || name.StartsWith("Finance") || name.StartsWith("Report");
+            return name.StartsWith("Bank") || name.StartsWith("Cash") || name.StartsWith("Finance") || name.StartsWith("Report");
         }
         if (docName == "machinery")
         {
@@ -498,7 +499,7 @@ builder.Services.AddSwaggerGen(c =>
         if (controllerName.StartsWith("Labour", StringComparison.OrdinalIgnoreCase)) return new[] { "10. Labour - Workers, Attendance & Daily Wages (Module 10)" };
 
         // 11. Finance & Bank Accounts (Module 11)
-        if (controllerName.Equals("BankAccounts", StringComparison.OrdinalIgnoreCase))
+        if (controllerName.Equals("BankAccounts", StringComparison.OrdinalIgnoreCase) || controllerName.Equals("CashAccounts", StringComparison.OrdinalIgnoreCase))
         {
             return new[] { "11. Finance & Bank Accounts (Module 11)" };
         }
@@ -638,6 +639,7 @@ using (var scope = app.Services.CreateScope())
     {
         farmDb.ChangeTracker.Clear();
         await FarmManagementApi.Data.FarmDbContext.EnsureLoanTablesCreatedAsync(farmDb);
+        await FarmManagementApi.Data.FarmDbContext.EnsureBankAccountsSchemaAsync(farmDb);
         logger.LogInformation("[agriman_db] 2b. Loans, Bank Accounts & Module 17 (Payments & Receipts) ready.");
     }
     catch (Exception ex)
