@@ -1,3 +1,4 @@
+import api from '../services/api';
 import {
   getUpcomingPayments,
   getLowStockItems,
@@ -91,10 +92,18 @@ export function getReadNotificationIds() {
   return new Set();
 }
 
-export function saveReadNotificationIds(setObj) {
+export function emitNotificationsUpdated(detail = {}) {
+  try {
+    window.dispatchEvent(new CustomEvent(NOTIF_UPDATED_EVENT, { detail }));
+  } catch {
+    // Ignore dispatch errors
+  }
+}
+
+export function saveReadNotificationIds(setObj, detail = {}) {
   try {
     localStorage.setItem(READ_STORAGE_KEY, JSON.stringify([...setObj]));
-    window.dispatchEvent(new CustomEvent(NOTIF_UPDATED_EVENT));
+    emitNotificationsUpdated(detail);
   } catch {
     // Ignore storage write errors
   }
@@ -146,7 +155,112 @@ export function formatReadableDate(dateStr) {
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
-export async function fetchProjectNotifications(contextLowStock = []) {
+export async function fetchProjectNotifications(contextLowStock = [], options = {}) {
+  try {
+    const meta = await fetchNotificationsFeedMeta(options);
+    if (Array.isArray(meta?.items)) {
+      return meta.items;
+    }
+  } catch (err) {
+    console.warn('[Notifications] Backend feed unavailable, using client fallback:', err?.message || err);
+  }
+  return buildClientFallbackNotifications(contextLowStock);
+}
+
+function normalizeBackendNotificationItem(item) {
+  const eventTs =
+    Number(item?.eventTimestamp) ||
+    Number(item?.timestamp) ||
+    extractTimeFromRaw(item?.createdAt) ||
+    toTimestamp(item?.date) ||
+    Date.now();
+  return {
+    ...item,
+    eventTimestamp: eventTs,
+    timestamp: Number(item?.timestamp) || eventTs,
+    timeText: item?.timeText || formatTimeDisplay(eventTs),
+    isRead: Boolean(item?.isRead),
+    isCleared: Boolean(item?.isCleared)
+  };
+}
+
+export async function fetchNotificationsFeedMeta({
+  category,
+  status,
+  search,
+  limit,
+  includeCleared = true
+} = {}) {
+  const params = {};
+  if (category && category !== 'All') params.category = category;
+  if (status && status !== 'All') params.status = status;
+  if (search) params.search = search;
+  if (limit) params.limit = limit;
+  params.includeCleared = includeCleared;
+
+  const response = await api.get('/api/Notifications', { params });
+  const data = response.data || {};
+  const items = Array.isArray(data.items)
+    ? data.items.map(normalizeBackendNotificationItem)
+    : [];
+
+  if (includeCleared) {
+    const readSet = new Set(items.filter((i) => i.isRead).map((i) => i.id));
+    try {
+      localStorage.setItem(READ_STORAGE_KEY, JSON.stringify([...readSet]));
+    } catch {
+      // Ignore storage write errors
+    }
+  }
+
+  return {
+    items,
+    totalCount: Number(data.totalCount ?? items.length) || 0,
+    unreadCount: Number(data.unreadCount ?? items.filter((i) => !i.isRead).length) || 0,
+    categoryCounts: data.categoryCounts || {},
+    preferences: data.preferences || null
+  };
+}
+
+export async function fetchUnreadNotificationCount() {
+  const response = await api.get('/api/Notifications/unread-count');
+  return {
+    unreadCount: Number(response.data?.unreadCount ?? 0) || 0,
+    totalCount: Number(response.data?.totalCount ?? 0) || 0
+  };
+}
+
+export async function markNotificationReadApi(id, isRead = true) {
+  const action = isRead ? 'read' : 'unread';
+  const response = await api.post(`/api/Notifications/${encodeURIComponent(id)}/${action}`);
+  emitNotificationsUpdated({ unreadCount: response.data?.unreadCount });
+  return response.data;
+}
+
+export async function markAllNotificationsReadApi(ids = []) {
+  const response = await api.post('/api/Notifications/mark-all-read', { ids });
+  emitNotificationsUpdated({ unreadCount: response.data?.unreadCount ?? 0 });
+  return response.data;
+}
+
+export async function clearAllNotificationsApi(ids = []) {
+  const response = await api.post('/api/Notifications/clear-all', { ids });
+  emitNotificationsUpdated({ unreadCount: response.data?.unreadCount ?? 0 });
+  return response.data;
+}
+
+export async function fetchNotificationPreferencesApi() {
+  const response = await api.get('/api/Notifications/preferences');
+  return response.data;
+}
+
+export async function saveNotificationPreferencesApi(preferences) {
+  const response = await api.put('/api/Notifications/preferences', preferences);
+  emitNotificationsUpdated({ preferencesChanged: true });
+  return response.data;
+}
+
+export async function buildClientFallbackNotifications(contextLowStock = []) {
   const [
     upcomingRes,
     paymentsRes,

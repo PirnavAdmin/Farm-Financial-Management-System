@@ -69,6 +69,10 @@ namespace FarmManagementApi.Data
         public DbSet<FinancePayment> FinancePayments => Set<FinancePayment>();
         public DbSet<FinanceReceipt> FinanceReceipts => Set<FinanceReceipt>();
 
+        // 8. Notifications & User Preferences DbSets
+        public DbSet<NotificationState> NotificationStates => Set<NotificationState>();
+        public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
@@ -836,6 +840,24 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.Discount).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.OtherCharges).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.FinalAmount).HasColumnType("decimal(18,2)");
+            });
+
+            // ==========================================
+            // Module 20: Notifications & Preferences
+            // ==========================================
+            modelBuilder.Entity<NotificationState>(entity =>
+            {
+                entity.ToTable("notification_states");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => new { e.UserId, e.NotificationKey }).IsUnique();
+                entity.Property(e => e.NotificationKey).IsRequired().HasMaxLength(150);
+            });
+
+            modelBuilder.Entity<NotificationPreference>(entity =>
+            {
+                entity.ToTable("notification_preferences");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.UserId).IsUnique();
             });
         }
 
@@ -1854,6 +1876,45 @@ CREATE TABLE IF NOT EXISTS `rental_land_documents` (
             catch (Exception ex)
             {
                 Console.WriteLine($"[Rental Land Schema Ensure Note]: {ex.Message}");
+            }
+        }
+
+        public static async Task EnsureNotificationsSchemaAsync(FarmDbContext context)
+        {
+            try
+            {
+                const string sql = @"
+CREATE TABLE IF NOT EXISTS `notification_states` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `UserId` INT NOT NULL DEFAULT 0,
+    `NotificationKey` VARCHAR(150) NOT NULL,
+    `IsRead` TINYINT(1) NOT NULL DEFAULT 0,
+    `IsCleared` TINYINT(1) NOT NULL DEFAULT 0,
+    `ReadAt` DATETIME NULL,
+    `ClearedAt` DATETIME NULL,
+    `FirstSeenAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `UpdatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    UNIQUE KEY `UX_notification_states_User_Key` (`UserId`, `NotificationKey`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `notification_preferences` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `UserId` INT NOT NULL DEFAULT 0,
+    `General` TINYINT(1) NOT NULL DEFAULT 1,
+    `Payments` TINYINT(1) NOT NULL DEFAULT 1,
+    `Loans` TINYINT(1) NOT NULL DEFAULT 1,
+    `LowStock` TINYINT(1) NOT NULL DEFAULT 1,
+    `Security` TINYINT(1) NOT NULL DEFAULT 1,
+    `UpdatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    UNIQUE KEY `UX_notification_preferences_UserId` (`UserId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
+                await context.Database.ExecuteSqlRawAsync(sql);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[Notifications Schema Ensure Note]: {ex.Message}");
             }
         }
     }

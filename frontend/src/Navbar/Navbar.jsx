@@ -3,9 +3,15 @@ import './Navbar.css'
 import { useTheme } from '../ThemeContext'
 import { useInventoryContext } from '../Inventory/InventoryContext'
 import {
+  clearAllNotificationsApi,
+  fetchNotificationPreferencesApi,
+  fetchNotificationsFeedMeta,
   fetchProjectNotifications,
   formatReadableDate,
   getReadNotificationIds,
+  markAllNotificationsReadApi,
+  markNotificationReadApi,
+  saveNotificationPreferencesApi,
   saveReadNotificationIds,
   NOTIF_UPDATED_EVENT
 } from '../Notifications/notificationFeed'
@@ -88,15 +94,38 @@ export default function Navbar({
 
   const loadTopNotifications = useCallback(async () => {
     try {
-      const items = await fetchProjectNotifications(contextLowStock)
+      const meta = await fetchNotificationsFeedMeta({ limit: 5, includeCleared: false })
+      const items = meta.items || []
       setRecentFeed(
-        items.slice(0, 5).map((item) => ({
+        items.map((item) => ({
           ...item,
           time: `${item.typeLabel} • ${formatReadableDate(item.date)}${item.timeText ? ` • ${item.timeText}` : ''}`
         }))
       )
+      setReadIds((prev) => {
+        const next = new Set(prev)
+        items.forEach((item) => {
+          if (item.isRead) next.add(item.id)
+          else next.delete(item.id)
+        })
+        return next
+      })
+      if (meta.preferences) {
+        setNotifPrefs(meta.preferences)
+      }
     } catch (err) {
-      console.warn('[Navbar] Unable to load recent notifications:', err)
+      console.warn('[Navbar] Backend notification feed fallback:', err?.message || err)
+      try {
+        const items = await fetchProjectNotifications(contextLowStock)
+        setRecentFeed(
+          items.slice(0, 5).map((item) => ({
+            ...item,
+            time: `${item.typeLabel} • ${formatReadableDate(item.date)}${item.timeText ? ` • ${item.timeText}` : ''}`
+          }))
+        )
+      } catch (fallbackErr) {
+        console.warn('[Navbar] Unable to load recent notifications:', fallbackErr)
+      }
     }
   }, [contextLowStock])
 
@@ -105,10 +134,25 @@ export default function Navbar({
   }, [loadTopNotifications])
 
   useEffect(() => {
-    const syncRead = () => setReadIds(getReadNotificationIds())
+    let activeMounted = true
+    fetchNotificationPreferencesApi()
+      .then((prefs) => {
+        if (activeMounted && prefs) setNotifPrefs(prefs)
+      })
+      .catch(() => {})
+    return () => { activeMounted = false }
+  }, [])
+
+  useEffect(() => {
+    const syncRead = (event) => {
+      setReadIds(getReadNotificationIds())
+      if (event?.detail?.preferencesChanged) {
+        loadTopNotifications()
+      }
+    }
     window.addEventListener(NOTIF_UPDATED_EVENT, syncRead)
     return () => window.removeEventListener(NOTIF_UPDATED_EVENT, syncRead)
-  }, [])
+  }, [loadTopNotifications])
 
   const notifications = recentFeed.map((item) => ({
     ...item,
@@ -148,26 +192,41 @@ export default function Navbar({
   }, [])
 
   // Notification actions
-  const handleMarkAllRead = () => {
+  const handleMarkAllRead = async () => {
+    const ids = recentFeed.map((item) => item.id)
     const next = new Set(readIds)
-    recentFeed.forEach((item) => next.add(item.id))
+    ids.forEach((id) => next.add(id))
     setReadIds(next)
     saveReadNotificationIds(next)
+    try {
+      await markAllNotificationsReadApi(ids)
+    } catch (err) {
+      console.warn('[Navbar] Failed persisting mark-all-read:', err?.message || err)
+    }
   }
 
-  const handleClearAll = () => {
+  const handleClearAll = async () => {
+    const ids = recentFeed.map((item) => item.id)
     const next = new Set(readIds)
-    recentFeed.forEach((item) => next.add(item.id))
+    ids.forEach((id) => next.add(id))
     setReadIds(next)
     saveReadNotificationIds(next)
     setRecentFeed([])
+    try {
+      await clearAllNotificationsApi(ids)
+    } catch (err) {
+      console.warn('[Navbar] Failed persisting clear-all:', err?.message || err)
+    }
   }
 
-  const handleItemRead = (item) => {
+  const handleItemRead = async (item) => {
     const next = new Set(readIds)
     next.add(item.id)
     setReadIds(next)
     saveReadNotificationIds(next)
+    markNotificationReadApi(item.id, true).catch((err) => {
+      console.warn('[Navbar] Failed persisting item read:', err?.message || err)
+    })
     if (item?.targetNav && selectItem) {
       setShowNotifMenu(false)
       selectItem(item.targetNav)
@@ -211,6 +270,9 @@ export default function Navbar({
       } catch (err) {
         console.warn(err)
       }
+      saveNotificationPreferencesApi(updated).catch((err) => {
+        console.warn('[Navbar] Failed saving notification preferences:', err?.message || err)
+      })
       setPrefsSavedFeedback(true)
       setTimeout(() => setPrefsSavedFeedback(false), 2000)
       return updated

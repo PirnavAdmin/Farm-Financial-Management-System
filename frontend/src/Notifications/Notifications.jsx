@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInventoryContext } from '../Inventory/InventoryContext';
 import {
+  fetchNotificationsFeedMeta,
   fetchProjectNotifications,
   formatReadableDate,
   getReadNotificationIds,
+  markAllNotificationsReadApi,
+  markNotificationReadApi,
   saveReadNotificationIds,
   NOTIF_UPDATED_EVENT
 } from './notificationFeed';
@@ -29,10 +32,17 @@ export default function Notifications({ onNavigate }) {
   const loadNotifications = useCallback(async () => {
     setLoading(true);
     try {
-      const items = await fetchProjectNotifications(contextLowStock);
-      setNotifications(items);
+      const meta = await fetchNotificationsFeedMeta({ includeCleared: true });
+      setNotifications(meta.items);
+      setReadIds(new Set(meta.items.filter((n) => n.isRead).map((n) => n.id)));
     } catch (err) {
-      console.error('[Notifications] Failed loading project notifications:', err);
+      console.warn('[Notifications] Backend feed fallback:', err?.message || err);
+      try {
+        const items = await fetchProjectNotifications(contextLowStock);
+        setNotifications(items);
+      } catch (fallbackErr) {
+        console.error('[Notifications] Failed loading project notifications:', fallbackErr);
+      }
     } finally {
       setLoading(false);
     }
@@ -42,12 +52,19 @@ export default function Notifications({ onNavigate }) {
     loadNotifications();
   }, [loadNotifications]);
 
-  // Keep read state synced with top Navbar bell dropdown
+  // Keep read state and preferences synced with top Navbar bell dropdown
   useEffect(() => {
-    const syncRead = () => setReadIds(getReadNotificationIds());
+    const syncRead = (event) => {
+      if (event?.detail?.preferencesChanged) {
+        loadNotifications();
+        return;
+      }
+      setReadIds(getReadNotificationIds());
+      loadNotifications();
+    };
     window.addEventListener(NOTIF_UPDATED_EVENT, syncRead);
     return () => window.removeEventListener(NOTIF_UPDATED_EVENT, syncRead);
-  }, []);
+  }, [loadNotifications]);
 
   // Close Filters dropdown on outside click or Escape
   useEffect(() => {
@@ -135,21 +152,33 @@ export default function Notifications({ onNavigate }) {
     currentPage * pageSize
   );
 
-  const toggleRead = (id) => {
+  const toggleRead = async (id) => {
+    const willBeRead = !readIds.has(id);
     setReadIds((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (willBeRead) next.add(id);
+      else next.delete(id);
       saveReadNotificationIds(next);
       return next;
     });
+    try {
+      await markNotificationReadApi(id, willBeRead);
+    } catch (err) {
+      console.warn('[Notifications] Failed persisting read state:', err?.message || err);
+    }
   };
 
-  const handleMarkAllRead = () => {
+  const handleMarkAllRead = async () => {
+    const allIds = notifications.map((n) => n.id);
     const next = new Set(readIds);
-    notifications.forEach((n) => next.add(n.id));
+    allIds.forEach((id) => next.add(id));
     setReadIds(next);
-    saveReadNotificationIds(next);
+    saveReadNotificationIds(next, { unreadCount: 0 });
+    try {
+      await markAllNotificationsReadApi(allIds);
+    } catch (err) {
+      console.warn('[Notifications] Failed persisting mark-all-read:', err?.message || err);
+    }
   };
 
   const handleOpenModule = (notif) => {
