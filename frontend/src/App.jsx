@@ -39,6 +39,7 @@ import Company from './Settings/Company/company.jsx'
 import Roles from './Settings/Roles/roles.jsx'
 import Labour from './Agriculture/Labour Attendance/Labour.jsx'
 import Notifications from './Notifications/index.jsx'
+import { fetchUnreadNotificationCount, NOTIF_UPDATED_EVENT } from './Notifications/notificationFeed.js'
 import Sidebar, { defaultSidebarMenuGroups } from './Sidebar/Sidebar.jsx'
 import Navbar from './Navbar/Navbar.jsx'
 
@@ -161,7 +162,33 @@ function App() {
   const [headerHidden, setHeaderHidden] = useState(() => false)
   const headerHiddenRef = useRef(false)
   const headerCooldownRef = useRef(0)
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0)
   const sidebarCollapsed = false
+
+  useEffect(() => {
+    if (!loggedIn) return undefined
+    let mounted = true
+    const refreshBadge = () => {
+      fetchUnreadNotificationCount()
+        .then((res) => {
+          if (mounted) setUnreadNotifCount(res.unreadCount ?? 0)
+        })
+        .catch(() => {})
+    }
+    refreshBadge()
+    const handleNotifUpdate = (event) => {
+      if (typeof event?.detail?.unreadCount === 'number') {
+        setUnreadNotifCount(event.detail.unreadCount)
+      } else {
+        refreshBadge()
+      }
+    }
+    window.addEventListener(NOTIF_UPDATED_EVENT, handleNotifUpdate)
+    return () => {
+      mounted = false
+      window.removeEventListener(NOTIF_UPDATED_EVENT, handleNotifUpdate)
+    }
+  }, [loggedIn])
 
   const handleNavigateToLogin = useCallback(() => {
     if (isTransitioningRef.current || publicRoute === 'login') return
@@ -481,6 +508,7 @@ function App() {
         expanded={expanded}
         setExpanded={setExpanded}
         sidebarCollapsed={sidebarCollapsed}
+        notificationCount={unreadNotifCount}
       />
 
       <main ref={mainContentRef} className={`main-content${headerHidden ? ' header-is-hidden' : ''}`}>

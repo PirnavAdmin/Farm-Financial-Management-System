@@ -35,3 +35,6 @@ test_endpoints.ps1
 test-endpoints.ps1
 test-login.ps1
 fix_columns.ps1
+
+# Local machine overrides
+**/appsettings.Local.json

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  createMovement,
   createPurchase,
   deletePurchase,
   loadInventory,
@@ -10,6 +9,8 @@ import {
 export default function useInventory(screen) {
   const [records, setRecords] = useState([])
   const [inventory, setInventory] = useState([])
+  const [suppliers, setSuppliers] = useState([])
+  const [farmers, setFarmers] = useState([])
   const [farms, setFarms] = useState([])
   const [crops, setCrops] = useState([])
   const [loading, setLoading] = useState(true)
@@ -18,15 +19,21 @@ export default function useInventory(screen) {
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
 
+  const applyData = (data) => {
+    setRecords(data.records || [])
+    setInventory(data.inventory || [])
+    setSuppliers(data.suppliers || [])
+    setFarmers(data.farmers || [])
+    setFarms(data.farms || [])
+    setCrops(data.crops || [])
+    setIsLocalFallback(Boolean(data.isLocalFallback))
+  }
+
   const reload = useCallback(async () => {
     try {
       setError('')
       const data = await loadInventory(screen)
-      setRecords(data.records || [])
-      setInventory(data.inventory || [])
-      setFarms(data.farms || [])
-      setCrops(data.crops || [])
-      setIsLocalFallback(Boolean(data.isLocalFallback))
+      applyData(data)
       return data
     } catch (err) {
       setError(err.friendlyMessage || err.message || 'Unable to load inventory records.')
@@ -40,13 +47,7 @@ export default function useInventory(screen) {
     setError('')
     loadInventory(screen)
       .then((data) => {
-        if (active) {
-          setRecords(data.records || [])
-          setInventory(data.inventory || [])
-          setFarms(data.farms || [])
-          setCrops(data.crops || [])
-          setIsLocalFallback(Boolean(data.isLocalFallback))
-        }
+        if (active) applyData(data)
       })
       .catch((err) => {
         if (active) {
@@ -66,21 +67,15 @@ export default function useInventory(screen) {
     savingRef.current = true
     setSaving(true)
     try {
-      if (screen === 'Purchases') {
-        const purchaseId = rawRecord?.purchaseId || values['Purchase No']
-        if (purchaseId && (rawRecord || values['Purchase No'])) {
-          await updatePurchase(purchaseId, values, inventory, farms, crops, rawRecord)
-        } else {
-          await createPurchase(values, inventory, farms, crops)
-        }
+      const purchaseId = rawRecord?.id ?? rawRecord?.purchaseId
+      if (purchaseId) {
+        await updatePurchase(purchaseId, values, inventory, farms, crops, rawRecord, suppliers, farmers)
       } else {
-        await createMovement(screen, values, inventory)
+        await createPurchase(values, inventory, farms, crops, suppliers, farmers)
       }
       await reload()
       setError('')
       return true
-    } catch (err) {
-      throw err
     } finally {
       savingRef.current = false
       setSaving(false)
@@ -96,5 +91,5 @@ export default function useInventory(screen) {
     throw new Error('Delete is not supported for this inventory screen.')
   }
 
-  return { records, inventory, farms, crops, loading, error, isLocalFallback, saving, save, remove, reload }
+  return { records, inventory, suppliers, farmers, farms, crops, loading, error, isLocalFallback, saving, save, remove, reload }
 }

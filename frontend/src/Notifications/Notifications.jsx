@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInventoryContext } from '../Inventory/InventoryContext';
 import {
+  fetchNotificationsFeedMeta,
   fetchProjectNotifications,
   formatReadableDate,
   getReadNotificationIds,
+  markAllNotificationsReadApi,
+  markNotificationReadApi,
   saveReadNotificationIds,
   NOTIF_UPDATED_EVENT
 } from './notificationFeed';
@@ -22,17 +25,25 @@ export default function Notifications({ onNavigate }) {
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const filterDropdownRef = useRef(null);
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All'); // All | Unread | Read | High
+  const [statusFilter, setStatusFilter] = useState('All'); // All | Read | Unread
   const [page, setPage] = useState(1);
   const pageSize = 8;
 
-  const loadNotifications = useCallback(async () => {
-    setLoading(true);
+  const loadNotifications = useCallback(async (opts) => {
+    const silent = Boolean(opts && typeof opts === 'object' && 'silent' in opts && opts.silent);
+    if (!silent) setLoading(true);
     try {
-      const items = await fetchProjectNotifications(contextLowStock);
-      setNotifications(items);
+      const meta = await fetchNotificationsFeedMeta({ includeCleared: true });
+      setNotifications(meta.items);
+      setReadIds(new Set(meta.items.filter((n) => n.isRead).map((n) => n.id)));
     } catch (err) {
-      console.error('[Notifications] Failed loading project notifications:', err);
+      console.warn('[Notifications] Backend feed fallback:', err?.message || err);
+      try {
+        const items = await fetchProjectNotifications(contextLowStock);
+        setNotifications(items);
+      } catch (fallbackErr) {
+        console.error('[Notifications] Failed loading project notifications:', fallbackErr);
+      }
     } finally {
       setLoading(false);
     }
@@ -42,12 +53,18 @@ export default function Notifications({ onNavigate }) {
     loadNotifications();
   }, [loadNotifications]);
 
-  // Keep read state synced with top Navbar bell dropdown
+  // Keep read state and preferences synced with top Navbar bell dropdown
   useEffect(() => {
-    const syncRead = () => setReadIds(getReadNotificationIds());
+    const syncRead = (event) => {
+      if (event?.detail?.preferencesChanged) {
+        loadNotifications({ silent: true });
+        return;
+      }
+      setReadIds(getReadNotificationIds());
+    };
     window.addEventListener(NOTIF_UPDATED_EVENT, syncRead);
     return () => window.removeEventListener(NOTIF_UPDATED_EVENT, syncRead);
-  }, []);
+  }, [loadNotifications]);
 
   // Close Filters dropdown on outside click or Escape
   useEffect(() => {
@@ -114,7 +131,6 @@ export default function Notifications({ onNavigate }) {
       if (categoryTab !== 'All' && n.category !== categoryTab) return false;
       if (statusFilter === 'Unread' && isRead) return false;
       if (statusFilter === 'Read' && !isRead) return false;
-      if (statusFilter === 'High' && n.priority !== 1) return false;
 
       if (q) {
         const hay = `${n.title} ${n.message} ${n.typeLabel} ${n.sourceModule}`.toLowerCase();
@@ -135,21 +151,32 @@ export default function Notifications({ onNavigate }) {
     currentPage * pageSize
   );
 
-  const toggleRead = (id) => {
-    setReadIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      saveReadNotificationIds(next);
-      return next;
-    });
+  const toggleRead = async (id) => {
+    const willBeRead = !readIds.has(id);
+    const next = new Set(readIds);
+    if (willBeRead) next.add(id);
+    else next.delete(id);
+    const remainingUnread = notifications.filter((n) => !next.has(n.id)).length;
+    setReadIds(next);
+    saveReadNotificationIds(next, { unreadCount: remainingUnread });
+    try {
+      await markNotificationReadApi(id, willBeRead);
+    } catch (err) {
+      console.warn('[Notifications] Failed persisting read state:', err?.message || err);
+    }
   };
 
-  const handleMarkAllRead = () => {
+  const handleMarkAllRead = async () => {
+    const allIds = notifications.map((n) => n.id);
     const next = new Set(readIds);
-    notifications.forEach((n) => next.add(n.id));
+    allIds.forEach((id) => next.add(id));
     setReadIds(next);
-    saveReadNotificationIds(next);
+    saveReadNotificationIds(next, { unreadCount: 0 });
+    try {
+      await markAllNotificationsReadApi(allIds);
+    } catch (err) {
+      console.warn('[Notifications] Failed persisting mark-all-read:', err?.message || err);
+    }
   };
 
   const handleOpenModule = (notif) => {
@@ -234,10 +261,9 @@ export default function Notifications({ onNavigate }) {
               onChange={(e) => setStatusFilter(e.target.value)}
               aria-label="Filter notifications by status"
             >
-              <option value="All">All Statuses</option>
-              <option value="Unread">Unread Only</option>
-              <option value="Read">Read Only</option>
-              <option value="High">High Priority</option>
+              <option value="All">All Status</option>
+              <option value="Read">Read</option>
+              <option value="Unread">Unread</option>
             </select>
 
             {/* Unified Filters Dropdown beside All Statuses */}

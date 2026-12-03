@@ -57,7 +57,7 @@ export default function StockTransfer() {
   }
 
   // Submit transfer
-  const handleSubmitTransfer = (e) => {
+  const handleSubmitTransfer = async (e) => {
     e.preventDefault()
     setFormError('')
 
@@ -85,7 +85,7 @@ export default function StockTransfer() {
     }
 
     try {
-      recordStockTransfer({
+      await recordStockTransfer({
         productId: selectedProduct.id,
         productCode: selectedProduct.productCode,
         quantity: qty,
@@ -100,7 +100,7 @@ export default function StockTransfer() {
       handleResetForm()
       setIsModalOpen(false)
     } catch (err) {
-      setFormError(err.message || 'Transfer failed.')
+      setFormError(err.friendlyMessage || err.message || 'Transfer failed.')
     }
   }
 

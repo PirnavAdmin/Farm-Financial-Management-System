@@ -19,6 +19,7 @@ using Microsoft.OpenApi.Models;
 using Swashbuckle.AspNetCore.SwaggerGen;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
 
 // Ensure server binds to port 5147 & 5200 by default across all execution modes
 if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")))
@@ -105,6 +106,7 @@ builder.Services.AddScoped<FarmManagementApi.Services.IInventoryService, FarmMan
 builder.Services.AddScoped<AgriMan.Unified.Api.Services.Crops.ICropProfitabilityService, AgriMan.Unified.Api.Services.Crops.CropProfitabilityService>();
 builder.Services.AddScoped<FarmManagementApi.Services.IPaymentReceiptService, FarmManagementApi.Services.PaymentReceiptService>();
 builder.Services.AddScoped<FarmManagementApi.Services.Reports.IReportsService, FarmManagementApi.Services.Reports.ReportsService>();
+builder.Services.AddScoped<AgriMan.Unified.Api.Services.Notifications.INotificationsService, AgriMan.Unified.Api.Services.Notifications.NotificationsService>();
 builder.Services.AddHttpContextAccessor();
 
 // -----------------------------------------------------------------------------
@@ -329,6 +331,13 @@ builder.Services.AddSwaggerGen(c =>
         Description = "Module 19: Financial Reports (10), Agriculture Reports (11), Inventory Reports (5), and unified CSV export."
     });
 
+    c.SwaggerDoc("notifications", new OpenApiInfo
+    {
+        Title = "20. Notifications & Preferences API - agriman_db",
+        Version = "v1",
+        Description = "Module 20: Unified live project alerts (payments, receivables, low stock, crops, loans), read/unread state, and user notification preferences."
+    });
+
     // Filter endpoints into dropdown views
     c.DocInclusionPredicate((docName, apiDesc) =>
     {
@@ -411,6 +420,10 @@ builder.Services.AddSwaggerGen(c =>
         if (docName == "reports")
         {
             return name.StartsWith("Report");
+        }
+        if (docName == "notifications")
+        {
+            return name.StartsWith("Notification");
         }
 
         return false;
@@ -529,6 +542,9 @@ builder.Services.AddSwaggerGen(c =>
         // 17. Payment & Receipt Management (Module 17)
         if (controllerName.Equals("FinancePayments", StringComparison.OrdinalIgnoreCase)) return new[] { "17. Payment & Receipt Management - Payments (Module 17)" };
         if (controllerName.Equals("FinanceReceipts", StringComparison.OrdinalIgnoreCase)) return new[] { "17. Payment & Receipt Management - Receipts (Module 17)" };
+
+        // 20. Notifications & Preferences (Module 20)
+        if (controllerName.Equals("Notifications", StringComparison.OrdinalIgnoreCase)) return new[] { "20. Notifications & Preferences (Module 20)" };
 
         return new[] { controllerName };
     });
@@ -678,7 +694,8 @@ using (var scope = app.Services.CreateScope())
         await FarmManagementApi.Data.FarmDbContext.EnsurePaymentReceiptSchemaAsync(farmDb);
         await FarmManagementApi.Data.FarmDbContext.EnsureCropProfitabilitySchemaAsync(farmDb);
         await FarmManagementApi.Data.FarmDbContext.EnsureRentalLandSchemaAsync(farmDb);
-        logger.LogInformation("[agriman_db] 2c. Module 17 (Payment & Receipt) & Crop Profitability schemas verified.");
+        await FarmManagementApi.Data.FarmDbContext.EnsureNotificationsSchemaAsync(farmDb);
+        logger.LogInformation("[agriman_db] 2c. Module 17 (Payment & Receipt), Crop Profitability & Notifications schemas verified.");
     }
     catch (Exception ex)
     {
@@ -751,6 +768,7 @@ app.UseSwaggerUI(c =>
     c.SwaggerEndpoint("/swagger/payments-receipts/swagger.json", "17. Payment & Receipt Management (Module 17)");
     c.SwaggerEndpoint("/swagger/crop-profitability/swagger.json", "18. Crop-wise Profit & Loss (Module 18)");
     c.SwaggerEndpoint("/swagger/reports/swagger.json", "19. Reports Module - Financial, Agriculture & Inventory (Module 19)");
+    c.SwaggerEndpoint("/swagger/notifications/swagger.json", "20. Notifications & Preferences (Module 20)");
 
     c.RoutePrefix = "swagger";
     c.DocumentTitle = "AGRIMAN Unified Platform - All Modules (Farmersdb)";
