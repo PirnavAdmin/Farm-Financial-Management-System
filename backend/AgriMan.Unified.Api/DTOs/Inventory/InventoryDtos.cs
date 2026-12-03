@@ -316,6 +316,8 @@ public class StockInDto
     public string? SupplierName { get; set; }
     public string? ReferenceType { get; set; } = "Purchase";
     public string? ReferenceNumber { get; set; }
+    public DateTime? TransactionDate { get; set; }
+    public DateTime? PurchaseDate { get; set; }
     public string? Notes { get; set; }
 }
 
@@ -338,6 +340,8 @@ public class StockOutDto
     public string? Purpose { get; set; }
     public string? ReferenceType { get; set; } = "FieldUsage";
     public string? ReferenceNumber { get; set; }
+    public DateTime? TransactionDate { get; set; }
+    public DateTime? IssueDate { get; set; }
     public string? Notes { get; set; }
 }
 
@@ -360,6 +364,10 @@ public class StockTransferDto
     [Required]
     [Range(0.01, double.MaxValue, ErrorMessage = "Transfer quantity must be greater than zero.")]
     public decimal Quantity { get; set; }
+
+    public string? ReferenceNumber { get; set; }
+    public DateTime? TransactionDate { get; set; }
+    public DateTime? TransferDate { get; set; }
 
     public string? Notes
     {
@@ -414,6 +422,8 @@ public class CreateStockAdjustmentDto
 
     [MaxLength(500)]
     public string? Remarks { get; set; }
+
+    public DateTime? AdjustmentDate { get; set; }
 }
 
 public class StockAdjustmentHistoryDto
@@ -423,6 +433,9 @@ public class StockAdjustmentHistoryDto
     public int ProductId { get; set; }
     public string ProductCode { get; set; } = string.Empty;
     public string ProductName { get; set; } = string.Empty;
+    public string CategoryName { get; set; } = string.Empty;
+    public string Category => CategoryName;
+    public string Unit { get; set; } = string.Empty;
     public string StorageLocation { get; set; } = string.Empty;
     public string Location => StorageLocation;
     public decimal BookStock { get; set; }
@@ -452,6 +465,8 @@ public class StockLedgerItemDto
     public int ProductId { get; set; }
     public string ProductCode { get; set; } = string.Empty;
     public string ProductName { get; set; } = string.Empty;
+    public string CategoryName { get; set; } = string.Empty;
+    public string Category => CategoryName;
     public string Unit { get; set; } = string.Empty;
     public string TransactionType { get; set; } = string.Empty;
     public decimal Quantity { get; set; }
@@ -489,6 +504,8 @@ public class LowStockAlertDto
     public decimal StandardCost { get; set; }
     public decimal EstimatedReorderCost => Math.Round(Deficit * StandardCost, 2);
     public string Unit { get; set; } = string.Empty;
+    public string Severity => CurrentStock <= 0 ? "Out of Stock" : (ReorderLevel > 0 && CurrentStock <= ReorderLevel * 0.5m ? "Critical Low" : "Low Stock");
+    public int HealthPercent => ReorderLevel > 0 ? Math.Min(100, (int)Math.Round((CurrentStock / ReorderLevel) * 100m)) : 100;
 }
 
 public class InventoryExecutiveSummaryDto

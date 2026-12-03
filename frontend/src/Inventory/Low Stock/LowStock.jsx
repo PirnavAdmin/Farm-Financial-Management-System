@@ -107,6 +107,8 @@ export default function LowStock({ onNavigate }) {
         productName: product.productName,
         category: product.category,
         unit: product.unit,
+        costPrice: product.costPrice || 0,
+        deficit: product.deficit > 0 ? product.deficit : product.minimumStockLevel,
         suggestedQty: product.deficit > 0 ? product.deficit : product.minimumStockLevel,
       })
     }

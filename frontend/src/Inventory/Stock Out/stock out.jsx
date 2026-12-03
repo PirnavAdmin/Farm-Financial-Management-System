@@ -78,7 +78,7 @@ export default function StockOut() {
   }
 
   // Submit Stock Out
-  const handleSubmitStockOut = (e) => {
+  const handleSubmitStockOut = async (e) => {
     e.preventDefault()
     setFormError('')
 
@@ -102,7 +102,7 @@ export default function StockOut() {
     }
 
     try {
-      recordStockOut({
+      await recordStockOut({
         productId: selectedProduct.id,
         productCode: selectedProduct.productCode,
         quantity: qty,
@@ -110,6 +110,7 @@ export default function StockOut() {
         issueDate,
         issuedTo: issuedTo.trim() || 'Field Farm Operation',
         referenceNumber: referenceNumber.trim() || `ISS-${Date.now().toString().slice(-4)}`,
+        storageLocation: selectedProduct.storageLocation || 'Main Warehouse',
         remarks: remarks.trim(),
       })
 
@@ -117,7 +118,7 @@ export default function StockOut() {
       handleResetForm()
       setIsModalOpen(false)
     } catch (err) {
-      setFormError(err.message || 'Failed to record stock out.')
+      setFormError(err.friendlyMessage || err.message || 'Failed to record stock out.')
     }
   }
 

@@ -70,7 +70,8 @@ export default function StockIn() {
       setSelectedProductId(String(prefilledStockInProduct.id))
       setUnitPrice(prefilledStockInProduct.costPrice ? String(prefilledStockInProduct.costPrice) : '')
       if (prefilledStockInProduct.supplier) setSupplierName(prefilledStockInProduct.supplier)
-      if (prefilledStockInProduct.deficit) setReceivedQty(String(prefilledStockInProduct.deficit))
+      const prefillQty = prefilledStockInProduct.suggestedQty ?? prefilledStockInProduct.deficit
+      if (prefillQty) setReceivedQty(String(prefillQty))
       setPrefilledStockInProduct(null)
       setIsModalOpen(true)
     }
@@ -117,7 +118,7 @@ export default function StockIn() {
   }
 
   // Handle save stock in
-  const handleSubmitStockIn = (e) => {
+  const handleSubmitStockIn = async (e) => {
     e.preventDefault()
     setFormError('')
 
@@ -139,7 +140,7 @@ export default function StockIn() {
     }
 
     try {
-      recordStockIn({
+      await recordStockIn({
         productId: selectedProduct.id,
         productCode: selectedProduct.productCode,
         productName: selectedProduct.productName,
@@ -150,6 +151,7 @@ export default function StockIn() {
         supplierName: supplierName.trim() || selectedProduct.supplier || 'Direct Agro Supplier',
         purchaseDate,
         invoiceNumber: invoiceNumber.trim() || `INV-${Date.now().toString().slice(-4)}`,
+        storageLocation: selectedProduct.storageLocation || 'Main Warehouse',
         remarks: remarks.trim(),
       })
 
@@ -157,7 +159,7 @@ export default function StockIn() {
       handleResetForm()
       setIsModalOpen(false)
     } catch (err) {
-      setFormError(err.message || 'Failed to save stock in entry.')
+      setFormError(err.friendlyMessage || err.message || 'Failed to save stock in entry.')
     }
   }
 

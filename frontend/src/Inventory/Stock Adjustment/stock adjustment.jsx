@@ -65,7 +65,7 @@ export default function StockAdjustment() {
   }
 
   // Handle submit adjustment
-  const handleSubmitAdjustment = (e) => {
+  const handleSubmitAdjustment = async (e) => {
     e.preventDefault()
     setFormError('')
 
@@ -86,12 +86,13 @@ export default function StockAdjustment() {
     }
 
     try {
-      recordStockAdjustment({
+      await recordStockAdjustment({
         productId: selectedProduct.id,
         productCode: selectedProduct.productCode,
         physicalStock: physical,
         reason: adjustmentReason,
         adjustmentDate,
+        storageLocation: selectedProduct.storageLocation || 'Main Warehouse',
         remarks: remarks.trim(),
       })
 
@@ -101,7 +102,7 @@ export default function StockAdjustment() {
       handleResetForm()
       setIsModalOpen(false)
     } catch (err) {
-      setFormError(err.message || 'Stock adjustment failed.')
+      setFormError(err.friendlyMessage || err.message || 'Stock adjustment failed.')
     }
   }
 
