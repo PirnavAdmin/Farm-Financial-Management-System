@@ -629,26 +629,13 @@ using (var scope = app.Services.CreateScope())
         logger.LogWarning("[agriman_db] 2b. Loans & Finance tables notice: " + ex.Message);
     }
 
-    try
-    {
-        farmDb.ChangeTracker.Clear();
-        await FarmManagementApi.Data.FarmDbContext.EnsurePaymentReceiptSchemaAsync(farmDb);
-        await FarmManagementApi.Data.FarmDbContext.EnsureCropProfitabilitySchemaAsync(farmDb);
-        await FarmManagementApi.Data.FarmDbContext.EnsureRentalLandSchemaAsync(farmDb);
-        logger.LogInformation("[agriman_db] 2c. Module 17 (Payment & Receipt) & Crop Profitability schemas verified.");
-    }
-    catch (Exception ex)
-    {
-        logger.LogWarning("[agriman_db] 2c. Module 17 notice: " + ex.Message);
-    }
-
-    // 3. Expenses Database Tables -> agriman_db
+    // 3. Expenses Database Tables -> agriman_db (must run before 2c crop profitability schema alignment)
     try
     {
         var expenseDb = services.GetRequiredService<ExpenseDbContext>();
         if (expenseDb.Database.IsRelational() && !await TableExistsAsync(expenseDb, "expense_categories"))
         {
-            await expenseDb.Database.EnsureCreatedAsync();
+            await expenseDb.Database.MigrateAsync();
         }
         await AgriMan.Expenses.Api.Data.ExpenseDbContext.EnsureExpenseSchemaAsync(expenseDb);
         logger.LogInformation("[agriman_db] 3. Expenses module ready.");
@@ -676,13 +663,26 @@ using (var scope = app.Services.CreateScope())
         var machineryDb = services.GetRequiredService<MachineryDbContext>();
         if (machineryDb.Database.IsRelational() && !await TableExistsAsync(machineryDb, "machinery"))
         {
-            await machineryDb.Database.EnsureCreatedAsync();
+            await machineryDb.Database.MigrateAsync();
         }
         logger.LogInformation("[agriman_db] 5. Machinery & Operating Expenses module ready.");
     }
     catch (Exception ex)
     {
         logger.LogWarning("[agriman_db] 5. Machinery notice: " + ex.Message);
+    }
+
+    try
+    {
+        farmDb.ChangeTracker.Clear();
+        await FarmManagementApi.Data.FarmDbContext.EnsurePaymentReceiptSchemaAsync(farmDb);
+        await FarmManagementApi.Data.FarmDbContext.EnsureCropProfitabilitySchemaAsync(farmDb);
+        await FarmManagementApi.Data.FarmDbContext.EnsureRentalLandSchemaAsync(farmDb);
+        logger.LogInformation("[agriman_db] 2c. Module 17 (Payment & Receipt) & Crop Profitability schemas verified.");
+    }
+    catch (Exception ex)
+    {
+        logger.LogWarning("[agriman_db] 2c. Module 17 notice: " + ex.Message);
     }
 }
 
