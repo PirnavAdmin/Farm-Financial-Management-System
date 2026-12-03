@@ -96,7 +96,7 @@ export default function Company() {
   }
 
   return <div className="users-page company-page">
-    <div className="users-title-row"><div><div className="users-eyebrow">SETTINGS <span>/</span> COMPANY</div><h1>Company</h1><p>Manage your organization details and financial settings.</p></div><button className="users-add" type="submit" form="company-settings-form" disabled={saving || loading}>{saving ? 'Saving…' : 'Save Changes'}</button></div>
+    <div className="users-title-row"><div><div className="users-eyebrow">SETTINGS <span>/</span> COMPANY</div><h1>Company</h1><p>Manage your organization details and financial settings.</p></div></div>
     <div className="users-stats"><article><span className="stat-symbol">▣</span><div><small>ORGANIZATION</small><strong>{company.companyName || (loading ? 'Loading…' : 'Company')}</strong><span className="stat-hint">Company profile</span></div></article><article><span className="stat-symbol active-symbol">₹</span><div><small>FINANCIAL YEAR</small><strong>{company.financialYear}</strong><span className="stat-hint">Current reporting year</span></div></article><article><span className="stat-symbol inactive-symbol">◎</span><div><small>CURRENCY</small><strong>{company.currency.split(' ')[0]}</strong><span className="stat-hint">Default currency</span></div></article></div>
     {errorMessage && <div className="company-api-message" role="alert">{errorMessage}</div>}
     <section className="users-panel company-panel"><form id="company-settings-form" onSubmit={submit}>

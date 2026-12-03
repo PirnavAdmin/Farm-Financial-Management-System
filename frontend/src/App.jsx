@@ -502,7 +502,9 @@ function App() {
             <footer className="page-footer">© 2026 Agriman <span>Built for the people who grow our future.</span></footer>
           </section>
         ) : active === 'Users' ? (
-          <Users />
+          <section className="page-content">
+            <Users />
+          </section>
         ) : active === 'Crop Management' || active === 'Crop Master' || active === 'Crops' || active === 'Crop Varieties' ? (
           <section className="page-content">
             <Crops initialTab="crop-management" onNavigate={selectItem} />
