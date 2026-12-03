@@ -7,6 +7,12 @@ namespace AgriMan.Unified.Api.DTOs.Crops;
 /// </summary>
 public class CropProfitabilityQueryParameters
 {
+    /// <summary>Filter by farmer name (case-insensitive substring match).</summary>
+    public string? Farmer { get; set; }
+
+    /// <summary>Filter by Farmer ID.</summary>
+    public int? FarmerId { get; set; }
+
     /// <summary>Filter by crop name (case-insensitive).</summary>
     public string? Crop { get; set; }
 
@@ -39,6 +45,12 @@ public class CropProfitabilityQueryParameters
 
     /// <summary>Include crop-tagged CropActivity costs in categorized expenses (default: false to avoid double counting).</summary>
     public bool IncludeCropActivities { get; set; } = false;
+
+    /// <summary>Include crop-tagged MachineryExpenses records in Diesel/Machinery expenses (default: true).</summary>
+    public bool IncludeMachineryExpenses { get; set; } = true;
+
+    /// <summary>Include crop-tagged Inventory StockOut field usage records in categorized expenses (default: false to avoid double counting with Purchases).</summary>
+    public bool IncludeInventoryStockOut { get; set; } = false;
 
     /// <summary>Include zero-value standard expense categories in ExpenseBreakdown (default: true).</summary>
     public bool IncludeZeroCategories { get; set; } = true;
@@ -164,6 +176,8 @@ public class CropProfitabilityItemDto
     public int PurchaseCount { get; set; }
     public int LabourAttendanceCount { get; set; }
     public int CropActivityCount { get; set; }
+    public int MachineryExpenseCount { get; set; }
+    public int InventoryStockOutCount { get; set; }
 }
 
 /// <summary>
@@ -202,6 +216,8 @@ public class CropProfitabilityOverviewDto
 
 public class CropProfitabilityAppliedFiltersDto
 {
+    public string? Farmer { get; set; }
+    public int? FarmerId { get; set; }
     public string? Crop { get; set; }
     public int? CropId { get; set; }
     public string? Farm { get; set; }
@@ -213,6 +229,48 @@ public class CropProfitabilityAppliedFiltersDto
     public bool IncludeLabourAttendance { get; set; }
     public bool IncludePurchases { get; set; }
     public bool IncludeCropActivities { get; set; }
+    public bool IncludeMachineryExpenses { get; set; }
+    public bool IncludeInventoryStockOut { get; set; }
+}
+
+/// <summary>
+/// Individual financial transaction contributing to a crop's Profit &amp; Loss (for drill-down audits).
+/// </summary>
+public class CropProfitabilityTransactionDto
+{
+    public string Source { get; set; } = string.Empty;
+    public string TransactionType { get; set; } = string.Empty; // "Income" or "Expense"
+    public string ReferenceNo { get; set; } = string.Empty;
+    public DateTime Date { get; set; }
+    public string Category { get; set; } = string.Empty;
+    public string? Party { get; set; }
+    public string? Farm { get; set; }
+    public string Crop { get; set; } = string.Empty;
+    public decimal? Quantity { get; set; }
+    public string? Unit { get; set; }
+    public decimal Amount { get; set; }
+    public string FormattedAmount { get; set; } = "₹0";
+    public string? Status { get; set; }
+    public string? Remarks { get; set; }
+}
+
+/// <summary>
+/// Response envelope for Crop P&amp;L transaction drill-down endpoints.
+/// </summary>
+public class CropProfitabilityTransactionsResponseDto
+{
+    public int? CropId { get; set; }
+    public string Crop { get; set; } = string.Empty;
+    public string? FilterType { get; set; }
+    public string? FilterCategory { get; set; }
+    public int TotalCount { get; set; }
+    public decimal TotalIncome { get; set; }
+    public decimal TotalExpenses { get; set; }
+    public decimal NetAmount { get; set; }
+    public string FormattedTotalIncome { get; set; } = "₹0";
+    public string FormattedTotalExpenses { get; set; } = "₹0";
+    public string FormattedNetAmount { get; set; } = "₹0";
+    public List<CropProfitabilityTransactionDto> Transactions { get; set; } = new();
 }
 
 /// <summary>

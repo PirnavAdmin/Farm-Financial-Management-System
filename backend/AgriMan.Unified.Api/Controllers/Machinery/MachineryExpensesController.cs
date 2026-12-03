@@ -23,6 +23,9 @@ public class MachineryExpensesController : ControllerBase
         [FromQuery] string? search,
         [FromQuery] string? expenseType,
         [FromQuery] int? machineryId,
+        [FromQuery] int? cropId,
+        [FromQuery] int? farmId,
+        [FromQuery] int? farmerId,
         [FromQuery] DateTime? fromDate,
         [FromQuery] DateTime? toDate,
         CancellationToken cancellationToken)
@@ -39,6 +42,8 @@ public class MachineryExpensesController : ControllerBase
                 e.MachineName.Contains(term) ||
                 e.ExpenseType.Contains(term) ||
                 (e.Operator != null && e.Operator.Contains(term)) ||
+                (e.CropName != null && e.CropName.Contains(term)) ||
+                (e.FarmName != null && e.FarmName.Contains(term)) ||
                 (e.Remarks != null && e.Remarks.Contains(term)));
         }
 
@@ -51,6 +56,21 @@ public class MachineryExpensesController : ControllerBase
         if (machineryId.HasValue)
         {
             query = query.Where(e => e.MachineryId == machineryId.Value);
+        }
+
+        if (cropId.HasValue)
+        {
+            query = query.Where(e => e.CropId == cropId.Value);
+        }
+
+        if (farmId.HasValue)
+        {
+            query = query.Where(e => e.FarmId == farmId.Value);
+        }
+
+        if (farmerId.HasValue)
+        {
+            query = query.Where(e => e.FarmerId == farmerId.Value);
         }
 
         if (fromDate.HasValue)
@@ -77,6 +97,11 @@ public class MachineryExpensesController : ControllerBase
                 Date = e.Date,
                 Amount = e.Amount,
                 Operator = e.Operator,
+                FarmerId = e.FarmerId,
+                FarmId = e.FarmId,
+                FarmName = e.FarmName,
+                CropId = e.CropId,
+                CropName = e.CropName,
                 Remarks = e.Remarks,
                 CreatedAt = e.CreatedAt,
                 UpdatedAt = e.UpdatedAt
@@ -128,6 +153,11 @@ public class MachineryExpensesController : ControllerBase
                 Date = e.Date,
                 Amount = e.Amount,
                 Operator = e.Operator,
+                FarmerId = e.FarmerId,
+                FarmId = e.FarmId,
+                FarmName = e.FarmName,
+                CropId = e.CropId,
+                CropName = e.CropName,
                 Remarks = e.Remarks,
                 CreatedAt = e.CreatedAt,
                 UpdatedAt = e.UpdatedAt
@@ -163,6 +193,11 @@ public class MachineryExpensesController : ControllerBase
             Date = request.Date!.Value,
             Amount = request.Amount!.Value,
             Operator = string.IsNullOrWhiteSpace(request.Operator) ? null : request.Operator.Trim(),
+            FarmerId = request.FarmerId,
+            FarmId = request.FarmId,
+            FarmName = string.IsNullOrWhiteSpace(request.FarmName) ? null : request.FarmName.Trim(),
+            CropId = request.CropId,
+            CropName = string.IsNullOrWhiteSpace(request.CropName) ? null : request.CropName.Trim(),
             Remarks = string.IsNullOrWhiteSpace(request.Remarks) ? null : request.Remarks.Trim(),
             CreatedAt = DateTime.UtcNow
         };
@@ -199,6 +234,11 @@ public class MachineryExpensesController : ControllerBase
         entity.Date = request.Date!.Value;
         entity.Amount = request.Amount!.Value;
         entity.Operator = string.IsNullOrWhiteSpace(request.Operator) ? null : request.Operator.Trim();
+        entity.FarmerId = request.FarmerId;
+        entity.FarmId = request.FarmId;
+        entity.FarmName = string.IsNullOrWhiteSpace(request.FarmName) ? null : request.FarmName.Trim();
+        entity.CropId = request.CropId;
+        entity.CropName = string.IsNullOrWhiteSpace(request.CropName) ? null : request.CropName.Trim();
         entity.Remarks = string.IsNullOrWhiteSpace(request.Remarks) ? null : request.Remarks.Trim();
         entity.UpdatedAt = DateTime.UtcNow;
 
@@ -264,6 +304,11 @@ public class MachineryExpensesController : ControllerBase
         Date = entity.Date,
         Amount = entity.Amount,
         Operator = entity.Operator,
+        FarmerId = entity.FarmerId,
+        FarmId = entity.FarmId,
+        FarmName = entity.FarmName,
+        CropId = entity.CropId,
+        CropName = entity.CropName,
         Remarks = entity.Remarks,
         CreatedAt = entity.CreatedAt,
         UpdatedAt = entity.UpdatedAt

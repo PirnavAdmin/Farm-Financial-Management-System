@@ -107,8 +107,12 @@ namespace FarmManagementApi.Controllers
             purchase.TaxAmount = totalTax;
             purchase.TotalAmount = subTotal - totalDiscount + totalTax;
 
-            // Handle optional initial payment
+            // Handle optional initial payment / payment status
             decimal initialPayment = dto.PaidAmount ?? 0;
+            if (!dto.PaidAmount.HasValue && string.Equals(dto.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase))
+            {
+                initialPayment = purchase.TotalAmount;
+            }
             if (initialPayment > 0)
             {
                 purchase.Payments.Add(new PurchasePayment
@@ -122,13 +126,122 @@ namespace FarmManagementApi.Controllers
             }
 
             purchase.PaidAmount = initialPayment;
-            purchase.BalanceAmount = purchase.TotalAmount - initialPayment;
-            purchase.PaymentStatus = purchase.BalanceAmount <= 0 ? "Paid" : (purchase.PaidAmount > 0 ? "Partial" : "Pending");
+            purchase.BalanceAmount = Math.Max(0, purchase.TotalAmount - initialPayment);
+            purchase.PaymentStatus = ComputePaymentStatus(dto.PaymentStatus, purchase.TotalAmount, purchase.PaidAmount, purchase.BalanceAmount);
 
             _context.Purchases.Add(purchase);
             await _context.SaveChangesAsync();
 
-            return CreatedAtAction(nameof(GetPurchase), new { id = purchase.Id }, purchase);
+            var created = await _context.Purchases
+                .Include(p => p.Supplier)
+                .Include(p => p.Items)
+                .Include(p => p.Payments)
+                .FirstOrDefaultAsync(p => p.Id == purchase.Id);
+
+            return CreatedAtAction(nameof(GetPurchase), new { id = purchase.Id }, created ?? purchase);
+        }
+
+        // PUT: api/purchases/5
+        [HttpPut("{id:long}")]
+        public async Task<IActionResult> UpdatePurchase(long id, [FromBody] UpdatePurchaseDto dto)
+        {
+            var purchase = await _context.Purchases
+                .Include(p => p.Supplier)
+                .Include(p => p.Items)
+                .Include(p => p.Payments)
+                .FirstOrDefaultAsync(p => p.Id == id);
+
+            if (purchase == null)
+                return NotFound(new { message = $"Purchase with ID {id} not found." });
+
+            var farmerExists = await _context.Farmers.AnyAsync(f => f.Id == dto.FarmerId);
+            if (!farmerExists)
+                return BadRequest(new { message = $"Farmer with ID {dto.FarmerId} does not exist." });
+
+            var supplierExists = await _context.Suppliers.AnyAsync(s => s.Id == dto.SupplierId);
+            if (!supplierExists)
+                return BadRequest(new { message = $"Supplier with ID {dto.SupplierId} does not exist." });
+
+            purchase.PurchaseDate = dto.PurchaseDate ?? purchase.PurchaseDate;
+            purchase.FarmerId = dto.FarmerId;
+            purchase.SupplierId = dto.SupplierId;
+            purchase.FarmId = dto.FarmId;
+            purchase.CropId = dto.CropId;
+            purchase.Notes = dto.Notes;
+
+            _context.PurchaseItems.RemoveRange(purchase.Items);
+            purchase.Items.Clear();
+
+            decimal subTotal = 0;
+            decimal totalDiscount = 0;
+            decimal totalTax = 0;
+
+            foreach (var itemDto in dto.Items)
+            {
+                var lineSubtotal = itemDto.Quantity * itemDto.Rate;
+                var lineTotal = (lineSubtotal - itemDto.Discount) + itemDto.TaxRate;
+
+                subTotal += lineSubtotal;
+                totalDiscount += itemDto.Discount;
+                totalTax += itemDto.TaxRate;
+
+                purchase.Items.Add(new PurchaseItem
+                {
+                    PurchaseId = purchase.Id,
+                    ProductName = itemDto.ProductName,
+                    Unit = itemDto.Unit,
+                    Quantity = itemDto.Quantity,
+                    Rate = itemDto.Rate,
+                    Discount = itemDto.Discount,
+                    TaxRate = itemDto.TaxRate,
+                    Total = lineTotal
+                });
+            }
+
+            purchase.SubTotal = subTotal;
+            purchase.DiscountAmount = totalDiscount;
+            purchase.TaxAmount = totalTax;
+            purchase.TotalAmount = subTotal - totalDiscount + totalTax;
+
+            if (dto.PaidAmount.HasValue)
+            {
+                purchase.PaidAmount = Math.Max(0, dto.PaidAmount.Value);
+            }
+            else if (string.Equals(dto.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase))
+            {
+                purchase.PaidAmount = purchase.TotalAmount;
+            }
+            else if (string.Equals(dto.PaymentStatus, "Pending", StringComparison.OrdinalIgnoreCase))
+            {
+                purchase.PaidAmount = 0;
+            }
+
+            purchase.BalanceAmount = Math.Max(0, purchase.TotalAmount - purchase.PaidAmount);
+            purchase.PaymentStatus = ComputePaymentStatus(dto.PaymentStatus, purchase.TotalAmount, purchase.PaidAmount, purchase.BalanceAmount);
+
+            await _context.SaveChangesAsync();
+
+            var updated = await _context.Purchases
+                .Include(p => p.Supplier)
+                .Include(p => p.Items)
+                .Include(p => p.Payments)
+                .FirstOrDefaultAsync(p => p.Id == id);
+
+            return Ok(updated ?? purchase);
+        }
+
+        private static string ComputePaymentStatus(string? requestedStatus, decimal totalAmount, decimal paidAmount, decimal balanceAmount)
+        {
+            if (balanceAmount <= 0 && totalAmount >= 0) return "Paid";
+            if (!string.IsNullOrWhiteSpace(requestedStatus) &&
+                (requestedStatus.Equals("Overdue", StringComparison.OrdinalIgnoreCase) ||
+                 requestedStatus.Equals("Part Paid", StringComparison.OrdinalIgnoreCase) ||
+                 requestedStatus.Equals("Partial", StringComparison.OrdinalIgnoreCase) ||
+                 requestedStatus.Equals("Pending", StringComparison.OrdinalIgnoreCase)))
+            {
+                return requestedStatus.Equals("Part Paid", StringComparison.OrdinalIgnoreCase) ? "Partial" : requestedStatus;
+            }
+            return paidAmount > 0 ? "Partial" : "Pending";
         }
 
         // POST: api/purchases/5/payments

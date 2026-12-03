@@ -119,7 +119,7 @@ export default function Sidebar({
       <div className="sidebar-brand-section">
         <a
           className="sidebar-brand"
-          href="#dashboard"
+          href="/dashboard"
           onClick={(e) => {
             e.preventDefault()
             selectItem && selectItem('Dashboard')
@@ -155,7 +155,16 @@ export default function Sidebar({
           const MainIcon = getMainIcon(group.label)
 
           // Direct match or one of its children is active
-          const isDirectActive = active === group.label || (group.label === 'Reports' && (active === 'Reports' || active.startsWith('Reports') || active.includes('Report') || active === 'Profit & Loss' || active === 'P&L' || active === 'Cash Flow' || active === 'Receivables' || active === 'Payables'))
+          const isDirectActive =
+            active === group.label ||
+            (group.label === 'Reports' &&
+              (active === 'Reports' ||
+                active.startsWith('Reports/') ||
+                active.startsWith('Reports:') ||
+                active === 'Profit & Loss' ||
+                active === 'P&L' ||
+                active === 'Cash Flow' ||
+                active === 'Payables'))
           const hasActiveChild = hasChildren && group.children.some(isMatchActive)
 
           // State classes

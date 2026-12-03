@@ -14,7 +14,17 @@ function getCategoryClass(cat = '') {
 }
 
 export default function StockTransfer() {
-  const { products, locations, stockTransferRecords, recordStockTransfer } = useInventoryContext()
+  const {
+    products,
+    locations,
+    stockTransferRecords,
+    recordStockTransfer,
+    loading,
+    error,
+    endpointErrors,
+    refreshInventoryData,
+  } = useInventoryContext()
+  const transferError = endpointErrors?.stockTransfer || error
 
   // Modal open state
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -57,7 +67,7 @@ export default function StockTransfer() {
   }
 
   // Submit transfer
-  const handleSubmitTransfer = (e) => {
+  const handleSubmitTransfer = async (e) => {
     e.preventDefault()
     setFormError('')
 
@@ -85,7 +95,7 @@ export default function StockTransfer() {
     }
 
     try {
-      recordStockTransfer({
+      await recordStockTransfer({
         productId: selectedProduct.id,
         productCode: selectedProduct.productCode,
         quantity: qty,
@@ -100,7 +110,7 @@ export default function StockTransfer() {
       handleResetForm()
       setIsModalOpen(false)
     } catch (err) {
-      setFormError(err.message || 'Transfer failed.')
+      setFormError(err.friendlyMessage || err.message || 'Transfer failed.')
     }
   }
 
@@ -506,19 +516,34 @@ export default function StockTransfer() {
                 <tr>
                   <td colSpan={7}>
                     <div className="inv-empty">
-                      <span className="inv-empty-icon"><PackageOpen size={22} aria-hidden="true" /></span>
-                      <strong>No transfer records found</strong>
-                      <p>Record a new location transfer above or clear search filters.</p>
-                      <button
-                        className="inv-secondary-btn"
-                        type="button"
-                        onClick={() => {
-                          setQuery('')
-                          setSelectedLocationFilter('All')
-                        }}
-                      >
-                        Clear Filters
-                      </button>
+                      <span className="inv-empty-icon">
+                        {transferError ? <TriangleAlert size={22} aria-hidden="true" /> : <PackageOpen size={22} aria-hidden="true" />}
+                      </span>
+                      <strong>
+                        {loading
+                          ? 'Loading stock transfers...'
+                          : transferError
+                          ? 'Unable to load transfer records'
+                          : 'No transfer records found'}
+                      </strong>
+                      <p>{transferError || 'Record a new location transfer above or clear search filters.'}</p>
+                      <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+                        {transferError && (
+                          <button className="inv-secondary-btn" type="button" onClick={refreshInventoryData}>
+                            Retry
+                          </button>
+                        )}
+                        <button
+                          className="inv-secondary-btn"
+                          type="button"
+                          onClick={() => {
+                            setQuery('')
+                            setSelectedLocationFilter('All')
+                          }}
+                        >
+                          Clear Filters
+                        </button>
+                      </div>
                     </div>
                   </td>
                 </tr>

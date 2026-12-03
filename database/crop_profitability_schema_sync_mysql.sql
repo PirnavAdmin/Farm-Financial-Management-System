@@ -86,4 +86,15 @@ CALL sp_agriman_add_col_if_missing('expense_categories', 'created_at', 'DATETIME
 CALL sp_agriman_add_col_if_missing('purchases', 'FarmId', 'BIGINT NULL');
 CALL sp_agriman_add_col_if_missing('purchases', 'CropId', 'BIGINT NULL');
 
+-- 7. inventory_transactions (InventoryTransaction.cs — Stock Out Crop/Farm Tagging)
+CALL sp_agriman_add_col_if_missing('inventory_transactions', 'FarmId', 'INT NULL');
+CALL sp_agriman_add_col_if_missing('inventory_transactions', 'CropId', 'INT NULL');
+
+-- 8. machinery_expenses (MachineryExpense.cs — Crop/Farm/Farmer Tagging)
+CALL sp_agriman_add_col_if_missing('machinery_expenses', 'FarmerId', 'INT NULL');
+CALL sp_agriman_add_col_if_missing('machinery_expenses', 'FarmId', 'INT NULL');
+CALL sp_agriman_add_col_if_missing('machinery_expenses', 'FarmName', 'VARCHAR(150) NULL');
+CALL sp_agriman_add_col_if_missing('machinery_expenses', 'CropId', 'INT NULL');
+CALL sp_agriman_add_col_if_missing('machinery_expenses', 'CropName', 'VARCHAR(100) NULL');
+
 DROP PROCEDURE IF EXISTS `sp_agriman_add_col_if_missing`;

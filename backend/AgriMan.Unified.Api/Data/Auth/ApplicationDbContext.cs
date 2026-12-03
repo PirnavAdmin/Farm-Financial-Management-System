@@ -53,6 +53,7 @@ namespace AgriMan.Api.Data
                 entity.HasIndex(e => e.Name).IsUnique();
                 entity.Property(e => e.Name).IsRequired().HasMaxLength(50);
                 entity.Property(e => e.Description).HasMaxLength(250);
+                entity.Property(e => e.IsActive).HasDefaultValue(true);
                 entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             });
 
@@ -196,18 +197,46 @@ namespace AgriMan.Api.Data
                 entity.ToTable("company_settings");
                 entity.HasKey(e => e.Id);
                 entity.Property(e => e.CompanyName).IsRequired().HasMaxLength(150);
+                entity.Property(e => e.BusinessType).HasMaxLength(100);
                 entity.Property(e => e.Email).HasMaxLength(150);
                 entity.Property(e => e.Phone).HasMaxLength(30);
                 entity.Property(e => e.Address).HasMaxLength(255);
+                entity.Property(e => e.Village).HasMaxLength(100);
                 entity.Property(e => e.City).HasMaxLength(100);
+                entity.Property(e => e.State).HasMaxLength(100);
                 entity.Property(e => e.Country).HasMaxLength(100);
                 entity.Property(e => e.PostalCode).HasMaxLength(20);
                 entity.Property(e => e.TaxNumber).HasMaxLength(50);
+                entity.Property(e => e.FinancialYear).IsRequired().HasMaxLength(20).HasDefaultValue("2026-2027");
                 entity.Property(e => e.Currency).IsRequired().HasMaxLength(10).HasDefaultValue("INR");
                 entity.Property(e => e.Timezone).IsRequired().HasMaxLength(50).HasDefaultValue("Asia/Kolkata");
                 entity.Property(e => e.Website).HasMaxLength(255);
                 entity.Property(e => e.UpdatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             });
+        }
+
+        public static async Task EnsureAuthSettingsSchemaAsync(ApplicationDbContext context)
+        {
+            var statements = new[]
+            {
+                "ALTER TABLE `roles` ADD COLUMN `IsActive` TINYINT(1) NOT NULL DEFAULT 1",
+                "ALTER TABLE `company_settings` ADD COLUMN `BusinessType` VARCHAR(100) NULL DEFAULT 'Agriculture'",
+                "ALTER TABLE `company_settings` ADD COLUMN `Village` VARCHAR(100) NULL",
+                "ALTER TABLE `company_settings` ADD COLUMN `State` VARCHAR(100) NULL",
+                "ALTER TABLE `company_settings` ADD COLUMN `FinancialYear` VARCHAR(20) NOT NULL DEFAULT '2026-2027'"
+            };
+
+            foreach (var sql in statements)
+            {
+                try
+                {
+                    await context.Database.ExecuteSqlRawAsync(sql);
+                }
+                catch
+                {
+                    // Column already exists
+                }
+            }
         }
     }
 }

@@ -41,6 +41,7 @@ namespace AgriMan.Api.Controllers
                     Id = r.Id,
                     Name = r.Name,
                     Description = r.Description,
+                    IsActive = r.IsActive,
                     UserCount = r.UserRoles.Count,
                     CreatedAt = r.CreatedAt,
                     Permissions = r.RolePermissions.Select(rp => rp.Permission.Name).OrderBy(p => p).ToList()
@@ -71,6 +72,7 @@ namespace AgriMan.Api.Controllers
                 Id = role.Id,
                 Name = role.Name,
                 Description = role.Description,
+                IsActive = role.IsActive,
                 UserCount = role.UserRoles.Count,
                 CreatedAt = role.CreatedAt,
                 Permissions = role.RolePermissions.Select(rp => rp.Permission.Name).OrderBy(p => p).ToList()
@@ -100,6 +102,7 @@ namespace AgriMan.Api.Controllers
             {
                 Name = dto.Name.Trim(),
                 Description = dto.Description?.Trim(),
+                IsActive = dto.IsActive,
                 CreatedAt = DateTime.UtcNow
             };
 
@@ -125,6 +128,7 @@ namespace AgriMan.Api.Controllers
                 Id = role.Id,
                 Name = role.Name,
                 Description = role.Description,
+                IsActive = role.IsActive,
                 UserCount = 0,
                 CreatedAt = role.CreatedAt,
                 Permissions = permissions.Select(p => p.Name).OrderBy(p => p).ToList()
@@ -167,6 +171,11 @@ namespace AgriMan.Api.Controllers
                 role.Description = dto.Description.Trim();
             }
 
+            if (dto.IsActive.HasValue)
+            {
+                role.IsActive = dto.IsActive.Value;
+            }
+
             if (dto.PermissionIds != null || dto.Permissions != null)
             {
                 var resolvedPerms = await ResolvePermissionsAsync(dto.PermissionIds, dto.Permissions);
@@ -194,6 +203,7 @@ namespace AgriMan.Api.Controllers
                 Id = role.Id,
                 Name = role.Name,
                 Description = role.Description,
+                IsActive = role.IsActive,
                 UserCount = role.UserRoles.Count,
                 CreatedAt = role.CreatedAt,
                 Permissions = updatedPerms
@@ -279,18 +289,48 @@ namespace AgriMan.Api.Controllers
 
             if (permissionNames != null && permissionNames.Count > 0)
             {
-                var lowerNames = permissionNames
+                var cleanedNames = permissionNames
                     .Where(n => !string.IsNullOrWhiteSpace(n))
-                    .Select(n => n.Trim().ToLower())
-                    .Distinct()
+                    .Select(n => n.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
 
+                if (cleanedNames.Any(n => n.Equals("All", StringComparison.OrdinalIgnoreCase) ||
+                                          n.Equals("All modules", StringComparison.OrdinalIgnoreCase)))
+                {
+                    resolved.AddRange(await _context.Permissions.ToListAsync());
+                    return resolved.GroupBy(p => p.Id).Select(g => g.First()).ToList();
+                }
+
+                var lowerNames = cleanedNames.Select(n => n.ToLower()).ToList();
                 if (lowerNames.Count > 0)
                 {
-                    var matched = await _context.Permissions
-                        .Where(p => lowerNames.Contains(p.Name.ToLower()) || lowerNames.Contains(p.Module.ToLower()))
-                        .ToListAsync();
-                    resolved.AddRange(matched);
+                    var allPerms = await _context.Permissions.ToListAsync();
+                    foreach (var rawName in cleanedNames)
+                    {
+                        var lower = rawName.ToLower();
+                        var matched = allPerms
+                            .Where(p => p.Name.ToLower() == lower || p.Module.ToLower() == lower)
+                            .ToList();
+
+                        if (matched.Count > 0)
+                        {
+                            resolved.AddRange(matched);
+                        }
+                        else
+                        {
+                            var createdPerm = new Permission
+                            {
+                                Name = rawName,
+                                Module = rawName,
+                                Description = $"Access permission for {rawName}"
+                            };
+                            _context.Permissions.Add(createdPerm);
+                            await _context.SaveChangesAsync();
+                            allPerms.Add(createdPerm);
+                            resolved.Add(createdPerm);
+                        }
+                    }
                 }
             }
 

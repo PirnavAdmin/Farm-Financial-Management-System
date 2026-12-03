@@ -66,6 +66,7 @@ namespace FarmManagementApi.Data
         public DbSet<CashAccount> CashAccounts => Set<CashAccount>();
         public DbSet<PaymentMode> PaymentModes => Set<PaymentMode>();
         public DbSet<BankAccountTransaction> BankAccountTransactions => Set<BankAccountTransaction>();
+        public DbSet<BankReconciliation> BankReconciliations => Set<BankReconciliation>();
         public DbSet<FinancePayment> FinancePayments => Set<FinancePayment>();
         public DbSet<FinanceReceipt> FinanceReceipts => Set<FinanceReceipt>();
 
@@ -613,6 +614,10 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.Notes).HasMaxLength(500);
                 entity.Property(e => e.BalanceAfterTransaction).HasColumnType("decimal(18,2)");
 
+                entity.HasIndex(e => e.CropId);
+                entity.HasIndex(e => e.FarmId);
+                entity.HasIndex(e => new { e.TransactionType, e.TransactionDate });
+
                 // Relationship: Product -> InventoryTransactions
                 entity.HasOne(t => t.Product)
                       .WithMany()
@@ -776,8 +781,20 @@ namespace FarmManagementApi.Data
                 entity.ToTable("bank_accounts");
                 entity.HasKey(e => e.Id);
                 entity.HasIndex(e => e.AccountName);
+                entity.HasIndex(e => e.AccountNumber).IsUnique();
+                entity.Property(e => e.AccountHolderName).HasMaxLength(150);
+                entity.Property(e => e.BankName).HasMaxLength(150);
+                entity.Property(e => e.AccountName).HasMaxLength(150);
+                entity.Property(e => e.AccountNumber).HasMaxLength(100);
+                entity.Property(e => e.Ifsc).HasMaxLength(50);
+                entity.Property(e => e.Branch).HasMaxLength(150);
+                entity.Property(e => e.BranchAddress).HasMaxLength(300);
+                entity.Property(e => e.AccountType).HasMaxLength(60);
+                entity.Property(e => e.Status).HasMaxLength(30);
+                entity.Property(e => e.Remarks).HasMaxLength(500);
                 entity.Property(e => e.OpeningBalance).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.CurrentBalance).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.MinimumBalance).HasColumnType("decimal(18,2)");
             });
 
             modelBuilder.Entity<CashAccount>(entity =>
@@ -806,8 +823,31 @@ namespace FarmManagementApi.Data
                 entity.HasIndex(e => e.TransactionDate);
                 entity.HasIndex(e => e.BankAccountId);
                 entity.HasIndex(e => e.CashAccountId);
+                entity.HasIndex(e => e.ReferenceNo);
+                entity.HasIndex(e => e.IdempotencyKey);
                 entity.Property(e => e.Credit).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.Debit).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.RunningBalance).HasColumnType("decimal(18,2)");
+            });
+
+            modelBuilder.Entity<BankReconciliation>(entity =>
+            {
+                entity.ToTable("bank_reconciliations");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.BankAccountId);
+                entity.HasIndex(e => e.StatementDate);
+                entity.HasIndex(e => e.Status);
+                entity.Property(e => e.AccountNumber).HasMaxLength(100);
+                entity.Property(e => e.Status).HasMaxLength(40);
+                entity.Property(e => e.Notes).HasMaxLength(500);
+                entity.Property(e => e.StatementOpeningBalance).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.StatementClosingBalance).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.SystemBalance).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.DifferenceAmount).HasColumnType("decimal(18,2)");
+                entity.HasOne(e => e.BankAccount)
+                      .WithMany(a => a.Reconciliations)
+                      .HasForeignKey(e => e.BankAccountId)
+                      .OnDelete(DeleteBehavior.Restrict);
             });
 
             modelBuilder.Entity<FinancePayment>(entity =>
@@ -1618,6 +1658,27 @@ WHERE `FinalAmount` = 0 AND `Amount` > 0;");
                 foreach (var (col, sql) in purchaseCols)
                     await EnsureColumnExistsAsync(context, "purchases", col, sql);
 
+                // 6b. Align inventory_transactions with InventoryTransaction.cs (FarmId, CropId)
+                var invTxCols = new (string Col, string AlterSql)[]
+                {
+                    ("FarmId", "ALTER TABLE `inventory_transactions` ADD COLUMN `FarmId` INT NULL"),
+                    ("CropId", "ALTER TABLE `inventory_transactions` ADD COLUMN `CropId` INT NULL")
+                };
+                foreach (var (col, sql) in invTxCols)
+                    await EnsureColumnExistsAsync(context, "inventory_transactions", col, sql);
+
+                // 6c. Align machinery_expenses with MachineryExpense.cs (FarmerId, FarmId, FarmName, CropId, CropName)
+                var machExpCols = new (string Col, string AlterSql)[]
+                {
+                    ("FarmerId", "ALTER TABLE `machinery_expenses` ADD COLUMN `FarmerId` INT NULL"),
+                    ("FarmId", "ALTER TABLE `machinery_expenses` ADD COLUMN `FarmId` INT NULL"),
+                    ("FarmName", "ALTER TABLE `machinery_expenses` ADD COLUMN `FarmName` VARCHAR(150) NULL"),
+                    ("CropId", "ALTER TABLE `machinery_expenses` ADD COLUMN `CropId` INT NULL"),
+                    ("CropName", "ALTER TABLE `machinery_expenses` ADD COLUMN `CropName` VARCHAR(100) NULL")
+                };
+                foreach (var (col, sql) in machExpCols)
+                    await EnsureColumnExistsAsync(context, "machinery_expenses", col, sql);
+
                 // 7. Align legacy product_categories with ProductCategory.cs (Name, IsActive)
                 var prodCatCols = new (string Col, string AlterSql)[]
                 {
@@ -1915,6 +1976,87 @@ CREATE TABLE IF NOT EXISTS `notification_preferences` (
             catch (Exception ex)
             {
                 Console.WriteLine($"[Notifications Schema Ensure Note]: {ex.Message}");
+            }
+        }
+
+        public static async Task EnsureBankAccountsSchemaAsync(FarmDbContext context)
+        {
+            if (!context.Database.IsRelational())
+            {
+                return;
+            }
+
+            const string createTablesSql = @"
+CREATE TABLE IF NOT EXISTS `bank_reconciliations` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `BankAccountId` INT NOT NULL,
+    `AccountNumber` VARCHAR(100) NOT NULL,
+    `StatementDate` DATETIME(6) NOT NULL,
+    `StatementOpeningBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `StatementClosingBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `SystemBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `DifferenceAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `MatchedCount` INT NOT NULL DEFAULT 0,
+    `UnmatchedCount` INT NOT NULL DEFAULT 0,
+    `Status` VARCHAR(40) NOT NULL DEFAULT 'Reconciled',
+    `Notes` VARCHAR(500) NULL,
+    `CreatedAt` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    `UpdatedAt` DATETIME(6) NULL,
+    PRIMARY KEY (`Id`),
+    KEY `IX_bank_reconciliations_BankAccountId` (`BankAccountId`),
+    KEY `IX_bank_reconciliations_StatementDate` (`StatementDate`),
+    KEY `IX_bank_reconciliations_Status` (`Status`),
+    CONSTRAINT `FK_bank_reconciliations_bank_accounts_BankAccountId`
+        FOREIGN KEY (`BankAccountId`) REFERENCES `bank_accounts` (`Id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+";
+            await context.Database.ExecuteSqlRawAsync(createTablesSql);
+
+            await EnsureColumnExistsAsync(context, "bank_accounts", "FarmerId", "ALTER TABLE `bank_accounts` ADD COLUMN `FarmerId` INT NULL AFTER `Id`");
+            await EnsureColumnExistsAsync(context, "bank_accounts", "AccountHolderName", "ALTER TABLE `bank_accounts` ADD COLUMN `AccountHolderName` VARCHAR(150) NOT NULL DEFAULT '' AFTER `FarmerId`");
+            await EnsureColumnExistsAsync(context, "bank_accounts", "BranchAddress", "ALTER TABLE `bank_accounts` ADD COLUMN `BranchAddress` VARCHAR(300) NOT NULL DEFAULT '' AFTER `Branch`");
+            await EnsureColumnExistsAsync(context, "bank_accounts", "OpeningBalanceDate", "ALTER TABLE `bank_accounts` ADD COLUMN `OpeningBalanceDate` DATETIME NULL AFTER `OpeningBalance`");
+            await EnsureColumnExistsAsync(context, "bank_accounts", "MinimumBalance", "ALTER TABLE `bank_accounts` ADD COLUMN `MinimumBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00 AFTER `CurrentBalance`");
+            await EnsureColumnExistsAsync(context, "bank_accounts", "Remarks", "ALTER TABLE `bank_accounts` ADD COLUMN `Remarks` VARCHAR(500) NOT NULL DEFAULT '' AFTER `Status`");
+
+            await EnsureColumnExistsAsync(context, "bank_account_transactions", "Mode", "ALTER TABLE `bank_account_transactions` ADD COLUMN `Mode` VARCHAR(60) NOT NULL DEFAULT '' AFTER `Category`");
+            await EnsureColumnExistsAsync(context, "bank_account_transactions", "RunningBalance", "ALTER TABLE `bank_account_transactions` ADD COLUMN `RunningBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00 AFTER `Debit`");
+            await EnsureColumnExistsAsync(context, "bank_account_transactions", "IdempotencyKey", "ALTER TABLE `bank_account_transactions` ADD COLUMN `IdempotencyKey` VARCHAR(120) NULL AFTER `Remarks`");
+            await EnsureColumnExistsAsync(context, "bank_account_transactions", "UpdatedAt", "ALTER TABLE `bank_account_transactions` ADD COLUMN `UpdatedAt` DATETIME NULL AFTER `CreatedAt`");
+
+            try
+            {
+                await context.Database.ExecuteSqlRawAsync(@"
+                    ALTER TABLE `bank_accounts`
+                    MODIFY COLUMN `BankName` VARCHAR(150) NOT NULL,
+                    MODIFY COLUMN `AccountName` VARCHAR(150) NOT NULL,
+                    MODIFY COLUMN `AccountNumber` VARCHAR(100) NOT NULL,
+                    MODIFY COLUMN `Ifsc` VARCHAR(50) NOT NULL DEFAULT '',
+                    MODIFY COLUMN `Branch` VARCHAR(150) NOT NULL DEFAULT '',
+                    MODIFY COLUMN `AccountType` VARCHAR(60) NOT NULL DEFAULT 'Current',
+                    MODIFY COLUMN `OpeningBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+                    MODIFY COLUMN `CurrentBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+                    MODIFY COLUMN `Status` VARCHAR(30) NOT NULL DEFAULT 'Active';
+                ");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[BankAccounts Schema Alter Note]: {ex.Message}");
+            }
+
+            try
+            {
+                var idxRows = await context.Database
+                    .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'bank_accounts' AND COLUMN_NAME = 'AccountNumber' AND NON_UNIQUE = 0")
+                    .ToListAsync();
+                if (idxRows.FirstOrDefault() == 0)
+                {
+                    await context.Database.ExecuteSqlRawAsync("ALTER TABLE `bank_accounts` ADD UNIQUE KEY `UX_bank_accounts_AccountNumber` (`AccountNumber`)");
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[BankAccounts Unique Index Note]: {ex.Message}");
             }
         }
     }

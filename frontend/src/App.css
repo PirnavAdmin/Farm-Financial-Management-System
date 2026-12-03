@@ -710,14 +710,8 @@ html, body {
   transition: padding-top 0.24s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-.main-content.header-is-hidden > .page-content,
-.main-content.header-is-hidden > .users-page {
+.main-content.header-is-hidden > .page-content {
   padding-top: 20px;
-}
-
-.main-content > .users-page {
-  padding-top: 80px;
-  transition: padding-top 0.24s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .page-content::-webkit-scrollbar {

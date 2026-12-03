@@ -47,6 +47,8 @@ public class MachineryDbContext : DbContext
             entity.Property(e => e.Date).IsRequired();
             entity.Property(e => e.Amount).IsRequired().HasColumnType("decimal(18,2)");
             entity.Property(e => e.Operator).HasMaxLength(150);
+            entity.Property(e => e.FarmName).HasMaxLength(150);
+            entity.Property(e => e.CropName).HasMaxLength(100);
             entity.Property(e => e.Remarks).HasMaxLength(500);
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
@@ -54,6 +56,9 @@ public class MachineryDbContext : DbContext
             entity.HasIndex(e => e.MachineName);
             entity.HasIndex(e => e.ExpenseType);
             entity.HasIndex(e => e.Date);
+            entity.HasIndex(e => e.CropId);
+            entity.HasIndex(e => e.FarmId);
+            entity.HasIndex(e => e.FarmerId);
 
             entity.HasOne(e => e.Machinery)
                 .WithMany(m => m.Expenses)

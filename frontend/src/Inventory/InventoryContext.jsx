@@ -1,69 +1,266 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import {
   ADJUSTMENT_REASONS,
-  INITIAL_PRODUCTS,
-  INITIAL_STOCK_ADJUSTMENT,
-  INITIAL_STOCK_IN,
-  INITIAL_STOCK_LEDGER,
-  INITIAL_STOCK_OUT,
-  INITIAL_STOCK_TRANSFER,
-  INVENTORY_CATEGORIES,
   INVENTORY_LOCATIONS,
-  INVENTORY_UNITS,
   USAGE_PURPOSES,
 } from './inventoryMockData.js'
-
-const STORAGE_KEY_PRODUCTS = 'agriman_inventory_products_v3'
-const STORAGE_KEY_STOCK_IN = 'agriman_inventory_stock_in_v3'
-const STORAGE_KEY_STOCK_OUT = 'agriman_inventory_stock_out_v3'
-const STORAGE_KEY_STOCK_TRANSFER = 'agriman_inventory_stock_transfer_v3'
-const STORAGE_KEY_STOCK_ADJUSTMENT = 'agriman_inventory_stock_adjustment_v3'
-const STORAGE_KEY_STOCK_LEDGER = 'agriman_inventory_stock_ledger_v3'
-
-function loadFromStorage(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key)
-    if (raw) {
-      const parsed = JSON.parse(raw)
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed
-    }
-  } catch (err) {
-    console.warn(`[InventoryStorage] Failed reading ${key}:`, err)
-  }
-  return fallback
-}
-
-function saveToStorage(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch (err) {
-    console.warn(`[InventoryStorage] Failed writing ${key}:`, err)
-  }
-}
+import {
+  fetchInventoryWorkspaceApi,
+  postStockAdjustmentApi,
+  postStockInApi,
+  postStockOutApi,
+  postStockTransferApi,
+} from '../services/inventoryService.js'
+import { emitNotificationsUpdated } from '../Notifications/notificationFeed.js'
 
 const InventoryContext = createContext(null)
 
+function mapLedgerTypeToUi(rawType = '') {
+  const t = String(rawType).trim()
+  if (t === 'StockIn' || t === 'Stock In') return 'Stock In'
+  if (t === 'StockOut' || t === 'Stock Out') return 'Stock Out'
+  if (t === 'TransferIn' || t === 'TransferOut' || t === 'Stock Transfer') return 'Stock Transfer'
+  if (t === 'Adjustment' || t === 'Stock Adjustment') return 'Stock Adjustment'
+  if (t === 'Opening' || t === 'Opening Stock') return 'Opening Stock'
+  return t || 'Stock Movement'
+}
+
 export function InventoryProvider({ children }) {
-  const [products, setProducts] = useState(() => loadFromStorage(STORAGE_KEY_PRODUCTS, INITIAL_PRODUCTS))
-  const [stockInRecords, setStockInRecords] = useState(() => loadFromStorage(STORAGE_KEY_STOCK_IN, INITIAL_STOCK_IN))
-  const [stockOutRecords, setStockOutRecords] = useState(() => loadFromStorage(STORAGE_KEY_STOCK_OUT, INITIAL_STOCK_OUT))
-  const [stockTransferRecords, setStockTransferRecords] = useState(() => loadFromStorage(STORAGE_KEY_STOCK_TRANSFER, INITIAL_STOCK_TRANSFER))
-  const [stockAdjustmentRecords, setStockAdjustmentRecords] = useState(() => loadFromStorage(STORAGE_KEY_STOCK_ADJUSTMENT, INITIAL_STOCK_ADJUSTMENT))
-  const [stockLedgerRecords, setStockLedgerRecords] = useState(() => loadFromStorage(STORAGE_KEY_STOCK_LEDGER, INITIAL_STOCK_LEDGER))
+  const [products, setProducts] = useState([])
+  const [categories, setCategories] = useState([])
+  const [locations, setLocations] = useState(['Main Warehouse', ...INVENTORY_LOCATIONS])
+  const [units, setUnits] = useState([])
+  const [suppliers, setSuppliers] = useState([])
+  const [stockInRecords, setStockInRecords] = useState([])
+  const [stockOutRecords, setStockOutRecords] = useState([])
+  const [stockTransferRecords, setStockTransferRecords] = useState([])
+  const [stockAdjustmentRecords, setStockAdjustmentRecords] = useState([])
+  const [stockLedgerRecords, setStockLedgerRecords] = useState([])
+  const [apiLowStock, setApiLowStock] = useState(null)
   const [prefilledStockInProduct, setPrefilledStockInProduct] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [endpointErrors, setEndpointErrors] = useState({})
 
-  // Persist state changes
-  useEffect(() => { saveToStorage(STORAGE_KEY_PRODUCTS, products) }, [products])
-  useEffect(() => { saveToStorage(STORAGE_KEY_STOCK_IN, stockInRecords) }, [stockInRecords])
-  useEffect(() => { saveToStorage(STORAGE_KEY_STOCK_OUT, stockOutRecords) }, [stockOutRecords])
-  useEffect(() => { saveToStorage(STORAGE_KEY_STOCK_TRANSFER, stockTransferRecords) }, [stockTransferRecords])
-  useEffect(() => { saveToStorage(STORAGE_KEY_STOCK_ADJUSTMENT, stockAdjustmentRecords) }, [stockAdjustmentRecords])
-  useEffect(() => { saveToStorage(STORAGE_KEY_STOCK_LEDGER, stockLedgerRecords) }, [stockLedgerRecords])
+  const refreshInventoryData = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    setEndpointErrors({})
+    try {
+      const data = await fetchInventoryWorkspaceApi()
+      setEndpointErrors(data.endpointErrors || {})
 
-  // Low stock products automatically identified
+      // Build per-product primary storage location map from live Inventory directory
+      const locByProduct = new Map()
+      const allLocations = new Set(['Main Warehouse'])
+      ;(data.directory || []).forEach((d) => {
+        if (d.storageLocation) {
+          allLocations.add(d.storageLocation)
+          if (!locByProduct.has(d.productId) || Number(d.currentStock) > 0) {
+            locByProduct.set(d.productId, d.storageLocation)
+          }
+        }
+      })
+      INVENTORY_LOCATIONS.forEach((loc) => allLocations.add(loc))
+      setLocations([...allLocations])
+
+      if (Array.isArray(data.categories) && data.categories.length > 0) {
+        const names = [...new Set(data.categories.map((c) => c.name).filter(Boolean))]
+        if (names.length > 0) setCategories(names)
+      }
+
+      if (Array.isArray(data.units) && data.units.length > 0) {
+        const codes = [...new Set(data.units.map((u) => u.shortCode || u.name).filter(Boolean))]
+        if (codes.length > 0) setUnits(codes)
+      }
+
+      if (Array.isArray(data.suppliers)) {
+        setSuppliers(data.suppliers)
+      }
+
+      const productById = new Map()
+      const mappedProducts = (data.products || []).map((p) => {
+        const obj = {
+          id: p.id,
+          productCode: p.productCode || p.code || '',
+          productName: p.productName || p.name || '',
+          category: p.categoryName || p.category || 'General',
+          unit: p.unitShortCode || p.unit || 'Unit',
+          minimumStockLevel: Number(p.reorderLevel ?? p.minimumStockLevel ?? 0) || 0,
+          openingStock: Number(p.currentStock ?? 0) || 0,
+          currentStock: Number(p.currentStock ?? 0) || 0,
+          reservedStock: Number(p.reservedStock ?? 0) || 0,
+          costPrice: Number(p.standardCost ?? p.unitPrice ?? 0) || 0,
+          storageLocation: locByProduct.get(p.id) || 'Main Warehouse',
+          supplier: '',
+          status: p.isActive === false ? 'Inactive' : (p.status || 'Active'),
+        }
+        productById.set(p.id, obj)
+        return obj
+      })
+      setProducts(mappedProducts)
+
+      setStockInRecords(
+        (data.stockIn || []).map((row) => {
+          const prod = productById.get(row.productId)
+          return {
+            id: row.transactionNo || row.referenceNumber || `SIN-${row.id}`,
+            productId: row.productId,
+            productCode: row.productCode || prod?.productCode || '',
+            productName: row.productName || prod?.productName || '',
+            category: row.categoryName || prod?.category || 'General',
+            quantity: Number(row.quantity) || 0,
+            unit: row.unit || prod?.unit || '',
+            unitPrice: Number(row.unitPrice) || 0,
+            totalAmount: Number(row.totalValue ?? (Number(row.quantity) * Number(row.unitPrice))) || 0,
+            supplierName: row.supplierName || 'Direct Supplier',
+            purchaseDate: row.transactionDate?.slice(0, 10) || '',
+            invoiceNumber: row.invoiceNumber || row.referenceNumber || '',
+            storageLocation: row.storageLocation || 'Main Warehouse',
+            remarks: row.remarks || '',
+            createdAt: row.transactionDate || '',
+          }
+        })
+      )
+
+      setStockOutRecords(
+        (data.stockOut || []).map((row) => {
+          const prod = productById.get(row.productId)
+          return {
+            id: row.transactionNo || row.referenceNumber || `SOUT-${row.id}`,
+            productId: row.productId,
+            productCode: row.productCode || prod?.productCode || '',
+            productName: row.productName || prod?.productName || '',
+            category: row.categoryName || prod?.category || 'General',
+            quantity: Math.abs(Number(row.quantity) || 0),
+            unit: row.unit || prod?.unit || '',
+            usagePurpose: row.purpose || row.referenceType || 'Field Application',
+            issueDate: row.transactionDate?.slice(0, 10) || '',
+            issuedTo: row.issuedTo || 'Field Operation',
+            referenceNumber: row.reference || row.referenceNumber || '',
+            storageLocation: row.storageLocation || 'Main Warehouse',
+            remarks: row.remarks || '',
+            createdAt: row.transactionDate || '',
+          }
+        })
+      )
+
+      // Show one clean row per transfer pair (TransferOut has source + destination)
+      const transferOutRows = (data.stockTransfer || []).filter(
+        (row) => row.transactionType === 'TransferOut'
+      )
+      setStockTransferRecords(
+        transferOutRows.map((row) => {
+          const prod = productById.get(row.productId)
+          return {
+            id: (row.referenceNumber || `STR-${row.id}`).replace(/-OUT$/i, ''),
+            productId: row.productId,
+            productCode: row.productCode || prod?.productCode || '',
+            productName: row.productName || prod?.productName || '',
+            category: row.categoryName || prod?.category || 'General',
+            quantity: Math.abs(Number(row.quantity) || 0),
+            unit: row.unit || prod?.unit || '',
+            sourceLocation: row.fromLocation || row.storageLocation || 'Main Warehouse',
+            destinationLocation: row.toLocation || '',
+            transferDate: row.transactionDate?.slice(0, 10) || '',
+            referenceNumber: row.reference || row.referenceNumber || '',
+            remarks: row.remarks || '',
+            createdAt: row.transactionDate || '',
+          }
+        })
+      )
+
+      setStockAdjustmentRecords(
+        (data.stockAdjustment || []).map((row) => {
+          const prod = productById.get(row.productId)
+          return {
+            id: row.adjustmentNumber || `ADJ-${row.id}`,
+            productId: row.productId,
+            productCode: row.productCode || prod?.productCode || '',
+            productName: row.productName || prod?.productName || '',
+            category: row.categoryName || row.category || prod?.category || 'General',
+            unit: row.unit || prod?.unit || '',
+            storageLocation: row.storageLocation || row.location || 'Main Warehouse',
+            systemStock: Number(row.bookStock) || 0,
+            physicalStock: Number(row.physicalStock) || 0,
+            difference: Number(row.differenceQty ?? row.difference) || 0,
+            adjustmentType: row.adjustmentType || 'Reconciliation',
+            reason: row.reason || 'Physical Count Discrepancy',
+            approvedBy: row.approvedBy || '',
+            adjustmentDate: row.adjustmentDate?.slice(0, 10) || '',
+            remarks: row.remarks || '',
+            createdAt: row.adjustmentDate || '',
+          }
+        })
+      )
+
+      setStockLedgerRecords(
+        (data.stockLedger || []).map((row) => {
+          const prod = productById.get(row.productId)
+          const qty = Number(row.quantity) || 0
+          const uiType = mapLedgerTypeToUi(row.transactionType)
+          return {
+            id: `LED-${row.id}`,
+            date: row.transactionDate?.slice(0, 10) || '',
+            transactionId: row.referenceNumber || `TX-${row.id}`,
+            productCode: row.productCode || prod?.productCode || '',
+            productName: row.productName || prod?.productName || '',
+            category: row.categoryName || row.category || prod?.category || 'General',
+            type: uiType,
+            inwardQty: qty > 0 ? qty : 0,
+            outwardQty: qty < 0 ? Math.abs(qty) : 0,
+            balance: Number(row.balanceAfterTransaction ?? row.balanceAfter ?? 0) || 0,
+            unit: row.unit || prod?.unit || '',
+            partyOrLocation: row.storageLocation || row.referenceType || 'Main Warehouse',
+            remarks: row.notes || '',
+          }
+        })
+      )
+
+      if (!data.endpointErrors?.lowStock && Array.isArray(data.lowStock)) {
+        setApiLowStock(
+          data.lowStock.map((item) => ({
+            id: item.productId,
+            productId: item.productId,
+            productCode: item.productCode || '',
+            productName: item.productName || '',
+            category: item.categoryName || 'General',
+            storageLocation: item.storageLocation || item.location || 'Main Warehouse',
+            currentStock: Number(item.currentStock) || 0,
+            minimumStockLevel: Number(item.reorderLevel) || 0,
+            costPrice: Number(item.standardCost) || 0,
+            deficit: Number(item.deficit) || 0,
+            estimatedReorderCost: Number(item.estimatedReorderCost) || 0,
+            unit: item.unit || 'Unit',
+            severity: item.severity || (Number(item.currentStock) <= 0 ? 'Out of Stock' : 'Low Stock'),
+            healthPercent: Number(item.healthPercent) || 0,
+          }))
+        )
+      } else {
+        setApiLowStock(null)
+      }
+    } catch (err) {
+      setError(err?.friendlyMessage || err?.message || 'Unable to load inventory data from backend.')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    refreshInventoryData()
+  }, [refreshInventoryData])
+
+  // Low stock products from backend (or derived from live products)
   const lowStockProducts = useMemo(() => {
+    if (Array.isArray(apiLowStock)) {
+      return [...apiLowStock].sort((a, b) => {
+        const weight = { 'Out of Stock': 0, 'Critical Low': 1, 'Low Stock': 2 }
+        return (weight[a.severity] ?? 3) - (weight[b.severity] ?? 3) || a.currentStock - b.currentStock
+      })
+    }
+
     return products
-      .filter((p) => p.status === 'Active' && Number(p.currentStock) <= Number(p.minimumStockLevel))
+      .filter((p) => p.status === 'Active' && Number(p.minimumStockLevel) > 0 && Number(p.currentStock) <= Number(p.minimumStockLevel))
       .map((p) => {
         const cur = Number(p.currentStock)
         const min = Number(p.minimumStockLevel)
@@ -79,378 +276,136 @@ export function InventoryProvider({ children }) {
         }
       })
       .sort((a, b) => {
-        // Sort out of stock first, then critical, then low
         const weight = { 'Out of Stock': 0, 'Critical Low': 1, 'Low Stock': 2 }
         return (weight[a.severity] ?? 3) - (weight[b.severity] ?? 3) || a.currentStock - b.currentStock
       })
-  }, [products])
+  }, [apiLowStock, products])
 
-  // Add Product
-  const addProduct = useCallback((productData) => {
-    const opening = Number(productData.openingStock) || 0
-    const minLevel = Number(productData.minimumStockLevel) || 0
-    const category = productData.category || 'Other Consumables'
-    const catCode = category.slice(0, 3).toUpperCase()
-    const newId = Date.now()
-    const productCode = productData.productCode?.trim() || `PRD-${catCode}-${String(newId).slice(-4)}`
-
-    const newProduct = {
-      id: newId,
-      productCode,
-      productName: productData.productName.trim(),
-      category,
-      unit: productData.unit || 'Piece',
-      minimumStockLevel: minLevel,
-      openingStock: opening,
-      currentStock: opening,
-      costPrice: Number(productData.costPrice) || 0,
-      supplier: productData.supplier?.trim() || '',
-      description: productData.description?.trim() || '',
-      status: productData.status || 'Active',
-      createdAt: new Date().toISOString().slice(0, 10),
-    }
-
-    setProducts((prev) => [newProduct, ...prev])
-
-    // Create an Opening Stock entry in Stock Ledger if opening > 0
-    if (opening > 0) {
-      const ledgerEntry = {
-        id: `LED-${Date.now()}`,
-        date: new Date().toISOString().slice(0, 10),
-        transactionId: `OPN-${String(newId).slice(-4)}`,
-        productCode: newProduct.productCode,
-        productName: newProduct.productName,
-        category: newProduct.category,
-        type: 'Opening Stock',
-        inwardQty: opening,
-        outwardQty: 0,
-        balance: opening,
-        unit: newProduct.unit,
-        partyOrLocation: 'Initial Inventory Setup',
-        remarks: 'Opening stock recorded upon product creation',
-      }
-      setStockLedgerRecords((prev) => [ledgerEntry, ...prev])
-    }
-
-    return newProduct
-  }, [])
-
-  // Update Product
-  const updateProduct = useCallback((id, updatedData) => {
-    setProducts((prev) =>
-      prev.map((p) => {
-        if (p.id !== id) return p
-        return {
-          ...p,
-          ...updatedData,
-          minimumStockLevel: Number(updatedData.minimumStockLevel ?? p.minimumStockLevel),
-          costPrice: Number(updatedData.costPrice ?? p.costPrice),
-        }
-      })
-    )
-  }, [])
-
-  // Delete Product
-  const deleteProduct = useCallback((id) => {
-    setProducts((prev) => prev.filter((p) => p.id !== id))
-  }, [])
-
-  // Stock In: increases available stock
-  const recordStockIn = useCallback((entry) => {
+  const recordStockIn = useCallback(async (entry) => {
     const qty = Number(entry.quantity)
     const unitPrice = Number(entry.unitPrice) || 0
-    const totalAmount = qty * unitPrice
-    const transactionId = `SIN-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`
-    const date = entry.purchaseDate || new Date().toISOString().slice(0, 10)
+    const product = products.find((p) => p.id === Number(entry.productId) || p.productCode === entry.productCode)
+    const storageLocation = entry.storageLocation || product?.storageLocation || 'Main Warehouse'
+    const dateVal = entry.purchaseDate ? `${entry.purchaseDate}T00:00:00` : undefined
 
-    let updatedProduct = null
-
-    setProducts((prev) =>
-      prev.map((p) => {
-        if (p.id === Number(entry.productId) || p.productCode === entry.productCode) {
-          const newCurrent = Number(p.currentStock) + qty
-          updatedProduct = { ...p, currentStock: newCurrent }
-          return updatedProduct
-        }
-        return p
-      })
-    )
-
-    const newRecord = {
-      id: transactionId,
-      productId: entry.productId,
-      productCode: entry.productCode,
-      productName: entry.productName,
-      category: entry.category,
+    const res = await postStockInApi({
+      productId: Number(entry.productId || product?.id),
+      storageLocation,
       quantity: qty,
-      unit: entry.unit,
       unitPrice,
-      totalAmount,
-      supplierName: entry.supplierName,
-      purchaseDate: date,
-      invoiceNumber: entry.invoiceNumber,
-      remarks: entry.remarks || '',
-      createdAt: new Date().toISOString(),
-    }
-
-    setStockInRecords((prev) => [newRecord, ...prev])
-
-    // Update Stock Ledger
-    setStockLedgerRecords((prev) => {
-      const priorBalance = updatedProduct ? updatedProduct.currentStock : qty
-      const ledgerEntry = {
-        id: `LED-${Date.now()}`,
-        date,
-        transactionId,
-        productCode: entry.productCode,
-        productName: entry.productName,
-        category: entry.category,
-        type: 'Stock In',
-        inwardQty: qty,
-        outwardQty: 0,
-        balance: priorBalance,
-        unit: entry.unit,
-        partyOrLocation: entry.supplierName || 'Supplier Inward',
-        remarks: `Invoice #${entry.invoiceNumber || '—'}. ${entry.remarks || ''}`.trim(),
-      }
-      return [ledgerEntry, ...prev]
+      supplierName: entry.supplierName || undefined,
+      referenceType: 'Purchase',
+      referenceNumber: entry.invoiceNumber || undefined,
+      transactionDate: dateVal,
+      notes: entry.remarks || undefined,
     })
 
-    return newRecord
-  }, [])
+    await refreshInventoryData()
+    emitNotificationsUpdated()
+    return res
+  }, [products, refreshInventoryData])
 
-  // Stock Out: decreases available stock with validation
-  const recordStockOut = useCallback((entry) => {
+  const recordStockOut = useCallback(async (entry) => {
     const qty = Number(entry.quantity)
     const targetProduct = products.find((p) => p.id === Number(entry.productId) || p.productCode === entry.productCode)
+    if (!targetProduct) throw new Error('Please select a valid inventory product.')
+    if (qty <= 0) throw new Error('Issued quantity must be greater than zero.')
 
-    if (!targetProduct) {
-      throw new Error('Please select a valid inventory product.')
-    }
+    const storageLocation = entry.storageLocation || targetProduct.storageLocation || 'Main Warehouse'
+    const dateVal = entry.issueDate ? `${entry.issueDate}T00:00:00` : undefined
 
-    if (qty <= 0) {
-      throw new Error('Issued quantity must be greater than zero.')
-    }
-
-    if (qty > Number(targetProduct.currentStock)) {
-      throw new Error(
-        `Insufficient stock! Requested ${qty} ${targetProduct.unit}, but only ${targetProduct.currentStock} ${targetProduct.unit} available in inventory.`
-      )
-    }
-
-    const transactionId = `SOUT-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`
-    const date = entry.issueDate || new Date().toISOString().slice(0, 10)
-    let newBalance = 0
-
-    setProducts((prev) =>
-      prev.map((p) => {
-        if (p.id === targetProduct.id) {
-          newBalance = Math.max(0, Number(p.currentStock) - qty)
-          return { ...p, currentStock: newBalance }
-        }
-        return p
-      })
-    )
-
-    const newRecord = {
-      id: transactionId,
-      productId: targetProduct.id,
-      productCode: targetProduct.productCode,
-      productName: targetProduct.productName,
-      category: targetProduct.category,
+    const res = await postStockOutApi({
+      productId: Number(targetProduct.id),
+      storageLocation,
       quantity: qty,
-      unit: targetProduct.unit,
-      usagePurpose: entry.usagePurpose,
-      issueDate: date,
       issuedTo: entry.issuedTo || 'Field Operation',
-      referenceNumber: entry.referenceNumber || '',
-      remarks: entry.remarks || '',
-      createdAt: new Date().toISOString(),
-    }
-
-    setStockOutRecords((prev) => [newRecord, ...prev])
-
-    // Update Stock Ledger
-    setStockLedgerRecords((prev) => {
-      const ledgerEntry = {
-        id: `LED-${Date.now()}`,
-        date,
-        transactionId,
-        productCode: targetProduct.productCode,
-        productName: targetProduct.productName,
-        category: targetProduct.category,
-        type: 'Stock Out',
-        inwardQty: 0,
-        outwardQty: qty,
-        balance: newBalance,
-        unit: targetProduct.unit,
-        partyOrLocation: `${entry.issuedTo || 'Field'}${entry.usagePurpose ? ` (${entry.usagePurpose})` : ''}`,
-        remarks: `Ref #${entry.referenceNumber || '—'}. ${entry.remarks || ''}`.trim(),
-      }
-      return [ledgerEntry, ...prev]
+      purpose: entry.usagePurpose || 'Field Application',
+      referenceType: 'FieldUsage',
+      referenceNumber: entry.referenceNumber || undefined,
+      transactionDate: dateVal,
+      notes: entry.remarks || undefined,
     })
 
-    return newRecord
-  }, [products])
+    await refreshInventoryData()
+    emitNotificationsUpdated()
+    return res
+  }, [products, refreshInventoryData])
 
-  // Stock Transfer: transfers stock between locations
-  const recordStockTransfer = useCallback((entry) => {
+  const recordStockTransfer = useCallback(async (entry) => {
     const qty = Number(entry.quantity)
     const targetProduct = products.find((p) => p.id === Number(entry.productId) || p.productCode === entry.productCode)
-
-    if (!targetProduct) {
-      throw new Error('Please select a valid product to transfer.')
-    }
-
-    if (qty <= 0) {
-      throw new Error('Transfer quantity must be greater than zero.')
-    }
-
-    if (qty > Number(targetProduct.currentStock)) {
-      throw new Error(
-        `Cannot transfer ${qty} ${targetProduct.unit}. Available system stock is only ${targetProduct.currentStock} ${targetProduct.unit}.`
-      )
-    }
-
+    if (!targetProduct) throw new Error('Please select a valid product to transfer.')
+    if (qty <= 0) throw new Error('Transfer quantity must be greater than zero.')
     if (!entry.sourceLocation || !entry.destinationLocation) {
       throw new Error('Source location and destination location are both required.')
     }
-
     if (entry.sourceLocation === entry.destinationLocation) {
       throw new Error('Source location and destination location cannot be the same.')
     }
 
-    const transactionId = `TRF-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`
-    const date = entry.transferDate || new Date().toISOString().slice(0, 10)
-
-    const newRecord = {
-      id: transactionId,
-      productId: targetProduct.id,
-      productCode: targetProduct.productCode,
-      productName: targetProduct.productName,
-      category: targetProduct.category,
+    const dateVal = entry.transferDate ? `${entry.transferDate}T00:00:00` : undefined
+    const res = await postStockTransferApi({
+      productId: Number(targetProduct.id),
+      fromLocation: entry.sourceLocation,
+      toLocation: entry.destinationLocation,
       quantity: qty,
-      unit: targetProduct.unit,
-      sourceLocation: entry.sourceLocation,
-      destinationLocation: entry.destinationLocation,
-      transferDate: date,
-      referenceNumber: entry.referenceNumber || '',
-      remarks: entry.remarks || '',
-      createdAt: new Date().toISOString(),
-    }
-
-    setStockTransferRecords((prev) => [newRecord, ...prev])
-
-    // Update Stock Ledger
-    setStockLedgerRecords((prev) => {
-      const ledgerEntry = {
-        id: `LED-${Date.now()}`,
-        date,
-        transactionId,
-        productCode: targetProduct.productCode,
-        productName: targetProduct.productName,
-        category: targetProduct.category,
-        type: 'Stock Transfer',
-        inwardQty: 0,
-        outwardQty: 0,
-        balance: targetProduct.currentStock,
-        unit: targetProduct.unit,
-        partyOrLocation: `${entry.sourceLocation} ➔ ${entry.destinationLocation}`,
-        remarks: `Transferred ${qty} ${targetProduct.unit}. Ref: ${entry.referenceNumber || '—'}`,
-      }
-      return [ledgerEntry, ...prev]
+      referenceNumber: entry.referenceNumber || undefined,
+      transactionDate: dateVal,
+      notes: entry.remarks || undefined,
     })
 
-    return newRecord
-  }, [products])
+    await refreshInventoryData()
+    emitNotificationsUpdated()
+    return res
+  }, [products, refreshInventoryData])
 
-  // Stock Adjustment: reconciles physical stock with system stock
-  const recordStockAdjustment = useCallback((entry) => {
+  const recordStockAdjustment = useCallback(async (entry) => {
     const physical = Number(entry.physicalStock)
     const targetProduct = products.find((p) => p.id === Number(entry.productId) || p.productCode === entry.productCode)
-
-    if (!targetProduct) {
-      throw new Error('Please select a valid inventory product.')
-    }
-
+    if (!targetProduct) throw new Error('Please select a valid inventory product.')
     if (physical < 0 || Number.isNaN(physical)) {
       throw new Error('Actual physical stock count cannot be negative.')
     }
 
-    const currentSys = Number(targetProduct.currentStock)
-    const difference = physical - currentSys
-    const adjustmentType = difference >= 0 ? 'Increase' : 'Decrease'
-    const transactionId = `ADJ-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`
-    const date = entry.adjustmentDate || new Date().toISOString().slice(0, 10)
+    const storageLocation = entry.storageLocation || targetProduct.storageLocation || 'Main Warehouse'
+    const dateVal = entry.adjustmentDate ? `${entry.adjustmentDate}T00:00:00` : undefined
 
-    // Update product current stock to physical count
-    setProducts((prev) =>
-      prev.map((p) => {
-        if (p.id === targetProduct.id) {
-          return { ...p, currentStock: physical }
-        }
-        return p
-      })
-    )
-
-    const newRecord = {
-      id: transactionId,
-      productId: targetProduct.id,
-      productCode: targetProduct.productCode,
-      productName: targetProduct.productName,
-      category: targetProduct.category,
-      systemStock: currentSys,
+    const res = await postStockAdjustmentApi({
+      productId: Number(targetProduct.id),
+      storageLocation,
       physicalStock: physical,
-      difference,
-      adjustmentType,
       reason: entry.reason || 'Physical Count Discrepancy',
-      adjustmentDate: date,
-      remarks: entry.remarks || '',
-      createdAt: new Date().toISOString(),
-    }
-
-    setStockAdjustmentRecords((prev) => [newRecord, ...prev])
-
-    // Update Stock Ledger
-    setStockLedgerRecords((prev) => {
-      const inwardQty = difference > 0 ? difference : 0
-      const outwardQty = difference < 0 ? Math.abs(difference) : 0
-      const ledgerEntry = {
-        id: `LED-${Date.now()}`,
-        date,
-        transactionId,
-        productCode: targetProduct.productCode,
-        productName: targetProduct.productName,
-        category: targetProduct.category,
-        type: 'Stock Adjustment',
-        inwardQty,
-        outwardQty,
-        balance: physical,
-        unit: targetProduct.unit,
-        partyOrLocation: 'Inventory Reconciliation Audit',
-        remarks: `${adjustmentType} of ${Math.abs(difference)} ${targetProduct.unit} (${entry.reason || 'Audit'}). ${entry.remarks || ''}`.trim(),
-      }
-      return [ledgerEntry, ...prev]
+      adjustmentDate: dateVal,
+      remarks: entry.remarks || undefined,
     })
 
-    return newRecord
-  }, [products])
+    await refreshInventoryData()
+    emitNotificationsUpdated()
+    return res
+  }, [products, refreshInventoryData])
 
-  // Reset all inventory to original mock defaults
+  const addProduct = useCallback(() => {
+    refreshInventoryData()
+  }, [refreshInventoryData])
+
+  const updateProduct = useCallback(() => {
+    refreshInventoryData()
+  }, [refreshInventoryData])
+
+  const deleteProduct = useCallback(() => {
+    refreshInventoryData()
+  }, [refreshInventoryData])
+
   const resetToDefaults = useCallback(() => {
-    setProducts(INITIAL_PRODUCTS)
-    setStockInRecords(INITIAL_STOCK_IN)
-    setStockOutRecords(INITIAL_STOCK_OUT)
-    setStockTransferRecords(INITIAL_STOCK_TRANSFER)
-    setStockAdjustmentRecords(INITIAL_STOCK_ADJUSTMENT)
-    setStockLedgerRecords(INITIAL_STOCK_LEDGER)
-  }, [])
+    refreshInventoryData()
+  }, [refreshInventoryData])
 
   const value = {
     products,
-    categories: INVENTORY_CATEGORIES,
-    locations: INVENTORY_LOCATIONS,
-    units: INVENTORY_UNITS,
+    categories,
+    locations,
+    units,
+    suppliers,
     usagePurposes: USAGE_PURPOSES,
     adjustmentReasons: ADJUSTMENT_REASONS,
     stockInRecords,
@@ -459,8 +414,12 @@ export function InventoryProvider({ children }) {
     stockAdjustmentRecords,
     stockLedgerRecords,
     lowStockProducts,
+    loading,
+    error,
+    endpointErrors,
     prefilledStockInProduct,
     setPrefilledStockInProduct,
+    refreshInventoryData,
     addProduct,
     updateProduct,
     deleteProduct,

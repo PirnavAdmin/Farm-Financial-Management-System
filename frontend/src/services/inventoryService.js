@@ -1,6 +1,5 @@
 import api from './api'
 import {
-  addLocalMovement,
   addLocalPurchase,
   deleteLocalPurchase,
   getLocalCrops,
@@ -11,15 +10,7 @@ import {
   updateLocalPurchase
 } from '../Inventory/localInventoryStore.js'
 
-const routes = {
-  'Stock In': 'StockIn',
-  'Stock Out': 'StockOut',
-  'Stock Adjustment': 'StockAdjustment',
-  'Stock Ledger': 'StockLedger',
-  Purchases: 'Purchases'
-}
-
-const options = (timeout = 2500) => {
+const options = (timeout = 8000) => {
   const token = localStorage.getItem('agriman_access_token') || sessionStorage.getItem('agriman_access_token')
   const baseURL = import.meta.env.DEV ? '' : (import.meta.env.VITE_API_BASE_URL || api.defaults.baseURL)
   return {
@@ -37,157 +28,181 @@ export function unwrapList(value) {
   if (Array.isArray(value)) return value
   const candidate = value?.data?.items ?? value?.data ?? value?.items
   if (Array.isArray(candidate)) return candidate
-
   if (typeof value === 'object' && !Array.isArray(value)) {
-    if (value.stockMovementId !== undefined || value.inventoryId !== undefined || value.purchaseId !== undefined) {
+    if (value.id !== undefined || value.purchaseId !== undefined || value.inventoryId !== undefined) {
       return [value]
-    }
-    if (value.data && typeof value.data === 'object') {
-      if (Array.isArray(value.data)) return value.data
-      if (value.data.stockMovementId !== undefined || value.data.inventoryId !== undefined || value.data.purchaseId !== undefined) {
-        return [value.data]
-      }
     }
   }
   return []
 }
 
-function extractCrop(description, cropList = []) {
-  if (!description) return ''
-  const tagMatch = description.match(/\[Crop:\s*([^\]]+)\]/i)
-  if (tagMatch) return tagMatch[1].trim()
-  const lower = description.toLowerCase()
-  for (const c of cropList) {
-    const rawName = (c.cropName || '').toLowerCase()
-    if (!rawName) continue
-    if (lower.includes(rawName)) return c.cropName
-    const tokens = rawName.split(/[\s()/]+/).filter((t) => t.length > 2)
-    for (const t of tokens) {
-      if (lower.includes(t)) return c.cropName
-    }
-  }
-  return ''
+function mapPurchasePaymentStatusToUi(status) {
+  const s = String(status || 'Pending').trim()
+  if (s.toLowerCase() === 'completed' || s.toLowerCase() === 'paid') return 'Paid'
+  if (s.toLowerCase() === 'partial' || s.toLowerCase() === 'part paid') return 'Part Paid'
+  if (s.toLowerCase() === 'overdue') return 'Overdue'
+  return 'Pending'
 }
 
-function extractTag(description, tagName) {
-  if (!description) return ''
-  const match = description.match(new RegExp(`\\[${tagName}:\\s*([^\\]]+)\\]`, 'i'))
-  return match ? match[1].trim() : ''
+function mapUiPaymentStatusToApi(status) {
+  const s = String(status || 'Pending').trim()
+  if (s === 'Paid' || s === 'Completed') return 'Paid'
+  if (s === 'Part Paid' || s === 'Partial') return 'Partial'
+  if (s === 'Overdue') return 'Overdue'
+  return 'Pending'
+}
+
+function normalizeProductsForDropdown(rawProducts = [], rawInventory = []) {
+  const stockByProduct = new Map()
+  rawInventory.forEach((inv) => {
+    const pid = inv.productId ?? inv.ProductId
+    if (!pid) return
+    stockByProduct.set(pid, (stockByProduct.get(pid) || 0) + (Number(inv.currentStock) || 0))
+  })
+
+  if (rawProducts.length > 0) {
+    return rawProducts.map((p) => ({
+      inventoryId: p.id,
+      productId: p.id,
+      itemName: p.productName || p.name || '',
+      productCode: p.productCode || p.code || '',
+      unit: p.unitShortCode || p.unit || 'Unit',
+      standardCost: Number(p.standardCost ?? p.unitPrice ?? 0) || 0,
+      quantity: stockByProduct.get(p.id) ?? (Number(p.currentStock) || 0),
+      supplier: p.supplierName || ''
+    }))
+  }
+
+  return rawInventory.map((inv) => ({
+    inventoryId: inv.productId || inv.inventoryId,
+    productId: inv.productId || inv.inventoryId,
+    itemName: inv.productName || inv.itemName || '',
+    productCode: inv.productCode || '',
+    unit: inv.unit || 'Unit',
+    standardCost: Number(inv.standardCost) || 0,
+    quantity: Number(inv.currentStock) || 0,
+    supplier: ''
+  }))
 }
 
 export async function loadInventory(screen) {
-  let isBackendWorking = false
-  let backendRecords = []
-  let inventory = []
-  let crops = []
+  if (screen === 'Purchases') {
+    try {
+      const [purchasesRes, productsRes, inventoryRes, suppliersRes, farmersRes, farmsRes, cropsRes] = await Promise.all([
+        api.get('/api/Purchases', options()),
+        api.get('/api/Products?page=1&pageSize=100', options()).catch(() => ({ data: [] })),
+        api.get('/api/Inventory?page=1&pageSize=100', options()).catch(() => ({ data: [] })),
+        api.get('/api/Suppliers', options()).catch(() => ({ data: [] })),
+        api.get('/api/Farmers', options()).catch(() => ({ data: [] })),
+        api.get('/api/Farms', options()).catch(() => ({ data: [] })),
+        api.get('/api/Crop', options()).catch(() => ({ data: [] }))
+      ])
 
-  try {
-    const [response, inventoryResponse, cropResponse] = await Promise.all([
-      api.get(`/api/${routes[screen]}`, options(2500)),
-      api.get('/api/Inventory', options(2500)).catch(() => ({ data: [] })),
-      api.get('/api/Crop', options(2500)).catch(() => ({ data: [] }))
-    ])
+      const purchasesList = unwrapList(purchasesRes.data)
+      const rawProducts = unwrapList(productsRes.data)
+      const rawInventory = unwrapList(inventoryRes.data)
+      const suppliers = unwrapList(suppliersRes.data).map((s) => ({
+        supplierId: s.id ?? s.supplierId,
+        supplierName: s.name ?? s.supplierName ?? s.companyName ?? ''
+      }))
+      const farmers = unwrapList(farmersRes.data).map((f) => ({
+        farmerId: f.id ?? f.farmerId,
+        farmerName: f.farmerName ?? f.name ?? ''
+      }))
+      const farms = unwrapList(farmsRes.data).map((f) => ({
+        farmId: f.id ?? f.farmId,
+        farmName: f.farmName ?? f.name ?? `Farm #${f.id ?? f.farmId}`
+      }))
+      const crops = unwrapList(cropsRes.data).map((c) => ({
+        cropId: c.id ?? c.cropId,
+        cropName: c.cropName ?? c.name ?? '',
+        cropType: c.cropType ?? ''
+      }))
 
-    const unwrapped = unwrapList(response.data)
-    if (Array.isArray(unwrapped) && unwrapped.length > 0) {
-      backendRecords = unwrapped
-      inventory = unwrapList(inventoryResponse.data)
-      crops = unwrapList(cropResponse.data)
-      isBackendWorking = true
-    }
-  } catch (err) {
-    // API offline, tunnel closed, or 404/502/ERR_NGROK_3200
-    isBackendWorking = false
-  }
+      const inventory = normalizeProductsForDropdown(rawProducts, rawInventory)
+      const supplierById = new Map(suppliers.map((s) => [Number(s.supplierId), s.supplierName]))
+      const farmById = new Map(farms.map((f) => [Number(f.farmId), f.farmName]))
+      const cropById = new Map(crops.map((c) => [Number(c.cropId), c.cropName]))
 
-  // If live backend responded with records, map and return them
-  if (isBackendWorking && backendRecords.length > 0) {
-    const farmMap = new Map()
-    crops.forEach((c) => {
-      if (c.farm && c.farm.farmId) {
-        farmMap.set(c.farm.farmId, c.farm.farmName || `Farm #${c.farm.farmId}`)
-      } else if (c.farmId) {
-        farmMap.set(c.farmId, c.farmName || `Farm #${c.farmId}`)
+      const records = purchasesList.map((row) => {
+        const firstItem = Array.isArray(row.items) && row.items.length > 0 ? row.items[0] : null
+        const supplierName = row.supplier?.supplierName || row.supplier?.name || supplierById.get(Number(row.supplierId)) || ''
+        const farmName = row.farmId ? (farmById.get(Number(row.farmId)) || `Farm #${row.farmId}`) : ''
+        const cropName = row.cropId ? (cropById.get(Number(row.cropId)) || `Crop #${row.cropId}`) : ''
+
+        return {
+          'Purchase No': row.purchaseNo || String(row.id),
+          'Purchase Date': row.purchaseDate?.slice(0, 10) ?? '',
+          Supplier: supplierName || '\u2014',
+          Farm: farmName || '\u2014',
+          Crop: cropName || '\u2014',
+          Product: firstItem?.productName || '\u2014',
+          Quantity: firstItem?.quantity ?? 0,
+          Rate: firstItem?.rate ?? 0,
+          Discount: row.discountAmount ?? firstItem?.discount ?? 0,
+          Tax: row.taxAmount ?? firstItem?.taxRate ?? 0,
+          Total: row.totalAmount ?? 0,
+          'Payment Status': mapPurchasePaymentStatusToUi(row.paymentStatus),
+          Status: row.paymentStatus || 'Pending',
+          _raw: row
+        }
+      })
+
+      setLocalRecords(screen, records)
+      return { records, inventory, suppliers, farmers, farms, crops, isLocalFallback: false }
+    } catch (err) {
+      if (err?.response) {
+        throw err
       }
-    })
-    if (farmMap.size === 0) farmMap.set(1, 'Sample Farm')
-    const farms = Array.from(farmMap.entries()).map(([farmId, farmName]) => ({ farmId, farmName }))
-
-    const records = backendRecords.map((row) => {
-      const item = inventory.find((entry) => entry.inventoryId === row.inventoryId)
-      const type = row.movementType
-      const detectedCrop = extractCrop(row.description, crops) || row.cropName || ''
-      const detectedFarm = row.farmName || (row.farmId ? (farmMap.get(row.farmId) || `Farm #${row.farmId}`) : '')
-      const detectedDiscount = (row.discount !== undefined && row.discount !== null && row.discount !== '') ? row.discount : extractTag(row.description, 'Discount')
-      const detectedTax = (row.tax !== undefined && row.tax !== null && row.tax !== '') ? row.tax : extractTag(row.description, 'Tax')
-
+      const localRecords = getLocalRecords(screen)
       return {
-        'Transaction No': row.stockMovementId,
-        'Adjustment No': row.stockMovementId,
-        Date: row.movementDate?.slice(0, 10) ?? '',
-        Product: row.itemName ?? item?.itemName ?? '',
-        Category: row.category ?? item?.category ?? 'General',
-        Quantity: Math.abs(row.quantity ?? 0),
-        Unit: row.unit ?? item?.unit ?? '',
-        'Source / Supplier': row.supplierName ?? item?.supplier ?? '',
-        'Reference No': row.referenceNumber ?? '',
-        Remarks: row.description ?? '',
-        Reason: row.description ?? '',
-        'Adjustment Type': row.newQuantity < row.previousQuantity ? 'Decrease' : 'Increase',
-        'Transaction Type': ({ StockIn: 'Stock In', StockOut: 'Stock Out', Adjustment: 'Adjustment' })[type] ?? type ?? '',
-        'Stock In': type === 'StockIn' ? row.quantity : 0,
-        'Stock Out': type === 'StockOut' ? row.quantity : 0,
-        Balance: row.newQuantity ?? '',
-        'Purchase No': row.purchaseId,
-        'Purchase Date': row.purchaseDate?.slice(0, 10) ?? '',
-        Supplier: row.supplierName ?? item?.supplier ?? '',
-        Farm: detectedFarm || '\u2014',
-        Crop: detectedCrop || '\u2014',
-        Rate: row.unitPrice !== undefined && row.unitPrice !== null ? row.unitPrice : '',
-        Discount: detectedDiscount || '\u2014',
-        Tax: detectedTax || '\u2014',
-        Total: row.totalAmount !== undefined && row.totalAmount !== null ? row.totalAmount : '',
-        'Payment Status': row.status === 'Completed' ? 'Paid' : (row.status || 'Pending'),
-        Status: row.status || 'Pending',
-        _raw: row,
+        records: localRecords,
+        inventory: getLocalInventory(),
+        suppliers: [],
+        farmers: [],
+        farms: getLocalFarms(),
+        crops: getLocalCrops(),
+        isLocalFallback: true
       }
-    })
-
-    // Cache to local store
-    setLocalRecords(screen, records)
-
-    return { records, inventory, farms, crops, isLocalFallback: false }
+    }
   }
 
-  // Fallback to local development data source
-  try {
-    const localRecords = getLocalRecords(screen)
-    const localInventory = getLocalInventory()
-    const localFarms = getLocalFarms()
-    const localCrops = getLocalCrops()
-
-    return {
-      records: localRecords,
-      inventory: localInventory,
-      farms: localFarms,
-      crops: localCrops,
-      isLocalFallback: true
-    }
-  } catch (err) {
-    throw new Error(`Failed to load local data: ${err.message}`)
+  return {
+    records: getLocalRecords(screen),
+    inventory: getLocalInventory(),
+    suppliers: [],
+    farmers: [],
+    farms: getLocalFarms(),
+    crops: getLocalCrops(),
+    isLocalFallback: true
   }
 }
 
-export async function createPurchase(values, inventory, farms, crops) {
-  const item = inventory.find((entry) => String(entry.inventoryId) === values.Product || entry.itemName === values.Product) || {}
+function buildPurchaseDto(values, inventory = [], suppliers = [], farmers = [], farms = [], crops = [], rawRecord = null) {
   const quantity = Number(values.Quantity)
-  const unitPrice = Number(values.Rate)
-  if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitPrice) || unitPrice < 0) {
+  const rate = Number(values.Rate)
+  if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(rate) || rate < 0) {
     throw new Error('Enter a positive quantity and a valid non-negative rate.')
   }
   if (!values['Purchase Date'] || Number.isNaN(Date.parse(values['Purchase Date']))) {
     throw new Error('Enter a valid purchase date.')
   }
+
+  const matchedProduct = inventory.find((entry) => String(entry.inventoryId) === values.Product || entry.itemName === values.Product)
+  const productName = matchedProduct?.itemName || values.Product || 'Agricultural Input'
+  const unit = matchedProduct?.unit || values.Unit || 'Unit'
+
+  const cleanSupplier = values.Supplier && values.Supplier !== '\u2014' ? values.Supplier.trim() : ''
+  const matchedSupplier = suppliers.find((s) =>
+    String(s.supplierId) === cleanSupplier ||
+    s.supplierName?.toLowerCase() === cleanSupplier.toLowerCase()
+  )
+  const supplierId = matchedSupplier?.supplierId || rawRecord?.supplierId || suppliers[0]?.supplierId
+  if (!supplierId) {
+    throw new Error('No supplier available. Please create a supplier in Masters -> Suppliers first.')
+  }
+
+  const farmerId = rawRecord?.farmerId || farmers[0]?.farmerId || 1
 
   let farmId = null
   if (values.Farm && values.Farm !== '\u2014' && values.Farm !== '-') {
@@ -195,143 +210,151 @@ export async function createPurchase(values, inventory, farms, crops) {
     farmId = matchedFarm ? matchedFarm.farmId : (Number(values.Farm) || null)
   }
 
-  const descriptionParts = []
+  let cropId = null
   if (values.Crop && values.Crop !== '\u2014' && values.Crop !== '-') {
-    descriptionParts.push(`[Crop: ${values.Crop}]`)
-  }
-  if (values.Discount && values.Discount !== '\u2014' && values.Discount !== '-') {
-    descriptionParts.push(`[Discount: ${values.Discount}]`)
-  }
-  if (values.Tax && values.Tax !== '\u2014' && values.Tax !== '-') {
-    descriptionParts.push(`[Tax: ${values.Tax}]`)
-  }
-  const cleanRemarks = (values.Remarks || values.Description || '').replace(/\[(Crop|Discount|Tax):[^\]]+\]/gi, '').trim()
-  if (cleanRemarks) descriptionParts.push(cleanRemarks)
-  const description = descriptionParts.join(' ') || null
-
-  const status = values['Payment Status'] === 'Paid' ? 'Completed' : (values['Payment Status'] || 'Pending')
-
-  const payload = {
-    itemName: item.itemName || values.Product,
-    inventoryId: item.inventoryId || null,
-    unit: item.unit || values.Unit || 'Unit',
-    supplierName: values.Supplier || null,
-    farmId,
-    quantity,
-    unitPrice,
-    totalAmount: quantity * unitPrice,
-    purchaseDate: `${values['Purchase Date']}T00:00:00`,
-    status,
-    description,
+    const matchedCrop = crops.find((c) => String(c.cropId) === values.Crop || c.cropName === values.Crop)
+    cropId = matchedCrop ? matchedCrop.cropId : (Number(values.Crop) || null)
   }
 
+  const discount = Number(values.Discount && values.Discount !== '\u2014' ? values.Discount : 0) || 0
+  const taxRate = Number(values.Tax && values.Tax !== '\u2014' ? values.Tax : 0) || 0
+  const paymentStatus = mapUiPaymentStatusToApi(values['Payment Status'])
+  const purchaseDate = values['Purchase Date'].includes('T') ? values['Purchase Date'] : `${values['Purchase Date']}T00:00:00`
+
+  return {
+    farmerId: Number(farmerId),
+    supplierId: Number(supplierId),
+    purchaseDate,
+    farmId: farmId ? Number(farmId) : null,
+    cropId: cropId ? Number(cropId) : null,
+    notes: values.Remarks || values.Description || rawRecord?.notes || null,
+    paymentStatus,
+    items: [
+      {
+        productName,
+        unit,
+        quantity,
+        rate,
+        discount,
+        taxRate
+      }
+    ]
+  }
+}
+
+export async function createPurchase(values, inventory, farms, crops, suppliers = [], farmers = []) {
+  const payload = buildPurchaseDto(values, inventory, suppliers, farmers, farms, crops, null)
   try {
-    const res = await api.post('/api/Purchases', payload, options(3000))
+    const res = await api.post('/api/Purchases', payload, options())
     return res.data
   } catch (err) {
-    // Save to local development data source
+    if (err?.response) {
+      throw new Error(err.friendlyMessage || err.response?.data?.message || 'Failed to save purchase.')
+    }
     return addLocalPurchase(values, farms, crops, inventory)
   }
 }
 
-export async function updatePurchase(purchaseId, values, inventory, farms, crops, rawRecord) {
-  const item = inventory.find((entry) => String(entry.inventoryId) === values.Product || entry.itemName === values.Product) || {}
-  const quantity = Number(values.Quantity)
-  const unitPrice = Number(values.Rate)
-  if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitPrice) || unitPrice < 0) {
-    throw new Error('Enter a positive quantity and a valid non-negative rate.')
-  }
-  if (!values['Purchase Date'] || Number.isNaN(Date.parse(values['Purchase Date']))) {
-    throw new Error('Enter a valid purchase date.')
-  }
-
-  let farmId = null
-  if (values.Farm && values.Farm !== '\u2014' && values.Farm !== '-') {
-    const matchedFarm = farms.find((f) => String(f.farmId) === values.Farm || f.farmName === values.Farm)
-    farmId = matchedFarm ? matchedFarm.farmId : (Number(values.Farm) || null)
-  }
-
-  const descriptionParts = []
-  if (values.Crop && values.Crop !== '\u2014' && values.Crop !== '-') {
-    descriptionParts.push(`[Crop: ${values.Crop}]`)
-  }
-  if (values.Discount && values.Discount !== '\u2014' && values.Discount !== '-') {
-    descriptionParts.push(`[Discount: ${values.Discount}]`)
-  }
-  if (values.Tax && values.Tax !== '\u2014' && values.Tax !== '-') {
-    descriptionParts.push(`[Tax: ${values.Tax}]`)
-  }
-  const cleanRemarks = (values.Remarks || values.Description || rawRecord?.description || '').replace(/\[(Crop|Discount|Tax):[^\]]+\]/gi, '').trim()
-  if (cleanRemarks) descriptionParts.push(cleanRemarks)
-  const description = descriptionParts.join(' ') || null
-
-  const status = values['Payment Status'] === 'Paid' ? 'Completed' : (values['Payment Status'] || 'Pending')
-  const purchaseDate = values['Purchase Date'].includes('T') ? values['Purchase Date'] : `${values['Purchase Date']}T00:00:00`
-
-  const payload = {
-    purchaseId: Number(purchaseId),
-    itemName: item.itemName || values.Product || rawRecord?.itemName || 'Product',
-    supplierName: values.Supplier || rawRecord?.supplierName || null,
-    farmId,
-    inventoryId: item.inventoryId || rawRecord?.inventoryId || null,
-    quantity,
-    receivedQuantity: rawRecord?.receivedQuantity ?? quantity,
-    unit: item.unit || values.Unit || rawRecord?.unit || 'Unit',
-    unitPrice,
-    totalAmount: quantity * unitPrice,
-    purchaseDate,
-    status,
-    description,
-    createdAt: rawRecord?.createdAt || new Date().toISOString()
-  }
-
+export async function updatePurchase(purchaseId, values, inventory, farms, crops, rawRecord, suppliers = [], farmers = []) {
+  const numericId = rawRecord?.id ?? rawRecord?.purchaseId ?? Number(purchaseId)
+  const payload = buildPurchaseDto(values, inventory, suppliers, farmers, farms, crops, rawRecord)
   try {
-    await api.put(`/api/Purchases/${purchaseId}`, payload, options(3000))
+    const res = await api.put(`/api/Purchases/${numericId}`, payload, options())
+    return res.data
   } catch (err) {
-    // Update local development store
+    if (err?.response) {
+      throw new Error(err.friendlyMessage || err.response?.data?.message || 'Failed to update purchase.')
+    }
     updateLocalPurchase(purchaseId, values)
   }
 }
 
 export async function deletePurchase(purchaseId) {
   try {
-    await api.delete(`/api/Purchases/${purchaseId}`, options(3000))
+    await api.delete(`/api/Purchases/${purchaseId}`, options())
   } catch (err) {
-    // Delete from local development store
+    if (err?.response) {
+      throw new Error(err.friendlyMessage || err.response?.data?.message || 'Failed to delete purchase.')
+    }
     deleteLocalPurchase(purchaseId)
   }
 }
 
-export function buildMovement(screen, values, inventory) {
-  const matches = inventory.filter((item) => String(item.inventoryId) === values.Product || item.itemName === values.Product)
-  if (matches.length !== 1) throw new Error('Select a product from inventory. Products with the same name must be selected by their inventory ID.')
-  const item = matches[0]
-  const quantity = Number(values.Quantity)
-  if (!Number.isFinite(quantity) || quantity <= 0) throw new Error('Quantity must be greater than zero.')
-  if (!values.Date || Number.isNaN(Date.parse(values.Date))) throw new Error('Enter a valid transaction date.')
-  if (screen === 'Stock Out' && quantity > item.quantity) throw new Error('Quantity exceeds the available stock.')
-  const unsupported = ['Category', 'Issued To', 'Farm / Warehouse', 'Purpose', 'Approved By']
-  const entered = unsupported.filter((field) => values[field]?.trim())
-  if (entered.length) throw new Error(`The API cannot save these fields yet: ${entered.join(', ')}.`)
-  if (values.Unit && values.Unit.toLowerCase() !== item.unit?.toLowerCase()) throw new Error(`This product uses ${item.unit}. Unit conversion is not supported by the API.`)
-  if (screen === 'Stock In' && values['Source / Supplier'] && values['Source / Supplier'] !== item.supplier) throw new Error('The stock API cannot save a different supplier for this transaction.')
+// =========================================================================
+// Live Inventory & Stock Operations APIs (Stock In / Out / Transfer / Adj / Ledger / Low Stock)
+// =========================================================================
+
+export async function fetchInventoryWorkspaceApi() {
+  const requests = [
+    ['products', api.get('/api/Products?page=1&pageSize=100', options())],
+    ['directory', api.get('/api/Inventory?page=1&pageSize=100', options())],
+    ['categories', api.get('/api/ProductCategories', options())],
+    ['units', api.get('/api/Units', options())],
+    ['suppliers', api.get('/api/Suppliers', options())],
+    ['stockIn', api.get('/api/Inventory/stock-in?page=1&pageSize=100', options())],
+    ['stockOut', api.get('/api/Inventory/stock-out?page=1&pageSize=100', options())],
+    ['stockTransfer', api.get('/api/Inventory/stock-transfer?page=1&pageSize=100', options())],
+    ['stockAdjustment', api.get('/api/Inventory/stock-adjustment?page=1&pageSize=100', options())],
+    ['stockLedger', api.get('/api/Inventory/ledger?page=1&pageSize=100', options())],
+    ['lowStock', api.get('/api/Inventory/low-stock', options())]
+  ]
+
+  const settled = await Promise.allSettled(requests.map(([, promise]) => promise))
+  const results = {}
+  const endpointErrors = {}
+
+  requests.forEach(([key], idx) => {
+    const outcome = settled[idx]
+    if (outcome.status === 'fulfilled') {
+      results[key] = unwrapList(outcome.value?.data)
+    } else {
+      const err = outcome.reason
+      results[key] = []
+      endpointErrors[key] =
+        err?.friendlyMessage ||
+        err?.response?.data?.message ||
+        err?.message ||
+        `Failed to load ${key}.`
+    }
+  })
+
+  const coreKeys = ['products', 'stockIn', 'stockOut', 'stockTransfer', 'stockAdjustment', 'stockLedger', 'lowStock']
+  if (coreKeys.every((key) => Boolean(endpointErrors[key]))) {
+    throw new Error(endpointErrors.products || 'Unable to reach inventory backend endpoints.')
+  }
+
   return {
-    inventoryId: item.inventoryId,
-    movementType: screen === 'Stock In' ? 'StockIn' : 'StockOut',
-    quantity,
-    movementDate: `${values.Date}T00:00:00`,
-    referenceNumber: values['Reference No'] || null,
-    description: values.Remarks || null,
-    createdBy: localStorage.getItem('agriman_user_name') || sessionStorage.getItem('agriman_user_name') || null,
+    products: results.products,
+    directory: results.directory,
+    categories: results.categories,
+    units: results.units,
+    suppliers: results.suppliers,
+    stockIn: results.stockIn,
+    stockOut: results.stockOut,
+    stockTransfer: results.stockTransfer,
+    stockAdjustment: results.stockAdjustment,
+    stockLedger: results.stockLedger,
+    lowStock: results.lowStock,
+    endpointErrors
   }
 }
 
-export async function createMovement(screen, values, inventory) {
-  if (screen === 'Stock Ledger') throw new Error('The ledger is generated by stock movements. A ledger creation API is not available.')
-  if (screen === 'Stock Adjustment') throw new Error('Adjustment creation needs backend confirmation: does quantity mean a signed change or the final stock count?')
-  try {
-    await api.post(`/api/${routes[screen]}`, buildMovement(screen, values, inventory), options(3000))
-  } catch (err) {
-    addLocalMovement(screen, values)
-  }
+export async function postStockInApi(payload) {
+  const res = await api.post('/api/Inventory/stock-in', payload, options())
+  return res.data
+}
+
+export async function postStockOutApi(payload) {
+  const res = await api.post('/api/Inventory/stock-out', payload, options())
+  return res.data
+}
+
+export async function postStockTransferApi(payload) {
+  const res = await api.post('/api/Inventory/stock-transfer', payload, options())
+  return res.data
+}
+
+export async function postStockAdjustmentApi(payload) {
+  const res = await api.post('/api/Inventory/stock-adjustment', payload, options())
+  return res.data
 }

@@ -35,7 +35,22 @@ const STOCK_OUT_COLUMNS = [
 ]
 
 export default function StockOut() {
-  const { products, stockOutRecords, recordStockOut, usagePurposes } = useInventoryContext()
+  const {
+    products,
+    categories,
+    stockOutRecords,
+    recordStockOut,
+    usagePurposes,
+    loading,
+    error,
+    endpointErrors,
+    refreshInventoryData,
+  } = useInventoryContext()
+  const stockOutError = endpointErrors?.stockOut || error
+  const categoryOptions = useMemo(
+    () => (categories?.length ? categories : [...new Set(stockOutRecords.map((r) => r.category).filter(Boolean))]),
+    [categories, stockOutRecords]
+  )
 
   // Modal open state
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -78,7 +93,7 @@ export default function StockOut() {
   }
 
   // Submit Stock Out
-  const handleSubmitStockOut = (e) => {
+  const handleSubmitStockOut = async (e) => {
     e.preventDefault()
     setFormError('')
 
@@ -102,7 +117,7 @@ export default function StockOut() {
     }
 
     try {
-      recordStockOut({
+      await recordStockOut({
         productId: selectedProduct.id,
         productCode: selectedProduct.productCode,
         quantity: qty,
@@ -110,6 +125,7 @@ export default function StockOut() {
         issueDate,
         issuedTo: issuedTo.trim() || 'Field Farm Operation',
         referenceNumber: referenceNumber.trim() || `ISS-${Date.now().toString().slice(-4)}`,
+        storageLocation: selectedProduct.storageLocation || 'Main Warehouse',
         remarks: remarks.trim(),
       })
 
@@ -117,7 +133,7 @@ export default function StockOut() {
       handleResetForm()
       setIsModalOpen(false)
     } catch (err) {
-      setFormError(err.message || 'Failed to record stock out.')
+      setFormError(err.friendlyMessage || err.message || 'Failed to record stock out.')
     }
   }
 
@@ -440,13 +456,11 @@ export default function StockOut() {
               }}
             >
               <option value="All">All Categories</option>
-              {['Seeds', 'Fertilizers', 'Pesticides', 'Sprayer Chemicals', 'Spare Parts', 'Other Consumables'].map(
-                (cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                )
-              )}
+              {categoryOptions.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
             </select>
 
             <button
@@ -540,20 +554,33 @@ export default function StockOut() {
                   <td colSpan={STOCK_OUT_COLUMNS.length}>
                     <div className="inv-empty">
                       <span className="inv-empty-icon" aria-hidden="true">
-                        <Search size={22} strokeWidth={2} />
+                        {stockOutError ? <TriangleAlert size={22} strokeWidth={2} /> : <Search size={22} strokeWidth={2} />}
                       </span>
-                      <strong>No stock out records found</strong>
-                      <p>Record a new issue above or clear search filters.</p>
-                      <button
-                        className="inv-secondary-btn"
-                        type="button"
-                        onClick={() => {
-                          setQuery('')
-                          setSelectedCategory('All')
-                        }}
-                      >
-                        Clear Filters
-                      </button>
+                      <strong>
+                        {loading
+                          ? 'Loading stock out records...'
+                          : stockOutError
+                          ? 'Unable to load stock out records'
+                          : 'No stock out records found'}
+                      </strong>
+                      <p>{stockOutError || 'Record a new issue above or clear search filters.'}</p>
+                      <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+                        {stockOutError && (
+                          <button className="inv-secondary-btn" type="button" onClick={refreshInventoryData}>
+                            Retry
+                          </button>
+                        )}
+                        <button
+                          className="inv-secondary-btn"
+                          type="button"
+                          onClick={() => {
+                            setQuery('')
+                            setSelectedCategory('All')
+                          }}
+                        >
+                          Clear Filters
+                        </button>
+                      </div>
                     </div>
                   </td>
                 </tr>

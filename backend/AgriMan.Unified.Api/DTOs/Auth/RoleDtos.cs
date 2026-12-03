@@ -29,6 +29,8 @@ namespace AgriMan.Api.DTOs
         public int Id { get; set; }
         public string Name { get; set; } = string.Empty;
         public string? Description { get; set; }
+        public bool IsActive { get; set; } = true;
+        public string Status => IsActive ? "Active" : "Inactive";
         public int UserCount { get; set; }
         public DateTime CreatedAt { get; set; }
         public List<string> Permissions { get; set; } = new();
@@ -43,6 +45,8 @@ namespace AgriMan.Api.DTOs
         [MaxLength(250)]
         public string? Description { get; set; }
 
+        public bool IsActive { get; set; } = true;
+
         public List<int>? PermissionIds { get; set; }
         public List<string>? Permissions { get; set; }
     }
@@ -54,6 +58,8 @@ namespace AgriMan.Api.DTOs
 
         [MaxLength(250)]
         public string? Description { get; set; }
+
+        public bool? IsActive { get; set; }
 
         public List<int>? PermissionIds { get; set; }
         public List<string>? Permissions { get; set; }

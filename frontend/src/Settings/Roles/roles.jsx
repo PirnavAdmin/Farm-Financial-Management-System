@@ -15,6 +15,12 @@ function loadRoles() {
   try { const saved = JSON.parse(localStorage.getItem(storageKey)); return Array.isArray(saved) ? saved : defaults } catch { return defaults }
 }
 
+function displayPermissions(role) {
+  const permissions = typeof role.permissions === 'string' ? role.permissions.trim() : ''
+  if (String(role.name || '').trim().toLowerCase() === 'administrator' || /^(all modules|all permissions|\*)$/i.test(permissions)) return 'All permissions'
+  return permissions || 'No permissions set'
+}
+
 function RoleModal({ values, editing, onClose, onSave }) {
   return <div className="dialog-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><form className="user-modal" onSubmit={(event) => { event.preventDefault(); onSave(Object.fromEntries(new FormData(event.currentTarget).entries())) }}>
     <header className="modal-header"><div><span>SETTINGS / ROLES</span><h2>{editing ? 'Edit role' : 'Add role'}</h2><p>Set the role details and module permissions.</p></div><button type="button" className="modal-close" aria-label="Close dialog" onClick={onClose}>×</button></header>
@@ -41,20 +47,20 @@ export default function Roles() {
     try {
       const res = await api.request({ baseURL: BUSINESS_API_BASE_URL, url: '/api/v1/roles', method: 'GET' })
       const data = res.data?.data || res.data
-      if (Array.isArray(data) && data.length > 0) {
+      if (Array.isArray(data)) {
         const formatted = data.map(r => ({
           id: r.id,
           name: r.name,
           description: r.description || '',
           users: String(r.userCount ?? r.users ?? 0),
-          permissions: Array.isArray(r.permissions) ? r.permissions.join(', ') : (r.permissions || 'All modules'),
+          permissions: Array.isArray(r.permissions) && r.permissions.length > 0 ? r.permissions.join(', ') : (typeof r.permissions === 'string' ? r.permissions : ''),
           status: r.isActive === false || r.status === 'Inactive' ? 'Inactive' : 'Active'
         }))
         setRoles(formatted)
         localStorage.setItem(storageKey, JSON.stringify(formatted))
       }
     } catch {
-      // Keep local state
+      // Keep cached state if offline
     }
   }
 
@@ -64,7 +70,7 @@ export default function Roles() {
 
   useEffect(() => { setPage(1) }, [query, status])
   useEffect(() => { if (!toast) return undefined; const timer = setTimeout(() => setToast(''), 2800); return () => clearTimeout(timer) }, [toast])
-  const filtered = useMemo(() => roles.filter((role) => `${role.name} ${role.description} ${role.permissions}`.toLowerCase().includes(query.toLowerCase()) && (status === 'All statuses' || role.status === status)), [roles, query, status])
+  const filtered = useMemo(() => roles.filter((role) => `${role.name} ${role.description} ${role.permissions} ${displayPermissions(role)}`.toLowerCase().includes(query.toLowerCase()) && (status === 'All statuses' || role.status === status)), [roles, query, status])
   const pageSize = 5
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
   const currentPage = Math.min(page, pageCount)
@@ -72,20 +78,36 @@ export default function Roles() {
   const activeCount = roles.filter((role) => role.status === 'Active').length
 
   async function saveRole(values) {
+    const permissions = String(values.permissions || '')
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean)
+    const payload = {
+      name: values.name?.trim(),
+      description: values.description?.trim() || '',
+      isActive: values.status === 'Active',
+      permissions
+    }
+
     try {
       if (modal.index !== null) {
         const existing = roles[modal.index]
-        await api.request({ baseURL: BUSINESS_API_BASE_URL, url: `/api/v1/roles/${existing.id || modal.index}`, method: 'PUT', data: { name: values.name, description: values.description, isActive: values.status === 'Active' } })
+        await api.request({ baseURL: BUSINESS_API_BASE_URL, url: `/api/v1/roles/${existing.id || modal.index}`, method: 'PUT', data: payload })
       } else {
-        await api.request({ baseURL: BUSINESS_API_BASE_URL, url: '/api/v1/roles', method: 'POST', data: { name: values.name, description: values.description, isActive: values.status === 'Active' } })
+        await api.request({ baseURL: BUSINESS_API_BASE_URL, url: '/api/v1/roles', method: 'POST', data: payload })
       }
       setToast(`Role ${modal.index === null ? 'added' : 'updated'}.`)
-      fetchRoles()
-    } catch {
+      await fetchRoles()
+      setModal(null)
+    } catch (err) {
+      if (err?.response) {
+        setToast(err.friendlyMessage || err.response?.data?.message || 'Unable to save role.')
+        return
+      }
       setRoles((current) => modal.index === null ? [values, ...current] : current.map((role, index) => index === modal.index ? values : role))
       setToast(`Role ${modal.index === null ? 'added' : 'updated'} (locally).`)
+      setModal(null)
     }
-    setModal(null)
   }
 
   async function deleteRole(index) {
@@ -94,9 +116,13 @@ export default function Roles() {
       if (role.id) {
         await api.request({ baseURL: BUSINESS_API_BASE_URL, url: `/api/v1/roles/${role.id}`, method: 'DELETE' })
       }
-      fetchRoles()
+      await fetchRoles()
       setToast('Role deleted.')
-    } catch {
+    } catch (err) {
+      if (err?.response) {
+        setToast(err.friendlyMessage || err.response?.data?.message || 'Unable to delete role.')
+        return
+      }
       setRoles((current) => current.filter((_, rowIndex) => rowIndex !== index))
       setToast('Role deleted.')
     }
@@ -106,7 +132,7 @@ export default function Roles() {
     <div className="users-title-row"><div><div className="users-eyebrow">SETTINGS <span>/</span> ROLES</div><h1>Roles</h1><p>Manage role definitions and access permissions.</p></div><button className="users-add" type="button" onClick={() => setModal({ index: null, values: {} })}><span>＋</span> Add Role</button></div>
     <div className="users-stats"><article><span className="stat-symbol">♙</span><div><small>TOTAL ROLES</small><strong>{roles.length}</strong><span className="stat-hint">Across this organization</span></div></article><article><span className="stat-symbol active-symbol">✓</span><div><small>ACTIVE ROLES</small><strong>{activeCount}</strong><span className="stat-hint">Available for assignment</span></div></article><article><span className="stat-symbol inactive-symbol">♧</span><div><small>INACTIVE ROLES</small><strong>{roles.length - activeCount}</strong><span className="stat-hint">Currently unavailable</span></div></article></div>
     <section className="users-panel"><div className="users-toolbar"><div className="user-search"><span>⌕</span><input aria-label="Search roles" placeholder="Search role, description or permission..." value={query} onChange={(event) => { setQuery(event.target.value); setPage(1) }} /></div><select aria-label="Filter roles by status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1) }}><option>All statuses</option><option>Active</option><option>Inactive</option></select><button className="reset-button" type="button" onClick={() => { setQuery(''); setStatus('All statuses'); setPage(1) }}>↻ <span>Reset Filters</span></button></div>
-      <div className="users-table-wrap"><table className="users-table roles-table"><thead><tr><th>ROLE</th><th>DESCRIPTION</th><th>USERS</th><th>PERMISSIONS</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>{pageRows.map((role) => { const index = roles.indexOf(role); return <tr key={`${role.name}-${index}`}><td><strong className="role-name">{role.name}</strong></td><td>{role.description}</td><td>{role.users || '0'}</td><td><span className="permission-summary">{role.permissions || 'No permissions set'}</span></td><td><span className={`status-badge ${role.status === 'Active' ? 'active' : 'inactive'}`}>{role.status}</span></td><td><div className="user-actions"><TableActionMenu items={[{ label: 'Edit Role', icon: 'edit', onClick: () => setModal({ index, values: { ...role } }) }, { label: 'Delete Role', icon: 'delete', danger: true, onClick: () => deleteRole(index) }]} /></div></td></tr> })}{pageRows.length === 0 && <tr><td colSpan="6"><div className="users-empty"><span>⌕</span><strong>No roles found</strong><p>Add a role or change your search.</p><button type="button" onClick={() => { setQuery(''); setStatus('All statuses') }}>Clear filters</button></div></td></tr>}</tbody></table></div>
+      <div className="users-table-wrap"><table className="users-table roles-table"><thead><tr><th>ROLE</th><th>DESCRIPTION</th><th>USERS</th><th>PERMISSIONS</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>{pageRows.map((role) => { const index = roles.indexOf(role); return <tr key={`${role.name}-${index}`}><td><strong className="role-name">{role.name}</strong></td><td>{role.description}</td><td>{role.users || '0'}</td><td><span className="permission-summary" title={role.permissions || 'No permissions set'}>{displayPermissions(role)}</span></td><td><span className={`status-badge ${role.status === 'Active' ? 'active' : 'inactive'}`}>{role.status}</span></td><td><div className="user-actions"><TableActionMenu items={[{ label: 'Edit Role', icon: 'edit', onClick: () => setModal({ index, values: { ...role } }) }, { label: 'Delete Role', icon: 'delete', danger: true, onClick: () => deleteRole(index) }]} /></div></td></tr> })}{pageRows.length === 0 && <tr><td colSpan="6"><div className="users-empty"><span>⌕</span><strong>No roles found</strong><p>Add a role or change your search.</p><button type="button" onClick={() => { setQuery(''); setStatus('All statuses') }}>Clear filters</button></div></td></tr>}</tbody></table></div>
       <div className="users-table-footer"><span>Showing <strong>{filtered.length ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, filtered.length)}</strong> of <strong>{filtered.length}</strong> roles</span><div className="pagination"><button type="button" aria-label="Previous page" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>‹</button>{Array.from({ length: pageCount }, (_, index) => <button type="button" className={currentPage === index + 1 ? 'current' : ''} key={index} onClick={() => setPage(index + 1)}>{index + 1}</button>)}<button type="button" aria-label="Next page" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>›</button></div></div>
     </section>
     <div className="users-disclaimer">Role management <span>•</span> Synchronized with user administration API.</div>

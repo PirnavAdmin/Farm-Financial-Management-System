@@ -14,7 +14,22 @@ function getCategoryClass(cat = '') {
 }
 
 export default function StockAdjustment() {
-  const { products, adjustmentReasons, stockAdjustmentRecords, recordStockAdjustment } = useInventoryContext()
+  const {
+    products,
+    categories,
+    adjustmentReasons,
+    stockAdjustmentRecords,
+    recordStockAdjustment,
+    loading,
+    error,
+    endpointErrors,
+    refreshInventoryData,
+  } = useInventoryContext()
+  const adjustmentError = endpointErrors?.stockAdjustment || error
+  const categoryOptions = useMemo(
+    () => (categories?.length ? categories : [...new Set(stockAdjustmentRecords.map((r) => r.category).filter(Boolean))]),
+    [categories, stockAdjustmentRecords]
+  )
 
   // Modal open state
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -65,7 +80,7 @@ export default function StockAdjustment() {
   }
 
   // Handle submit adjustment
-  const handleSubmitAdjustment = (e) => {
+  const handleSubmitAdjustment = async (e) => {
     e.preventDefault()
     setFormError('')
 
@@ -86,12 +101,13 @@ export default function StockAdjustment() {
     }
 
     try {
-      recordStockAdjustment({
+      await recordStockAdjustment({
         productId: selectedProduct.id,
         productCode: selectedProduct.productCode,
         physicalStock: physical,
         reason: adjustmentReason,
         adjustmentDate,
+        storageLocation: selectedProduct.storageLocation || 'Main Warehouse',
         remarks: remarks.trim(),
       })
 
@@ -101,7 +117,7 @@ export default function StockAdjustment() {
       handleResetForm()
       setIsModalOpen(false)
     } catch (err) {
-      setFormError(err.message || 'Stock adjustment failed.')
+      setFormError(err.friendlyMessage || err.message || 'Stock adjustment failed.')
     }
   }
 
@@ -421,13 +437,11 @@ export default function StockAdjustment() {
             }}
           >
             <option value="All">All Categories</option>
-            {['Seeds', 'Fertilizers', 'Pesticides', 'Sprayer Chemicals', 'Spare Parts', 'Other Consumables'].map(
-              (cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              )
-            )}
+            {categoryOptions.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
           </select>
 
           <button
@@ -543,19 +557,34 @@ export default function StockAdjustment() {
                 <tr>
                   <td colSpan={10}>
                     <div className="inv-empty">
-                      <span className="inv-empty-icon"><PackageOpen size={22} aria-hidden="true" /></span>
-                      <strong>No adjustment records found</strong>
-                      <p>Record a new reconciliation above or clear search filters.</p>
-                      <button
-                        className="inv-secondary-btn"
-                        type="button"
-                        onClick={() => {
-                          setQuery('')
-                          setSelectedCategory('All')
-                        }}
-                      >
-                        Clear Filters
-                      </button>
+                      <span className="inv-empty-icon">
+                        {adjustmentError ? <TriangleAlert size={22} aria-hidden="true" /> : <PackageOpen size={22} aria-hidden="true" />}
+                      </span>
+                      <strong>
+                        {loading
+                          ? 'Loading adjustment records...'
+                          : adjustmentError
+                          ? 'Unable to load adjustment records'
+                          : 'No adjustment records found'}
+                      </strong>
+                      <p>{adjustmentError || 'Record a new reconciliation above or clear search filters.'}</p>
+                      <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+                        {adjustmentError && (
+                          <button className="inv-secondary-btn" type="button" onClick={refreshInventoryData}>
+                            Retry
+                          </button>
+                        )}
+                        <button
+                          className="inv-secondary-btn"
+                          type="button"
+                          onClick={() => {
+                            setQuery('')
+                            setSelectedCategory('All')
+                          }}
+                        >
+                          Clear Filters
+                        </button>
+                      </div>
                     </div>
                   </td>
                 </tr>

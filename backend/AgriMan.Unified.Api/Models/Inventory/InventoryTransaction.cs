@@ -15,6 +15,8 @@ public class InventoryTransaction
     public string StorageLocation { get; set; } = string.Empty;
     public string? ReferenceType { get; set; } // Purchase, FieldUsage, Transfer, StockCheck
     public string? ReferenceNumber { get; set; }
+    public int? FarmId { get; set; }
+    public int? CropId { get; set; }
     public string? Notes { get; set; }
     public decimal BalanceAfterTransaction { get; set; }
 }

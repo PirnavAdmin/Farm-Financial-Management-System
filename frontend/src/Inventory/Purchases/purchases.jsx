@@ -50,7 +50,7 @@ const PURCHASE_COLUMNS = [
 const ACTIONS_COLUMN_WIDTH = 96
 const description = 'Record agricultural input purchases, quantities, costs, and payment status.'
 
-function InventoryField({ field, formValues, setFormValues, inventory, farms = [], crops = [] }) {
+function InventoryField({ field, formValues, setFormValues, inventory, suppliers = [], farms = [], crops = [] }) {
   const rawValue = formValues[field]
   const value = rawValue === '\u2014' || rawValue === '-' ? '' : (rawValue ?? '')
 
@@ -58,19 +58,37 @@ function InventoryField({ field, formValues, setFormValues, inventory, farms = [
     const val = e.target.value
     setFormValues((prev) => {
       const next = { ...prev, [field]: val }
-      if (field === 'Quantity' || field === 'Rate') {
+      if (field === 'Quantity' || field === 'Rate' || field === 'Discount' || field === 'Tax') {
         const q = Number(field === 'Quantity' ? val : next.Quantity) || 0
         const r = Number(field === 'Rate' ? val : next.Rate) || 0
-        next.Total = q && r ? String((q * r).toFixed(2)) : (q && r === 0 ? '0' : '')
+        const d = Number(field === 'Discount' ? val : next.Discount) || 0
+        const t = Number(field === 'Tax' ? val : next.Tax) || 0
+        next.Total = q > 0 ? String(Math.max(0, q * r - d + t).toFixed(2)) : ''
       }
       if (field === 'Product') {
         const matched = inventory.find((item) => item.itemName === val || String(item.inventoryId) === val)
+        if (matched?.standardCost && !next.Rate) {
+          next.Rate = String(matched.standardCost)
+        }
         if (matched?.supplier && !next.Supplier) {
           next.Supplier = matched.supplier
         }
       }
       return next
     })
+  }
+
+  if (field === 'Supplier' && suppliers.length > 0) {
+    return (
+      <select name={field} value={value} required onChange={handleChange}>
+        <option value="">Select supplier</option>
+        {suppliers.map((s) => (
+          <option key={s.supplierId} value={s.supplierName}>
+            {s.supplierName}
+          </option>
+        ))}
+      </select>
+    )
   }
 
   if (field === 'Product') {
@@ -161,7 +179,7 @@ function InventoryField({ field, formValues, setFormValues, inventory, farms = [
   )
 }
 
-function InventoryModal({ values, editing, onClose, onSave, inventory, farms, crops, saving }) {
+function InventoryModal({ values, editing, onClose, onSave, inventory, suppliers, farms, crops, saving }) {
   const [formValues, setFormValues] = useState(() => ({ ...values }))
 
   return (
@@ -197,6 +215,7 @@ function InventoryModal({ values, editing, onClose, onSave, inventory, farms, cr
                     formValues={formValues}
                     setFormValues={setFormValues}
                     inventory={inventory}
+                    suppliers={suppliers}
                     farms={farms}
                     crops={crops}
                   />
@@ -222,7 +241,7 @@ function InventoryModal({ values, editing, onClose, onSave, inventory, farms, cr
 }
 
 export default function Purchases() {
-  const { records, inventory, farms, crops, loading, error, saving, save, remove } = useInventory(screenName)
+  const { records, inventory, suppliers, farms, crops, loading, error, isLocalFallback, saving, save, remove, reload } = useInventory(screenName)
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
   const [paymentStatus, setPaymentStatus] = useState('All payment statuses')
@@ -257,7 +276,7 @@ export default function Purchases() {
       const success = await save(values, modal?.rawRecord)
       if (success) {
         setModal(null)
-        setToast(isEdit ? `Purchase #${modal?.rawRecord?.purchaseId} updated successfully.` : 'Purchase record saved successfully.')
+        setToast(isEdit ? `Purchase ${modal?.rawRecord?.purchaseNo || ''} updated successfully.` : 'Purchase record saved successfully.')
       }
     } catch (err) {
       setToast(err.friendlyMessage || err.message)
@@ -265,13 +284,14 @@ export default function Purchases() {
   }
 
   async function deleteRecord(record) {
-    const purchaseId = record['Purchase No'] || record._raw?.purchaseId
+    const purchaseId = record._raw?.id ?? record._raw?.purchaseId ?? record['Purchase No']
+    const displayNo = record['Purchase No'] || purchaseId
     if (!purchaseId) return
-    const confirmMsg = `Are you sure you want to delete Purchase #${purchaseId} (${record.Product})?`
+    const confirmMsg = `Are you sure you want to delete Purchase #${displayNo} (${record.Product})?`
     if (!window.confirm(confirmMsg)) return
     try {
       await remove(purchaseId)
-      setToast(`Purchase #${purchaseId} deleted successfully.`)
+      setToast(`Purchase #${displayNo} deleted successfully.`)
     } catch (err) {
       setToast(err.friendlyMessage || err.message)
     }
@@ -300,12 +320,12 @@ export default function Purchases() {
                 values: {
                   'Purchase No': '',
                   'Purchase Date': new Date().toISOString().slice(0, 10),
-                  Supplier: '',
+                  Supplier: suppliers[0]?.supplierName || '',
                   Farm: farms[0]?.farmName || '',
                   Crop: crops[0]?.cropName || '',
                   Product: inventory[0]?.itemName || '',
                   Quantity: '',
-                  Rate: '',
+                  Rate: inventory[0]?.standardCost ? String(inventory[0].standardCost) : '',
                   Discount: '',
                   Tax: '',
                   Total: '',
@@ -378,7 +398,7 @@ export default function Purchases() {
                 }}
               >
                 <option>All payment statuses</option>
-                {[...new Set(records.map((record) => record['Payment Status']).filter(Boolean))].map((value) => (
+                {[...new Set(['Paid', 'Part Paid', 'Pending', 'Overdue', ...records.map((record) => record['Payment Status']).filter(Boolean)])].map((value) => (
                   <option key={value}>{value}</option>
                 ))}
               </select>
@@ -444,7 +464,17 @@ export default function Purchases() {
                           title={field !== 'Payment Status' ? String(displayVal) : undefined}
                         >
                           {field === 'Payment Status' ? (
-                            <span className={`status-badge ${record[field] === 'Paid' ? 'active' : 'inactive'}`}>
+                            <span
+                              className={`status-badge ${
+                                record[field] === 'Paid'
+                                  ? 'active'
+                                  : record[field] === 'Part Paid'
+                                  ? 'part-paid'
+                                  : record[field] === 'Overdue'
+                                  ? 'overdue'
+                                  : 'inactive'
+                              }`}
+                            >
                               <i />
                               {record[field] || 'Pending'}
                             </span>
@@ -503,16 +533,28 @@ export default function Purchases() {
                           : `No ${screenName.toLowerCase()} records found`}
                       </strong>
                       <p>{error || 'Add a record or change your search.'}</p>
-                      <button
-                        className="inv-secondary-btn"
-                        type="button"
-                        onClick={() => {
-                          setQuery('')
-                          setPaymentStatus('All payment statuses')
-                        }}
-                      >
-                        Clear filters
-                      </button>
+                      <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+                        {error && (
+                          <button
+                            className="inv-secondary-btn"
+                            type="button"
+                            onClick={() => reload().catch(() => {})}
+                          >
+                            Retry
+                          </button>
+                        )}
+                        <button
+                          className="inv-secondary-btn"
+                          type="button"
+                          onClick={() => {
+                            setQuery('')
+                            setPaymentStatus('All payment statuses')
+                            setPage(1)
+                          }}
+                        >
+                          Clear filters
+                        </button>
+                      </div>
                     </div>
                   </td>
                 </tr>
@@ -562,7 +604,11 @@ export default function Purchases() {
       </section>
 
       <div className="users-disclaimer">
-        Demo workspace <span>&bull;</span> Inventory records are saved in this browser.
+        {isLocalFallback ? (
+          <>Offline preview mode <span>&bull;</span> Changes saved in this browser.</>
+        ) : (
+          <>Live backend synced <span>&bull;</span> Purchase records update backend inventory.</>
+        )}
       </div>
 
       {modal && (
@@ -572,6 +618,7 @@ export default function Purchases() {
           onClose={() => setModal(null)}
           onSave={saveRecord}
           inventory={inventory}
+          suppliers={suppliers}
           farms={farms}
           crops={crops}
           saving={saving}

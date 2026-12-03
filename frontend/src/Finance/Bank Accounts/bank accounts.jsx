@@ -10,17 +10,13 @@ import {
   ArrowLeftRightIcon,
   CheckCircleIcon,
   AlertCircleIcon,
-  ClockIcon,
   FileTextIcon,
   DownloadIcon,
   PlusIcon,
   SearchIcon,
   EyeIcon,
   EyeOffIcon,
-  EditIcon,
-  TrashIcon,
   RefreshIcon,
-  PrinterIcon,
   ShieldCheckIcon,
 } from './BankIcons';
 
@@ -82,6 +78,8 @@ export default function BankAccounts() {
   const [rawAccounts, setRawAccounts] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [farmers, setFarmers] = useState([]);
+  const [reconciliations, setReconciliations] = useState([]);
+  const [backendSummary, setBackendSummary] = useState(null);
 
   // Filters for Accounts Registry
   const [query, setQuery] = useState('');
@@ -109,7 +107,6 @@ export default function BankAccounts() {
   // Reconciliation State
   const [reconAccountNo, setReconAccountNo] = useState('');
   const [reconStatementDate, setReconStatementDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [reconOpeningBal, setReconOpeningBal] = useState('0');
   const [reconClosingBal, setReconClosingBal] = useState('0');
 
   // Reports State
@@ -157,15 +154,19 @@ export default function BankAccounts() {
     setLoading(true);
     setErrorBanner('');
     try {
-      const [accs, txns, fList] = await Promise.all([
+      const [accs, txns, fList, recons, summary] = await Promise.all([
         bankAccountService.getBankAccounts(),
         bankAccountService.getTransactions(),
         bankAccountService.getFarmers(),
+        bankAccountService.getReconciliations().catch(() => []),
+        bankAccountService.getSummary().catch(() => null),
       ]);
 
       setRawAccounts(accs);
       setTransactions(txns);
       setFarmers(fList);
+      setReconciliations(Array.isArray(recons) ? recons : []);
+      setBackendSummary(summary);
 
       if (accs.length > 0 && !reconAccountNo) {
         setReconAccountNo(accs[0].accountNumber);
@@ -190,8 +191,8 @@ export default function BankAccounts() {
 
   // Compute KPI Summary Metrics
   const summaryKpis = useMemo(() => {
-    return bankAccountService.computeSummaryKpis(accounts, transactions);
-  }, [accounts, transactions]);
+    return bankAccountService.computeSummaryKpis(accounts, transactions, backendSummary);
+  }, [accounts, transactions, backendSummary]);
 
   // Filtered Accounts
   const filteredAccounts = useMemo(() => {
@@ -263,7 +264,7 @@ export default function BankAccounts() {
 
   // Internal Transfers list
   const transferTransactions = useMemo(() => {
-    return transactions.filter((t) => t.type === 'Internal Transfer Out');
+    return transactions.filter((t) => t.type === 'Internal Transfer Out' || t.type === 'Transfer Out');
   }, [transactions]);
 
   // Active bank options for filters
@@ -627,8 +628,8 @@ export default function BankAccounts() {
   }, [transactions, reconSelectedAccount]);
 
   const reconMatchedCount = reconTransactions.filter((t) => t.reconciled).length;
-  const reconUnmatchedCount = reconTransactions.length - reconMatchedCount;
 
+  const reconOpeningBal = reconSelectedAccount ? reconSelectedAccount.openingBalance : 0;
   const reconSystemBalance = reconSelectedAccount ? reconSelectedAccount.currentBalance : 0;
   const reconStatementNum = bankAccountService.parseAmount(reconClosingBal);
   const reconDifference = reconSystemBalance - reconStatementNum;
@@ -640,26 +641,45 @@ export default function BankAccounts() {
     setTransactions(refreshed);
   };
 
-  const handleSaveReconStatement = () => {
+  const handleSaveReconStatement = async () => {
     if (!reconSelectedAccount) return;
-    const reconRecord = bankAccountService.saveReconciliation({
-      accountId: reconSelectedAccount.id,
-      accountNumber: reconSelectedAccount.accountNumber,
-      statementDate: reconStatementDate,
-      statementOpeningBalance: reconOpeningBal,
-      statementClosingBalance: reconClosingBal,
-      reconciledBalance: reconSystemBalance,
-      differenceAmount: reconDifference,
-      matchedCount: reconMatchedCount,
-      unmatchedCount: reconUnmatchedCount,
-    });
-    setToast(`Reconciliation saved: ${reconRecord.status}`);
+    if (reconSelectedAccount.accountKind === 'Cash' && Number(reconSelectedAccount.id) >= 100000) {
+      alert('Bank statement reconciliation applies to Bank Accounts.');
+      return;
+    }
+    try {
+      const reconRecord = await bankAccountService.saveReconciliation({
+        accountId: reconSelectedAccount.apiId ?? reconSelectedAccount.id,
+        accountNumber: reconSelectedAccount.accountNumber,
+        statementDate: reconStatementDate,
+        statementOpeningBalance: reconOpeningBal,
+        statementClosingBalance: reconClosingBal,
+      });
+      setToast(`Reconciliation saved: ${reconRecord.status}`);
+      await loadData();
+    } catch (err) {
+      alert(`Reconciliation save failed: ${err?.message || 'Unknown error'}`);
+    }
   };
 
   // ── Export CSV for Reports ──
 
-  const handleExportCSV = () => {
-    setErrorBanner('Backend CSV export endpoint for Bank Accounts (/api/BankAccounts/export/csv) is not yet implemented on the server.');
+  const handleExportCSV = async () => {
+    try {
+      const csvText = await bankAccountService.exportAccountsCsv();
+      const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `bank_accounts_${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      setToast('Bank accounts CSV exported successfully.');
+    } catch (err) {
+      setErrorBanner(err?.message || 'Unable to export bank accounts CSV.');
+    }
   };
 
   return (
@@ -1017,7 +1037,7 @@ export default function BankAccounts() {
             <select className="bank-filter-select" value={selectedAccountFilter} onChange={(e) => setSelectedAccountFilter(e.target.value)}>
               <option value="All">All Bank Accounts</option>
               {accounts.map((a) => (
-                <option key={a.accountNumber} value={a.accountNumber}>
+                <option key={`${a.accountKind || 'Bank'}-${a.id}-${a.accountNumber}`} value={a.accountNumber}>
                   {a.bankName} - {a.accountName} ({bankAccountService.maskAccountNumber(a.accountNumber, false)})
                 </option>
               ))}
@@ -1032,6 +1052,8 @@ export default function BankAccounts() {
               <option value="Expense Settlement">Expense Settlement</option>
               <option value="Loan Disbursement">Loan Disbursement</option>
               <option value="Loan Repayment">Loan Repayment</option>
+              <option value="Transfer Out">Transfer Out</option>
+              <option value="Transfer In">Transfer In</option>
               <option value="Internal Transfer Out">Internal Transfer Out</option>
               <option value="Internal Transfer In">Internal Transfer In</option>
             </select>
@@ -1167,7 +1189,7 @@ export default function BankAccounts() {
                 {transferTransactions.map((t) => {
                   // Find paired incoming credit transaction
                   const paired = transactions.find(
-                    (p) => p.type === 'Internal Transfer In' && p.referenceNo === t.referenceNo
+                    (p) => (p.type === 'Internal Transfer In' || p.type === 'Transfer In') && p.referenceNo === t.referenceNo
                   );
                   return (
                     <tr key={t.id}>
@@ -1235,7 +1257,7 @@ export default function BankAccounts() {
                 onChange={(e) => setReconAccountNo(e.target.value)}
               >
                 {accounts.map((a) => (
-                  <option key={a.accountNumber} value={a.accountNumber}>
+                  <option key={`${a.accountKind || 'Bank'}-${a.id}-${a.accountNumber}`} value={a.accountNumber}>
                     {a.bankName} - {a.accountName} ({bankAccountService.maskAccountNumber(a.accountNumber, false)})
                   </option>
                 ))}
@@ -1368,6 +1390,58 @@ export default function BankAccounts() {
               <CheckCircleIcon size={16} /> Finalize Reconciliation Session
             </button>
           </div>
+
+          <div style={{ marginTop: 24 }}>
+            <h3 style={{ marginBottom: 12, fontSize: 15, fontWeight: 700, color: '#0f172a' }}>
+              Saved Reconciliation History ({reconciliations.length})
+            </h3>
+            <div className="users-table-wrap">
+              <table className="users-table">
+                <thead>
+                  <tr>
+                    <th>Statement Date</th>
+                    <th>Account</th>
+                    <th>Account No</th>
+                    <th>Statement Closing</th>
+                    <th>System Balance</th>
+                    <th>Difference</th>
+                    <th>Matched / Unmatched</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reconciliations.map((rec) => (
+                    <tr key={rec.id}>
+                      <td>{bankAccountService.formatDate(rec.statementDate)}</td>
+                      <td><strong>{rec.accountName || rec.bankName}</strong></td>
+                      <td>{bankAccountService.maskAccountNumber(rec.accountNumber, true)}</td>
+                      <td className="amount-cell">{bankAccountService.formatCurrency(rec.statementClosingBalance)}</td>
+                      <td className="amount-cell">{bankAccountService.formatCurrency(rec.systemBalance)}</td>
+                      <td className="amount-cell" style={{ color: Math.abs(Number(rec.differenceAmount) || 0) < 0.01 ? '#15803d' : '#b45309' }}>
+                        {bankAccountService.formatCurrency(rec.differenceAmount)}
+                      </td>
+                      <td>{rec.matchedCount} / {rec.unmatchedCount}</td>
+                      <td>
+                        <span className={`status-badge ${rec.status === 'Balanced' || rec.status === 'Reconciled' ? 'reconciled' : 'inactive'}`}>
+                          {rec.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                  {reconciliations.length === 0 && (
+                    <tr>
+                      <td colSpan={8}>
+                        <div className="users-empty">
+                          <span>✓</span>
+                          <strong>No saved reconciliation sessions yet</strong>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </section>
       )}
 
@@ -1408,7 +1482,7 @@ export default function BankAccounts() {
               <select id="bank-report-account" className="bank-filter-select" value={reportAccountNo} onChange={(e) => setReportAccountNo(e.target.value)}>
                 <option value="All">All Bank Accounts</option>
                 {accounts.map((a) => (
-                  <option key={a.accountNumber} value={a.accountNumber}>
+                  <option key={`${a.accountKind || 'Bank'}-${a.id}-${a.accountNumber}`} value={a.accountNumber}>
                     {a.bankName} - {a.accountName}
                   </option>
                 ))}

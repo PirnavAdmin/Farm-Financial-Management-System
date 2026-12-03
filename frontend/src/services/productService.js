@@ -421,22 +421,11 @@ export function normalizeProduct(raw, index = 0, categories = SEED_PRODUCT_CATEG
 }
 
 export function sortAndSequenceProducts(productsList = []) {
-  const sorted = [...productsList].sort((a, b) => {
+  return [...productsList].sort((a, b) => {
     const idA = Number(a?.id) || 0;
     const idB = Number(b?.id) || 0;
     if (idA !== idB) return idA - idB;
     return String(a?.code || '').localeCompare(String(b?.code || ''), undefined, { numeric: true });
-  });
-
-  return sorted.map((p, idx) => {
-    const rawCode = String(p.rawCode || p.code || '').trim();
-    const seqCode = `PRD-${String(idx + 1).padStart(3, '0')}`;
-    const isStandardOrEmpty = !rawCode || /^PRD-\d+$/i.test(rawCode);
-    return {
-      ...p,
-      rawCode,
-      code: isStandardOrEmpty ? seqCode : rawCode
-    };
   });
 }
 
@@ -472,11 +461,18 @@ function extractApiError(err) {
 
 // ─── Product Service Implementation ───────────────────────────────────────────
 export const productService = {
-  // 0. Generate Next Sequential Product Code (in ascending order 1, 2, 3...)
+  // 0. Generate Next Sequential Product Code (from backend endpoint first)
   generateNextCode: async (currentList = null) => {
+    try {
+      const response = await api.get('/api/Products/next-code', { timeout: 6000 });
+      const nextCode = response.data?.nextCode || response.data?.code;
+      if (nextCode) return String(nextCode).trim();
+    } catch {
+      // Fallback cleanly when offline
+    }
     const list = Array.isArray(currentList)
       ? currentList
-      : sortAndSequenceProducts(getStorage(STORAGE_KEY_PRODUCTS, SEED_PRODUCTS));
+      : sortAndSequenceProducts(getStorage(STORAGE_KEY_PRODUCTS, []));
     return generateProductCode(list);
   },
 
@@ -521,33 +517,21 @@ export const productService = {
       if (categoryId && categoryId !== 'All') params.categoryId = categoryId;
       if (search && search.trim()) params.search = search.trim();
 
-      const response = await api.get('/api/Products', { params, timeout: 3500 });
+      const response = await api.get('/api/Products', { params, timeout: 10000 });
       const rawList = Array.isArray(response.data)
         ? response.data
         : (response.data?.items ?? response.data?.data);
       if (Array.isArray(rawList)) {
         backendRecords = rawList.map((item, idx) => normalizeProduct(item, idx, categories, units));
       }
-    } catch {
-      // Backend offline or endpoint returned error; gracefully use local cache
+    } catch (err) {
+      throw new Error(extractApiError(err));
     }
 
-    let records;
-    if (backendRecords !== null) {
-      records = backendRecords;
-      setStorage(STORAGE_KEY_PRODUCTS, records);
-    } else {
-      records = getStorage(STORAGE_KEY_PRODUCTS, SEED_PRODUCTS).map((item, idx) =>
-        normalizeProduct(item, idx, categories, units)
-      );
-      // Ensure seed records exist if empty
-      if (records.length === 0) {
-        records = SEED_PRODUCTS;
-        setStorage(STORAGE_KEY_PRODUCTS, records);
-      }
-    }
+    const records = Array.isArray(backendRecords) ? backendRecords : [];
+    setStorage(STORAGE_KEY_PRODUCTS, records);
 
-    // Sort ascending & enforce sequential 1, 2, 3... codes before filtering
+    // Sort ascending while preserving backend product codes
     let result = sortAndSequenceProducts(records);
     if (categoryId && categoryId !== 'All') {
       result = result.filter(
@@ -767,9 +751,14 @@ export const productService = {
       if (response.data?.deactivated) {
         isDeactivated = true;
         message = response.data.message || 'Product has been safely deactivated to protect record history.';
+      } else if (response.data?.message) {
+        message = response.data.message;
       }
-    } catch {
-      // Local fallback: if requested or safe deactivation
+    } catch (err) {
+      if (err.response) {
+        throw new Error(extractApiError(err));
+      }
+      // Local fallback when offline
     }
 
     let updatedList;
@@ -778,7 +767,9 @@ export const productService = {
       updatedList = existingList.map((p) =>
         String(p.id) === String(id) ? { ...p, status: 'Inactive', isActive: false } : p
       );
-      message = 'Product safely deactivated. Existing records and references are preserved.';
+      if (!message || message === 'Product deleted successfully.') {
+        message = 'Product safely deactivated. Existing records and references are preserved.';
+      }
     } else {
       // Hard delete from active catalog
       updatedList = existingList.filter((p) => String(p.id) !== String(id));

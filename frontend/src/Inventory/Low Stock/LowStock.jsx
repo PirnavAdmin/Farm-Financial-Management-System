@@ -24,7 +24,16 @@ function getCategoryClass(cat = '') {
 }
 
 export default function LowStock({ onNavigate }) {
-  const { lowStockProducts, categories, setPrefilledStockInProduct } = useInventoryContext()
+  const {
+    lowStockProducts,
+    categories,
+    setPrefilledStockInProduct,
+    loading,
+    error,
+    endpointErrors,
+    refreshInventoryData,
+  } = useInventoryContext()
+  const lowStockError = endpointErrors?.lowStock || error
 
   // Filter state
   const [query, setQuery] = useState('')
@@ -107,6 +116,8 @@ export default function LowStock({ onNavigate }) {
         productName: product.productName,
         category: product.category,
         unit: product.unit,
+        costPrice: product.costPrice || 0,
+        deficit: product.deficit > 0 ? product.deficit : product.minimumStockLevel,
         suggestedQty: product.deficit > 0 ? product.deficit : product.minimumStockLevel,
       })
     }
@@ -383,20 +394,38 @@ export default function LowStock({ onNavigate }) {
                 <tr>
                   <td colSpan={10}>
                     <div className="inv-empty">
-                      <div className="inv-empty-icon" style={{ background: '#ecfdf5', color: '#059669' }}>
-                        ✓
+                      <div
+                        className="inv-empty-icon"
+                        style={lowStockError ? undefined : { background: '#ecfdf5', color: '#059669' }}
+                      >
+                        {lowStockError ? <TriangleAlert size={22} strokeWidth={2} aria-hidden="true" /> : loading ? '...' : '✓'}
                       </div>
-                      <strong>No low stock alerts match your filters!</strong>
+                      <strong>
+                        {loading
+                          ? 'Checking low stock thresholds...'
+                          : lowStockError
+                          ? 'Unable to load low stock alerts'
+                          : 'No low stock alerts match your filters!'}
+                      </strong>
                       <p>
-                        {lowStockProducts.length === 0
+                        {lowStockError
+                          ? lowStockError
+                          : lowStockProducts.length === 0
                           ? 'All inventory items are currently well stocked above minimum thresholds.'
                           : 'Try adjusting your search query, severity, or category filter.'}
                       </p>
-                      {lowStockProducts.length > 0 && (
-                        <button className="inv-secondary-btn" type="button" onClick={handleResetFilters}>
-                          Reset Filters
-                        </button>
-                      )}
+                      <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+                        {lowStockError && (
+                          <button className="inv-secondary-btn" type="button" onClick={refreshInventoryData}>
+                            Retry
+                          </button>
+                        )}
+                        {lowStockProducts.length > 0 && (
+                          <button className="inv-secondary-btn" type="button" onClick={handleResetFilters}>
+                            Reset Filters
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </td>
                 </tr>

@@ -11,6 +11,9 @@ namespace AgriMan.Api.DTOs
         public string? Details { get; set; }
         public string? IpAddress { get; set; }
         public DateTime CreatedAt { get; set; }
+        public DateTime Timestamp => CreatedAt;
+        public string? UserName => ActorName;
+        public string Module => EntityType;
     }
 
     public class LoginHistoryResponseDto

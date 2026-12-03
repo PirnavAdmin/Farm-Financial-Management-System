@@ -36,9 +36,30 @@ namespace FarmManagementApi.DTOs
 
         // Optional upfront payment details
         public decimal? PaidAmount { get; set; }
+        public string? PaymentStatus { get; set; } // Pending, Partial, Paid, Overdue
         public string? PaymentMode { get; set; } // Cash, UPI, Bank Transfer
         public string? BankOrCash { get; set; }
         public string? ReferenceNumber { get; set; }
+    }
+
+    public class UpdatePurchaseDto
+    {
+        [Required]
+        public int FarmerId { get; set; }
+
+        [Required]
+        public long SupplierId { get; set; }
+
+        public DateTime? PurchaseDate { get; set; }
+        public long? FarmId { get; set; }
+        public long? CropId { get; set; }
+        public string? Notes { get; set; }
+        public string? PaymentStatus { get; set; }
+        public decimal? PaidAmount { get; set; }
+
+        [Required]
+        [MinLength(1, ErrorMessage = "At least one item is required.")]
+        public List<PurchaseItemDto> Items { get; set; } = new();
     }
 
     public class AddPurchasePaymentDto

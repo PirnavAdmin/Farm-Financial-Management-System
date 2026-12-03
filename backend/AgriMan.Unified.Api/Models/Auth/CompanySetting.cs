@@ -14,6 +14,9 @@ namespace AgriMan.Api.Models
         [MaxLength(150)]
         public string CompanyName { get; set; } = "AGRIMAN Farms Pvt Ltd";
 
+        [MaxLength(100)]
+        public string? BusinessType { get; set; } = "Agriculture";
+
         [MaxLength(150)]
         [EmailAddress]
         public string? Email { get; set; } = "contact@agriman.in";
@@ -25,7 +28,13 @@ namespace AgriMan.Api.Models
         public string? Address { get; set; } = "Plot 42, Green Agro Tech Park, Farm City";
 
         [MaxLength(100)]
+        public string? Village { get; set; }
+
+        [MaxLength(100)]
         public string? City { get; set; } = "Hyderabad";
+
+        [MaxLength(100)]
+        public string? State { get; set; }
 
         [MaxLength(100)]
         public string? Country { get; set; } = "India";
@@ -35,6 +44,9 @@ namespace AgriMan.Api.Models
 
         [MaxLength(50)]
         public string? TaxNumber { get; set; } = "GSTIN36AABCA1234F1Z5";
+
+        [MaxLength(20)]
+        public string FinancialYear { get; set; } = "2026-2027";
 
         [MaxLength(10)]
         public string Currency { get; set; } = "INR";

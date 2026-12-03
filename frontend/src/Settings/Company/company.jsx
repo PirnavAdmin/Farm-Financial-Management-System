@@ -14,20 +14,24 @@ function currencyForForm(value) {
   return value || defaults.currency
 }
 function currencyForApi(value, currentValue) {
-  if (value === 'INR (₹)') return 'rupee'
-  if (value === 'USD ($)') return 'dollar'
+  if (value === 'INR (₹)') return 'INR'
+  if (value === 'USD ($)') return 'USD'
   return currentValue || value
 }
 function companyFormValues(data, current) {
   return {
     ...current,
     companyName: data.companyName ?? current.companyName,
+    businessType: data.businessType ?? current.businessType,
     email: data.email ?? current.email,
     phone: data.phone ?? current.phone,
     address: data.address ?? current.address,
+    village: data.village ?? current.village,
     district: data.city ?? current.district,
+    state: data.state ?? current.state,
     pinCode: data.postalCode ?? current.pinCode,
     gstin: data.taxNumber ?? current.gstin,
+    financialYear: data.financialYear ?? current.financialYear,
     currency: currencyForForm(data.currency ?? current.currency),
   }
 }
@@ -71,15 +75,19 @@ export default function Company() {
     try {
       const payload = {
         companyName: company.companyName,
+        businessType: company.businessType,
         email: company.email,
         phone: company.phone,
         address: company.address,
+        village: company.village,
         city: company.district,
-        country: apiCompany.country ?? '',
+        state: company.state,
+        country: apiCompany.country ?? 'India',
         postalCode: company.pinCode,
         taxNumber: company.gstin,
+        financialYear: company.financialYear,
         currency: currencyForApi(company.currency, apiCompany.currency),
-        timezone: apiCompany.timezone ?? '',
+        timezone: apiCompany.timezone ?? 'Asia/Kolkata',
         website: apiCompany.website ?? '',
       }
       const response = await api.put('/api/v1/company', payload, { baseURL: companyApiBase })
@@ -96,7 +104,7 @@ export default function Company() {
   }
 
   return <div className="users-page company-page">
-    <div className="users-title-row"><div><div className="users-eyebrow">SETTINGS <span>/</span> COMPANY</div><h1>Company</h1><p>Manage your organization details and financial settings.</p></div><button className="users-add" type="submit" form="company-settings-form" disabled={saving || loading}>{saving ? 'Saving…' : 'Save Changes'}</button></div>
+    <div className="users-title-row"><div><div className="users-eyebrow">SETTINGS <span>/</span> COMPANY</div><h1>Company</h1><p>Manage your organization details and financial settings.</p></div></div>
     <div className="users-stats"><article><span className="stat-symbol">▣</span><div><small>ORGANIZATION</small><strong>{company.companyName || (loading ? 'Loading…' : 'Company')}</strong><span className="stat-hint">Company profile</span></div></article><article><span className="stat-symbol active-symbol">₹</span><div><small>FINANCIAL YEAR</small><strong>{company.financialYear}</strong><span className="stat-hint">Current reporting year</span></div></article><article><span className="stat-symbol inactive-symbol">◎</span><div><small>CURRENCY</small><strong>{company.currency.split(' ')[0]}</strong><span className="stat-hint">Default currency</span></div></article></div>
     {errorMessage && <div className="company-api-message" role="alert">{errorMessage}</div>}
     <section className="users-panel company-panel"><form id="company-settings-form" onSubmit={submit}>

@@ -180,6 +180,8 @@ public class InventoryController : ControllerBase
 
         var query = _context.InventoryTransactions
             .Include(t => t.Product)
+                .ThenInclude(p => p!.Category)
+            .Include(t => t.Product)
                 .ThenInclude(p => p!.Units)
             .AsNoTracking()
             .Where(t => t.TransactionType == "StockIn")
@@ -201,8 +203,9 @@ public class InventoryController : ControllerBase
 
         var totalCount = await query.CountAsync();
 
-        var items = await query
+        var rawItems = await query
             .OrderByDescending(t => t.TransactionDate)
+            .ThenByDescending(t => t.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(t => new
@@ -213,6 +216,7 @@ public class InventoryController : ControllerBase
                 t.ProductId,
                 ProductName = t.Product != null ? t.Product.Name : "",
                 ProductCode = t.Product != null ? t.Product.Code : "",
+                CategoryName = t.Product != null && t.Product.Category != null ? t.Product.Category.Name : "General",
                 Unit = t.Product != null && t.Product.Units != null ? t.Product.Units.ShortCode : "",
                 t.Quantity,
                 t.UnitPrice,
@@ -224,6 +228,29 @@ public class InventoryController : ControllerBase
                 t.Notes
             })
             .ToListAsync();
+
+        var items = rawItems.Select(t => new
+        {
+            t.Id,
+            t.TransactionNo,
+            t.TransactionDate,
+            t.ProductId,
+            t.ProductName,
+            t.ProductCode,
+            t.CategoryName,
+            t.Unit,
+            t.Quantity,
+            t.UnitPrice,
+            t.TotalValue,
+            t.StorageLocation,
+            t.ReferenceType,
+            t.ReferenceNumber,
+            t.BalanceAfterTransaction,
+            SupplierName = ExtractNoteTag(t.Notes, "Supplier") ?? "",
+            InvoiceNumber = ExtractNoteTag(t.Notes, "Ref") ?? (t.ReferenceNumber ?? ""),
+            Remarks = StripNoteTags(t.Notes),
+            t.Notes
+        }).ToList();
 
         return Ok(new
         {
@@ -291,7 +318,7 @@ public class InventoryController : ControllerBase
             var log = new InventoryTransaction
             {
                 ProductId = dto.ProductId,
-                TransactionDate = DateTime.UtcNow,
+                TransactionDate = dto.TransactionDate ?? dto.PurchaseDate ?? DateTime.UtcNow,
                 TransactionType = "StockIn",
                 Quantity = dto.Quantity,
                 UnitPrice = unitPrice,
@@ -358,6 +385,8 @@ public class InventoryController : ControllerBase
 
         var query = _context.InventoryTransactions
             .Include(t => t.Product)
+                .ThenInclude(p => p!.Category)
+            .Include(t => t.Product)
                 .ThenInclude(p => p!.Units)
             .AsNoTracking()
             .Where(t => t.TransactionType == "StockOut")
@@ -381,8 +410,9 @@ public class InventoryController : ControllerBase
 
         var totalCount = await query.CountAsync();
 
-        var items = await query
+        var rawItems = await query
             .OrderByDescending(t => t.TransactionDate)
+            .ThenByDescending(t => t.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(t => new
@@ -393,6 +423,7 @@ public class InventoryController : ControllerBase
                 t.ProductId,
                 ProductName = t.Product != null ? t.Product.Name : "",
                 ProductCode = t.Product != null ? t.Product.Code : "",
+                CategoryName = t.Product != null && t.Product.Category != null ? t.Product.Category.Name : "General",
                 Unit = t.Product != null && t.Product.Units != null ? t.Product.Units.ShortCode : "",
                 Quantity = Math.Abs(t.Quantity),
                 t.StorageLocation,
@@ -402,6 +433,28 @@ public class InventoryController : ControllerBase
                 t.Notes
             })
             .ToListAsync();
+
+        var items = rawItems.Select(t => new
+        {
+            t.Id,
+            t.TransactionNo,
+            t.TransactionDate,
+            t.ProductId,
+            t.ProductName,
+            t.ProductCode,
+            t.CategoryName,
+            t.Unit,
+            t.Quantity,
+            t.StorageLocation,
+            t.ReferenceType,
+            t.ReferenceNumber,
+            t.BalanceAfterTransaction,
+            IssuedTo = ExtractNoteTag(t.Notes, "IssuedTo") ?? "",
+            Purpose = ExtractNoteTag(t.Notes, "Purpose") ?? "",
+            Reference = ExtractNoteTag(t.Notes, "Ref") ?? (t.ReferenceNumber ?? ""),
+            Remarks = StripNoteTags(t.Notes),
+            t.Notes
+        }).ToList();
 
         return Ok(new
         {
@@ -468,13 +521,15 @@ public class InventoryController : ControllerBase
             var log = new InventoryTransaction
             {
                 ProductId = dto.ProductId,
-                TransactionDate = DateTime.UtcNow,
+                TransactionDate = dto.TransactionDate ?? dto.IssueDate ?? DateTime.UtcNow,
                 TransactionType = "StockOut",
                 Quantity = -dto.Quantity,
                 UnitPrice = product.StandardCost,
                 StorageLocation = normalizedLoc,
                 ReferenceType = dto.ReferenceType ?? "FieldUsage",
                 ReferenceNumber = transactionNo,
+                FarmId = dto.FarmId,
+                CropId = dto.CropId,
                 Notes = notes,
                 BalanceAfterTransaction = inv.CurrentStock
             };
@@ -534,6 +589,8 @@ public class InventoryController : ControllerBase
 
         var query = _context.InventoryTransactions
             .Include(t => t.Product)
+                .ThenInclude(p => p!.Category)
+            .Include(t => t.Product)
                 .ThenInclude(p => p!.Units)
             .AsNoTracking()
             .Where(t => t.TransactionType == "TransferOut" || t.TransactionType == "TransferIn")
@@ -559,8 +616,9 @@ public class InventoryController : ControllerBase
 
         var totalCount = await query.CountAsync();
 
-        var items = await query
+        var rawItems = await query
             .OrderByDescending(t => t.TransactionDate)
+            .ThenByDescending(t => t.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(t => new
@@ -571,6 +629,7 @@ public class InventoryController : ControllerBase
                 t.ProductId,
                 ProductName = t.Product != null ? t.Product.Name : "",
                 ProductCode = t.Product != null ? t.Product.Code : "",
+                CategoryName = t.Product != null && t.Product.Category != null ? t.Product.Category.Name : "General",
                 Unit = t.Product != null && t.Product.Units != null ? t.Product.Units.ShortCode : "",
                 Quantity = Math.Abs(t.Quantity),
                 t.StorageLocation,
@@ -579,6 +638,32 @@ public class InventoryController : ControllerBase
                 t.Notes
             })
             .ToListAsync();
+
+        var items = rawItems.Select(t =>
+        {
+            var fromLoc = t.TransactionType == "TransferOut" ? t.StorageLocation : (ExtractNoteTag(t.Notes, "From") ?? "");
+            var toLoc = t.TransactionType == "TransferIn" ? t.StorageLocation : (ExtractNoteTag(t.Notes, "To") ?? "");
+            return new
+            {
+                t.Id,
+                t.TransactionDate,
+                t.TransactionType,
+                t.ProductId,
+                t.ProductName,
+                t.ProductCode,
+                t.CategoryName,
+                t.Unit,
+                t.Quantity,
+                t.StorageLocation,
+                FromLocation = fromLoc,
+                ToLocation = toLoc,
+                Reference = ExtractNoteTag(t.Notes, "Ref") ?? (t.ReferenceNumber ?? ""),
+                Remarks = StripNoteTags(t.Notes),
+                t.ReferenceNumber,
+                t.BalanceAfterTransaction,
+                t.Notes
+            };
+        }).ToList();
 
         return Ok(new
         {
@@ -619,6 +704,8 @@ public class InventoryController : ControllerBase
         var year = DateTime.UtcNow.Year;
         var prefix = $"STR-{year}-";
         var cleanNotes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim();
+        var cleanRef = string.IsNullOrWhiteSpace(dto.ReferenceNumber) ? null : dto.ReferenceNumber.Trim();
+        var txDate = dto.TransactionDate ?? dto.TransferDate ?? DateTime.UtcNow;
 
         var outcome = await ExecuteInTransactionAsync(async () =>
         {
@@ -663,32 +750,40 @@ public class InventoryController : ControllerBase
             var transferInNumber = $"{baseSequence}-IN";
 
             // Paired Ledger Entry 1: TransferOut
+            var outTags = new List<string> { $"To:{toLoc}" };
+            if (cleanRef != null) outTags.Add($"Ref:{cleanRef}");
+            if (cleanNotes != null) outTags.Add(cleanNotes);
+
             _context.InventoryTransactions.Add(new InventoryTransaction
             {
                 ProductId = dto.ProductId,
-                TransactionDate = DateTime.UtcNow,
+                TransactionDate = txDate,
                 TransactionType = "TransferOut",
                 Quantity = -dto.Quantity,
                 UnitPrice = product.StandardCost,
                 StorageLocation = fromLoc,
                 ReferenceType = "Transfer",
                 ReferenceNumber = transferOutNumber,
-                Notes = cleanNotes != null ? $"To:{toLoc} | {cleanNotes}" : $"To:{toLoc}",
+                Notes = string.Join(" | ", outTags),
                 BalanceAfterTransaction = fromInv.CurrentStock
             });
 
             // Paired Ledger Entry 2: TransferIn
+            var inTags = new List<string> { $"From:{fromLoc}" };
+            if (cleanRef != null) inTags.Add($"Ref:{cleanRef}");
+            if (cleanNotes != null) inTags.Add(cleanNotes);
+
             _context.InventoryTransactions.Add(new InventoryTransaction
             {
                 ProductId = dto.ProductId,
-                TransactionDate = DateTime.UtcNow,
+                TransactionDate = txDate,
                 TransactionType = "TransferIn",
                 Quantity = dto.Quantity,
                 UnitPrice = product.StandardCost,
                 StorageLocation = toLoc,
                 ReferenceType = "Transfer",
                 ReferenceNumber = transferInNumber,
-                Notes = cleanNotes != null ? $"From:{fromLoc} | {cleanNotes}" : $"From:{fromLoc}",
+                Notes = string.Join(" | ", inTags),
                 BalanceAfterTransaction = toInv.CurrentStock
             });
 
@@ -744,6 +839,9 @@ public class InventoryController : ControllerBase
 
         var query = _context.StockAdjustments
             .Include(sa => sa.Product)
+                .ThenInclude(p => p!.Category)
+            .Include(sa => sa.Product)
+                .ThenInclude(p => p!.Units)
             .AsNoTracking()
             .AsQueryable();
 
@@ -784,6 +882,8 @@ public class InventoryController : ControllerBase
                 ProductId = sa.ProductId,
                 ProductCode = sa.Product != null ? sa.Product.Code : string.Empty,
                 ProductName = sa.Product != null ? sa.Product.Name : string.Empty,
+                CategoryName = sa.Product != null && sa.Product.Category != null ? sa.Product.Category.Name : "General",
+                Unit = sa.Product != null && sa.Product.Units != null ? sa.Product.Units.ShortCode : "Kg",
                 StorageLocation = sa.StorageLocation,
                 BookStock = sa.BookStock,
                 PhysicalStock = sa.PhysicalStock,
@@ -883,11 +983,12 @@ public class InventoryController : ControllerBase
 
             // 4. Generate collision-safe unique adjustment number: ADJ-YYYY-NNNN
             var adjNumber = await GenerateNextAdjustmentNumberAsync(prefix, 4);
+            var adjDate = dto.AdjustmentDate ?? DateTime.UtcNow;
 
             var adjustment = new StockAdjustment
             {
                 AdjustmentNumber = adjNumber,
-                AdjustmentDate = DateTime.UtcNow,
+                AdjustmentDate = adjDate,
                 ProductId = dto.ProductId,
                 StorageLocation = normalizedLoc,
                 BookStock = bookStock,
@@ -903,7 +1004,7 @@ public class InventoryController : ControllerBase
             var log = new InventoryTransaction
             {
                 ProductId = dto.ProductId,
-                TransactionDate = DateTime.UtcNow,
+                TransactionDate = adjDate,
                 TransactionType = "Adjustment",
                 Quantity = diff,
                 UnitPrice = product.StandardCost,
@@ -971,6 +1072,8 @@ public class InventoryController : ControllerBase
 
         var query = _context.InventoryTransactions
             .Include(t => t.Product)
+                .ThenInclude(p => p!.Category)
+            .Include(t => t.Product)
                 .ThenInclude(p => p!.Units)
             .AsNoTracking()
             .AsQueryable();
@@ -1025,6 +1128,7 @@ public class InventoryController : ControllerBase
                 ProductId = t.ProductId,
                 ProductCode = t.Product != null ? t.Product.Code : string.Empty,
                 ProductName = t.Product != null ? t.Product.Name : string.Empty,
+                CategoryName = t.Product != null && t.Product.Category != null ? t.Product.Category.Name : "General",
                 Unit = t.Product != null && t.Product.Units != null ? t.Product.Units.ShortCode : "Kg",
                 TransactionType = t.TransactionType,
                 Quantity = t.Quantity,
@@ -1060,6 +1164,8 @@ public class InventoryController : ControllerBase
         [FromQuery] DateTime? toDate)
     {
         var query = _context.InventoryTransactions
+            .Include(t => t.Product)
+                .ThenInclude(p => p!.Category)
             .Include(t => t.Product)
                 .ThenInclude(p => p!.Units)
             .AsNoTracking()
@@ -1334,5 +1440,45 @@ public class InventoryController : ControllerBase
             return $"\"{value.Replace("\"", "\"\"")}\"";
         }
         return value;
+    }
+
+    private static string? ExtractNoteTag(string? notes, string tag)
+    {
+        if (string.IsNullOrWhiteSpace(notes)) return null;
+        var prefix = tag + ":";
+        foreach (var part in notes.Split('|'))
+        {
+            var trimmed = part.Trim();
+            if (trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return trimmed.Substring(prefix.Length).Trim();
+            }
+        }
+        return null;
+    }
+
+    private static string StripNoteTags(string? notes)
+    {
+        if (string.IsNullOrWhiteSpace(notes)) return string.Empty;
+        var clean = new List<string>();
+        foreach (var part in notes.Split('|'))
+        {
+            var trimmed = part.Trim();
+            if (string.IsNullOrEmpty(trimmed)) continue;
+            if (trimmed.StartsWith("Ref:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("SupplierId:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("Supplier:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("FarmId:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("CropId:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("IssuedTo:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("Purpose:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("From:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("To:", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            clean.Add(trimmed);
+        }
+        return string.Join(" | ", clean);
     }
 }
