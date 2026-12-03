@@ -1317,3 +1317,90 @@
   padding: 3px 8px;
   border-radius: 4px;
 }
+
+/* ── Register / Edit Labourer Compact Single-Screen Modal ── */
+.lb-overlay-labour {
+  padding: 12px;
+}
+
+.lb-modal.lb-modal-labour {
+  max-width: 720px;
+  max-height: calc(100vh - 24px);
+}
+
+.lb-modal-labour .lb-modal-head {
+  padding: 12px 22px 10px;
+}
+
+.lb-modal-labour .lb-form-body {
+  padding: 14px 22px;
+  gap: 10px;
+  overflow-y: visible;
+}
+
+.lb-modal-labour .lb-photo-card {
+  padding: 9px 14px;
+  gap: 14px;
+}
+
+.lb-modal-labour .lb-photo-preview-wrap {
+  width: 60px;
+  height: 60px;
+}
+
+.lb-modal-labour .lb-photo-placeholder-icon {
+  font-size: 20px;
+}
+
+.lb-modal-labour .lb-photo-placeholder-text {
+  font-size: 9px;
+}
+
+.lb-modal-labour .lb-photo-right {
+  gap: 6px;
+}
+
+.lb-labour-top-row {
+  display: grid;
+  grid-template-columns: 0.85fr 0.85fr 1.6fr;
+  gap: 12px;
+}
+
+.lb-modal-labour .lb-row {
+  gap: 12px;
+}
+
+.lb-modal-labour .lb-field {
+  gap: 4px;
+}
+
+.lb-modal-labour .lb-field input,
+.lb-modal-labour .lb-field select,
+.lb-modal-labour .lb-field textarea {
+  padding: 7px 10px;
+}
+
+.lb-modal-labour .lb-field textarea {
+  min-height: 44px;
+  resize: none;
+}
+
+.lb-modal-labour .lb-modal-foot {
+  padding: 11px 22px;
+}
+
+@media (max-width: 768px) {
+  .lb-labour-top-row {
+    grid-template-columns: 1fr;
+  }
+
+  .lb-modal-labour .lb-form-body {
+    overflow-y: auto;
+  }
+}
+
+@media (max-height: 560px) {
+  .lb-modal-labour .lb-form-body {
+    overflow-y: auto;
+  }
+}

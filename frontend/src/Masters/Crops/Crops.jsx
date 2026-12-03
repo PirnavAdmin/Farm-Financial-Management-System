@@ -2329,22 +2329,6 @@ const resolveCropType = (crop) => {
       {activeTab === 'seasons' && (
         <div className="cr-table-wrap">
           <table className="cr-table cr-seasons-table">
-            <colgroup>
-              <col style={{ width: '120px' }} />
-              <col style={{ width: '140px' }} />
-              <col style={{ width: '150px' }} />
-              <col style={{ width: '140px' }} />
-              <col style={{ width: '120px' }} />
-              <col style={{ width: '125px' }} />
-              <col style={{ width: '125px' }} />
-              <col style={{ width: '85px' }} />
-              <col style={{ width: '120px' }} />
-              <col style={{ width: '110px' }} />
-              <col style={{ width: '130px' }} />
-              <col style={{ width: '130px' }} />
-              <col style={{ width: '100px' }} />
-              <col style={{ width: '65px' }} />
-            </colgroup>
             <thead>
               <tr>
                 <th><strong>Season ID</strong></th>

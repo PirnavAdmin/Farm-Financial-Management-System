@@ -1455,8 +1455,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
       {/* Modal 1: Add / Edit Labourer */}
       {modalType === 'labour' && (
-        <div className="lb-overlay" onClick={() => setModalType(null)}>
-          <div className="lb-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="lb-overlay lb-overlay-labour" onClick={() => setModalType(null)}>
+          <div className="lb-modal lb-modal-labour" onClick={(e) => e.stopPropagation()}>
             <div className="lb-modal-head">
               <div>
                 <h2>{editingItem ? 'Edit Labourer' : 'Register New Labourer'}</h2>
@@ -1542,7 +1542,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   </div>
                 </div>
 
-                <div className="lb-row">
+                <div className="lb-labour-top-row">
                   <div className="lb-field">
                     <label>Labour Code</label>
                     <input value={labourForm.labourCode} disabled />
@@ -1557,16 +1557,15 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                       <option value="Inactive">Inactive</option>
                     </select>
                   </div>
-                </div>
-
-                <div className="lb-field">
-                  <label>Labourer Name *</label>
-                  <input
-                    placeholder="e.g. Mallaiah Goud"
-                    value={labourForm.labourName}
-                    onChange={(e) => setLabourForm({ ...labourForm, labourName: e.target.value })}
-                    required
-                  />
+                  <div className="lb-field">
+                    <label>Labourer Name *</label>
+                    <input
+                      placeholder="e.g. Mallaiah Goud"
+                      value={labourForm.labourName}
+                      onChange={(e) => setLabourForm({ ...labourForm, labourName: e.target.value })}
+                      required
+                    />
+                  </div>
                 </div>
 
                 <div className="lb-row">
@@ -1619,6 +1618,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 <div className="lb-field">
                   <label>Skills / Operational Remarks</label>
                   <textarea
+                    rows={2}
                     placeholder="e.g. Expert in spraying, nursery seedling transplanting..."
                     value={labourForm.notes}
                     onChange={(e) => setLabourForm({ ...labourForm, notes: e.target.value })}
