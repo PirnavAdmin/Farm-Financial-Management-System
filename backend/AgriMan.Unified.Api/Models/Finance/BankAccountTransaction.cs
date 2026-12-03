@@ -36,6 +36,9 @@ namespace FarmManagementApi.Models
         [MaxLength(100)]
         public string Category { get; set; } = "General";
 
+        [MaxLength(60)]
+        public string Mode { get; set; } = string.Empty;
+
         [MaxLength(300)]
         public string Description { get; set; } = string.Empty;
 
@@ -51,6 +54,9 @@ namespace FarmManagementApi.Models
         [Column(TypeName = "decimal(18,2)")]
         public decimal Debit { get; set; } = 0m;
 
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal RunningBalance { get; set; } = 0m;
+
         [Required]
         [MaxLength(30)]
         public string Status { get; set; } = "Completed";
@@ -62,6 +68,11 @@ namespace FarmManagementApi.Models
         [MaxLength(500)]
         public string? Remarks { get; set; }
 
+        [MaxLength(120)]
+        public string? IdempotencyKey { get; set; }
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+        public DateTime? UpdatedAt { get; set; }
     }
 }

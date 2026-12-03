@@ -1,11 +1,5 @@
 import api from '../../services/api';
 
-const STORAGE_KEYS = {
-  ACCOUNTS_META: 'agriman-finance-bank-accounts-meta-v2',
-  TRANSACTIONS: 'agriman-finance-bank-transactions-v2',
-  RECONCILIATIONS: 'agriman-finance-bank-reconciliations-v2',
-};
-
 // Seed accounts with realistic agricultural details
 export const SEED_ACCOUNTS = [
   {
@@ -258,26 +252,6 @@ export const SEED_TRANSACTIONS = [
   },
 ];
 
-// Helper: Read / Write Local Storage
-function getStoredJson(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function setStoredJson(key, data) {
-  try {
-    localStorage.setItem(key, JSON.stringify(data));
-  } catch (err) {
-    console.warn(`[bankAccountService] Unable to persist ${key}:`, err);
-  }
-}
-
 // ── Service Definition ────────────────────────────────────────────────────────
 
 export const bankAccountService = {
@@ -505,6 +479,8 @@ export const bankAccountService = {
       category: t.category || 'General',
       credit: Number(t.credit) || 0,
       debit: Number(t.debit) || 0,
+      runningBalance: Number(t.runningBalance ?? 0),
+      mode: t.mode || '',
       linkedRef: t.linkedRef || '',
       status: t.reconciled ? 'Reconciled' : (t.status || 'Completed'),
       reconciled: Boolean(t.reconciled),
@@ -593,16 +569,57 @@ export const bankAccountService = {
    * Update reconciliation status for a transaction
    */
   async reconcileTransaction(transactionId, reconciled = true) {
-    const res = await api.patch(`/api/BankAccounts/transactions/${Number(transactionId)}/reconcile?reconciled=${Boolean(reconciled)}`);
+    const res = await api.patch(
+      `/api/BankAccounts/transactions/${Number(transactionId)}/reconcile?reconciled=${Boolean(reconciled)}`,
+      { reconciled: Boolean(reconciled) }
+    );
     return res.data;
   },
 
-  saveReconciliation() {
-    throw new Error('Backend endpoint missing: POST /api/BankAccounts/{id}/reconcile is not yet implemented on the server.');
+  /**
+   * Persist bank statement reconciliation snapshot via POST /api/BankAccounts/{id}/reconcile
+   */
+  async saveReconciliation(recon) {
+    const numId = Number(recon?.accountId ?? recon?.bankAccountId);
+    const apiId = numId >= 100000 ? numId - 100000 : numId;
+    if (!apiId) throw new Error('A valid bank account ID is required for reconciliation.');
+
+    const res = await api.post(`/api/BankAccounts/${encodeURIComponent(apiId)}/reconcile`, {
+      statementDate: recon.statementDate || undefined,
+      statementOpeningBalance: Number(recon.statementOpeningBalance) || 0,
+      statementClosingBalance: Number(recon.statementClosingBalance ?? recon.statementBalance) || 0,
+      notes: recon.notes || '',
+    });
+    return res.data?.data || res.data;
   },
 
-  getReconciliations() {
-    return [];
+  /**
+   * Fetch persisted reconciliation history from GET /api/BankAccounts/reconciliations
+   */
+  async getReconciliations(accountId = null) {
+    const numId = accountId ? Number(accountId) : null;
+    const apiId = numId && numId >= 100000 ? numId - 100000 : numId;
+    const url = apiId && Number.isFinite(apiId)
+      ? `/api/BankAccounts/${encodeURIComponent(apiId)}/reconciliations`
+      : '/api/BankAccounts/reconciliations';
+    const res = await api.get(url);
+    return Array.isArray(res.data) ? res.data : (Array.isArray(res.data?.data) ? res.data.data : []);
+  },
+
+  /**
+   * Fetch backend portfolio summary from GET /api/BankAccounts/summary
+   */
+  async getSummary() {
+    const res = await api.get('/api/BankAccounts/summary');
+    return res.data?.data || res.data || null;
+  },
+
+  /**
+   * Export all bank accounts as CSV via GET /api/BankAccounts/export/csv
+   */
+  async exportAccountsCsv() {
+    const res = await api.get('/api/BankAccounts/export/csv', { responseType: 'text' });
+    return typeof res.data === 'string' ? res.data : String(res.data ?? '');
   },
 
   // ── Backend-Authoritative Balance & Summary Mappers ─────────────────────────
@@ -633,19 +650,24 @@ export const bankAccountService = {
     });
   },
 
-  computeSummaryKpis(accountsWithBalances) {
+  computeSummaryKpis(accountsWithBalances, transactions = [], backendSummary = null) {
     const list = Array.isArray(accountsWithBalances) ? accountsWithBalances : [];
+    const txList = Array.isArray(transactions) ? transactions : [];
     const activeAccounts = list.filter((a) => a.status === 'Active');
     const totalAvailableBalance = activeAccounts.reduce(
       (sum, a) => sum + (Number(a.currentBalance) || 0),
       0
     );
+    const eligibleTxns = txList.filter((t) => t.status !== 'Cancelled' && t.type !== 'Opening Balance');
+    const computedReceived = eligibleTxns.reduce((sum, t) => sum + (Number(t.credit) || 0), 0);
+    const computedPaid = eligibleTxns.reduce((sum, t) => sum + (Number(t.debit) || 0), 0);
+
     return {
       totalAccounts: list.length,
       activeAccountsCount: activeAccounts.length,
       totalAvailableBalance,
-      totalMoneyReceived: 0,
-      totalMoneyPaid: 0,
+      totalMoneyReceived: backendSummary && txList.length === 0 ? (Number(backendSummary.totalMoneyReceived) || 0) : computedReceived,
+      totalMoneyPaid: backendSummary && txList.length === 0 ? (Number(backendSummary.totalMoneyPaid) || 0) : computedPaid,
     };
   },
 

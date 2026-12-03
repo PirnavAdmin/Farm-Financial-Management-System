@@ -378,4 +378,62 @@ describe('Bank Accounts Module: Backend API Integration Contract', () => {
     assert.equal(requests[0].url, '/api/FarmerBankAccounts');
     assert.ok(Array.isArray(res.data));
   });
+
+  it('exercises live unified bankAccountService endpoints for CRUD, Bank/Cash movements, transfers, reconciliation, summary, and CSV export', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const svcRequests = [];
+    globalThis.__bankSvcTestApi = {
+      get: async (url, config) => {
+        svcRequests.push({ method: 'GET', url, config });
+        if (url === '/api/BankAccounts') return { data: [{ id: 1, bankName: 'HDFC Bank', accountName: 'Main', accountNumber: '50100428912456', ifsc: 'HDFC0001042', openingBalance: 1000, currentBalance: 1500, status: 'Active' }] };
+        if (url === '/api/CashAccounts') return { data: [{ id: 1, accountCode: 'CASH-001', accountName: 'Farm Cash', openingBalance: 500, currentBalance: 500, status: 'Active' }] };
+        if (url === '/api/BankAccounts/summary') return { data: { totalAccounts: 1, activeAccounts: 1, totalBankBalance: 1500, totalMoneyReceived: 500, totalMoneyPaid: 0, accountSummaries: [] } };
+        if (url === '/api/BankAccounts/export/csv') return { data: 'Id,AccountName\n1,Main' };
+        return { data: [] };
+      },
+      post: async (url, data, config) => {
+        svcRequests.push({ method: 'POST', url, data, config });
+        return { data: { id: 10, ...data } };
+      },
+      put: async (url, data, config) => {
+        svcRequests.push({ method: 'PUT', url, data, config });
+        return { data: { id: 1, ...data } };
+      },
+      patch: async (url, data, config) => {
+        svcRequests.push({ method: 'PATCH', url, data, config });
+        return { data: { id: 10, reconciled: data?.reconciled ?? true } };
+      },
+      delete: async (url, config) => {
+        svcRequests.push({ method: 'DELETE', url, config });
+        return { data: null };
+      },
+    };
+    const source = (await readFile(new URL('../src/Finance/Bank Accounts/bankAccountService.js', import.meta.url), 'utf8'))
+      .replace("import api from '../../services/api';", 'const api = globalThis.__bankSvcTestApi;');
+    const mod = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+    const svc = mod.bankAccountService;
+
+    const list = await svc.getBankAccounts();
+    assert.equal(list.length, 2);
+    assert.equal(list[0].currentBalance, 1500);
+    await svc.recordDeposit({ accountId: 1, amount: 500, depositDate: '2026-12-01' });
+    assert.equal(svcRequests.at(-1).url, '/api/BankAccounts/deposit');
+    assert.equal(svcRequests.at(-1).data.accountKind, 'Bank');
+    await svc.recordWithdrawal({ accountId: 1, amount: 200, withdrawalDate: '2026-12-01' });
+    assert.equal(svcRequests.at(-1).url, '/api/BankAccounts/withdraw');
+    await svc.recordTransfer({ fromAccountId: 1, toAccountId: 100001, amount: 300, transferDate: '2026-12-01' });
+    assert.equal(svcRequests.at(-1).url, '/api/BankAccounts/transfer');
+    assert.equal(svcRequests.at(-1).data.toKind, 'Cash');
+    await svc.reconcileTransaction(10, true);
+    assert.equal(svcRequests.at(-1).method, 'PATCH');
+    assert.equal(svcRequests.at(-1).url, '/api/BankAccounts/transactions/10/reconcile?reconciled=true');
+    await svc.saveReconciliation({ accountId: 1, statementDate: '2026-12-01', statementClosingBalance: 1500 });
+    assert.equal(svcRequests.at(-1).url, '/api/BankAccounts/1/reconcile');
+    await svc.getReconciliations(1);
+    assert.equal(svcRequests.at(-1).url, '/api/BankAccounts/1/reconciliations');
+    const summary = await svc.getSummary();
+    assert.equal(summary.totalAccounts, 1);
+    const csv = await svc.exportAccountsCsv();
+    assert.ok(csv.includes('AccountName'));
+  });
 });
