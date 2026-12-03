@@ -25,12 +25,13 @@ export default function Notifications({ onNavigate }) {
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const filterDropdownRef = useRef(null);
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All'); // All | Unread | Read | High
+  const [statusFilter, setStatusFilter] = useState('All'); // All | Read | Unread
   const [page, setPage] = useState(1);
   const pageSize = 8;
 
-  const loadNotifications = useCallback(async () => {
-    setLoading(true);
+  const loadNotifications = useCallback(async (opts) => {
+    const silent = Boolean(opts && typeof opts === 'object' && 'silent' in opts && opts.silent);
+    if (!silent) setLoading(true);
     try {
       const meta = await fetchNotificationsFeedMeta({ includeCleared: true });
       setNotifications(meta.items);
@@ -56,11 +57,10 @@ export default function Notifications({ onNavigate }) {
   useEffect(() => {
     const syncRead = (event) => {
       if (event?.detail?.preferencesChanged) {
-        loadNotifications();
+        loadNotifications({ silent: true });
         return;
       }
       setReadIds(getReadNotificationIds());
-      loadNotifications();
     };
     window.addEventListener(NOTIF_UPDATED_EVENT, syncRead);
     return () => window.removeEventListener(NOTIF_UPDATED_EVENT, syncRead);
@@ -131,7 +131,6 @@ export default function Notifications({ onNavigate }) {
       if (categoryTab !== 'All' && n.category !== categoryTab) return false;
       if (statusFilter === 'Unread' && isRead) return false;
       if (statusFilter === 'Read' && !isRead) return false;
-      if (statusFilter === 'High' && n.priority !== 1) return false;
 
       if (q) {
         const hay = `${n.title} ${n.message} ${n.typeLabel} ${n.sourceModule}`.toLowerCase();
@@ -154,13 +153,12 @@ export default function Notifications({ onNavigate }) {
 
   const toggleRead = async (id) => {
     const willBeRead = !readIds.has(id);
-    setReadIds((prev) => {
-      const next = new Set(prev);
-      if (willBeRead) next.add(id);
-      else next.delete(id);
-      saveReadNotificationIds(next);
-      return next;
-    });
+    const next = new Set(readIds);
+    if (willBeRead) next.add(id);
+    else next.delete(id);
+    const remainingUnread = notifications.filter((n) => !next.has(n.id)).length;
+    setReadIds(next);
+    saveReadNotificationIds(next, { unreadCount: remainingUnread });
     try {
       await markNotificationReadApi(id, willBeRead);
     } catch (err) {
@@ -263,10 +261,9 @@ export default function Notifications({ onNavigate }) {
               onChange={(e) => setStatusFilter(e.target.value)}
               aria-label="Filter notifications by status"
             >
-              <option value="All">All Statuses</option>
-              <option value="Unread">Unread Only</option>
-              <option value="Read">Read Only</option>
-              <option value="High">High Priority</option>
+              <option value="All">All Status</option>
+              <option value="Read">Read</option>
+              <option value="Unread">Unread</option>
             </select>
 
             {/* Unified Filters Dropdown beside All Statuses */}
