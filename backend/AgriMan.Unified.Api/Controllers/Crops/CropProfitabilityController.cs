@@ -1,6 +1,7 @@
 using System.Text;
 using AgriMan.Unified.Api.DTOs.Crops;
 using AgriMan.Unified.Api.Services.Crops;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AgriMan.Unified.Api.Controllers.Crops;
@@ -11,6 +12,7 @@ namespace AgriMan.Unified.Api.Controllers.Crops;
 /// Net Profit (Total Income - Total Expenses), and Important Metrics (Cost/Acre, Income/Acre, Profit/Acre, Cost/Kg, Selling Price/Kg, ROI %).
 /// </summary>
 [ApiController]
+[Authorize]
 [Route("api/crop-profitability")]
 [Route("api/v1/crop-profitability")]
 [Tags("18. Crop-wise Profit & Loss & Unit Economics (Module 18)")]
@@ -176,5 +178,138 @@ public class CropProfitabilityController : ControllerBase
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
         var fileName = $"agriman_crop_profitability_{DateTime.UtcNow:yyyyMMdd_HHmmss}.csv";
         return File(bytes, "text/csv", fileName);
+    }
+
+    /// <summary>
+    /// Drill-down: get all underlying Sales, Income, Expense, Purchase, Labour, Machinery, Inventory StockOut,
+    /// and Crop Activity transactions contributing to a crop's P&amp;L by crop name.
+    /// </summary>
+    [HttpGet("{cropName}/transactions")]
+    [ProducesResponseType(typeof(CropProfitabilityTransactionsResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CropProfitabilityTransactionsResponseDto>> GetTransactionsByCropName(
+        string cropName,
+        [FromQuery] CropProfitabilityQueryParameters parameters,
+        [FromQuery] string? type = null,
+        [FromQuery] string? category = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(cropName))
+        {
+            return BadRequest(new { message = "Crop name is required." });
+        }
+
+        if (parameters.FromDate.HasValue && parameters.ToDate.HasValue &&
+            parameters.FromDate.Value.Date > parameters.ToDate.Value.Date)
+        {
+            return BadRequest(new { message = "fromDate cannot be later than toDate." });
+        }
+
+        if (!ModelState.IsValid)
+        {
+            return BadRequest(ModelState);
+        }
+
+        var result = await _service.GetCropTransactionsByNameAsync(cropName, parameters, type, category, cancellationToken);
+        if (result == null)
+        {
+            return NotFound(new { message = $"No crop profitability data found for '{cropName.Trim()}'." });
+        }
+
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Drill-down: get all underlying financial transactions contributing to a crop's P&amp;L by master Crop ID.
+    /// </summary>
+    [HttpGet("by-id/{cropId:int}/transactions")]
+    [ProducesResponseType(typeof(CropProfitabilityTransactionsResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CropProfitabilityTransactionsResponseDto>> GetTransactionsByCropId(
+        int cropId,
+        [FromQuery] CropProfitabilityQueryParameters parameters,
+        [FromQuery] string? type = null,
+        [FromQuery] string? category = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (cropId <= 0)
+        {
+            return BadRequest(new { message = "cropId must be greater than zero." });
+        }
+
+        if (parameters.FromDate.HasValue && parameters.ToDate.HasValue &&
+            parameters.FromDate.Value.Date > parameters.ToDate.Value.Date)
+        {
+            return BadRequest(new { message = "fromDate cannot be later than toDate." });
+        }
+
+        if (!ModelState.IsValid)
+        {
+            return BadRequest(ModelState);
+        }
+
+        var result = await _service.GetCropTransactionsByIdAsync(cropId, parameters, type, category, cancellationToken);
+        if (result == null)
+        {
+            return NotFound(new { message = $"Crop with ID {cropId} was not found." });
+        }
+
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Export Crop Profitability and Unit Economics report as a multi-sheet Excel (.xlsx) workbook.
+    /// </summary>
+    [HttpGet("export/excel")]
+    [Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> ExportExcel(
+        [FromQuery] CropProfitabilityQueryParameters parameters,
+        CancellationToken cancellationToken)
+    {
+        if (parameters.FromDate.HasValue && parameters.ToDate.HasValue &&
+            parameters.FromDate.Value.Date > parameters.ToDate.Value.Date)
+        {
+            return BadRequest(new { message = "fromDate cannot be later than toDate." });
+        }
+
+        if (!ModelState.IsValid)
+        {
+            return BadRequest(ModelState);
+        }
+
+        var bytes = await _service.ExportExcelAsync(parameters, cancellationToken);
+        var fileName = $"agriman_crop_profitability_{DateTime.UtcNow:yyyyMMdd_HHmmss}.xlsx";
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+    }
+
+    /// <summary>
+    /// Export Crop Profitability and Unit Economics report as a formatted PDF document.
+    /// </summary>
+    [HttpGet("export/pdf")]
+    [Produces("application/pdf")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> ExportPdf(
+        [FromQuery] CropProfitabilityQueryParameters parameters,
+        CancellationToken cancellationToken)
+    {
+        if (parameters.FromDate.HasValue && parameters.ToDate.HasValue &&
+            parameters.FromDate.Value.Date > parameters.ToDate.Value.Date)
+        {
+            return BadRequest(new { message = "fromDate cannot be later than toDate." });
+        }
+
+        if (!ModelState.IsValid)
+        {
+            return BadRequest(ModelState);
+        }
+
+        var bytes = await _service.ExportPdfAsync(parameters, cancellationToken);
+        var fileName = $"agriman_crop_profitability_{DateTime.UtcNow:yyyyMMdd_HHmmss}.pdf";
+        return File(bytes, "application/pdf", fileName);
     }
 }

@@ -224,6 +224,77 @@ public class ReportsController : ControllerBase
         return Ok(item);
     }
 
+    /// <summary>13d. Drill-down financial transactions for a specific crop P&amp;L.</summary>
+    [HttpGet("crop-wise-pnl/{cropName}/transactions")]
+    [HttpGet("crop-profitability/{cropName}/transactions")]
+    [ProducesResponseType(typeof(CropProfitabilityTransactionsResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetCropProfitabilityTransactions(
+        string cropName,
+        [FromQuery] CropProfitabilityQueryParameters parameters,
+        [FromQuery] string? type = null,
+        [FromQuery] string? category = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(cropName))
+        {
+            return BadRequest(new { message = "Crop name is required." });
+        }
+
+        if (parameters.FromDate.HasValue && parameters.ToDate.HasValue &&
+            parameters.FromDate.Value.Date > parameters.ToDate.Value.Date)
+        {
+            return BadRequest(new { message = "fromDate cannot be later than toDate." });
+        }
+
+        var result = await _cropProfitability.GetCropTransactionsByNameAsync(cropName, parameters, type, category, cancellationToken);
+        if (result == null)
+        {
+            return NotFound(new { message = $"No crop profitability data found for '{cropName.Trim()}'." });
+        }
+
+        return Ok(result);
+    }
+
+    /// <summary>13e. Export Crop-wise P&amp;L as Excel (.xlsx).</summary>
+    [HttpGet("crop-wise-pnl/export/excel")]
+    [HttpGet("crop-profitability/export/excel")]
+    [Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    public async Task<IActionResult> ExportCropProfitabilityExcel(
+        [FromQuery] CropProfitabilityQueryParameters parameters,
+        CancellationToken cancellationToken)
+    {
+        if (parameters.FromDate.HasValue && parameters.ToDate.HasValue &&
+            parameters.FromDate.Value.Date > parameters.ToDate.Value.Date)
+        {
+            return BadRequest(new { message = "fromDate cannot be later than toDate." });
+        }
+
+        var bytes = await _cropProfitability.ExportExcelAsync(parameters, cancellationToken);
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"agriman_crop_wise_pnl_{DateTime.UtcNow:yyyyMMdd_HHmmss}.xlsx");
+    }
+
+    /// <summary>13f. Export Crop-wise P&amp;L as PDF (.pdf).</summary>
+    [HttpGet("crop-wise-pnl/export/pdf")]
+    [HttpGet("crop-profitability/export/pdf")]
+    [Produces("application/pdf")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    public async Task<IActionResult> ExportCropProfitabilityPdf(
+        [FromQuery] CropProfitabilityQueryParameters parameters,
+        CancellationToken cancellationToken)
+    {
+        if (parameters.FromDate.HasValue && parameters.ToDate.HasValue &&
+            parameters.FromDate.Value.Date > parameters.ToDate.Value.Date)
+        {
+            return BadRequest(new { message = "fromDate cannot be later than toDate." });
+        }
+
+        var bytes = await _cropProfitability.ExportPdfAsync(parameters, cancellationToken);
+        return File(bytes, "application/pdf", $"agriman_crop_wise_pnl_{DateTime.UtcNow:yyyyMMdd_HHmmss}.pdf");
+    }
+
     /// <summary>14. Farm-wise Profit Report (supports both /farm-profit and /agriculture/farm-profit).</summary>
     [HttpGet("farm-profit")]
     [HttpGet("agriculture/farm-profit")]

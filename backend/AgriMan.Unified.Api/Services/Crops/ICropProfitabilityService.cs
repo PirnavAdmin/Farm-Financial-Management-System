@@ -20,7 +20,29 @@ public interface ICropProfitabilityService
 
     CropProfitabilityItemDto CalculateScenario(CropProfitabilityCalculationRequest request);
 
+    Task<CropProfitabilityTransactionsResponseDto?> GetCropTransactionsByNameAsync(
+        string cropName,
+        CropProfitabilityQueryParameters parameters,
+        string? transactionType = null,
+        string? category = null,
+        CancellationToken cancellationToken = default);
+
+    Task<CropProfitabilityTransactionsResponseDto?> GetCropTransactionsByIdAsync(
+        int cropId,
+        CropProfitabilityQueryParameters parameters,
+        string? transactionType = null,
+        string? category = null,
+        CancellationToken cancellationToken = default);
+
     Task<string> ExportCsvAsync(
+        CropProfitabilityQueryParameters parameters,
+        CancellationToken cancellationToken = default);
+
+    Task<byte[]> ExportExcelAsync(
+        CropProfitabilityQueryParameters parameters,
+        CancellationToken cancellationToken = default);
+
+    Task<byte[]> ExportPdfAsync(
         CropProfitabilityQueryParameters parameters,
         CancellationToken cancellationToken = default);
 }

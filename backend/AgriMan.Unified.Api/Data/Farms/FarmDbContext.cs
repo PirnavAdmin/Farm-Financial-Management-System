@@ -613,6 +613,10 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.Notes).HasMaxLength(500);
                 entity.Property(e => e.BalanceAfterTransaction).HasColumnType("decimal(18,2)");
 
+                entity.HasIndex(e => e.CropId);
+                entity.HasIndex(e => e.FarmId);
+                entity.HasIndex(e => new { e.TransactionType, e.TransactionDate });
+
                 // Relationship: Product -> InventoryTransactions
                 entity.HasOne(t => t.Product)
                       .WithMany()
@@ -1617,6 +1621,27 @@ WHERE `FinalAmount` = 0 AND `Amount` > 0;");
                 };
                 foreach (var (col, sql) in purchaseCols)
                     await EnsureColumnExistsAsync(context, "purchases", col, sql);
+
+                // 6b. Align inventory_transactions with InventoryTransaction.cs (FarmId, CropId)
+                var invTxCols = new (string Col, string AlterSql)[]
+                {
+                    ("FarmId", "ALTER TABLE `inventory_transactions` ADD COLUMN `FarmId` INT NULL"),
+                    ("CropId", "ALTER TABLE `inventory_transactions` ADD COLUMN `CropId` INT NULL")
+                };
+                foreach (var (col, sql) in invTxCols)
+                    await EnsureColumnExistsAsync(context, "inventory_transactions", col, sql);
+
+                // 6c. Align machinery_expenses with MachineryExpense.cs (FarmerId, FarmId, FarmName, CropId, CropName)
+                var machExpCols = new (string Col, string AlterSql)[]
+                {
+                    ("FarmerId", "ALTER TABLE `machinery_expenses` ADD COLUMN `FarmerId` INT NULL"),
+                    ("FarmId", "ALTER TABLE `machinery_expenses` ADD COLUMN `FarmId` INT NULL"),
+                    ("FarmName", "ALTER TABLE `machinery_expenses` ADD COLUMN `FarmName` VARCHAR(150) NULL"),
+                    ("CropId", "ALTER TABLE `machinery_expenses` ADD COLUMN `CropId` INT NULL"),
+                    ("CropName", "ALTER TABLE `machinery_expenses` ADD COLUMN `CropName` VARCHAR(100) NULL")
+                };
+                foreach (var (col, sql) in machExpCols)
+                    await EnsureColumnExistsAsync(context, "machinery_expenses", col, sql);
 
                 // 7. Align legacy product_categories with ProductCategory.cs (Name, IsActive)
                 var prodCatCols = new (string Col, string AlterSql)[]

@@ -528,6 +528,8 @@ public class InventoryController : ControllerBase
                 StorageLocation = normalizedLoc,
                 ReferenceType = dto.ReferenceType ?? "FieldUsage",
                 ReferenceNumber = transactionNo,
+                FarmId = dto.FarmId,
+                CropId = dto.CropId,
                 Notes = notes,
                 BalanceAfterTransaction = inv.CurrentStock
             };

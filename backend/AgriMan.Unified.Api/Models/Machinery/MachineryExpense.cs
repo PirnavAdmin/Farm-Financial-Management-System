@@ -30,6 +30,18 @@ public class MachineryExpense
     [MaxLength(150)]
     public string? Operator { get; set; }
 
+    public int? FarmerId { get; set; }
+
+    public int? FarmId { get; set; }
+
+    [MaxLength(150)]
+    public string? FarmName { get; set; }
+
+    public int? CropId { get; set; }
+
+    [MaxLength(100)]
+    public string? CropName { get; set; }
+
     [MaxLength(500)]
     public string? Remarks { get; set; }
 
