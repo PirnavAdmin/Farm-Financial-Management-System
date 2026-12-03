@@ -525,7 +525,7 @@ function readStorage(key, fallback) {
     const raw = localStorage.getItem(key);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) return parsed;
     }
   } catch (e) {
     console.warn(`[supplierService] Error reading ${key}:`, e);
@@ -553,7 +553,7 @@ export const supplierService = {
         ? res.data.data
         : null;
 
-      if (Array.isArray(data) && data.length > 0) {
+      if (Array.isArray(data)) {
         const normalized = data.map((item, idx) => normalizeSupplier(item, idx));
         writeStorage(STORAGE_KEYS.SUPPLIERS, normalized);
         return normalized;
@@ -665,7 +665,7 @@ export const supplierService = {
         ? res.data.data
         : null;
 
-      if (Array.isArray(data) && data.length > 0) {
+      if (Array.isArray(data)) {
         const normalized = data.map((t, idx) => normalizeTransaction(t, idx)).filter(Boolean);
         writeStorage(STORAGE_KEYS.TRANSACTIONS, normalized);
         return normalized;
@@ -760,7 +760,7 @@ export const supplierService = {
         ? res.data.data
         : null;
 
-      if (Array.isArray(data) && data.length > 0) {
+      if (Array.isArray(data)) {
         const normalized = data.map((p, idx) => normalizePayment(p, idx)).filter(Boolean);
         writeStorage(STORAGE_KEYS.PAYMENTS, normalized);
         return normalized;

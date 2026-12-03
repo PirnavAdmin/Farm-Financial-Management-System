@@ -502,6 +502,12 @@
   border-bottom: none;
 }
 
+@media (max-width: 760px) {
+  .prd-table {
+    min-width: 900px;
+  }
+}
+
 /* ── Column Cells ────────────────────────────────────────────────────────── */
 .prd-code-chip {
   display: inline-flex;

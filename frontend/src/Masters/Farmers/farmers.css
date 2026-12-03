@@ -541,16 +541,21 @@
   line-height: 1.1;
 }
 
-.fm-rental-pin-status-sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
+.fm-rental-pin-status {
+  font-size: 9.5px;
+  line-height: 1.3;
+}
+
+.fm-rental-pin-status.is-loading {
+  color: #64748b;
+}
+
+.fm-rental-pin-status.is-choice {
+  color: #92400e;
+}
+
+.fm-rental-pin-status.is-error {
+  color: #b91c1c;
 }
 
 .fm-rental-modal .fm-field input:not(.fm-rental-file-input):not(.fm-phone-number),

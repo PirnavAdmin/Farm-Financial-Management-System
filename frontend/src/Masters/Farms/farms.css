@@ -39,33 +39,35 @@
 .farms-empty strong, .farms-empty span { display: block; }
 .farms-empty strong { color: #526258; font-size: 12px !important; }
 .farms-empty span { margin-top: 5px; color: #8b9890; }
-.farm-modal-backdrop { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 20px; background: #15251ccc; }
-.farm-modal { width: min(100%, 720px); max-height: min(90vh, 820px); overflow: auto; border: 1px solid #e4ebe5; border-radius: 14px; background: #fff; box-shadow: 0 22px 70px #10251840; }
-.farm-modal-header { display: flex; align-items: center; justify-content: space-between; padding: 20px 23px 15px; border-bottom: 1px solid #edf1ed; }
+.farm-modal-backdrop { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 12px; background: #15251ccc; }
+.farm-modal { width: min(100%, 860px); max-height: calc(100vh - 24px); overflow-y: auto; border: 1px solid #e4ebe5; border-radius: 14px; background: #fff; box-shadow: 0 22px 70px #10251840; }
+.farm-modal-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px 10px; border-bottom: 1px solid #edf1ed; }
 .farm-modal-header h2 { margin: 4px 0 0; color: #203d2d; font: 650 18px/1.2 var(--sans, Arial, sans-serif); }
 .farm-close-button { width: 30px; height: 30px; border: 0; border-radius: 7px; background: #f4f7f4; color: #68766d; font-size: 21px; cursor: pointer; }
-.farm-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px 15px; padding: 18px 23px; }
-.farm-field { display: flex; min-width: 0; flex-direction: column; gap: 6px; color: #56665c; font: 600 10px var(--sans, Arial, sans-serif); }
+.farm-form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; padding: 12px 18px; }
+.farm-field { display: flex; min-width: 0; flex-direction: column; gap: 3px; color: #56665c; font: 600 10px var(--sans, Arial, sans-serif); }
 .farm-field > span em { color: #c45b4f; font-style: normal; }
-.farm-field input, .farm-field select, .farm-field textarea { width: 100%; min-height: 35px; box-sizing: border-box; padding: 8px 10px; border: 1px solid #dde6df; border-radius: 7px; outline: none; background: #fff; color: #304237; font: 400 11px var(--sans, Arial, sans-serif); }
+.farm-field input, .farm-field select, .farm-field textarea { width: 100%; min-height: 32px; box-sizing: border-box; padding: 6px 9px; border: 1px solid #dde6df; border-radius: 7px; outline: none; background: #fff; color: #304237; font: 400 10.5px var(--sans, Arial, sans-serif); }
 .farm-field textarea { resize: vertical; }
 .farm-field input:focus, .farm-field select:focus, .farm-field textarea:focus { border-color: #79aa89; box-shadow: 0 0 0 3px #63a97818; }
 .farm-field input[readonly], .farm-field select:disabled, .farm-field textarea[readonly] { background: #f8faf8; color: #526258; }
 .farm-field-error { color: #bd5149; font: 500 9px/1.3 var(--sans, Arial, sans-serif); }
 .farm-field-wide { grid-column: 1 / -1; }
-.farm-modal-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 13px 23px 19px; border-top: 1px solid #edf1ed; }
-.farm-form-error { margin: 14px 23px 0; padding: 9px 11px; border-radius: 7px; background: #fff1ef; color: #a8423b; font: 500 10px/1.4 var(--sans, Arial, sans-serif); }
+.farm-modal-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 9px 18px 11px; border-top: 1px solid #edf1ed; }
+.farm-form-error { margin: 9px 18px 0; padding: 7px 9px; border-radius: 7px; background: #fff1ef; color: #a8423b; font: 500 10px/1.4 var(--sans, Arial, sans-serif); }
 @media (max-width: 700px) {
   .farms-heading { align-items: flex-start; }
   .farms-toolbar { flex-wrap: wrap; }
   .farm-search { flex-basis: 100%; }
   .farms-toolbar select { flex: 1; max-width: none; }
+  .farm-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
 }
 @media (max-width: 520px) {
   .farms-heading { flex-direction: column; }
   .farm-demo-notice { align-items: flex-start; flex-direction: column; gap: 3px; }
   .farm-form-grid { grid-template-columns: 1fr; padding: 15px; }
   .farm-field-wide { grid-column: auto; }
+  .farm-modal-backdrop { padding: 8px; }
   .farm-modal-header { padding: 17px 15px 13px; }
   .farm-modal-footer { padding: 12px 15px 15px; }
 }

@@ -17,6 +17,16 @@ const formatINR = (val) => {
   return '₹ ' + num.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 };
 
+const formatSupplierDate = (value) => {
+  const [year, month, day] = String(value || '').slice(0, 10).split('-').map(Number);
+  if (!year || !month || !day) return value || '—';
+  return new Date(year, month - 1, day).toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  });
+};
+
 const INDIAN_STATES = [
   'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Goa',
   'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka', 'Kerala',
@@ -168,32 +178,6 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
   useEffect(() => {
     loadData();
   }, [loadData]);
-
-  // ── Overall Stats ──────────────────────────────────────────────────────────
-  const stats = useMemo(() => {
-    const total = suppliersList.length;
-    const active = suppliersList.filter((s) => s.status === 'Active').length;
-
-    let totalPayables = 0;
-    let totalInvoiced = 0;
-    let totalPaid = 0;
-
-    suppliersList.forEach((s) => {
-      const fin = supplierService.computeSupplierFinancials(s, transactionsList, paymentsList);
-      totalPayables += fin.outstandingBalance;
-      totalInvoiced += fin.totalPurchases;
-      totalPaid += fin.totalPayments;
-    });
-
-    return {
-      total,
-      active,
-      inactive: total - active,
-      totalPayables,
-      totalInvoiced,
-      totalPaid
-    };
-  }, [suppliersList, transactionsList, paymentsList]);
 
   // ── Filtered Suppliers ─────────────────────────────────────────────────────
   const filteredSuppliers = useMemo(() => {
@@ -502,6 +486,70 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
     );
   }, [selectedLedgerSupplierId, suppliersList, transactionsList, paymentsList]);
 
+  const summaryCards = useMemo(() => {
+    const card = (label, value, hint, icon, variant = '') => ({
+      label, value, hint, icon, variant
+    });
+
+    if (activeTab === 'transactions') {
+      const totalInvoiced = filteredTransactions.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+      const totalPaid = filteredTransactions.reduce((sum, tx) => sum + (Number(tx.paidAmount) || 0), 0);
+      const totalDue = filteredTransactions.reduce((sum, tx) => sum + (Number(tx.balanceAmount) || 0), 0);
+      return [
+        card('PURCHASE BILLS', filteredTransactions.length, 'Matching purchase invoices', '🧾'),
+        card('TOTAL INVOICED', formatINR(totalInvoiced), 'Across displayed bills', '₹', 'info'),
+        card('TOTAL PAID', formatINR(totalPaid), 'Paid against displayed bills', '✓', 'active'),
+        card('BALANCE DUE', formatINR(totalDue), 'Outstanding on displayed bills', '₹', 'warning')
+      ];
+    }
+
+    if (activeTab === 'payments') {
+      const totalPaid = filteredPayments.reduce((sum, payment) => sum + (Number(payment.amountPaid) || 0), 0);
+      const supplierCount = new Set(filteredPayments.map((payment) => String(payment.supplierId))).size;
+      const paymentModes = [...new Set(filteredPayments.map((payment) => payment.paymentMode).filter(Boolean))];
+      return [
+        card('PAYMENT VOUCHERS', filteredPayments.length, 'Matching payment records', '🧾'),
+        card('TOTAL PAID', formatINR(totalPaid), 'Across displayed vouchers', '₹', 'active'),
+        card('SUPPLIERS PAID', supplierCount, 'With matching payment vouchers', '🏢', 'info'),
+        card('PAYMENT METHODS', paymentModes.length, paymentModes.join(', ') || 'No payment methods', '↔')
+      ];
+    }
+
+    if (activeTab === 'ledger') {
+      return [
+        card('OPENING BALANCE', formatINR(currentStatement?.openingBalance), currentStatement?.supplier.supplierName || 'Selected supplier', '↗'),
+        card('TOTAL INVOICED', formatINR(currentStatement?.totalDebit), 'Supplier purchase bills', '₹', 'info'),
+        card('TOTAL PAID', formatINR(currentStatement?.totalCredit), 'Supplier payments', '✓', 'active'),
+        card('CURRENT BALANCE', formatINR(currentStatement?.netDue), 'Outstanding for selected supplier', '₹', 'warning')
+      ];
+    }
+
+    const activeSuppliers = filteredSuppliers.filter((supplier) => (
+      String(supplier.status).toLowerCase() === 'active'
+    ));
+    const totalPayables = filteredSuppliers.reduce((sum, supplier) => (
+      sum + supplierService.computeSupplierFinancials(supplier, transactionsList, paymentsList).outstandingBalance
+    ), 0);
+    const totalInvoiced = filteredSuppliers.reduce((sum, supplier) => (
+      sum + supplierService.computeSupplierFinancials(supplier, transactionsList, paymentsList).totalPurchases
+    ), 0);
+
+    return [
+      card('TOTAL SUPPLIERS', filteredSuppliers.length, `${activeSuppliers.length} Active vendors`, '🏢'),
+      card('ACTIVE STATUS', activeSuppliers.length, `${filteredSuppliers.length - activeSuppliers.length} Inactive`, '✓', 'active'),
+      card('OUTSTANDING PAYABLES', formatINR(totalPayables), 'Net pending settlements', '₹', 'warning'),
+      card('TOTAL PURCHASES INVOICED', formatINR(totalInvoiced), 'For listed suppliers', '📑', 'info')
+    ];
+  }, [
+    activeTab,
+    filteredSuppliers,
+    filteredTransactions,
+    filteredPayments,
+    currentStatement,
+    transactionsList,
+    paymentsList
+  ]);
+
   return (
     <div className="sup-page">
       {/* ── Page Header ───────────────────────────────────────────────────── */}
@@ -572,7 +620,6 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
           }}
         >
           <span>Suppliers Directory</span>
-          <span className="sup-tab-badge">{suppliersList.length}</span>
         </button>
 
         <button
@@ -584,7 +631,6 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
           }}
         >
           <span>Purchase Bills & Invoices</span>
-          <span className="sup-tab-badge">{transactionsList.length}</span>
         </button>
 
         <button
@@ -596,7 +642,6 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
           }}
         >
           <span>Payment Vouchers</span>
-          <span className="sup-tab-badge">{paymentsList.length}</span>
         </button>
 
         <button
@@ -610,50 +655,23 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
 
       {/* ── Summary KPI Cards ─────────────────────────────────────────────── */}
       <div className="sup-stats-grid">
-        <div className="sup-stat-card">
-          <div className="sup-stat-icon">🏢</div>
-          <div className="sup-stat-info">
-            <span className="sup-stat-label">TOTAL SUPPLIERS</span>
-            <strong className="sup-stat-val">{stats.total}</strong>
-            <span className="sup-stat-hint">{stats.active} Active vendors</span>
+        {summaryCards.map((summary) => (
+          <div className="sup-stat-card" key={summary.label}>
+            <div className={`sup-stat-icon ${summary.variant}`.trim()}>{summary.icon}</div>
+            <div className="sup-stat-info">
+              <span className="sup-stat-label">{summary.label}</span>
+              <strong className="sup-stat-val">{summary.value}</strong>
+              <span className="sup-stat-hint">{summary.hint}</span>
+            </div>
           </div>
-        </div>
-
-        <div className="sup-stat-card">
-          <div className="sup-stat-icon active">✓</div>
-          <div className="sup-stat-info">
-            <span className="sup-stat-label">ACTIVE STATUS</span>
-            <strong className="sup-stat-val">{stats.active}</strong>
-            <span className="sup-stat-hint">{stats.inactive} Inactive</span>
-          </div>
-        </div>
-
-        <div className="sup-stat-card">
-          <div className="sup-stat-icon warning">₹</div>
-          <div className="sup-stat-info">
-            <span className="sup-stat-label">OUTSTANDING PAYABLES</span>
-            <strong className="sup-stat-val" style={{ color: '#b45309' }}>
-              {formatINR(stats.totalPayables)}
-            </strong>
-            <span className="sup-stat-hint">Net pending settlements</span>
-          </div>
-        </div>
-
-        <div className="sup-stat-card">
-          <div className="sup-stat-icon info">📑</div>
-          <div className="sup-stat-info">
-            <span className="sup-stat-label">TOTAL PURCHASES INVOICED</span>
-            <strong className="sup-stat-val">{formatINR(stats.totalInvoiced)}</strong>
-            <span className="sup-stat-hint">{formatINR(stats.totalPaid)} total paid</span>
-          </div>
-        </div>
+        ))}
       </div>
 
       {/* ── TAB 1: SUPPLIERS DIRECTORY ────────────────────────────────────── */}
       {activeTab === 'suppliers' && (
         <section className="sup-panel">
           {/* Toolbar */}
-          <div className="sup-toolbar">
+          <div className="sup-toolbar sup-directory-toolbar">
             <div className="sup-search-box">
               <span>⌕</span>
               <input
@@ -667,53 +685,55 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
               />
             </div>
 
-            <select
-              className="sup-select-filter"
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="All">All Statuses</option>
-              <option value="Active">Active</option>
-              <option value="Inactive">Inactive</option>
-            </select>
-
-            <select
-              className="sup-select-filter"
-              value={typeFilter}
-              onChange={(e) => {
-                setTypeFilter(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="All">All Categories</option>
-              {SUPPLIER_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-
-            {(searchQuery || statusFilter !== 'All' || typeFilter !== 'All') && (
-              <button
-                className="sup-reset-btn"
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setStatusFilter('All');
-                  setTypeFilter('All');
+            <div className="sup-directory-filters">
+              <select
+                className="sup-select-filter"
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
                   setPage(1);
                 }}
               >
-                ↻ Reset
-              </button>
-            )}
+                <option value="All">All Statuses</option>
+                <option value="Active">Active</option>
+                <option value="Inactive">Inactive</option>
+              </select>
+
+              <select
+                className="sup-select-filter"
+                value={typeFilter}
+                onChange={(e) => {
+                  setTypeFilter(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="All">All Categories</option>
+                {SUPPLIER_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+
+              {(searchQuery || statusFilter !== 'All' || typeFilter !== 'All') && (
+                <button
+                  className="sup-reset-btn"
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setStatusFilter('All');
+                    setTypeFilter('All');
+                    setPage(1);
+                  }}
+                >
+                  ↻ Reset
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Table */}
-          <div className="sup-table-wrap">
+          <div className="sup-table-wrap sup-directory-table-wrap">
             <table className="sup-table sup-directory-table">
               <thead>
                 <tr>
@@ -927,7 +947,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
       {/* ── TAB 2: PURCHASE BILLS & TRANSACTIONS ─────────────────────────── */}
       {activeTab === 'transactions' && (
         <section className="sup-panel">
-          <div className="sup-toolbar">
+          <div className="sup-toolbar sup-transactions-toolbar">
             <div className="sup-search-box">
               <span>⌕</span>
               <input
@@ -950,8 +970,8 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
             </select>
           </div>
 
-          <div className="sup-table-wrap">
-            <table className="sup-table">
+          <div className="sup-table-wrap sup-transactions-table-wrap">
+            <table className="sup-table sup-transactions-table">
               <thead>
                 <tr>
                   <th>TX CODE</th>
@@ -981,7 +1001,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                       <td>
                         <span className="sup-code-badge">{tx.transactionCode}</span>
                       </td>
-                      <td>{tx.transactionDate}</td>
+                      <td>{formatSupplierDate(tx.transactionDate)}</td>
                       <td>
                         <strong>{tx.supplierName}</strong>
                       </td>
@@ -1044,7 +1064,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
       {/* ── TAB 3: PAYMENT VOUCHERS ───────────────────────────────────────── */}
       {activeTab === 'payments' && (
         <section className="sup-panel">
-          <div className="sup-toolbar">
+          <div className="sup-toolbar sup-payments-toolbar">
             <div className="sup-search-box">
               <span>⌕</span>
               <input
@@ -1056,8 +1076,8 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
             </div>
           </div>
 
-          <div className="sup-table-wrap">
-            <table className="sup-table">
+          <div className="sup-table-wrap sup-payments-table-wrap">
+            <table className="sup-table sup-payments-table">
               <thead>
                 <tr>
                   <th>VOUCHER NO</th>
@@ -1086,7 +1106,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                       <td>
                         <span className="sup-code-badge">{py.paymentCode}</span>
                       </td>
-                      <td>{py.paymentDate}</td>
+                      <td>{formatSupplierDate(py.paymentDate)}</td>
                       <td>
                         <strong>{py.supplierName}</strong>
                       </td>
@@ -1109,14 +1129,15 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                       </td>
                       <td>
                         <div className="sup-actions">
-                          <button
-                            className="sup-action-btn delete"
-                            type="button"
-                            title="Delete Payment Voucher"
-                            onClick={() => setDeleteConfirm({ type: 'payment', item: py })}
-                          >
-                            ⛌
-                          </button>
+                          <TableActionMenu
+                            align="right"
+                            items={[{
+                              label: 'Delete Payment Voucher',
+                              icon: 'delete',
+                              danger: true,
+                              onClick: () => setDeleteConfirm({ type: 'payment', item: py })
+                            }]}
+                          />
                         </div>
                       </td>
                     </tr>
@@ -1175,8 +1196,8 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
           </div>
 
           {currentStatement ? (
-            <div className="sup-table-wrap">
-              <table className="sup-table">
+            <div className="sup-table-wrap sup-ledger-table-wrap">
+              <table className="sup-table sup-ledger-table">
                 <thead>
                   <tr>
                     <th>DATE</th>
@@ -1256,10 +1277,10 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
       {/* ── MODAL 1: ADD / EDIT SUPPLIER ──────────────────────────────────── */}
       {isFormOpen && (
         <div
-          className="sup-modal-backdrop"
+          className="sup-modal-backdrop sup-register-backdrop"
           onMouseDown={(e) => e.target === e.currentTarget && setIsFormOpen(false)}
         >
-          <div className="sup-modal wide">
+          <div className="sup-modal wide sup-register-modal">
             <div className="sup-modal-header">
               <div>
                 <h3>{editingSupplier ? 'Edit Supplier Details' : 'Register New Supplier'}</h3>
@@ -1275,8 +1296,8 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
               </button>
             </div>
 
-            <form onSubmit={handleSaveSupplier}>
-              <div className="sup-modal-body">
+            <form className="sup-supplier-form" onSubmit={handleSaveSupplier}>
+              <div className="sup-modal-body sup-supplier-form-body">
                 {/* 1. Basic Details */}
                 <div>
                   <h4 className="sup-section-title">1. Basic Supplier Information</h4>

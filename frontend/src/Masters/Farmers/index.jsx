@@ -116,18 +116,6 @@ function postalOfficeMandal(postOffice) {
   return block.toUpperCase() === 'NA' ? '' : block
 }
 
-function mostCommonPostalOfficeMandal(postOffices) {
-  const counts = new Map()
-  postOffices.forEach(postOffice => {
-    const mandal = postalOfficeMandal(postOffice)
-    if (mandal) counts.set(mandal, (counts.get(mandal) || 0) + 1)
-  })
-
-  const rankedMandals = [...counts.entries()].sort((left, right) => right[1] - left[1])
-  if (!rankedMandals.length || rankedMandals[0][1] === rankedMandals[1]?.[1]) return ''
-  return rankedMandals[0][0]
-}
-
 function formatLeaseDate(value) {
   if (!value) return '—'
   const date = new Date(`${value}T00:00:00`)
@@ -1520,11 +1508,11 @@ export default function Farmers({ profileEmail, profileName }) {
     if (pinCode.length === 6 && (!village || !mandal || !district || !state)) {
       const requestId = rentalPinLookupRequest.current
       setRentalPinLookupStatus({ type: 'loading', message: 'Looking up location…' })
-      void lookupRentalPinCode(pinCode, requestId)
+      void lookupRentalPinCode(pinCode, requestId, village)
     }
   }
 
-  async function lookupRentalPinCode(pinCode, requestId) {
+  async function lookupRentalPinCode(pinCode, requestId, preferredVillage = '') {
     try {
       const response = await fetch(`https://api.postalpincode.in/pincode/${encodeURIComponent(pinCode)}`, { cache: 'no-store' })
       if (!response.ok) throw new Error(`PIN lookup failed with status ${response.status}.`)
@@ -1547,25 +1535,21 @@ export default function Farmers({ profileEmail, profileName }) {
 
       setRentalPinPostOffices(postOffices)
       const firstOffice = postOffices[0]
-      const district = postOffices.every(office => office.District === firstOffice.District)
-        ? firstOffice.District
-        : ''
-      const state = postOffices.every(office => office.State === firstOffice.State)
-        ? firstOffice.State
-        : ''
-      const mandal = mostCommonPostalOfficeMandal(postOffices)
 
       if (postOffices.length > 1) {
+        const selectedOffice = postOffices.find(office => (
+          office.Name.trim().toLocaleLowerCase() === preferredVillage.trim().toLocaleLowerCase()
+        )) || firstOffice
         setRentalForm(current => current ? {
           ...current,
-          village: firstOffice.Name,
-          mandal,
-          district,
-          state,
+          village: selectedOffice.Name,
+          mandal: postalOfficeMandal(selectedOffice),
+          district: selectedOffice.District,
+          state: selectedOffice.State,
         } : current)
         setRentalPinLookupStatus({
           type: 'choice',
-          message: 'This PIN has multiple post offices. Choose the correct village.',
+          message: `Multiple post offices match this PIN. Auto-filled ${selectedOffice.Name} — ${selectedOffice.District}; choose another if your address differs.`,
         })
         return
       }
@@ -2202,23 +2186,42 @@ export default function Farmers({ profileEmail, profileName }) {
                 <div className="fm-row">
                   <div className="fm-field">
                     <label htmlFor="rental-village">Village <span className="fm-req">*</span></label>
-                    <input
-                      id="rental-village"
-                      name="village"
-                      list={rentalPinPostOffices.length > 1 ? 'rental-pin-village-options' : undefined}
-                      value={rentalForm.village}
-                      onChange={handleRentalVillageChange}
-                      title={rentalPinPostOffices.length > 1 ? 'This PIN matches multiple post offices. Choose the correct village from the suggestions if needed.' : undefined}
-                      required
-                      maxLength={100}
-                      readOnly={rentalReadOnly || rentalPinLookupStatus?.type === 'loading'}
-                    />
                     {rentalPinPostOffices.length > 1 && (
-                      <datalist id="rental-pin-village-options">
+                      <select
+                        id="rental-village"
+                        name="village"
+                        value={rentalForm.village}
+                        onChange={handleRentalVillageChange}
+                        required
+                        disabled={rentalReadOnly || rentalPinLookupStatus?.type === 'loading'}
+                      >
+                        <option value="">Select village / post office</option>
                         {rentalPinPostOffices.map((office, index) => (
-                          <option key={`${office.Name}-${index}`} value={office.Name} />
+                          <option key={`${office.Name}-${index}`} value={office.Name}>
+                            {[office.Name, office.District].filter(Boolean).join(' — ')}
+                          </option>
                         ))}
-                      </datalist>
+                      </select>
+                    )}
+                    {rentalPinPostOffices.length <= 1 && (
+                      <input
+                        id="rental-village"
+                        name="village"
+                        value={rentalForm.village}
+                        onChange={handleRentalVillageChange}
+                        required
+                        maxLength={100}
+                        readOnly={rentalReadOnly || rentalPinLookupStatus?.type === 'loading'}
+                      />
+                    )}
+                    {rentalPinLookupStatus && (
+                      <span
+                        id="rental-pin-lookup-status"
+                        className={`fm-rental-pin-status is-${rentalPinLookupStatus.type}`}
+                        role={rentalPinLookupStatus.type === 'error' ? 'alert' : 'status'}
+                      >
+                        {rentalPinLookupStatus.message}
+                      </span>
                     )}
                   </div>
                   <div className="fm-field">
@@ -2260,15 +2263,6 @@ export default function Farmers({ profileEmail, profileName }) {
                       readOnly={rentalReadOnly}
                       aria-describedby={rentalPinLookupStatus ? 'rental-pin-lookup-status' : undefined}
                     />
-                    {rentalPinLookupStatus && (
-                      <span
-                        id="rental-pin-lookup-status"
-                        className="fm-rental-pin-status-sr-only"
-                        role={rentalPinLookupStatus.type === 'error' ? 'alert' : 'status'}
-                      >
-                        {rentalPinLookupStatus.message}
-                      </span>
-                    )}
                   </div>
                 </div>
                 <div className="fm-row">
