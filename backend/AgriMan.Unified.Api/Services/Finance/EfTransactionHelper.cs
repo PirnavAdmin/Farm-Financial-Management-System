@@ -24,6 +24,11 @@ namespace FarmManagementApi.Services.Finance
             Func<Task<(bool Commit, ActionResult<T> Result)>> operation)
             => ExecuteCoreAsync(context, operation);
 
+        public static Task<TResult> ExecuteAsync<TResult>(
+            DbContext context,
+            Func<Task<(bool Commit, TResult Result)>> operation)
+            => ExecuteCoreAsync(context, operation);
+
         private static async Task<TResult> ExecuteCoreAsync<TResult>(
             DbContext context,
             Func<Task<(bool Commit, TResult Result)>> operation)
