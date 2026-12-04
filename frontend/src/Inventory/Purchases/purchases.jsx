@@ -241,7 +241,7 @@ function InventoryModal({ values, editing, onClose, onSave, inventory, suppliers
 }
 
 export default function Purchases() {
-  const { records, inventory, suppliers, farms, crops, loading, error, isLocalFallback, saving, save, remove, reload } = useInventory(screenName)
+  const { records, inventory, suppliers, farms, crops, loading, error, saving, save, remove, reload } = useInventory(screenName)
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
   const [paymentStatus, setPaymentStatus] = useState('All payment statuses')
@@ -604,11 +604,11 @@ export default function Purchases() {
       </section>
 
       <div className="users-disclaimer">
-        {isLocalFallback ? (
-          <>Offline preview mode <span>&bull;</span> Changes saved in this browser.</>
-        ) : (
-          <>Live backend synced <span>&bull;</span> Purchase records update backend inventory.</>
-        )}
+        {loading
+          ? 'Connecting to the inventory backend…'
+          : error
+            ? 'Live backend unavailable.'
+            : 'Live backend synced • Purchase records update backend inventory.'}
       </div>
 
       {modal && (

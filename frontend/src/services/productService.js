@@ -1,4 +1,5 @@
 import api from './api.js';
+import { fetchInventoryList } from './inventoryList.js';
 
 // ─── Predefined Product Categories (Agricultural Inputs) ──────────────────────
 export const SEED_PRODUCT_CATEGORIES = [
@@ -478,57 +479,34 @@ export const productService = {
 
   // 1. Get Categories
   getCategories: async () => {
-    try {
-      const response = await api.get('/api/Products/categories');
-      const data = response.data;
-      if (Array.isArray(data) && data.length > 0) {
-        setStorage(STORAGE_KEY_CATEGORIES, data);
-        return data;
-      }
-    } catch {
-      // Backend offline or fallback
-    }
-    return getStorage(STORAGE_KEY_CATEGORIES, SEED_PRODUCT_CATEGORIES);
+    const records = await fetchInventoryList('/api/Products/categories');
+    setStorage(STORAGE_KEY_CATEGORIES, records);
+    return records;
   },
 
   // 2. Get Units
   getUnits: async () => {
-    try {
-      const response = await api.get('/api/Products/units');
-      const data = response.data;
-      if (Array.isArray(data) && data.length > 0) {
-        setStorage(STORAGE_KEY_UNITS, data);
-        return data;
-      }
-    } catch {
-      // Backend offline or fallback
-    }
-    return getStorage(STORAGE_KEY_UNITS, SEED_UNITS);
+    const records = await fetchInventoryList('/api/Products/units');
+    setStorage(STORAGE_KEY_UNITS, records);
+    return records;
   },
 
   // 3. Get Products List with Optional Category and Search Filters
   getProducts: async ({ categoryId, search, status } = {}) => {
     const categories = await productService.getCategories();
     const units = await productService.getUnits();
-    let backendRecords = null;
+    const params = {};
+    if (categoryId && categoryId !== 'All') params.categoryId = categoryId;
+    if (search && search.trim()) params.search = search.trim();
 
+    let records;
     try {
-      const params = { page: 1, pageSize: 100 };
-      if (categoryId && categoryId !== 'All') params.categoryId = categoryId;
-      if (search && search.trim()) params.search = search.trim();
-
-      const response = await api.get('/api/Products', { params, timeout: 10000 });
-      const rawList = Array.isArray(response.data)
-        ? response.data
-        : (response.data?.items ?? response.data?.data);
-      if (Array.isArray(rawList)) {
-        backendRecords = rawList.map((item, idx) => normalizeProduct(item, idx, categories, units));
-      }
+      const items = await fetchInventoryList('/api/Products', { paginated: true, params, timeout: 10000 });
+      records = items.map((item, idx) => normalizeProduct(item, idx, categories, units));
     } catch (err) {
       throw new Error(extractApiError(err));
     }
 
-    const records = Array.isArray(backendRecords) ? backendRecords : [];
     setStorage(STORAGE_KEY_PRODUCTS, records);
 
     // Sort ascending while preserving backend product codes

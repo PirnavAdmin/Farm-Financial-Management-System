@@ -15,7 +15,6 @@ export default function useInventory(screen) {
   const [crops, setCrops] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [isLocalFallback, setIsLocalFallback] = useState(false)
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
 
@@ -26,10 +25,10 @@ export default function useInventory(screen) {
     setFarmers(data.farmers || [])
     setFarms(data.farms || [])
     setCrops(data.crops || [])
-    setIsLocalFallback(Boolean(data.isLocalFallback))
   }
 
   const reload = useCallback(async () => {
+    setLoading(true)
     try {
       setError('')
       const data = await loadInventory(screen)
@@ -38,6 +37,8 @@ export default function useInventory(screen) {
     } catch (err) {
       setError(err.friendlyMessage || err.message || 'Unable to load inventory records.')
       throw err
+    } finally {
+      setLoading(false)
     }
   }, [screen])
 
@@ -91,5 +92,5 @@ export default function useInventory(screen) {
     throw new Error('Delete is not supported for this inventory screen.')
   }
 
-  return { records, inventory, suppliers, farmers, farms, crops, loading, error, isLocalFallback, saving, save, remove, reload }
+  return { records, inventory, suppliers, farmers, farms, crops, loading, error, saving, save, remove, reload }
 }
