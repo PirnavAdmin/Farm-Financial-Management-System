@@ -779,39 +779,46 @@ public class ReportsService : IReportsService
         static decimal EffectivePaymentAmount(FarmManagementApi.Models.FinancePayment p) =>
             p.TotalAmount > 0m ? p.TotalAmount : Math.Max(0m, Math.Round(p.Amount + p.AdditionalCharges - p.Discount, 2));
 
-        var inflows = new List<(DateTime Date, string Mode, decimal Amount, object Raw)>();
+        var inflows = new List<(DateTime Date, string Mode, string Source, decimal Amount, object Raw)>();
         inflows.AddRange(fRec.Select(r =>
         {
             var net = EffectiveReceiptAmount(r);
-            return (r.Date, NormalizeKey(r.PaymentMode, "Bank"), net, (object)new { r.Id, VoucherNo = r.ReceiptNo, r.Date, Party = r.From, r.PaymentMode, Amount = net, Source = "FinanceReceipt" });
+            return (r.Date, NormalizeKey(r.PaymentMode, "Bank"), "FinanceReceipt", net, (object)new { r.Id, VoucherNo = r.ReceiptNo, r.Date, Party = r.From, r.PaymentMode, Amount = net, Source = "FinanceReceipt" });
         }));
-        inflows.AddRange(sPay.Select(p => (p.PaymentDate, NormalizeKey(p.PaymentMode, "Bank"), p.PaymentAmount, (object)new { p.Id, VoucherNo = p.PaymentNo, Date = p.PaymentDate, Party = p.Buyer, p.PaymentMode, Amount = p.PaymentAmount, Source = "SalesPayment" })));
+        inflows.AddRange(sPay.Select(p => (p.PaymentDate, NormalizeKey(p.PaymentMode, "Bank"), "SalesPayment", p.PaymentAmount, (object)new { p.Id, VoucherNo = p.PaymentNo, Date = p.PaymentDate, Party = p.Buyer, p.PaymentMode, Amount = p.PaymentAmount, Source = "SalesPayment" })));
         inflows.AddRange(iPay.Select(p => {
             var meta = incomeTxMeta.TryGetValue(p.TransactionId, out var m) ? m : (IncomeNo: $"INC-PAY-{p.Id}", Category: "Farm Income", Status: "Completed");
-            return (p.PaymentDate, NormalizeKey(p.PaymentMode, "Cash"), p.Amount, (object)new { p.Id, VoucherNo = meta.IncomeNo, Date = p.PaymentDate, Party = p.BankOrCash ?? meta.Category, p.PaymentMode, p.Amount, Source = "IncomePayment" });
+            return (p.PaymentDate, NormalizeKey(p.PaymentMode, "Cash"), "IncomePayment", p.Amount, (object)new { p.Id, VoucherNo = meta.IncomeNo, Date = p.PaymentDate, Party = p.BankOrCash ?? meta.Category, p.PaymentMode, p.Amount, Source = "IncomePayment" });
         }));
         inflows.AddRange(lDisb.Select(d => {
             var lName = loansLookup.TryGetValue(d.LoanId, out var lMeta) ? lMeta.BankLender : $"Loan #{d.LoanId}";
-            return (d.DisbursementDate, "Bank", d.DisbursedAmount, (object)new { d.Id, VoucherNo = d.DisbursementNo, Date = d.DisbursementDate, Party = lName, PaymentMode = "Bank", Amount = d.DisbursedAmount, Source = "LoanDisbursement" });
+            return (d.DisbursementDate, "Bank", "LoanDisbursement", d.DisbursedAmount, (object)new { d.Id, VoucherNo = d.DisbursementNo, Date = d.DisbursementDate, Party = lName, PaymentMode = "Bank", Amount = d.DisbursedAmount, Source = "LoanDisbursement" });
         }));
 
-        var outflows = new List<(DateTime Date, string Mode, decimal Amount, object Raw)>();
+        var outflows = new List<(DateTime Date, string Mode, string Source, decimal Amount, object Raw)>();
         outflows.AddRange(fPay.Select(p =>
         {
             var net = EffectivePaymentAmount(p);
-            return (p.Date, NormalizeKey(p.PaymentMode, "Bank"), net, (object)new { p.Id, VoucherNo = p.PaymentNo, p.Date, p.Party, p.PaymentMode, Amount = net, Source = "FinancePayment" });
+            return (p.Date, NormalizeKey(p.PaymentMode, "Bank"), "FinancePayment", net, (object)new { p.Id, VoucherNo = p.PaymentNo, p.Date, p.Party, p.PaymentMode, Amount = net, Source = "FinancePayment" });
         }));
         outflows.AddRange(ePay.Select(p => {
             var expNo = expTxLookup.TryGetValue(p.ExpenseId, out var m) ? m.ExpenseNo : $"EXP-PAY-{p.Id}";
-            return (p.PaymentDate, NormalizeKey(p.PaymentMode, "Cash"), p.Amount, (object)new { p.Id, VoucherNo = expNo, Date = p.PaymentDate, Party = p.BankOrCash, p.PaymentMode, p.Amount, Source = "ExpensePayment" });
+            return (p.PaymentDate, NormalizeKey(p.PaymentMode, "Cash"), "ExpensePayment", p.Amount, (object)new { p.Id, VoucherNo = expNo, Date = p.PaymentDate, Party = p.BankOrCash, p.PaymentMode, p.Amount, Source = "ExpensePayment" });
         }));
-        outflows.AddRange(spPay.Select(p => (p.PaymentDate, NormalizeKey(p.PaymentMode, "Bank"), p.AmountPaid, (object)new { p.Id, VoucherNo = p.PaymentCode, Date = p.PaymentDate, Party = p.SupplierName, p.PaymentMode, Amount = p.AmountPaid, Source = "SupplierPayment" })));
-        outflows.AddRange(puPay.Select(p => (p.PaymentDate, NormalizeKey(p.PaymentMode, "Cash"), p.Amount, (object)new { p.Id, VoucherNo = $"PUR-PAY-{p.Id}", Date = p.PaymentDate, Party = p.BankOrCash, p.PaymentMode, p.Amount, Source = "PurchasePayment" })));
-        outflows.AddRange(lbPay.Select(p => (p.PaymentDate, NormalizeKey(p.PaymentMode, "Cash"), p.AmountPaid, (object)new { p.Id, VoucherNo = p.PaymentCode, Date = p.PaymentDate, Party = $"Labour #{p.LabourId}", p.PaymentMode, Amount = p.AmountPaid, Source = "LabourPayment" })));
+        outflows.AddRange(spPay.Select(p => (p.PaymentDate, NormalizeKey(p.PaymentMode, "Bank"), "SupplierPayment", p.AmountPaid, (object)new { p.Id, VoucherNo = p.PaymentCode, Date = p.PaymentDate, Party = p.SupplierName, p.PaymentMode, Amount = p.AmountPaid, Source = "SupplierPayment" })));
+        outflows.AddRange(puPay.Select(p => (p.PaymentDate, NormalizeKey(p.PaymentMode, "Cash"), "PurchasePayment", p.Amount, (object)new { p.Id, VoucherNo = $"PUR-PAY-{p.Id}", Date = p.PaymentDate, Party = p.BankOrCash, p.PaymentMode, p.Amount, Source = "PurchasePayment" })));
+        outflows.AddRange(lbPay.Select(p => (p.PaymentDate, NormalizeKey(p.PaymentMode, "Cash"), "LabourPayment", p.AmountPaid, (object)new { p.Id, VoucherNo = p.PaymentCode, Date = p.PaymentDate, Party = $"Labour #{p.LabourId}", p.PaymentMode, Amount = p.AmountPaid, Source = "LabourPayment" })));
         outflows.AddRange(lnPay.Select(p => {
             var lender = loansLookup.TryGetValue(p.LoanId, out var lMeta) ? $"{lMeta.BankLender} ({lMeta.LoanNo})" : $"Loan #{p.LoanId}";
-            return (p.PaymentDate, NormalizeKey(p.PaymentMode, "Bank"), p.TotalPayment, (object)new { p.Id, VoucherNo = p.VoucherNo, Date = p.PaymentDate, Party = lender, p.PaymentMode, Amount = p.TotalPayment, Source = "LoanPayment" });
+            return (p.PaymentDate, NormalizeKey(p.PaymentMode, "Bank"), "LoanPayment", p.TotalPayment, (object)new { p.Id, VoucherNo = p.VoucherNo, Date = p.PaymentDate, Party = lender, p.PaymentMode, Amount = p.TotalPayment, Source = "LoanPayment" });
         }));
+
+        if (!string.IsNullOrWhiteSpace(query.PaymentMode) && !query.PaymentMode.Trim().StartsWith("All", StringComparison.OrdinalIgnoreCase))
+        {
+            var modeFilter = query.PaymentMode.Trim();
+            inflows = inflows.Where(x => x.Mode.Equals(modeFilter, StringComparison.OrdinalIgnoreCase)).ToList();
+            outflows = outflows.Where(x => x.Mode.Equals(modeFilter, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
 
         var totalIn = Math.Round(inflows.Sum(x => x.Amount), 2);
         var totalOut = Math.Round(outflows.Sum(x => x.Amount), 2);
@@ -848,21 +855,24 @@ public class ReportsService : IReportsService
             };
         }).ToList();
 
+        decimal InflowBySource(string source) => Math.Round(inflows.Where(x => x.Source == source).Sum(x => x.Amount), 2);
+        decimal OutflowBySource(string source) => Math.Round(outflows.Where(x => x.Source == source).Sum(x => x.Amount), 2);
+
         return new CashFlowReportDto
         {
             TotalCashInflow = totalIn,
             TotalCashOutflow = totalOut,
             NetCashFlow = Math.Round(totalIn - totalOut, 2),
-            FinanceReceiptsInflow = Math.Round(fRec.Sum(EffectiveReceiptAmount), 2),
-            SalesCollectionsInflow = Math.Round(sPay.Sum(x => x.PaymentAmount), 2),
-            IncomePaymentsInflow = Math.Round(iPay.Sum(x => x.Amount), 2),
-            LoanDisbursementsInflow = Math.Round(lDisb.Sum(x => x.DisbursedAmount), 2),
-            FinancePaymentsOutflow = Math.Round(fPay.Sum(EffectivePaymentAmount), 2),
-            ExpensePaymentsOutflow = Math.Round(ePay.Sum(x => x.Amount), 2),
-            SupplierPaymentsOutflow = Math.Round(spPay.Sum(x => x.AmountPaid), 2),
-            PurchasePaymentsOutflow = Math.Round(puPay.Sum(x => x.Amount), 2),
-            LabourPaymentsOutflow = Math.Round(lbPay.Sum(x => x.AmountPaid), 2),
-            LoanPaymentsOutflow = Math.Round(lnPay.Sum(x => x.TotalPayment), 2),
+            FinanceReceiptsInflow = InflowBySource("FinanceReceipt"),
+            SalesCollectionsInflow = InflowBySource("SalesPayment"),
+            IncomePaymentsInflow = InflowBySource("IncomePayment"),
+            LoanDisbursementsInflow = InflowBySource("LoanDisbursement"),
+            FinancePaymentsOutflow = OutflowBySource("FinancePayment"),
+            ExpensePaymentsOutflow = OutflowBySource("ExpensePayment"),
+            SupplierPaymentsOutflow = OutflowBySource("SupplierPayment"),
+            PurchasePaymentsOutflow = OutflowBySource("PurchasePayment"),
+            LabourPaymentsOutflow = OutflowBySource("LabourPayment"),
+            LoanPaymentsOutflow = OutflowBySource("LoanPayment"),
             ByPaymentMode = modes,
             MonthlyCashFlow = monthly,
             RecentReceipts = inflows.OrderByDescending(x => x.Date).Take(10).Select(x => x.Raw).ToList(),
@@ -2326,7 +2336,7 @@ public class ReportsService : IReportsService
             .Include(t => t.Product).ThenInclude(p => p!.Units)
             .AsNoTracking()
             .Where(t => (t.TransactionType == "StockOut" || t.TransactionType == "Stock Out" || t.Quantity < 0)
-                        && !t.TransactionType.Contains("Transfer", StringComparison.OrdinalIgnoreCase))
+                        && !t.TransactionType.ToLower().Contains("transfer"))
             .OrderByDescending(t => t.TransactionDate)
             .ToListAsync();
 

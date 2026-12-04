@@ -250,7 +250,7 @@ export const REPORTS_CATALOG = [
     filterConfig: [
       { key: 'fromDate', label: 'From Date', type: 'date' },
       { key: 'toDate', label: 'To Date', type: 'date' },
-      { key: 'account', label: 'Account', type: 'select', options: ['All Accounts', 'SBI Agriculture Current A/c', 'HDFC Primary Farm A/c', 'Petty Cash Register'] }
+      { key: 'account', label: 'Payment Mode / Account', type: 'select', options: ['All Accounts', 'Bank', 'Bank Transfer', 'UPI', 'Cash'] }
     ],
     columns: [
       { key: 'date', label: 'DATE', align: 'center', width: '110px' },

@@ -280,7 +280,7 @@ export default function Login({ onLogin, onBackToHome }) {
 
             <div className="agriman-logo-header">
               <a
-                href="#home"
+                href="/"
                 onClick={(e) => {
                   if (onBackToHome) {
                     e.preventDefault()

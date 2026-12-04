@@ -926,6 +926,7 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
   let isAuthoritativeBackend = false;
   let backendNotice = '';
   let backendSummary = null;
+  let cashFlowMeta = null;
   let effectiveColumns = catalogEntry.columns;
   let rowMode = 'default';
   let applyClientFilters = {
@@ -1288,11 +1289,43 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
       if (data) {
         isAuthoritativeBackend = true;
         backendSummary = data;
+        cashFlowMeta = {
+          monthlyCashFlow: Array.isArray(data.monthlyCashFlow || data.MonthlyCashFlow)
+            ? (data.monthlyCashFlow || data.MonthlyCashFlow).map((m) => ({
+                monthLabel: m.monthLabel || m.MonthLabel || `${m.month}/${m.year}`,
+                inflow: Number(m.inflow ?? m.Inflow) || 0,
+                outflow: Number(m.outflow ?? m.Outflow) || 0,
+                netCashFlow: Number(m.netCashFlow ?? m.NetCashFlow) || 0
+              }))
+            : [],
+          byPaymentMode: Array.isArray(data.byPaymentMode || data.ByPaymentMode)
+            ? (data.byPaymentMode || data.ByPaymentMode).map((m) => ({
+                paymentMode: m.paymentMode || m.PaymentMode || 'Other',
+                inflow: Number(m.inflow ?? m.Inflow) || 0,
+                outflow: Number(m.outflow ?? m.Outflow) || 0,
+                netFlow: Number(m.netFlow ?? m.NetFlow) || 0
+              }))
+            : [],
+          inflowSources: [
+            { label: 'Sales Collections', amount: Number(data.salesCollectionsInflow ?? data.SalesCollectionsInflow) || 0 },
+            { label: 'Finance Receipts', amount: Number(data.financeReceiptsInflow ?? data.FinanceReceiptsInflow) || 0 },
+            { label: 'Farm Income Payments', amount: Number(data.incomePaymentsInflow ?? data.IncomePaymentsInflow) || 0 },
+            { label: 'Loan Disbursements', amount: Number(data.loanDisbursementsInflow ?? data.LoanDisbursementsInflow) || 0 }
+          ].filter((s) => s.amount > 0),
+          outflowSources: [
+            { label: 'Finance Payments', amount: Number(data.financePaymentsOutflow ?? data.FinancePaymentsOutflow) || 0 },
+            { label: 'Expense Payments', amount: Number(data.expensePaymentsOutflow ?? data.ExpensePaymentsOutflow) || 0 },
+            { label: 'Supplier Payments', amount: Number(data.supplierPaymentsOutflow ?? data.SupplierPaymentsOutflow) || 0 },
+            { label: 'Purchase Payments', amount: Number(data.purchasePaymentsOutflow ?? data.PurchasePaymentsOutflow) || 0 },
+            { label: 'Labour Wages', amount: Number(data.labourPaymentsOutflow ?? data.LabourPaymentsOutflow) || 0 },
+            { label: 'Loan Repayments', amount: Number(data.loanPaymentsOutflow ?? data.LoanPaymentsOutflow) || 0 }
+          ].filter((s) => s.amount > 0)
+        };
         const receipts = data.recentReceipts || data.RecentReceipts || [];
         const payments = data.recentPayments || data.RecentPayments || [];
         const combined = [
           ...receipts.map((r, i) => ({
-            id: `r-${r.id || r.Id || i}`,
+            id: `r-${r.source || r.Source || 'rec'}-${r.id ?? r.Id ?? i}-${i}`,
             rawDate: String(r.date || r.Date || ''),
             date: formatDate(r.date || r.Date),
             refNo: r.voucherNo || r.VoucherNo || r.receiptNo || r.ReceiptNo || `REC-${r.id || i + 1}`,
@@ -1303,7 +1336,7 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
             balance: 0
           })),
           ...payments.map((p, i) => ({
-            id: `p-${p.id || p.Id || i}`,
+            id: `p-${p.source || p.Source || 'pay'}-${p.id ?? p.Id ?? i}-${i}`,
             rawDate: String(p.date || p.Date || ''),
             date: formatDate(p.date || p.Date),
             refNo: p.voucherNo || p.VoucherNo || p.paymentNo || p.PaymentNo || `PAY-${p.id || i + 1}`,
@@ -2127,7 +2160,8 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
     pageSize,
     totalPages,
     isAuthoritativeBackend,
-    backendNotice
+    backendNotice,
+    cashFlowMeta
   };
 }
 

@@ -1,5 +1,16 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import productService, { SEED_PRODUCT_CATEGORIES, SEED_UNITS, sortAndSequenceProducts } from '../../services/productService.js';
+import {
+  Ban,
+  CheckCircle2,
+  Download,
+  LayoutGrid,
+  Package,
+  Plus,
+  RotateCcw,
+  Search,
+  TriangleAlert
+} from 'lucide-react';
+import productService, { sortAndSequenceProducts } from '../../services/productService.js';
 import TableActionMenu from '../../TableActionMenu.jsx';
 import './products.css';
 
@@ -29,9 +40,10 @@ function formatINR(amount) {
 export default function Products({ onNavigate }) {
   // State: Data
   const [products, setProducts] = useState([]);
-  const [categories, setCategories] = useState(SEED_PRODUCT_CATEGORIES);
-  const [units, setUnits] = useState(SEED_UNITS);
+  const [categories, setCategories] = useState([]);
+  const [units, setUnits] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   // State: Search & Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -76,6 +88,7 @@ export default function Products({ onNavigate }) {
   // ─── Load Data ─────────────────────────────────────────────────────────────
   const loadData = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const [catList, unitList, prodList] = await Promise.all([
         productService.getCategories(),
@@ -85,8 +98,11 @@ export default function Products({ onNavigate }) {
       setCategories(catList);
       setUnits(unitList);
       setProducts(prodList);
-    } catch {
-      showToast('Could not load products. Using local catalog.', 'error');
+    } catch (err) {
+      const msg = err?.message || 'Unable to load products from backend.';
+      setProducts([]);
+      setLoadError(msg);
+      showToast(msg, 'error');
     } finally {
       setLoading(false);
     }
@@ -366,18 +382,11 @@ export default function Products({ onNavigate }) {
 
         <div className="prd-head-actions">
           <button type="button" className="prd-btn-secondary" onClick={exportToCSV} title="Export filtered products list as CSV">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" y1="15" x2="12" y2="3" />
-            </svg>
+            <Download size={14} strokeWidth={2} aria-hidden="true" />
             Export CSV
           </button>
           <button type="button" className="prd-btn-primary" onClick={openAddModal}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
+            <Plus size={14} strokeWidth={2.5} aria-hidden="true" />
             Add Product
           </button>
         </div>
@@ -387,11 +396,7 @@ export default function Products({ onNavigate }) {
       <div className="prd-stats-grid">
         <div className="prd-stat-card">
           <div className="prd-stat-icon total">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-              <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-              <line x1="12" y1="22.08" x2="12" y2="12" />
-            </svg>
+            <Package size={20} strokeWidth={2} aria-hidden="true" />
           </div>
           <div className="prd-stat-info">
             <div className="prd-stat-label">Total Products</div>
@@ -402,10 +407,7 @@ export default function Products({ onNavigate }) {
 
         <div className="prd-stat-card">
           <div className="prd-stat-icon active">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-              <polyline points="22 4 12 14.01 9 11.01" />
-            </svg>
+            <CheckCircle2 size={20} strokeWidth={2} aria-hidden="true" />
           </div>
           <div className="prd-stat-info">
             <div className="prd-stat-label">Active Inputs</div>
@@ -416,10 +418,7 @@ export default function Products({ onNavigate }) {
 
         <div className="prd-stat-card">
           <div className="prd-stat-icon inactive">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="10" />
-              <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
-            </svg>
+            <Ban size={20} strokeWidth={2} aria-hidden="true" />
           </div>
           <div className="prd-stat-info">
             <div className="prd-stat-label">Inactive / Archived</div>
@@ -430,12 +429,7 @@ export default function Products({ onNavigate }) {
 
         <div className="prd-stat-card">
           <div className="prd-stat-icon categories">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="3" width="7" height="7" />
-              <rect x="14" y="3" width="7" height="7" />
-              <rect x="14" y="14" width="7" height="7" />
-              <rect x="3" y="14" width="7" height="7" />
-            </svg>
+            <LayoutGrid size={20} strokeWidth={2} aria-hidden="true" />
           </div>
           <div className="prd-stat-info">
             <div className="prd-stat-label">Categories</div>
@@ -451,10 +445,7 @@ export default function Products({ onNavigate }) {
           {/* Search Box */}
           <div className="prd-search-box">
             <span className="prd-search-icon">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="11" cy="11" r="8" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
+              <Search size={15} strokeWidth={2} aria-hidden="true" />
             </span>
             <input
               type="text"
@@ -508,10 +499,7 @@ export default function Products({ onNavigate }) {
             {/* Reset Filters */}
             {hasActiveFilters && (
               <button type="button" className="prd-reset-btn" onClick={resetFilters} title="Reset all search and filter conditions">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                  <path d="M3 3v5h5" />
-                </svg>
+                <RotateCcw size={12} strokeWidth={2} aria-hidden="true" />
                 Reset
               </button>
             )}
@@ -538,6 +526,21 @@ export default function Products({ onNavigate }) {
                 <tr>
                   <td colSpan="8" style={{ textAlign: 'center', padding: '40px' }}>
                     <div style={{ color: '#64748b', fontSize: '13px' }}>Loading agricultural product catalog...</div>
+                  </td>
+                </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan="8">
+                    <div className="prd-empty-state">
+                      <div className="prd-empty-icon">
+                        <TriangleAlert size={24} strokeWidth={2} aria-hidden="true" />
+                      </div>
+                      <strong>Unable to load product catalog</strong>
+                      <p>{loadError}</p>
+                      <button type="button" className="prd-btn-primary" onClick={loadData}>
+                        Retry
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ) : paginatedProducts.length === 0 ? (
