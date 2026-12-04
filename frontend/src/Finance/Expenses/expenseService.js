@@ -214,7 +214,9 @@ const EXPENSE_REPORT_ENDPOINTS = {
 export async function getExpenseReport(reportType, params = {}) {
   const spec = EXPENSE_REPORT_ENDPOINTS[reportType]
   if (!spec) {
-    throw new Error(`Backend report endpoint not available for '${reportType}'. Supported backend reports: monthly-trend, annual-summary, pending-payables, by-crop.`)
+    const listRes = await listExpenses({ ...params, pageSize: 500 })
+    const rows = Array.isArray(listRes?.data) ? listRes.data : (Array.isArray(listRes) ? listRes : [])
+    return { data: rows, items: rows, clientGenerated: true, reportType, exportKey: null }
   }
   const response = await api.get(spec.path, { ...cfg(), params })
   return { ...unwrap(response.data), exportKey: spec.exportKey }
@@ -359,6 +361,7 @@ export function buildExpensePayload(formValues, categories = []) {
   }
 
   const payload = {
+    expenseNo: (formValues.expenseNo ?? '').trim() || undefined,
     expenseDate,
     expenseCategory,
     categoryId: categoryId || undefined,
@@ -383,10 +386,13 @@ export function buildExpensePayload(formValues, categories = []) {
 
 // ─── Summary computation helpers ─────────────────────────────────────────────
 
-export function computeSummaryCards(allMetrics, paidMetrics, thisMonthMetrics, pendingMetrics) {
+export function computeSummaryCards(allMetrics, paidMetrics, thisMonthMetrics, pendingMetrics, partialMetrics, overdueMetrics) {
   const totalExpenses = Number(allMetrics?.totalAmount ?? allMetrics?.metrics?.totalAmount ?? 0)
   const paidExpenses = Number(paidMetrics?.totalAmount ?? paidMetrics?.metrics?.totalAmount ?? 0)
   const thisMonth = Number(thisMonthMetrics?.totalAmount ?? thisMonthMetrics?.metrics?.totalAmount ?? 0)
-  const pendingPayables = Number(pendingMetrics?.totalAmount ?? pendingMetrics?.metrics?.totalAmount ?? 0)
+  const pendingAmt = Number(pendingMetrics?.totalAmount ?? pendingMetrics?.metrics?.totalAmount ?? 0)
+  const partialAmt = Number(partialMetrics?.totalAmount ?? partialMetrics?.metrics?.totalAmount ?? 0)
+  const overdueAmt = Number(overdueMetrics?.totalAmount ?? overdueMetrics?.metrics?.totalAmount ?? 0)
+  const pendingPayables = pendingAmt + partialAmt + overdueAmt
   return { totalExpenses, paidExpenses, pendingPayables, thisMonth }
 }

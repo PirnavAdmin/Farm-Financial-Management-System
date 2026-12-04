@@ -1,14 +1,9 @@
 /* ==========================================================================
    ESSENTIAL TOOLS SECTION
-   - Premium continuous infinite horizontal carousel (Right to Left)
-   - Original clean, luminous background (No agricultural/tractor photos)
-   - Decorative corner leaves & section bottom wave matching reference
-   - Compact cards: 230px wide × 310px tall, 24px border radius
-   - Layered green decorative bottom waves inside each card
-   - Non-interactive promotional showcase cards (No buttons, no links)
-   - Continuous movement: never pauses, slows, or stops on hover
-   - Individual hover scale(1.06) with soft green shadow & border highlight
-   - Decoupled transform layers: outer translation + inner card scaling
+   Continuous Infinite Horizontal Marquee Carousel
+   - Light cream / warm off-white background with subtle bottom tractor landscape
+   - Horizontal split cards: Left icon+title+desc | Right curved agricultural photo
+   - Seamless infinite right-to-left CSS marquee (pauses on hover, respects reduced motion)
    ========================================================================== */
 
 .essential-tools-section {
@@ -16,475 +11,282 @@
   width: 100%;
   box-sizing: border-box;
   overflow: hidden;
-  /* Original clean luminous background with subtle pale-green tint */
-  background: linear-gradient(180deg, #F8FCF8 0%, #FFFFFF 45%, #F4FBF6 100%);
-  padding: 68px 0 82px 0;
-  border-top: 1px solid rgba(22, 128, 68, 0.08);
-  border-bottom: 1px solid rgba(22, 128, 68, 0.08);
+  background: radial-gradient(circle at 50% 10%, #FFFFFF 0%, #FAFBF7 58%, #F4F7EE 100%);
+  padding: 46px 0 48px;
 }
 
-/* --------------------------------------------------------------------------
-   Decorative Background Accents (Corner Foliage & Section Bottom Waves)
-   -------------------------------------------------------------------------- */
 .et-corner-leaves-left {
   position: absolute;
   top: 0;
   left: 0;
   pointer-events: none;
   z-index: 2;
-  opacity: 0.92;
 }
 
-.et-corner-leaves-right {
-  position: absolute;
-  top: 0;
-  right: 0;
-  pointer-events: none;
-  z-index: 2;
-  opacity: 0.92;
-}
-
-.et-section-bottom-waves {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 50px;
-  pointer-events: none;
-  z-index: 2;
-}
-
-.et-section-bottom-waves svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-/* --------------------------------------------------------------------------
-   Content Container
-   -------------------------------------------------------------------------- */
 .et-content-container {
   position: relative;
   z-index: 5;
   width: 100%;
-  max-width: 1400px;
   margin: 0 auto;
   box-sizing: border-box;
 }
 
 /* --------------------------------------------------------------------------
-   Section Header (Centered)
+   Centered Section Header
    -------------------------------------------------------------------------- */
 .et-section-header {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   text-align: center;
-  margin-bottom: 40px;
+  margin-bottom: 30px;
   padding: 0 24px;
-  width: 100%;
-  box-sizing: border-box;
 }
 
-/* Small label with horizontal green accent lines: — ESSENTIAL TOOLS — */
+.et-top-leaf {
+  display: block;
+  margin-bottom: 6px;
+}
+
 .et-kicker-wrap {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  margin-bottom: 10px;
-  width: auto;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.et-kicker-line {
+  display: inline-block;
+  width: 36px;
+  height: 2px;
+  background-color: #2E6F20;
+  border-radius: 2px;
 }
 
 .et-kicker-text {
-  color: #126334;
-  font-size: 13px;
+  color: #2E6F20;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 2px;
   text-transform: uppercase;
 }
 
-.et-kicker-line {
-  display: inline-block;
-  width: 32px;
-  height: 2.5px;
-  background-color: #126334;
-  border-radius: 2px;
-}
-
-/* Main Heading: "Everything Your Farm Needs" + Leaf Accent */
 .et-main-heading {
-  color: #101828;
-  font-size: clamp(30px, 2.6vw, 42px);
-  font-weight: 850;
-  line-height: 1.2;
+  color: #0B1324;
+  font-size: clamp(30px, 3vw, 40px);
+  font-weight: 800;
+  line-height: 1.18;
   letter-spacing: -0.5px;
   margin: 0 0 10px 0;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  text-align: center;
   flex-wrap: wrap;
   gap: 8px;
 }
 
 .et-heading-highlight {
-  color: #126334;
-  font-weight: 850;
+  position: relative;
+  color: #16651A;
+  display: inline-block;
+}
+
+.et-heading-swoosh {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -6px;
+  width: 100%;
+  height: 8px;
+  pointer-events: none;
 }
 
 .et-heading-leaf-accent {
-  width: 26px;
-  height: 26px;
-  margin-left: 2px;
-  margin-top: -10px;
-  display: inline-block;
-  flex-shrink: 0;
-  filter: drop-shadow(0 2px 4px rgba(18, 99, 52, 0.2));
+  width: 24px;
+  height: 24px;
+  transform: translateY(-6px);
 }
 
 .et-subtitle {
-  color: #64748B;
-  font-size: 16px;
+  color: #475569;
+  font-size: 15px;
+  font-weight: 400;
   line-height: 1.5;
-  margin: 0 auto;
-  max-width: 580px;
-  text-align: center;
+  margin: 0;
+  max-width: 560px;
 }
 
 /* --------------------------------------------------------------------------
-   Continuous Infinite Marquee Viewport & Track
-   - Generous vertical padding to prevent scale(1.06) hover clipping
-   - Edge gradient masks for seamless entering/exiting
-   - Constant linear speed (42s duration)
-   - Never pauses or slows down on hover
+   Continuous Infinite Marquee Track
    -------------------------------------------------------------------------- */
 .et-marquee-viewport {
-  position: relative;
   width: 100%;
   overflow: hidden;
-  padding: 24px 0 32px 0;
+  padding: 10px 0 14px;
   box-sizing: border-box;
-  user-select: none;
-  /* Soft edge fade so cards glide in and out seamlessly */
-  mask-image: linear-gradient(
-    to right,
-    transparent 0%,
-    black 3%,
-    black 97%,
-    transparent 100%
-  );
-  -webkit-mask-image: linear-gradient(
-    to right,
-    transparent 0%,
-    black 3%,
-    black 97%,
-    transparent 100%
-  );
+  mask-image: linear-gradient(to right, transparent 0%, #000 3%, #000 97%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 3%, #000 97%, transparent 100%);
 }
 
 .et-marquee-track {
   display: flex;
   width: max-content;
-  gap: 24px;
+  will-change: transform;
+  animation: et-marquee-scroll 38s linear infinite;
 }
 
-/* Each animated marquee group */
+.et-marquee-viewport:hover .et-marquee-track {
+  animation-play-state: paused;
+}
+
 .et-marquee-group {
   display: flex;
-  gap: 24px;
+  align-items: stretch;
+  gap: 16px;
+  padding-right: 16px;
   flex-shrink: 0;
-  animation: etMarqueeScroll 42s linear infinite;
-  will-change: transform;
 }
 
-/* NO PAUSE ON HOVER! Continuous movement is non-negotiable. */
-
-/* Seamless Continuous Infinite Keyframes: Right to Left */
-@keyframes etMarqueeScroll {
-  from {
-    transform: translateX(0);
+@keyframes et-marquee-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
   }
-  to {
-    transform: translateX(calc(-100% - 24px));
+  100% {
+    transform: translate3d(-50%, 0, 0);
   }
 }
 
 /* --------------------------------------------------------------------------
-   Decoupled Transform Layer: Card Item Wrapper
-   - Maintains fixed slot in flex group
-   - Allows inner card to scale freely around center without clipping
+   Horizontal Split Feature Card
    -------------------------------------------------------------------------- */
 .et-card-item {
-  flex: 0 0 230px;
-  width: 230px;
-  height: 310px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-  overflow: visible;
+  flex: 0 0 264px;
+  width: 264px;
+  height: 164px;
 }
 
-/* --------------------------------------------------------------------------
-   Compact Feature Card
-   - Exact Dimensions: 230px wide × 310px tall
-   - 24px border radius
-   - Non-clickable promotional showcase (cursor: default)
-   - Layered green decorative waves at bottom
-   - Independent hover scale(1.06) with soft green shadow
-   -------------------------------------------------------------------------- */
 .et-card {
-  position: relative;
-  width: 230px;
-  height: 310px;
-  background-color: #FFFFFF;
-  border: 1px solid rgba(22, 128, 68, 0.12);
-  border-radius: 24px;
-  padding: 18px 16px 24px 16px;
-  box-sizing: border-box;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  text-align: left;
-  cursor: default;
+  align-items: stretch;
+  width: 100%;
+  height: 100%;
+  background: #FFFFFF;
+  border: 1.5px solid #DCEAD3;
+  border-radius: 16px;
   overflow: hidden;
-  box-shadow: 0 8px 24px rgba(18, 99, 52, 0.07), 0 2px 6px rgba(0, 0, 0, 0.02);
-  transform-origin: center center;
-  will-change: transform, box-shadow;
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1),
-              box-shadow 0.3s cubic-bezier(0.16, 1, 0.3, 1),
-              border-color 0.3s ease;
+  box-shadow: 0 10px 24px rgba(22, 101, 26, 0.07), 0 2px 6px rgba(15, 23, 42, 0.04);
+  box-sizing: border-box;
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
 }
 
-/* Independent card hover scale(1.06) with deeper green shadow & highlight */
 .et-card:hover {
-  transform: scale(1.06);
-  border-color: rgba(22, 128, 68, 0.35);
-  box-shadow: 0 16px 36px rgba(18, 99, 52, 0.16), 0 4px 10px rgba(0, 0, 0, 0.04);
-  z-index: 10;
+  transform: translateY(-3px);
+  border-color: #9ED082;
+  box-shadow: 0 14px 30px rgba(22, 101, 26, 0.14), 0 4px 10px rgba(15, 23, 42, 0.05);
 }
 
-/* Top Illustration Area */
-.et-card-top-visual {
-  width: 100%;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  height: 84px;
-  margin-bottom: 10px;
-}
-
-.et-illustration-wrapper {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.et-card:hover .et-illustration-wrapper {
-  transform: scale(1.04);
-}
-
-/* Card Body & Typography */
-.et-card-body {
-  flex: 1;
+.et-card-left {
+  flex: 1 1 58%;
+  min-width: 0;
+  padding: 14px 8px 14px 14px;
   display: flex;
   flex-direction: column;
-  width: 100%;
+  justify-content: flex-start;
+  gap: 8px;
   z-index: 2;
 }
 
+.et-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.et-card-icon-box {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: #EEF6E6;
+  color: #227A14;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .et-card-title {
-  color: #101828;
-  font-size: 17px;
+  margin: 0;
+  color: #0B1324;
+  font-size: 13.5px;
   font-weight: 800;
-  line-height: 1.25;
-  letter-spacing: -0.2px;
-  margin: 0 0 6px 0;
+  line-height: 1.2;
   text-align: left;
 }
 
 .et-card-desc {
-  color: #64748B;
-  font-size: 12.5px;
-  font-weight: 400;
-  line-height: 1.45;
   margin: 0;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.42;
   text-align: left;
 }
 
-/* Layered Green Decorative Wave at bottom of card */
-.et-card-wave {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 32px;
-  border-bottom-left-radius: 23px;
-  border-bottom-right-radius: 23px;
+/* Curved Right Agricultural Photo */
+.et-card-right {
+  position: relative;
+  flex: 0 0 42%;
+  width: 42%;
+  height: 100%;
   overflow: hidden;
-  pointer-events: none;
-  z-index: 1;
+  border-top-left-radius: 64px 100%;
+  border-bottom-left-radius: 24px 40%;
+  border-left: 2.5px solid #C6E2B3;
+  box-shadow: inset 6px 0 12px rgba(255, 255, 255, 0.35);
 }
 
-.et-card-wave svg {
+.et-card-photo {
   display: block;
   width: 100%;
   height: 100%;
+  object-fit: cover;
+  object-position: center;
+  transition: transform 0.35s ease;
 }
 
-/* --------------------------------------------------------------------------
-   Responsive Adjustments
-   -------------------------------------------------------------------------- */
-@media (max-width: 900px) {
-  .essential-tools-section {
-    padding: 54px 0 68px 0;
-  }
-
-  .et-section-header {
-    margin-bottom: 32px;
-  }
-
-  .et-card-item {
-    flex: 0 0 215px;
-    width: 215px;
-    height: 300px;
-  }
-
-  .et-card {
-    width: 215px;
-    height: 300px;
-    padding: 16px 14px 22px 14px;
-  }
-
-  .et-card-title {
-    font-size: 16px;
-  }
-
-  .et-card-desc {
-    font-size: 12px;
-  }
-
-  .et-marquee-track {
-    gap: 20px;
-  }
-
-  .et-marquee-group {
-    gap: 20px;
-    animation-duration: 36s;
-  }
-
-  @keyframes etMarqueeScroll {
-    from {
-      transform: translateX(0);
-    }
-    to {
-      transform: translateX(calc(-100% - 20px));
-    }
-  }
-
-  .et-corner-leaves-left svg,
-  .et-corner-leaves-right svg {
-    width: 160px;
-    height: 100px;
-  }
-
-  .et-section-bottom-waves {
-    height: 42px;
-  }
+.et-card:hover .et-card-photo {
+  transform: scale(1.05);
 }
 
-@media (max-width: 640px) {
-  .essential-tools-section {
-    padding: 44px 0 58px 0;
-  }
-
-  .et-main-heading {
-    font-size: 25px;
-  }
-
-  .et-subtitle {
-    font-size: 14px;
-  }
-
-  .et-card-item {
-    flex: 0 0 200px;
-    width: 200px;
-    height: 290px;
-  }
-
-  .et-card {
-    width: 200px;
-    height: 290px;
-    border-radius: 20px;
-    padding: 14px 12px 20px 12px;
-  }
-
-  .et-card-top-visual {
-    height: 74px;
-  }
-
-  .et-card-title {
-    font-size: 15px;
-  }
-
-  .et-card-desc {
-    font-size: 11.5px;
-  }
-
-  .et-card-wave {
-    height: 28px;
-    border-bottom-left-radius: 19px;
-    border-bottom-right-radius: 19px;
-  }
-
-  .et-marquee-track {
-    gap: 16px;
-  }
-
-  .et-marquee-group {
-    gap: 16px;
-    animation-duration: 30s;
-  }
-
-  @keyframes etMarqueeScroll {
-    from {
-      transform: translateX(0);
-    }
-    to {
-      transform: translateX(calc(-100% - 16px));
-    }
-  }
-
-  .et-corner-leaves-left svg,
-  .et-corner-leaves-right svg {
-    width: 120px;
-    height: 75px;
-  }
-
-  .et-section-bottom-waves {
-    height: 34px;
-  }
-}
-
-/* --------------------------------------------------------------------------
-   Accessibility: Reduced Motion
-   -------------------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
-  .et-marquee-group {
-    animation: none !important;
-  }
-
   .et-marquee-viewport {
     overflow-x: auto;
-    scroll-behavior: auto;
+    mask-image: none;
+    -webkit-mask-image: none;
   }
 
-  .et-card,
-  .et-illustration-wrapper {
-    transition: none !important;
-    transform: none !important;
+  .et-marquee-track {
+    animation: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .essential-tools-section {
+    padding: 40px 0 44px;
+  }
+
+  .et-card-item {
+    flex: 0 0 246px;
+    width: 246px;
+    height: 156px;
+  }
+}
+
+@media (max-width: 600px) {
+  .et-card-item {
+    flex: 0 0 232px;
+    width: 232px;
+    height: 150px;
   }
 }

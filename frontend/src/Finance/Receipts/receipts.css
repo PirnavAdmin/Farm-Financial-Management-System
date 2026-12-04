@@ -676,10 +676,24 @@ textarea.rec-input {
   white-space: nowrap;
 }
 
+.rec-table th.rec-col-amount,
+.rec-table td.rec-col-amount,
 .rec-col-amount {
   text-align: right !important;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.rec-reports-table th,
+.rec-reports-table td {
+  padding: 13px 18px;
+}
+
+.rec-reports-table th:last-child,
+.rec-reports-table td:last-child {
+  width: auto;
+  min-width: 110px;
+  text-align: left;
 }
 
 .rec-amount-text {
@@ -1453,7 +1467,17 @@ textarea.rec-input {
   font-weight: 500;
   cursor: pointer;
   text-align: left;
+  width: 100%;
   transition: all 0.12s;
+}
+.rec-report-nav-item > span:first-child {
+  width: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+  line-height: 1;
 }
 .rec-report-nav-item:hover {
   background: var(--rec-primary-bg);

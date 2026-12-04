@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import TableActionMenu from '../../TableActionMenu'
 import './loans.css'
 import { loanService } from './loanService'
+import { downloadBlobFile, escapeCsvCell } from '../financeCsvUtils'
 import {
   LandmarkIcon,
   WalletIcon,
@@ -17,10 +18,7 @@ import {
   PlusIcon,
   SearchIcon,
   EyeIcon,
-  EditIcon,
-  TrashIcon,
   PrinterIcon,
-  ArrowRightIcon,
 } from './LoanIcons'
 
 // Loan Types for Indian Agricultural & Farm Operations
@@ -203,9 +201,14 @@ export default function Loans() {
   const [page, setPage] = useState(1)
   const pageSize = 8
 
+  const toastTimerRef = useRef(null)
+
+  useEffect(() => () => clearTimeout(toastTimerRef.current), [])
+
   const showToast = (msg) => {
+    clearTimeout(toastTimerRef.current)
     setToast(msg)
-    setTimeout(() => setToast(''), 3500)
+    toastTimerRef.current = setTimeout(() => setToast(''), 3500)
   }
 
   // Load Main Data
@@ -259,6 +262,7 @@ export default function Loans() {
       setActiveLoanSchedule(schedule || [])
     } catch (error) {
       console.error('[Error loading schedule]:', error)
+      setApiError(error.friendlyMessage || error.message || 'Unable to load loan schedule.')
     } finally {
       setLoadingSchedule(false)
     }
@@ -279,6 +283,7 @@ export default function Loans() {
       setReportData(data || [])
     } catch (error) {
       console.error('[Error loading report]:', error)
+      setApiError(error.friendlyMessage || error.message || 'Unable to load loan report.')
     } finally {
       setLoadingReport(false)
     }
@@ -520,10 +525,14 @@ export default function Loans() {
     let defEmi = targetLoan?.emi || 0
 
     if (targetLoan && targetLoan.emi > 0) {
-      const monthlyRate = (targetLoan.interestRate / 100) / 12
-      const estInterest = Math.round((targetLoan.outstandingPrincipal || targetLoan.sanctionAmount) * monthlyRate)
+      const periods = targetLoan.repaymentFrequency === 'Quarterly' ? 4
+        : targetLoan.repaymentFrequency === 'Half-Yearly' ? 2
+        : (targetLoan.repaymentFrequency === 'Annual' || targetLoan.repaymentFrequency === 'Yearly') ? 1
+        : 12
+      const periodRate = (targetLoan.interestRate / 100) / periods
+      const estInterest = Math.round(((targetLoan.outstandingPrincipal || targetLoan.sanctionAmount) * periodRate) * 100) / 100
       defInterest = Math.min(targetLoan.emi, estInterest)
-      defPrincipal = Math.max(0, targetLoan.emi - defInterest)
+      defPrincipal = Math.round(Math.max(0, targetLoan.emi - defInterest) * 100) / 100
     }
 
     setPaymentModal({
@@ -731,28 +740,18 @@ export default function Loans() {
   // Export Report to CSV / Excel
   const handleExportCSV = () => {
     if (!reportData || reportData.length === 0) {
-      alert('No data available to export for this report.')
+      setApiError('No data available to export for this report.')
       return
     }
 
     const keys = Object.keys(reportData[0])
-    const headerRow = keys.join(',')
-    const dataRows = reportData.map(row => {
-      return keys.map(k => {
-        let val = row[k] ?? ''
-        if (typeof val === 'string') val = `"${val.replace(/"/g, '""')}"`
-        return val
-      }).join(',')
-    })
+    const headerRow = keys.map(escapeCsvCell).join(',')
+    const dataRows = reportData.map((row) =>
+      keys.map((k) => escapeCsvCell(row[k] ?? '')).join(',')
+    )
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headerRow, ...dataRows].join('\n')
-    const encodedUri = encodeURI(csvContent)
-    const link = document.createElement('a')
-    link.setAttribute('href', encodedUri)
-    link.setAttribute('download', `AGRIMAN_Loan_Report_${activeReportId}_${todayDate()}.csv`)
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
+    const csvContent = [headerRow, ...dataRows].join('\n')
+    downloadBlobFile(csvContent, `AGRIMAN_Loan_Report_${activeReportId}_${todayDate()}.csv`)
   }
 
   return (
@@ -2663,9 +2662,9 @@ export default function Loans() {
               This action cannot be undone. Loans with recorded financial payment transactions are permanently protected from deletion.
             </p>
             <div className="dialog-actions">
-              <button type="button" onClick={() => setDeleteConfirm(null)}>Cancel</button>
-              <button type="button" className="delete-button" onClick={handleDeleteLoan}>
-                Confirm Delete
+              <button type="button" onClick={() => setDeleteConfirm(null)} disabled={saving}>Cancel</button>
+              <button type="button" className="delete-button" onClick={handleDeleteLoan} disabled={saving}>
+                {saving ? 'Deleting...' : 'Confirm Delete'}
               </button>
             </div>
           </div>

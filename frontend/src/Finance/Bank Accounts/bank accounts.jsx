@@ -2,6 +2,7 @@
 import TableActionMenu from '../../TableActionMenu';
 import './bank accounts.css';
 import { bankAccountService } from './bankAccountService';
+import { downloadBlobFile, escapeCsvCell } from '../financeCsvUtils';
 import {
   LandmarkIcon,
   WalletIcon,
@@ -71,6 +72,7 @@ const PAYMENT_MODES = [
 export default function BankAccounts() {
   const [view, setView] = useState('accounts'); // 'accounts' | 'transactions' | 'transfers' | 'reconciliation' | 'reports'
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [errorBanner, setErrorBanner] = useState('');
   const [toast, setToast] = useState('');
 
@@ -380,6 +382,8 @@ export default function BankAccounts() {
       remarks,
     };
 
+    if (saving) return;
+    setSaving(true);
     try {
       if (accountModal.isEdit) {
         await bankAccountService.updateBankAccount(accountModal.data.id, payload);
@@ -393,6 +397,8 @@ export default function BankAccounts() {
     } catch (err) {
       console.error('[BankAccounts] Error saving account:', err);
       alert(`Failed to save account: ${err.message}`);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -458,6 +464,8 @@ export default function BankAccounts() {
       return;
     }
 
+    if (saving) return;
+    setSaving(true);
     try {
       await bankAccountService.recordDeposit({
         accountId,
@@ -477,6 +485,8 @@ export default function BankAccounts() {
       await loadData();
     } catch (err) {
       alert(`Deposit failed: ${err.message}`);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -526,6 +536,8 @@ export default function BankAccounts() {
       return;
     }
 
+    if (saving) return;
+    setSaving(true);
     try {
       await bankAccountService.recordWithdrawal({
         accountId,
@@ -545,6 +557,8 @@ export default function BankAccounts() {
       await loadData();
     } catch (err) {
       alert(`Withdrawal failed: ${err.message}`);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -585,12 +599,18 @@ export default function BankAccounts() {
 
     const sourceAcc = accounts.find((a) => a.id === fromAccountId);
     const destAcc = accounts.find((a) => a.id === toAccountId);
+    if (!sourceAcc || !destAcc) {
+      alert('Please select valid source and destination accounts.');
+      return;
+    }
 
     if (amount > sourceAcc.currentBalance) {
       alert(`Insufficient funds in source account ${sourceAcc.accountName}. Available: ${bankAccountService.formatCurrency(sourceAcc.currentBalance)}`);
       return;
     }
 
+    if (saving) return;
+    setSaving(true);
     try {
       await bankAccountService.recordTransfer({
         fromAccountId,
@@ -611,6 +631,8 @@ export default function BankAccounts() {
       await loadData();
     } catch (err) {
       alert(`Transfer failed: ${err.message}`);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -623,7 +645,10 @@ export default function BankAccounts() {
   const reconTransactions = useMemo(() => {
     if (!reconSelectedAccount) return [];
     return transactions.filter(
-      (t) => (t.accountId === reconSelectedAccount.id || String(t.accountNumber) === String(reconSelectedAccount.accountNumber)) && t.status !== 'Cancelled'
+      (t) =>
+        (t.accountId === reconSelectedAccount.id || String(t.accountNumber) === String(reconSelectedAccount.accountNumber)) &&
+        t.status !== 'Cancelled' &&
+        t.type !== 'Opening Balance'
     );
   }, [transactions, reconSelectedAccount]);
 
@@ -636,9 +661,13 @@ export default function BankAccounts() {
   const isReconBalanced = Math.abs(reconDifference) < 0.01;
 
   const handleToggleReconcile = async (txnId, currentVal) => {
-    await bankAccountService.reconcileTransaction(txnId, !currentVal);
-    const refreshed = await bankAccountService.getTransactions();
-    setTransactions(refreshed);
+    try {
+      await bankAccountService.reconcileTransaction(txnId, !currentVal);
+      const refreshed = await bankAccountService.getTransactions();
+      setTransactions(refreshed);
+    } catch (err) {
+      setErrorBanner(err?.message || 'Unable to update reconciliation status.');
+    }
   };
 
   const handleSaveReconStatement = async () => {
@@ -662,20 +691,70 @@ export default function BankAccounts() {
     }
   };
 
-  // ── Export CSV for Reports ──
+  // ── Filtered Reports Data & CSV Export ──
+
+  const reportAccounts = useMemo(() => {
+    if (reportAccountNo === 'All') return accounts;
+    return accounts.filter((a) => String(a.accountNumber) === String(reportAccountNo));
+  }, [accounts, reportAccountNo]);
+
+  const reportTransactions = useMemo(() => {
+    let list = transactions;
+    if (reportAccountNo !== 'All') {
+      list = list.filter((t) => String(t.accountNumber) === String(reportAccountNo));
+    }
+    switch (reportType) {
+      case 'deposits':
+        return list.filter((t) => /deposit/i.test(t.type || ''));
+      case 'withdrawals':
+        return list.filter((t) => /withdraw/i.test(t.type || ''));
+      case 'moneyin':
+        return list.filter((t) => Number(t.credit || 0) > 0);
+      case 'moneyout':
+        return list.filter((t) => Number(t.debit || 0) > 0);
+      case 'transfers':
+        return list.filter((t) => /transfer/i.test(t.type || ''));
+      case 'reconciliation':
+        return list.filter((t) => Boolean(t.reconciled));
+      default:
+        return list;
+    }
+  }, [transactions, reportAccountNo, reportType]);
 
   const handleExportCSV = async () => {
     try {
-      const csvText = await bankAccountService.exportAccountsCsv();
-      const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', `bank_accounts_${new Date().toISOString().slice(0, 10)}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      const dateStr = new Date().toISOString().slice(0, 10);
+      if (reportType === 'summary' || reportType === 'balance') {
+        const headers = ['Account Name', 'Bank', 'Account Number', 'Type', 'Opening Balance', 'Total Credits', 'Total Debits', 'Current Balance', 'Status'];
+        const rows = reportAccounts.map((a) => [
+          a.accountName,
+          a.bankName,
+          a.accountNumber,
+          a.accountType,
+          Number(a.openingBalance || 0).toFixed(2),
+          Number(a.totalCredits || 0).toFixed(2),
+          Number(a.totalDebits || 0).toFixed(2),
+          Number(a.currentBalance || 0).toFixed(2),
+          a.status,
+        ]);
+        const csv = [headers, ...rows].map((r) => r.map(escapeCsvCell).join(',')).join('\n');
+        downloadBlobFile(csv, `bank_accounts_${reportType}_${dateStr}.csv`);
+      } else {
+        const headers = ['Date', 'Ref No', 'Description', 'Bank Account', 'Type', 'Money In', 'Money Out', 'Balance', 'Status'];
+        const rows = reportTransactions.map((t) => [
+          t.date,
+          t.referenceNo,
+          t.description,
+          t.bankName,
+          t.type,
+          Number(t.credit || 0).toFixed(2),
+          Number(t.debit || 0).toFixed(2),
+          Number(t.runningBalance || 0).toFixed(2),
+          t.status,
+        ]);
+        const csv = [headers, ...rows].map((r) => r.map(escapeCsvCell).join(',')).join('\n');
+        downloadBlobFile(csv, `bank_transactions_${reportType}_${dateStr}.csv`);
+      }
       setToast('Bank accounts CSV exported successfully.');
     } catch (err) {
       setErrorBanner(err?.message || 'Unable to export bank accounts CSV.');
@@ -1522,7 +1601,7 @@ export default function BankAccounts() {
               </thead>
               <tbody>
                 {reportType === 'summary' || reportType === 'balance'
-                  ? accounts.map((a) => (
+                  ? reportAccounts.map((a) => (
                       <tr key={a.id || a.accountNumber}>
                         <td>
                           <strong className="bank-account-name-cell" title={a.accountName}>{a.accountName}</strong>
@@ -1545,7 +1624,7 @@ export default function BankAccounts() {
                         </td>
                       </tr>
                     ))
-                  : filteredTransactions.map((t) => (
+                  : reportTransactions.map((t) => (
                       <tr key={t.id}>
                         <td>{bankAccountService.formatDate(t.date)}</td>
                         <td className="user-id">
@@ -1780,7 +1859,7 @@ export default function BankAccounts() {
                 <button type="button" onClick={() => setAccountModal(null)}>
                   Cancel
                 </button>
-                <button className="save-button" type="submit">
+                <button className="save-button" type="submit" disabled={saving}>
                   {accountModal.isEdit ? 'Update Account' : 'Save Account'}
                 </button>
               </div>
@@ -1884,7 +1963,7 @@ export default function BankAccounts() {
                 <button type="button" onClick={() => setDepositModal(null)}>
                   Cancel
                 </button>
-                <button className="save-button" type="submit">
+                <button className="save-button" type="submit" disabled={saving}>
                   Record Deposit
                 </button>
               </div>
@@ -1988,7 +2067,7 @@ export default function BankAccounts() {
                 <button type="button" onClick={() => setWithdrawalModal(null)}>
                   Cancel
                 </button>
-                <button className="save-button" type="submit">
+                <button className="save-button" type="submit" disabled={saving}>
                   Record Withdrawal
                 </button>
               </div>
@@ -2076,7 +2155,7 @@ export default function BankAccounts() {
                 <button type="button" onClick={() => setTransferModal(null)}>
                   Cancel
                 </button>
-                <button className="save-button" type="submit">
+                <button className="save-button" type="submit" disabled={saving}>
                   Execute Transfer
                 </button>
               </div>

@@ -7,39 +7,22 @@ const ThemeContext = createContext({
 })
 
 export function ThemeProvider({ children }) {
-  const [theme, setTheme] = useState(() => {
-    try {
-      const saved = localStorage.getItem('agriman_theme')
-      if (saved === 'dark' || saved === 'light') {
-        return saved
-      }
-      return 'light'
-    } catch {
-      return 'light'
-    }
-  })
+  const theme = 'light'
 
   useEffect(() => {
     try {
-      localStorage.setItem('agriman_theme', theme)
-    } catch (e) {
-      console.warn('Unable to persist theme to localStorage', e)
+      localStorage.removeItem('agriman_theme')
+    } catch {
+      // ignore storage errors
     }
 
-    // Apply data-theme attribute and class to root element
-    document.documentElement.setAttribute('data-theme', theme)
-    if (theme === 'dark') {
-      document.documentElement.classList.add('dark-theme')
-      document.body.classList.add('dark-theme')
-    } else {
-      document.documentElement.classList.remove('dark-theme')
-      document.body.classList.remove('dark-theme')
-    }
-  }, [theme])
+    document.documentElement.setAttribute('data-theme', 'light')
+    document.documentElement.classList.remove('dark-theme')
+    document.body.classList.remove('dark-theme')
+  }, [])
 
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
-  }
+  const toggleTheme = () => {}
+  const setTheme = () => {}
 
   return (
     <ThemeContext.Provider value={{ theme, toggleTheme, setTheme }}>

@@ -402,7 +402,7 @@ function buildPaymentPayload(formValues, amount, additionalCharges, discount) {
     discount,
     paymentMode: formValues.paymentMode?.trim() || 'Bank Transfer',
     bankAccountId: formValues.bankAccountId ? Number(formValues.bankAccountId) : null,
-    bankAccount: formValues.bankAccount?.trim() || 'AGRIMAN Farm Account',
+    bankAccount: formValues.bankAccount?.trim() || 'Cash in Hand',
     transactionRef: txnRef || null,
     referenceNo: txnRef || null,
     chequeNo: formValues.chequeNo?.trim() || null,

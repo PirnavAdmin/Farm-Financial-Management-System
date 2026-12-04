@@ -1,5 +1,5 @@
 import TableActionMenu from '../../TableActionMenu';
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import './Users.css'
 import api, { BUSINESS_API_BASE_URL } from '../../services/api'
 
@@ -49,36 +49,44 @@ export default function Users() {
   const [stats, setStats] = useState({ totalUsers: 0, activeUsers: 0, inactiveUsers: 0 })
   const [availableRoles, setAvailableRoles] = useState(defaultRoles)
   const [availablePermissions, setAvailablePermissions] = useState(modules)
-  const [query, setQuery] = useState(''), [roleFilter, setRoleFilter] = useState('All roles'), [statusFilter, setStatusFilter] = useState('All statuses')
+  const [query, setQuery] = useState(''), [debouncedQuery, setDebouncedQuery] = useState(''), [roleFilter, setRoleFilter] = useState('All roles'), [statusFilter, setStatusFilter] = useState('All statuses')
   const [page, setPage] = useState(1), [totalPages, setTotalPages] = useState(1), [totalCount, setTotalCount] = useState(0)
-  const [modal, setModal] = useState(null), [confirm, setConfirm] = useState(null), [toast, setToast] = useState(''), [loading, setLoading] = useState(true)
+  const [modal, setModal] = useState(null), [confirm, setConfirm] = useState(null), [toast, setToast] = useState({ msg: '', type: 'success' }), [loading, setLoading] = useState(true)
+  const loadSeqRef = useRef(0)
   const pageSize = 5
 
-  async function loadUsers() {
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(query), 300)
+    return () => clearTimeout(t)
+  }, [query])
+
+  const loadUsers = useCallback(async () => {
+    const reqId = ++loadSeqRef.current
     setLoading(true)
     try {
       const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
-      if (query.trim()) params.set('search', query.trim())
+      if (debouncedQuery.trim()) params.set('search', debouncedQuery.trim())
       if (roleFilter !== 'All roles') params.set('role', roleFilter)
       if (statusFilter !== 'All statuses') params.set('status', statusFilter)
       const [list, counts] = await Promise.all([
         requestUsersApi(`?${params}`),
         api.get('/api/v1/users/stats', { baseURL: BUSINESS_API_BASE_URL }).then((response) => response.data?.data ?? response.data),
       ])
+      if (reqId !== loadSeqRef.current) return
       const rows = Array.isArray(list) ? list : list?.items || list?.users || list?.results || list?.records || []
       setUsers(rows.map(mapUser))
       setTotalCount(list?.totalCount ?? list?.total ?? rows.length)
       setTotalPages(Math.max(1, list?.totalPages || Math.ceil((list?.totalCount ?? list?.total ?? rows.length) / pageSize) || 1))
       setStats(counts || { totalUsers: 0, activeUsers: 0, inactiveUsers: 0 })
-      setToast('')
     } catch (error) {
-      setToast(usersError(error, 'Unable to load users.'))
+      if (reqId !== loadSeqRef.current) return
+      setToast({ msg: usersError(error, 'Unable to load users.'), type: 'error' })
     } finally {
-      setLoading(false)
+      if (reqId === loadSeqRef.current) setLoading(false)
     }
-  }
+  }, [page, debouncedQuery, roleFilter, statusFilter])
 
-  useEffect(() => { loadUsers() }, [page, query, roleFilter, statusFilter])
+  useEffect(() => { loadUsers() }, [loadUsers])
   useEffect(() => {
     Promise.allSettled([api.get('/api/v1/roles', { baseURL: BUSINESS_API_BASE_URL }), api.get('/api/v1/permissions', { baseURL: BUSINESS_API_BASE_URL })]).then(([rolesResponse, permissionsResponse]) => {
       const roles = rolesResponse.status === 'fulfilled' ? lookupRows(rolesResponse.value.data?.data ?? rolesResponse.value.data) : []
@@ -87,7 +95,7 @@ export default function Users() {
       if (permissions.length) setAvailablePermissions(permissions.map((permission) => typeof permission === 'string' ? permission : permission.name || permission.permissionName).filter(Boolean))
     })
   }, [])
-  useEffect(() => { if (toast) { const timer = setTimeout(() => setToast(''), 3200); return () => clearTimeout(timer) } }, [toast])
+  useEffect(() => { if (toast.msg) { const timer = setTimeout(() => setToast({ msg: '', type: 'success' }), 3200); return () => clearTimeout(timer) } }, [toast])
 
   const filtered = users
   async function editUser(user) {
@@ -95,7 +103,7 @@ export default function Users() {
       const result = await requestUsersApi(String(user.id))
       const detail = result?.user || result?.item || result
       setModal({ user: mapUser(detail) })
-    } catch (error) { setToast(usersError(error, 'Unable to load user details.')) }
+    } catch (error) { setToast({ msg: usersError(error, 'Unable to load user details.'), type: 'error' }) }
   }
   async function saveUser(form) {
     try {
@@ -109,28 +117,29 @@ export default function Users() {
       }
       if (!modal.user) payload.password = form.password
       await requestUsersApi(modal.user ? String(modal.user.id) : '', { method: modal.user ? 'PUT' : 'POST', body: payload })
+      const isEditing = Boolean(modal.user)
       setModal(null)
-      setToast(modal.user ? 'User updated successfully.' : 'User added successfully.')
+      setToast({ msg: isEditing ? 'User updated successfully.' : 'User added successfully.', type: 'success' })
       await loadUsers()
-    } catch (error) { setToast(usersError(error, 'Unable to save user.')) }
+    } catch (error) { setToast({ msg: usersError(error, 'Unable to save user.'), type: 'error' }) }
   }
 
   async function deleteUser() {
     try {
       await requestUsersApi(String(confirm.id), { method: 'DELETE' })
-      setToast(`${confirm.name} was deleted.`)
+      setToast({ msg: `${confirm.name} was deleted.`, type: 'success' })
       setConfirm(null)
       await loadUsers()
-    } catch (error) { setToast(error.message || 'Unable to delete user.'); setConfirm(null) }
+    } catch (error) { setToast({ msg: error.message || 'Unable to delete user.', type: 'error' }); setConfirm(null) }
   }
 
   async function toggleStatus(user) {
     const isActive = user.status !== 'Active'
     try {
       await requestUsersApi(`${user.id}/status`, { method: 'PATCH', body: { isActive } })
-      setToast(`${user.name}'s status updated.`)
+      setToast({ msg: `${user.name}'s status updated.`, type: 'success' })
       await loadUsers()
-    } catch (error) { setToast(usersError(error, 'Unable to update user status.')) }
+    } catch (error) { setToast({ msg: usersError(error, 'Unable to update user status.'), type: 'error' }) }
   }
 
   return <div className="users-page">
@@ -178,7 +187,7 @@ export default function Users() {
     <div className="users-disclaimer">User management <span>•</span> Synchronized with user administration API.</div>
     {modal && <UserModal key={modal.user?.id || 'new'} user={modal.user} roles={availableRoles} permissions={availablePermissions} onClose={() => setModal(null)} onSave={saveUser} />}
     {confirm && <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setConfirm(null)}><section className="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-title"><span className="delete-symbol">!</span><h2 id="delete-title">Delete user?</h2><p>Are you sure you want to delete <strong>{confirm.name}</strong>? This action cannot be undone.</p><div className="dialog-actions"><button onClick={() => setConfirm(null)}>Cancel</button><button className="delete-button" onClick={deleteUser}>Delete User</button></div></section></div>}
-    {toast && <div className="user-toast" role="status"><span>✓</span>{toast}<button aria-label="Dismiss notification" onClick={() => setToast('')}>×</button></div>}
+    {toast.msg && <div className={`user-toast ${toast.type === 'error' ? 'user-toast-error' : ''}`} role="status"><span>{toast.type === 'error' ? '!' : '✓'}</span>{toast.msg}<button aria-label="Dismiss notification" onClick={() => setToast({ msg: '', type: 'success' })}>×</button></div>}
   </div>
 }
 

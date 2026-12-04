@@ -261,7 +261,7 @@ export const bankAccountService = {
   async getBankAccounts(params = {}) {
     const [bankRes, cashRes] = await Promise.all([
       api.get('/api/BankAccounts', { params }),
-      api.get('/api/CashAccounts').catch(() => ({ data: [] })),
+      api.get('/api/CashAccounts').catch((err) => { console.warn('[BankAccounts] CashAccounts fetch warning:', err?.message || err); return { data: [] }; }),
     ]);
 
     const bankRows = Array.isArray(bankRes.data) ? bankRes.data : (Array.isArray(bankRes.data?.data) ? bankRes.data.data : []);
@@ -404,7 +404,7 @@ export const bankAccountService = {
         location: String(data.branch || 'Main Farm Office').trim(),
         custodian: String(data.accountHolderName || '').trim() || undefined,
         openingBalance: Number(data.openingBalance) || 0,
-        currentBalance: Number(data.currentBalance ?? data.openingBalance) || 0,
+        ...(data.currentBalance !== undefined ? { currentBalance: Number(data.currentBalance) } : {}),
         status: data.status || 'Active',
         remarks: data.remarks || '',
       });

@@ -165,7 +165,7 @@ export async function exportIncomeReportCsv(reportType = 'monthly', params = {})
   const href = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = href
-  link.download = `AGRIMAN_Income_Report_${spec.exportKey}_${localDate()}.csv`
+  link.download = `AGRIMAN_Income_Report_${spec.exportKey}_${todayLocalDate()}.csv`
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
@@ -270,15 +270,15 @@ export function buildIncomePayload(values, categories, farmers, existing = null)
   })
 
   // Ensure categoryId passed to backend is valid (if category was virtual standard category, use existing or 1)
-  const apiCategoryId = typeof category.id === 'number' && category.id < 1000 ? category.id : (existing?.categoryId || 1)
+  const apiCategoryId = typeof category.id === 'number' && !category.isVirtual ? category.id : (existing?.categoryId || 1)
 
   return {
     incomeDate,
     categoryId: apiCategoryId,
     farmerId,
-    farm: values.farm || null,
+    farm: values.farm || '',
     crop: values.crop || null,
-    buyer: values.buyer || null,
+    buyer: values.buyer || '',
     quantity,
     unit: values.unit,
     rate,
