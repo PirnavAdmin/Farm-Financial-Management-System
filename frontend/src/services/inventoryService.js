@@ -10,7 +10,7 @@ import {
   updateLocalPurchase
 } from '../Inventory/localInventoryStore.js'
 
-const options = (timeout = 8000) => {
+const options = (timeout = 15000) => {
   const token = localStorage.getItem('agriman_access_token') || sessionStorage.getItem('agriman_access_token')
   const baseURL = import.meta.env.DEV ? '' : (import.meta.env.VITE_API_BASE_URL || api.defaults.baseURL)
   return {
