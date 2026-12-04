@@ -36,7 +36,7 @@ export function InventoryProvider({ children }) {
   const [stockTransferRecords, setStockTransferRecords] = useState([])
   const [stockAdjustmentRecords, setStockAdjustmentRecords] = useState([])
   const [stockLedgerRecords, setStockLedgerRecords] = useState([])
-  const [apiLowStock, setApiLowStock] = useState(null)
+  const [apiLowStock, setApiLowStock] = useState([])
   const [prefilledStockInProduct, setPrefilledStockInProduct] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -237,7 +237,7 @@ export function InventoryProvider({ children }) {
           }))
         )
       } else {
-        setApiLowStock(null)
+        setApiLowStock([])
       }
     } catch (err) {
       setError(err?.friendlyMessage || err?.message || 'Unable to load inventory data from backend.')
@@ -250,36 +250,12 @@ export function InventoryProvider({ children }) {
     refreshInventoryData()
   }, [refreshInventoryData])
 
-  // Low stock products from backend (or derived from live products)
   const lowStockProducts = useMemo(() => {
-    if (Array.isArray(apiLowStock)) {
-      return [...apiLowStock].sort((a, b) => {
-        const weight = { 'Out of Stock': 0, 'Critical Low': 1, 'Low Stock': 2 }
-        return (weight[a.severity] ?? 3) - (weight[b.severity] ?? 3) || a.currentStock - b.currentStock
-      })
-    }
-
-    return products
-      .filter((p) => p.status === 'Active' && Number(p.minimumStockLevel) > 0 && Number(p.currentStock) <= Number(p.minimumStockLevel))
-      .map((p) => {
-        const cur = Number(p.currentStock)
-        const min = Number(p.minimumStockLevel)
-        const deficit = Math.max(0, min - cur)
-        let severity = 'Low Stock'
-        if (cur <= 0) severity = 'Out of Stock'
-        else if (cur <= min * 0.5) severity = 'Critical Low'
-        return {
-          ...p,
-          deficit,
-          severity,
-          healthPercent: min > 0 ? Math.min(100, Math.round((cur / min) * 100)) : 100,
-        }
-      })
-      .sort((a, b) => {
-        const weight = { 'Out of Stock': 0, 'Critical Low': 1, 'Low Stock': 2 }
-        return (weight[a.severity] ?? 3) - (weight[b.severity] ?? 3) || a.currentStock - b.currentStock
-      })
-  }, [apiLowStock, products])
+    const weight = { 'Out of Stock': 0, 'Critical Low': 1, 'Low Stock': 2 }
+    return [...apiLowStock].sort((a, b) =>
+      (weight[a.severity] ?? 3) - (weight[b.severity] ?? 3) || a.currentStock - b.currentStock
+    )
+  }, [apiLowStock])
 
   const recordStockIn = useCallback(async (entry) => {
     const qty = Number(entry.quantity)

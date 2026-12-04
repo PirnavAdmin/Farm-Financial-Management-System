@@ -1,40 +1,5 @@
 import api from './api'
-import {
-  addLocalPurchase,
-  deleteLocalPurchase,
-  getLocalCrops,
-  getLocalFarms,
-  getLocalInventory,
-  getLocalRecords,
-  setLocalRecords,
-  updateLocalPurchase
-} from '../Inventory/localInventoryStore.js'
-
-const options = (timeout = 15000) => {
-  const token = localStorage.getItem('agriman_access_token') || sessionStorage.getItem('agriman_access_token')
-  const baseURL = import.meta.env.DEV ? '' : (import.meta.env.VITE_API_BASE_URL || api.defaults.baseURL)
-  return {
-    baseURL,
-    timeout,
-    headers: {
-      'ngrok-skip-browser-warning': 'true',
-      ...(token ? { Authorization: `Bearer ${token}` } : {})
-    }
-  }
-}
-
-export function unwrapList(value) {
-  if (!value) return []
-  if (Array.isArray(value)) return value
-  const candidate = value?.data?.items ?? value?.data ?? value?.items
-  if (Array.isArray(candidate)) return candidate
-  if (typeof value === 'object' && !Array.isArray(value)) {
-    if (value.id !== undefined || value.purchaseId !== undefined || value.inventoryId !== undefined) {
-      return [value]
-    }
-  }
-  return []
-}
+import { fetchInventoryList } from './inventoryList'
 
 function mapPurchasePaymentStatusToUi(status) {
   const s = String(status || 'Pending').trim()
@@ -86,96 +51,66 @@ function normalizeProductsForDropdown(rawProducts = [], rawInventory = []) {
 }
 
 export async function loadInventory(screen) {
-  if (screen === 'Purchases') {
-    try {
-      const [purchasesRes, productsRes, inventoryRes, suppliersRes, farmersRes, farmsRes, cropsRes] = await Promise.all([
-        api.get('/api/Purchases', options()),
-        api.get('/api/Products?page=1&pageSize=100', options()).catch(() => ({ data: [] })),
-        api.get('/api/Inventory?page=1&pageSize=100', options()).catch(() => ({ data: [] })),
-        api.get('/api/Suppliers', options()).catch(() => ({ data: [] })),
-        api.get('/api/Farmers', options()).catch(() => ({ data: [] })),
-        api.get('/api/Farms', options()).catch(() => ({ data: [] })),
-        api.get('/api/Crop', options()).catch(() => ({ data: [] }))
-      ])
+  if (screen !== 'Purchases') throw new Error(`Unsupported inventory screen: ${screen}`)
 
-      const purchasesList = unwrapList(purchasesRes.data)
-      const rawProducts = unwrapList(productsRes.data)
-      const rawInventory = unwrapList(inventoryRes.data)
-      const suppliers = unwrapList(suppliersRes.data).map((s) => ({
-        supplierId: s.id ?? s.supplierId,
-        supplierName: s.name ?? s.supplierName ?? s.companyName ?? ''
-      }))
-      const farmers = unwrapList(farmersRes.data).map((f) => ({
-        farmerId: f.id ?? f.farmerId,
-        farmerName: f.farmerName ?? f.name ?? ''
-      }))
-      const farms = unwrapList(farmsRes.data).map((f) => ({
-        farmId: f.id ?? f.farmId,
-        farmName: f.farmName ?? f.name ?? `Farm #${f.id ?? f.farmId}`
-      }))
-      const crops = unwrapList(cropsRes.data).map((c) => ({
-        cropId: c.id ?? c.cropId,
-        cropName: c.cropName ?? c.name ?? '',
-        cropType: c.cropType ?? ''
-      }))
+  const [purchasesList, rawProducts, rawInventory, rawSuppliers, rawFarmers, rawFarms, rawCrops] = await Promise.all([
+    fetchInventoryList('/api/Purchases'),
+    fetchInventoryList('/api/Products', { paginated: true }).catch(() => []),
+    fetchInventoryList('/api/Inventory', { paginated: true }).catch(() => []),
+    fetchInventoryList('/api/Suppliers').catch(() => []),
+    fetchInventoryList('/api/Farmers').catch(() => []),
+    fetchInventoryList('/api/Farms').catch(() => []),
+    fetchInventoryList('/api/Crop').catch(() => [])
+  ])
 
-      const inventory = normalizeProductsForDropdown(rawProducts, rawInventory)
-      const supplierById = new Map(suppliers.map((s) => [Number(s.supplierId), s.supplierName]))
-      const farmById = new Map(farms.map((f) => [Number(f.farmId), f.farmName]))
-      const cropById = new Map(crops.map((c) => [Number(c.cropId), c.cropName]))
+  const suppliers = rawSuppliers.map((s) => ({
+    supplierId: s.id ?? s.supplierId,
+    supplierName: s.name ?? s.supplierName ?? s.companyName ?? ''
+  }))
+  const farmers = rawFarmers.map((f) => ({
+    farmerId: f.id ?? f.farmerId,
+    farmerName: f.farmerName ?? f.name ?? ''
+  }))
+  const farms = rawFarms.map((f) => ({
+    farmId: f.id ?? f.farmId,
+    farmName: f.farmName ?? f.name ?? `Farm #${f.id ?? f.farmId}`
+  }))
+  const crops = rawCrops.map((c) => ({
+    cropId: c.id ?? c.cropId,
+    cropName: c.cropName ?? c.name ?? '',
+    cropType: c.cropType ?? ''
+  }))
 
-      const records = purchasesList.map((row) => {
-        const firstItem = Array.isArray(row.items) && row.items.length > 0 ? row.items[0] : null
-        const supplierName = row.supplier?.supplierName || row.supplier?.name || supplierById.get(Number(row.supplierId)) || ''
-        const farmName = row.farmId ? (farmById.get(Number(row.farmId)) || `Farm #${row.farmId}`) : ''
-        const cropName = row.cropId ? (cropById.get(Number(row.cropId)) || `Crop #${row.cropId}`) : ''
+  const inventory = normalizeProductsForDropdown(rawProducts, rawInventory)
+  const supplierById = new Map(suppliers.map((s) => [Number(s.supplierId), s.supplierName]))
+  const farmById = new Map(farms.map((f) => [Number(f.farmId), f.farmName]))
+  const cropById = new Map(crops.map((c) => [Number(c.cropId), c.cropName]))
 
-        return {
-          'Purchase No': row.purchaseNo || String(row.id),
-          'Purchase Date': row.purchaseDate?.slice(0, 10) ?? '',
-          Supplier: supplierName || '\u2014',
-          Farm: farmName || '\u2014',
-          Crop: cropName || '\u2014',
-          Product: firstItem?.productName || '\u2014',
-          Quantity: firstItem?.quantity ?? 0,
-          Rate: firstItem?.rate ?? 0,
-          Discount: row.discountAmount ?? firstItem?.discount ?? 0,
-          Tax: row.taxAmount ?? firstItem?.taxRate ?? 0,
-          Total: row.totalAmount ?? 0,
-          'Payment Status': mapPurchasePaymentStatusToUi(row.paymentStatus),
-          Status: row.paymentStatus || 'Pending',
-          _raw: row
-        }
-      })
+  const records = purchasesList.map((row) => {
+    const firstItem = Array.isArray(row.items) && row.items.length > 0 ? row.items[0] : null
+    const supplierName = row.supplier?.supplierName || row.supplier?.name || supplierById.get(Number(row.supplierId)) || ''
+    const farmName = row.farmId ? (farmById.get(Number(row.farmId)) || `Farm #${row.farmId}`) : ''
+    const cropName = row.cropId ? (cropById.get(Number(row.cropId)) || `Crop #${row.cropId}`) : ''
 
-      setLocalRecords(screen, records)
-      return { records, inventory, suppliers, farmers, farms, crops, isLocalFallback: false }
-    } catch (err) {
-      if (err?.response) {
-        throw err
-      }
-      const localRecords = getLocalRecords(screen)
-      return {
-        records: localRecords,
-        inventory: getLocalInventory(),
-        suppliers: [],
-        farmers: [],
-        farms: getLocalFarms(),
-        crops: getLocalCrops(),
-        isLocalFallback: true
-      }
+    return {
+      'Purchase No': row.purchaseNo || String(row.id),
+      'Purchase Date': row.purchaseDate?.slice(0, 10) ?? '',
+      Supplier: supplierName || '\u2014',
+      Farm: farmName || '\u2014',
+      Crop: cropName || '\u2014',
+      Product: firstItem?.productName || '\u2014',
+      Quantity: firstItem?.quantity ?? 0,
+      Rate: firstItem?.rate ?? 0,
+      Discount: row.discountAmount ?? firstItem?.discount ?? 0,
+      Tax: row.taxAmount ?? firstItem?.taxRate ?? 0,
+      Total: row.totalAmount ?? 0,
+      'Payment Status': mapPurchasePaymentStatusToUi(row.paymentStatus),
+      Status: row.paymentStatus || 'Pending',
+      _raw: row
     }
-  }
+  })
 
-  return {
-    records: getLocalRecords(screen),
-    inventory: getLocalInventory(),
-    suppliers: [],
-    farmers: [],
-    farms: getLocalFarms(),
-    crops: getLocalCrops(),
-    isLocalFallback: true
-  }
+  return { records, inventory, suppliers, farmers, farms, crops }
 }
 
 function buildPurchaseDto(values, inventory = [], suppliers = [], farmers = [], farms = [], crops = [], rawRecord = null) {
@@ -244,40 +179,19 @@ function buildPurchaseDto(values, inventory = [], suppliers = [], farmers = [], 
 
 export async function createPurchase(values, inventory, farms, crops, suppliers = [], farmers = []) {
   const payload = buildPurchaseDto(values, inventory, suppliers, farmers, farms, crops, null)
-  try {
-    const res = await api.post('/api/Purchases', payload, options())
-    return res.data
-  } catch (err) {
-    if (err?.response) {
-      throw new Error(err.friendlyMessage || err.response?.data?.message || 'Failed to save purchase.')
-    }
-    return addLocalPurchase(values, farms, crops, inventory)
-  }
+  const res = await api.post('/api/Purchases', payload)
+  return res.data
 }
 
 export async function updatePurchase(purchaseId, values, inventory, farms, crops, rawRecord, suppliers = [], farmers = []) {
   const numericId = rawRecord?.id ?? rawRecord?.purchaseId ?? Number(purchaseId)
   const payload = buildPurchaseDto(values, inventory, suppliers, farmers, farms, crops, rawRecord)
-  try {
-    const res = await api.put(`/api/Purchases/${numericId}`, payload, options())
-    return res.data
-  } catch (err) {
-    if (err?.response) {
-      throw new Error(err.friendlyMessage || err.response?.data?.message || 'Failed to update purchase.')
-    }
-    updateLocalPurchase(purchaseId, values)
-  }
+  const res = await api.put(`/api/Purchases/${numericId}`, payload)
+  return res.data
 }
 
 export async function deletePurchase(purchaseId) {
-  try {
-    await api.delete(`/api/Purchases/${purchaseId}`, options())
-  } catch (err) {
-    if (err?.response) {
-      throw new Error(err.friendlyMessage || err.response?.data?.message || 'Failed to delete purchase.')
-    }
-    deleteLocalPurchase(purchaseId)
-  }
+  await api.delete(`/api/Purchases/${purchaseId}`)
 }
 
 // =========================================================================
@@ -286,17 +200,17 @@ export async function deletePurchase(purchaseId) {
 
 export async function fetchInventoryWorkspaceApi() {
   const requests = [
-    ['products', api.get('/api/Products?page=1&pageSize=100', options())],
-    ['directory', api.get('/api/Inventory?page=1&pageSize=100', options())],
-    ['categories', api.get('/api/ProductCategories', options())],
-    ['units', api.get('/api/Units', options())],
-    ['suppliers', api.get('/api/Suppliers', options())],
-    ['stockIn', api.get('/api/Inventory/stock-in?page=1&pageSize=100', options())],
-    ['stockOut', api.get('/api/Inventory/stock-out?page=1&pageSize=100', options())],
-    ['stockTransfer', api.get('/api/Inventory/stock-transfer?page=1&pageSize=100', options())],
-    ['stockAdjustment', api.get('/api/Inventory/stock-adjustment?page=1&pageSize=100', options())],
-    ['stockLedger', api.get('/api/Inventory/ledger?page=1&pageSize=100', options())],
-    ['lowStock', api.get('/api/Inventory/low-stock', options())]
+    ['products', fetchInventoryList('/api/Products', { paginated: true })],
+    ['directory', fetchInventoryList('/api/Inventory', { paginated: true })],
+    ['categories', fetchInventoryList('/api/ProductCategories')],
+    ['units', fetchInventoryList('/api/Units')],
+    ['suppliers', fetchInventoryList('/api/Suppliers')],
+    ['stockIn', fetchInventoryList('/api/Inventory/stock-in', { paginated: true })],
+    ['stockOut', fetchInventoryList('/api/Inventory/stock-out', { paginated: true })],
+    ['stockTransfer', fetchInventoryList('/api/Inventory/stock-transfer', { paginated: true })],
+    ['stockAdjustment', fetchInventoryList('/api/Inventory/stock-adjustment', { paginated: true })],
+    ['stockLedger', fetchInventoryList('/api/Inventory/ledger', { paginated: true })],
+    ['lowStock', fetchInventoryList('/api/Inventory/low-stock')]
   ]
 
   const settled = await Promise.allSettled(requests.map(([, promise]) => promise))
@@ -306,7 +220,7 @@ export async function fetchInventoryWorkspaceApi() {
   requests.forEach(([key], idx) => {
     const outcome = settled[idx]
     if (outcome.status === 'fulfilled') {
-      results[key] = unwrapList(outcome.value?.data)
+      results[key] = outcome.value
     } else {
       const err = outcome.reason
       results[key] = []
@@ -317,11 +231,6 @@ export async function fetchInventoryWorkspaceApi() {
         `Failed to load ${key}.`
     }
   })
-
-  const coreKeys = ['products', 'stockIn', 'stockOut', 'stockTransfer', 'stockAdjustment', 'stockLedger', 'lowStock']
-  if (coreKeys.every((key) => Boolean(endpointErrors[key]))) {
-    throw new Error(endpointErrors.products || 'Unable to reach inventory backend endpoints.')
-  }
 
   return {
     products: results.products,
@@ -340,21 +249,21 @@ export async function fetchInventoryWorkspaceApi() {
 }
 
 export async function postStockInApi(payload) {
-  const res = await api.post('/api/Inventory/stock-in', payload, options())
+  const res = await api.post('/api/Inventory/stock-in', payload)
   return res.data
 }
 
 export async function postStockOutApi(payload) {
-  const res = await api.post('/api/Inventory/stock-out', payload, options())
+  const res = await api.post('/api/Inventory/stock-out', payload)
   return res.data
 }
 
 export async function postStockTransferApi(payload) {
-  const res = await api.post('/api/Inventory/stock-transfer', payload, options())
+  const res = await api.post('/api/Inventory/stock-transfer', payload)
   return res.data
 }
 
 export async function postStockAdjustmentApi(payload) {
-  const res = await api.post('/api/Inventory/stock-adjustment', payload, options())
+  const res = await api.post('/api/Inventory/stock-adjustment', payload)
   return res.data
 }
