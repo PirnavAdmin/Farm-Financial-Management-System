@@ -19,6 +19,7 @@ import { cropSeasonService } from '../services/cropSeasonService';
 import { cropActivityService } from '../services/cropActivityService';
 
 export const READ_STORAGE_KEY = 'agriman_notifications_read_ids_v1';
+export const DELETED_STORAGE_KEY = 'agriman_notifications_deleted_ids_v1';
 export const TIMESTAMPS_STORAGE_KEY = 'agriman_notifications_timestamps_v1';
 export const NOTIF_UPDATED_EVENT = 'agriman:notifications-updated';
 
@@ -104,6 +105,27 @@ export function saveReadNotificationIds(setObj, detail = {}) {
   try {
     localStorage.setItem(READ_STORAGE_KEY, JSON.stringify([...setObj]));
     emitNotificationsUpdated(detail);
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+export function getDeletedNotificationIds() {
+  try {
+    const raw = localStorage.getItem(DELETED_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return new Set(parsed);
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return new Set();
+}
+
+export function saveDeletedNotificationIds(setObj) {
+  try {
+    localStorage.setItem(DELETED_STORAGE_KEY, JSON.stringify([...setObj]));
   } catch {
     // Ignore storage write errors
   }

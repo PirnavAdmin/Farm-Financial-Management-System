@@ -1,6 +1,7 @@
 import TableActionMenu from '../../TableActionMenu';
 import { useEffect, useMemo, useState, useRef } from 'react';
 import salesService, { formatCurrency, formatDate } from '../../services/salesService';
+import ComboInput from '../ComboInput';
 import './sales.css';
 
 export default function Sales({ onNavigate }) {
@@ -8,6 +9,40 @@ export default function Sales({ onNavigate }) {
   const [buyers, setBuyers] = useState([]);
   const [farms, setFarms] = useState([]);
   const [crops, setCrops] = useState([]);
+
+  const buyerOptions = useMemo(() => {
+    const map = new Map();
+    buyers.forEach((b) => {
+      if (b?.buyerName) {
+        map.set(b.buyerName, {
+          value: b.buyerName,
+          label: b.buyerCode ? `${b.buyerName} (${b.buyerCode})` : b.buyerName
+        });
+      }
+    });
+    sales.forEach((s) => {
+      if (s?.buyer && !map.has(s.buyer)) {
+        map.set(s.buyer, { value: s.buyer, label: s.buyer });
+      }
+    });
+    return Array.from(map.values());
+  }, [buyers, sales]);
+
+  const farmOptions = useMemo(() => {
+    const set = new Set(farms.filter(Boolean));
+    sales.forEach((s) => {
+      if (s?.farm) set.add(s.farm);
+    });
+    return Array.from(set);
+  }, [farms, sales]);
+
+  const cropOptions = useMemo(() => {
+    const set = new Set(crops.filter(Boolean));
+    sales.forEach((s) => {
+      if (s?.crop) set.add(s.crop);
+    });
+    return Array.from(set);
+  }, [crops, sales]);
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -778,19 +813,14 @@ export default function Sales({ onNavigate }) {
 
                   <label>
                     Buyer / Customer *
-                    <select
+                    <ComboInput
                       name="buyer"
                       value={formData.buyer}
                       onChange={handleFormChange}
+                      options={buyerOptions}
+                      placeholder="Select or enter Buyer"
                       required
-                    >
-                      <option value="">Select Buyer</option>
-                      {buyers.map((b) => (
-                        <option key={b.id || b.buyerCode} value={b.buyerName}>
-                          {b.buyerName} ({b.buyerCode})
-                        </option>
-                      ))}
-                    </select>
+                    />
                     {formErrors.buyer && <small className="field-error">{formErrors.buyer}</small>}
                   </label>
                 </div>
@@ -798,37 +828,27 @@ export default function Sales({ onNavigate }) {
                 <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
                   <label>
                     Farm *
-                    <select
+                    <ComboInput
                       name="farm"
                       value={formData.farm}
                       onChange={handleFormChange}
+                      options={farmOptions}
+                      placeholder="Select or enter Farm"
                       required
-                    >
-                      <option value="">Select Farm</option>
-                      {farms.map((f) => (
-                        <option key={f} value={f}>
-                          {f}
-                        </option>
-                      ))}
-                    </select>
+                    />
                     {formErrors.farm && <small className="field-error">{formErrors.farm}</small>}
                   </label>
 
                   <label>
                     Crop *
-                    <select
+                    <ComboInput
                       name="crop"
                       value={formData.crop}
                       onChange={handleFormChange}
+                      options={cropOptions}
+                      placeholder="Select or enter Crop"
                       required
-                    >
-                      <option value="">Select Crop</option>
-                      {crops.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
+                    />
                     {formErrors.crop && <small className="field-error">{formErrors.crop}</small>}
                   </label>
                 </div>

@@ -525,9 +525,9 @@
 .ntf-item-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: clamp(14px, 2.5vw, 36px);
   flex-shrink: 0;
-  margin-right: clamp(48px, 9vw, 130px);
+  margin-right: clamp(12px, 2vw, 28px);
 }
 
 .ntf-action-link {
@@ -571,12 +571,34 @@
   color: #0f172a;
 }
 
+.ntf-delete-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.ntf-delete-btn:hover {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+
 @media (max-width: 720px) {
   .ntf-item {
     flex-direction: column;
     align-items: stretch;
   }
   .ntf-item-actions {
+    gap: 8px;
     margin-right: 0;
     justify-content: flex-end;
   }

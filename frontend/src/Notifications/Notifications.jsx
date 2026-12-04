@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInventoryContext } from '../Inventory/InventoryContext';
 import {
+  clearAllNotificationsApi,
   fetchNotificationsFeedMeta,
   fetchProjectNotifications,
   formatReadableDate,
+  getDeletedNotificationIds,
   getReadNotificationIds,
   markAllNotificationsReadApi,
   markNotificationReadApi,
+  saveDeletedNotificationIds,
   saveReadNotificationIds,
   NOTIF_UPDATED_EVENT
 } from './notificationFeed';
@@ -54,15 +57,17 @@ export default function Notifications() {
   const loadNotifications = useCallback(async (opts) => {
     const silent = Boolean(opts && typeof opts === 'object' && 'silent' in opts && opts.silent);
     if (!silent) setLoading(true);
+    const deletedIds = getDeletedNotificationIds();
     try {
       const meta = await fetchNotificationsFeedMeta({ includeCleared: true });
-      setNotifications(meta.items);
-      setReadIds(new Set(meta.items.filter((n) => n.isRead).map((n) => n.id)));
+      const visibleItems = meta.items.filter((item) => !deletedIds.has(item.id));
+      setNotifications(visibleItems);
+      setReadIds(new Set(visibleItems.filter((n) => n.isRead).map((n) => n.id)));
     } catch (err) {
       console.warn('[Notifications] Backend feed fallback:', err?.message || err);
       try {
         const items = await fetchProjectNotifications(contextLowStock);
-        setNotifications(items);
+        setNotifications(items.filter((item) => !deletedIds.has(item.id)));
       } catch (fallbackErr) {
         console.error('[Notifications] Failed loading project notifications:', fallbackErr);
       }
@@ -219,6 +224,26 @@ export default function Notifications() {
       await markAllNotificationsReadApi(allIds);
     } catch (err) {
       console.warn('[Notifications] Failed persisting mark-all-read:', err?.message || err);
+    }
+  };
+
+  const handleDelete = async (id) => {
+    const deleted = getDeletedNotificationIds();
+    deleted.add(id);
+    saveDeletedNotificationIds(deleted);
+
+    const nextRead = new Set(readIds);
+    nextRead.add(id);
+    const remainingUnread = notifications.filter((n) => n.id !== id && !nextRead.has(n.id)).length;
+
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+    setReadIds(nextRead);
+    saveReadNotificationIds(nextRead, { unreadCount: remainingUnread });
+
+    try {
+      await clearAllNotificationsApi([id]);
+    } catch (err) {
+      console.warn('[Notifications] Failed persisting delete:', err?.message || err);
     }
   };
 
@@ -468,7 +493,16 @@ export default function Notifications() {
                       className="ntf-read-toggle"
                       onClick={() => toggleRead(item.id)}
                     >
-                      {isRead ? 'Mark Unread' : 'Mark Read'}
+                      {isRead ? 'Mark as Unread' : 'Mark as Read'}
+                    </button>
+                    <button
+                      type="button"
+                      className="ntf-delete-btn"
+                      onClick={() => handleDelete(item.id)}
+                      title="Delete notification"
+                      aria-label="Delete notification"
+                    >
+                      Delete
                     </button>
                   </div>
                 </article>
