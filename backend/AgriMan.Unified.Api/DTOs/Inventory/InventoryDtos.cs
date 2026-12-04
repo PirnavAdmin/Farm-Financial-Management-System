@@ -139,6 +139,8 @@ public class CreateProductDto
 
     public decimal InitialStock { get; set; } = 0;
     public string StorageLocation { get; set; } = "Main Warehouse";
+    [MaxLength(500)]
+    public string? Description { get; set; }
     public bool IsActive { get; set; } = true;
 }
 
@@ -197,6 +199,8 @@ public class UpdateProductDto
         set { if (!_standardCostSet && value.HasValue) _standardCost = value.Value; }
     } // Frontend alias
 
+    [MaxLength(500)]
+    public string? Description { get; set; }
     public bool IsActive { get; set; } = true;
 }
 
@@ -230,6 +234,7 @@ public class ProductDetailDto
     public decimal UnitPrice => StandardCost; // Frontend alias
     public decimal CurrentStock { get; set; }
     public decimal ReservedStock { get; set; }
+    public string? Description { get; set; }
     public bool IsActive { get; set; } = true;
     public string Status => IsActive ? "Active" : "Inactive";
 }
@@ -277,6 +282,7 @@ public class ProductStockBreakdownDto
     public int ProductId { get; set; }
     public string ProductCode { get; set; } = string.Empty;
     public string ProductName { get; set; } = string.Empty;
+    public string? Description { get; set; }
     public string CategoryName { get; set; } = string.Empty;
     public string Unit { get; set; } = string.Empty;
     public decimal ReorderLevel { get; set; }
@@ -310,7 +316,7 @@ public class StockInDto
     public decimal Quantity { get; set; }
 
     [Range(0, double.MaxValue, ErrorMessage = "Unit price cannot be negative.")]
-    public decimal UnitPrice { get; set; }
+    public decimal? UnitPrice { get; set; }
 
     public int? SupplierId { get; set; }
     public string? SupplierName { get; set; }
@@ -433,6 +439,7 @@ public class StockAdjustmentHistoryDto
     public int ProductId { get; set; }
     public string ProductCode { get; set; } = string.Empty;
     public string ProductName { get; set; } = string.Empty;
+    public string? Description { get; set; }
     public string CategoryName { get; set; } = string.Empty;
     public string Category => CategoryName;
     public string Unit { get; set; } = string.Empty;
@@ -465,6 +472,7 @@ public class StockLedgerItemDto
     public int ProductId { get; set; }
     public string ProductCode { get; set; } = string.Empty;
     public string ProductName { get; set; } = string.Empty;
+    public string? Description { get; set; }
     public string CategoryName { get; set; } = string.Empty;
     public string Category => CategoryName;
     public string Unit { get; set; } = string.Empty;
@@ -478,6 +486,8 @@ public class StockLedgerItemDto
     public string? ReferenceNumber { get; set; }
     public decimal BalanceAfterTransaction { get; set; }
     public decimal BalanceAfter => BalanceAfterTransaction;
+    public string? PartyOrReference { get; set; }
+    public string? CleanRemarks { get; set; }
     public string? Notes { get; set; }
 }
 
@@ -495,6 +505,7 @@ public class LowStockAlertDto
     public int ProductId { get; set; }
     public string ProductCode { get; set; } = string.Empty;
     public string ProductName { get; set; } = string.Empty;
+    public string? Description { get; set; }
     public string CategoryName { get; set; } = string.Empty;
     public string StorageLocation { get; set; } = string.Empty;
     public string Location => StorageLocation;

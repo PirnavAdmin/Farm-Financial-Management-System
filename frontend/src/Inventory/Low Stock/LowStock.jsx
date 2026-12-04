@@ -111,12 +111,13 @@ export default function LowStock({ onNavigate }) {
   const handleQuickStockIn = (product) => {
     if (setPrefilledStockInProduct) {
       setPrefilledStockInProduct({
-        id: product.id,
+        id: product.productId || product.id,
         productCode: product.productCode,
         productName: product.productName,
         category: product.category,
         unit: product.unit,
         costPrice: product.costPrice || 0,
+        storageLocation: product.storageLocation || 'Main Warehouse',
         deficit: product.deficit > 0 ? product.deficit : product.minimumStockLevel,
         suggestedQty: product.deficit > 0 ? product.deficit : product.minimumStockLevel,
       })
@@ -327,11 +328,11 @@ export default function LowStock({ onNavigate }) {
                         <strong className="ls-product-name" title={product.productName}>
                           {product.productName}
                         </strong>
-                        {product.description && (
-                          <span className="ls-product-desc" title={product.description}>
-                            {product.description}
-                          </span>
-                        )}
+                        <span className="ls-product-desc" title={product.description || product.storageLocation}>
+                          {product.storageLocation ? `Location: ${product.storageLocation}` : ''}
+                          {product.storageLocation && product.description ? ' • ' : ''}
+                          {product.description || ''}
+                        </span>
                       </div>
                     </td>
                     <td className="ls-col-center">

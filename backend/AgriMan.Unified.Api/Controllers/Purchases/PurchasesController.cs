@@ -17,9 +17,12 @@ namespace FarmManagementApi.Controllers
             _context = context;
         }
 
-        // GET: api/purchases?farmerId=1
+        // GET: api/purchases?farmerId=1&search=&paymentStatus=
         [HttpGet]
-        public async Task<IActionResult> GetPurchases([FromQuery] int? farmerId)
+        public async Task<IActionResult> GetPurchases(
+            [FromQuery] int? farmerId,
+            [FromQuery] string? search = null,
+            [FromQuery] string? paymentStatus = null)
         {
             var query = _context.Purchases
                 .Include(p => p.Supplier)
@@ -29,6 +32,22 @@ namespace FarmManagementApi.Controllers
 
             if (farmerId.HasValue)
                 query = query.Where(p => p.FarmerId == farmerId.Value);
+
+            if (!string.IsNullOrWhiteSpace(paymentStatus) && !paymentStatus.Equals("All", StringComparison.OrdinalIgnoreCase))
+            {
+                var ps = paymentStatus.Trim().ToLower();
+                if (ps == "part paid") ps = "partial";
+                query = query.Where(p => p.PaymentStatus.ToLower() == ps);
+            }
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.Trim().ToLower();
+                query = query.Where(p =>
+                    p.PurchaseNo.ToLower().Contains(term) ||
+                    (p.Supplier != null && p.Supplier.Name != null && p.Supplier.Name.ToLower().Contains(term)) ||
+                    p.Items.Any(i => i.ProductName.ToLower().Contains(term)));
+            }
 
             var purchases = await query.OrderByDescending(p => p.PurchaseDate).ToListAsync();
             return Ok(purchases);
@@ -58,8 +77,8 @@ namespace FarmManagementApi.Controllers
             if (!farmerExists)
                 return BadRequest(new { message = $"Farmer with ID {dto.FarmerId} does not exist." });
 
-            var supplierExists = await _context.Suppliers.AnyAsync(s => s.Id == dto.SupplierId);
-            if (!supplierExists)
+            var supplier = await _context.Suppliers.FirstOrDefaultAsync(s => s.Id == dto.SupplierId);
+            if (supplier == null)
                 return BadRequest(new { message = $"Supplier with ID {dto.SupplierId} does not exist." });
 
             // Generate unique Purchase Number (e.g., PUR-20261029-XXXX)
@@ -132,6 +151,68 @@ namespace FarmManagementApi.Controllers
             _context.Purchases.Add(purchase);
             await _context.SaveChangesAsync();
 
+            // Sync purchased items into backend Inventory & Stock Ledger when linked to a catalog product
+            var defaultLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
+            var txAdded = false;
+            foreach (var itemDto in dto.Items)
+            {
+                Products? matchedProduct = null;
+                if (itemDto.ProductId.HasValue && itemDto.ProductId.Value > 0)
+                {
+                    matchedProduct = await _context.Products.FirstOrDefaultAsync(p => p.Id == itemDto.ProductId.Value);
+                }
+                if (matchedProduct == null && !string.IsNullOrWhiteSpace(itemDto.ProductName))
+                {
+                    var pname = itemDto.ProductName.Trim().ToLower();
+                    matchedProduct = await _context.Products.FirstOrDefaultAsync(p => p.Name.ToLower() == pname);
+                }
+
+                if (matchedProduct != null)
+                {
+                    var loc = string.IsNullOrWhiteSpace(itemDto.StorageLocation) ? defaultLoc : itemDto.StorageLocation.Trim();
+                    var inv = await _context.Inventory.FirstOrDefaultAsync(
+                        i => i.ProductId == matchedProduct.Id && i.StorageLocation.ToLower() == loc.ToLower());
+
+                    if (inv == null)
+                    {
+                        inv = new Inventory
+                        {
+                            ProductId = matchedProduct.Id,
+                            StorageLocation = loc,
+                            CurrentStock = itemDto.Quantity,
+                            LastUpdated = DateTime.UtcNow
+                        };
+                        _context.Inventory.Add(inv);
+                    }
+                    else
+                    {
+                        inv.CurrentStock += itemDto.Quantity;
+                        inv.LastUpdated = DateTime.UtcNow;
+                    }
+
+                    _context.InventoryTransactions.Add(new InventoryTransaction
+                    {
+                        ProductId = matchedProduct.Id,
+                        TransactionDate = purchase.PurchaseDate,
+                        TransactionType = "StockIn",
+                        Quantity = itemDto.Quantity,
+                        UnitPrice = itemDto.Rate,
+                        StorageLocation = loc,
+                        ReferenceType = "Purchase",
+                        ReferenceNumber = purchase.PurchaseNo,
+                        FarmId = purchase.FarmId.HasValue ? (int?)purchase.FarmId.Value : null,
+                        CropId = purchase.CropId.HasValue ? (int?)purchase.CropId.Value : null,
+                        Notes = $"Ref:{purchase.PurchaseNo} | Supplier:{supplier.Name}" + (string.IsNullOrWhiteSpace(purchase.Notes) ? "" : $" | {purchase.Notes}"),
+                        BalanceAfterTransaction = inv.CurrentStock
+                    });
+                    txAdded = true;
+                }
+            }
+            if (txAdded)
+            {
+                await _context.SaveChangesAsync();
+            }
+
             var created = await _context.Purchases
                 .Include(p => p.Supplier)
                 .Include(p => p.Items)
@@ -158,8 +239,8 @@ namespace FarmManagementApi.Controllers
             if (!farmerExists)
                 return BadRequest(new { message = $"Farmer with ID {dto.FarmerId} does not exist." });
 
-            var supplierExists = await _context.Suppliers.AnyAsync(s => s.Id == dto.SupplierId);
-            if (!supplierExists)
+            var supplier = await _context.Suppliers.FirstOrDefaultAsync(s => s.Id == dto.SupplierId);
+            if (supplier == null)
                 return BadRequest(new { message = $"Supplier with ID {dto.SupplierId} does not exist." });
 
             purchase.PurchaseDate = dto.PurchaseDate ?? purchase.PurchaseDate;
@@ -211,7 +292,14 @@ namespace FarmManagementApi.Controllers
             {
                 purchase.PaidAmount = purchase.TotalAmount;
             }
-            else if (string.Equals(dto.PaymentStatus, "Pending", StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(dto.PaymentStatus, "Pending", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(dto.PaymentStatus, "Overdue", StringComparison.OrdinalIgnoreCase))
+            {
+                purchase.PaidAmount = 0;
+            }
+            else if ((string.Equals(dto.PaymentStatus, "Partial", StringComparison.OrdinalIgnoreCase) ||
+                      string.Equals(dto.PaymentStatus, "Part Paid", StringComparison.OrdinalIgnoreCase)) &&
+                     purchase.PaidAmount >= purchase.TotalAmount)
             {
                 purchase.PaidAmount = 0;
             }
@@ -232,15 +320,15 @@ namespace FarmManagementApi.Controllers
 
         private static string ComputePaymentStatus(string? requestedStatus, decimal totalAmount, decimal paidAmount, decimal balanceAmount)
         {
-            if (balanceAmount <= 0 && totalAmount >= 0) return "Paid";
-            if (!string.IsNullOrWhiteSpace(requestedStatus) &&
-                (requestedStatus.Equals("Overdue", StringComparison.OrdinalIgnoreCase) ||
-                 requestedStatus.Equals("Part Paid", StringComparison.OrdinalIgnoreCase) ||
-                 requestedStatus.Equals("Partial", StringComparison.OrdinalIgnoreCase) ||
-                 requestedStatus.Equals("Pending", StringComparison.OrdinalIgnoreCase)))
+            if (!string.IsNullOrWhiteSpace(requestedStatus))
             {
-                return requestedStatus.Equals("Part Paid", StringComparison.OrdinalIgnoreCase) ? "Partial" : requestedStatus;
+                if (requestedStatus.Equals("Paid", StringComparison.OrdinalIgnoreCase)) return "Paid";
+                if (requestedStatus.Equals("Overdue", StringComparison.OrdinalIgnoreCase)) return "Overdue";
+                if (requestedStatus.Equals("Part Paid", StringComparison.OrdinalIgnoreCase) ||
+                    requestedStatus.Equals("Partial", StringComparison.OrdinalIgnoreCase)) return "Partial";
+                if (requestedStatus.Equals("Pending", StringComparison.OrdinalIgnoreCase)) return "Pending";
             }
+            if (balanceAmount <= 0 && totalAmount >= 0) return "Paid";
             return paidAmount > 0 ? "Partial" : "Pending";
         }
 
@@ -288,6 +376,26 @@ namespace FarmManagementApi.Controllers
             var purchase = await _context.Purchases.FindAsync(id);
             if (purchase == null)
                 return NotFound(new { message = $"Purchase with ID {id} not found." });
+
+            // Reverse linked Purchase StockIn ledger entries cleanly if present
+            var purchaseTxs = await _context.InventoryTransactions
+                .Where(t => t.ReferenceType == "Purchase" && t.ReferenceNumber == purchase.PurchaseNo)
+                .ToListAsync();
+
+            foreach (var tx in purchaseTxs)
+            {
+                var inv = await _context.Inventory.FirstOrDefaultAsync(
+                    i => i.ProductId == tx.ProductId && i.StorageLocation.ToLower() == tx.StorageLocation.ToLower());
+                if (inv != null)
+                {
+                    inv.CurrentStock = Math.Max(0, inv.CurrentStock - tx.Quantity);
+                    inv.LastUpdated = DateTime.UtcNow;
+                }
+            }
+            if (purchaseTxs.Count > 0)
+            {
+                _context.InventoryTransactions.RemoveRange(purchaseTxs);
+            }
 
             _context.Purchases.Remove(purchase);
             await _context.SaveChangesAsync();

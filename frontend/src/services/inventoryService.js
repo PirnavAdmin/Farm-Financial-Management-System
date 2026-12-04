@@ -166,8 +166,10 @@ function buildPurchaseDto(values, inventory = [], suppliers = [], farmers = [], 
     paymentStatus,
     items: [
       {
+        productId: matchedProduct?.productId ? Number(matchedProduct.productId) : null,
         productName,
         unit,
+        storageLocation: values.StorageLocation || rawRecord?.storageLocation || 'Main Warehouse',
         quantity,
         rate,
         discount,
@@ -260,6 +262,11 @@ export async function postStockOutApi(payload) {
 
 export async function postStockTransferApi(payload) {
   const res = await api.post('/api/Inventory/stock-transfer', payload)
+  return res.data
+}
+
+export async function getProductStockBreakdownApi(productId) {
+  const res = await api.get(`/api/Inventory/${productId}/stock`)
   return res.data
 }
 

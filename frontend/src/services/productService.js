@@ -582,7 +582,9 @@ export const productService = {
       reorderLevel: Number(productData.reorderLevel) || 0,
       standardCost: Number(productData.standardCost) || 0,
       initialStock: 0,
-      storageLocation: 'Main Warehouse'
+      storageLocation: 'Main Warehouse',
+      description: (productData.description || '').trim() || null,
+      isActive: productData.status !== 'Inactive'
     };
 
     let created = null;
@@ -666,6 +668,7 @@ export const productService = {
       unitId,
       reorderLevel: Number(productData.reorderLevel) || 0,
       standardCost: Number(productData.standardCost) || 0,
+      description: (productData.description || '').trim() || null,
       isActive
     };
 
@@ -725,8 +728,12 @@ export const productService = {
     let message = 'Product deleted successfully.';
 
     try {
-      const response = await api.delete(`/api/Products/${id}`);
-      if (response.data?.deactivated) {
+      const permanentQuery = forceDeactivate ? '' : '?permanent=true';
+      const response = await api.delete(`/api/Products/${id}${permanentQuery}`);
+      if (response.data?.deleted) {
+        isDeactivated = false;
+        message = response.data.message || 'Product permanently deleted.';
+      } else if (response.data?.deactivated) {
         isDeactivated = true;
         message = response.data.message || 'Product has been safely deactivated to protect record history.';
       } else if (response.data?.message) {

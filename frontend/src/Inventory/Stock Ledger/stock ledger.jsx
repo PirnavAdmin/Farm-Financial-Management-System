@@ -73,11 +73,12 @@ export default function StockLedger() {
     setTimeout(() => setToast(''), 3000)
   }
 
-  // Summary Metrics calculated from all ledger records
+  // Summary Metrics calculated from ledger records (excluding internal location transfers from gross inward/outward)
   const metrics = useMemo(() => {
     let inward = 0
     let outward = 0
     stockLedgerRecords.forEach((r) => {
+      if (r.type === 'Stock Transfer') return
       inward += Number(r.inwardQty) || 0
       outward += Number(r.outwardQty) || 0
     })

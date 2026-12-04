@@ -9,6 +9,7 @@ import {
   Search
 } from 'lucide-react'
 import { useInventoryContext } from '../InventoryContext'
+import useLocationStock from '../useLocationStock.js'
 import '../inventory.css'
 import './stock out.css'
 
@@ -38,6 +39,7 @@ export default function StockOut() {
   const {
     products,
     categories,
+    locations,
     stockOutRecords,
     recordStockOut,
     usagePurposes,
@@ -57,6 +59,7 @@ export default function StockOut() {
 
   // Form state
   const [selectedProductId, setSelectedProductId] = useState('')
+  const [storageLocation, setStorageLocation] = useState('Main Warehouse')
   const [issueQty, setIssueQty] = useState('')
   const [usagePurpose, setUsagePurpose] = useState(usagePurposes[0] || 'Field Application')
   const [issueDate, setIssueDate] = useState(() => new Date().toISOString().slice(0, 10))
@@ -76,6 +79,19 @@ export default function StockOut() {
     return products.find((p) => String(p.id) === String(selectedProductId)) || null
   }, [products, selectedProductId])
 
+  const { getAvailableAt } = useLocationStock(selectedProduct?.id, (locs) => {
+    const withStock = locs.find((l) => (Number(l.currentStock) || 0) - (Number(l.reservedStock) || 0) > 0)
+    if (withStock?.storageLocation) {
+      setStorageLocation(withStock.storageLocation)
+    } else if (locs[0]?.storageLocation) {
+      setStorageLocation(locs[0].storageLocation)
+    }
+  })
+
+  const availableAtLocation = selectedProduct
+    ? getAvailableAt(storageLocation, selectedProduct.currentStock)
+    : 0
+
   const showToast = (msg) => {
     setToast(msg)
     setTimeout(() => setToast(''), 3000)
@@ -83,6 +99,7 @@ export default function StockOut() {
 
   const handleResetForm = () => {
     setSelectedProductId('')
+    setStorageLocation('Main Warehouse')
     setIssueQty('')
     setUsagePurpose(usagePurposes[0] || 'Field Application')
     setIssueDate(new Date().toISOString().slice(0, 10))
@@ -108,10 +125,10 @@ export default function StockOut() {
       return
     }
 
-    // Validation: prevent issuing more than available stock
-    if (qty > Number(selectedProduct.currentStock)) {
+    // Validation: prevent issuing more than available stock at selected warehouse
+    if (qty > availableAtLocation) {
       setFormError(
-        `Cannot issue ${qty} ${selectedProduct.unit}. Only ${selectedProduct.currentStock} ${selectedProduct.unit} available in inventory!`
+        `Cannot issue ${qty} ${selectedProduct.unit}. Only ${availableAtLocation} ${selectedProduct.unit} available in ${storageLocation}!`
       )
       return
     }
@@ -125,7 +142,7 @@ export default function StockOut() {
         issueDate,
         issuedTo: issuedTo.trim() || 'Field Farm Operation',
         referenceNumber: referenceNumber.trim() || `ISS-${Date.now().toString().slice(-4)}`,
-        storageLocation: selectedProduct.storageLocation || 'Main Warehouse',
+        storageLocation: storageLocation || selectedProduct.storageLocation || 'Main Warehouse',
         remarks: remarks.trim(),
       })
 
@@ -306,22 +323,41 @@ export default function StockOut() {
                     </select>
                   </label>
 
+                  {/* Storage Location */}
+                  <label>
+                    Storage Location <em>*</em>
+                    <select
+                      value={storageLocation}
+                      onChange={(e) => {
+                        setStorageLocation(e.target.value)
+                        setFormError('')
+                      }}
+                      required
+                    >
+                      {(locations?.length ? locations : ['Main Warehouse']).map((loc) => (
+                        <option key={loc} value={loc}>
+                          {loc} {selectedProduct ? `(${getAvailableAt(loc)} ${selectedProduct.unit})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
                   {/* Available Stock Display */}
                   <label>
-                    Current Available Stock
+                    Available at {storageLocation}
                     <input
                       readOnly
                       value={
                         selectedProduct
-                          ? `${selectedProduct.currentStock} ${selectedProduct.unit}`
+                          ? `${availableAtLocation} ${selectedProduct.unit}`
                           : 'Select a product first'
                       }
                       style={{
                         fontWeight: 700,
                         color: selectedProduct
-                          ? selectedProduct.currentStock <= 0
+                          ? availableAtLocation <= 0
                             ? '#dc2626'
-                            : selectedProduct.currentStock <= selectedProduct.minimumStockLevel
+                            : availableAtLocation <= selectedProduct.minimumStockLevel
                             ? '#d97706'
                             : '#15803d'
                           : '#94a3b8',

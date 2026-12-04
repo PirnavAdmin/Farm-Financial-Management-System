@@ -91,6 +91,7 @@ export function InventoryProvider({ children }) {
           currentStock: Number(p.currentStock ?? 0) || 0,
           reservedStock: Number(p.reservedStock ?? 0) || 0,
           costPrice: Number(p.standardCost ?? p.unitPrice ?? 0) || 0,
+          description: p.description || '',
           storageLocation: locByProduct.get(p.id) || 'Main Warehouse',
           supplier: '',
           status: p.isActive === false ? 'Inactive' : (p.status || 'Active'),
@@ -198,7 +199,9 @@ export function InventoryProvider({ children }) {
         (data.stockLedger || []).map((row) => {
           const prod = productById.get(row.productId)
           const qty = Number(row.quantity) || 0
-          const uiType = mapLedgerTypeToUi(row.transactionType)
+          const uiType = row.referenceType === 'InitialStock'
+            ? 'Opening Stock'
+            : mapLedgerTypeToUi(row.transactionType)
           return {
             id: `LED-${row.id}`,
             date: row.transactionDate?.slice(0, 10) || '',
@@ -211,8 +214,8 @@ export function InventoryProvider({ children }) {
             outwardQty: qty < 0 ? Math.abs(qty) : 0,
             balance: Number(row.balanceAfterTransaction ?? row.balanceAfter ?? 0) || 0,
             unit: row.unit || prod?.unit || '',
-            partyOrLocation: row.storageLocation || row.referenceType || 'Main Warehouse',
-            remarks: row.notes || '',
+            partyOrLocation: row.partyOrReference || row.storageLocation || row.referenceType || 'Main Warehouse',
+            remarks: row.cleanRemarks ?? row.notes ?? '',
           }
         })
       )
@@ -220,10 +223,11 @@ export function InventoryProvider({ children }) {
       if (!data.endpointErrors?.lowStock && Array.isArray(data.lowStock)) {
         setApiLowStock(
           data.lowStock.map((item) => ({
-            id: item.productId,
+            id: `${item.productId}-${item.storageLocation || item.location || 'Main Warehouse'}`,
             productId: item.productId,
             productCode: item.productCode || '',
             productName: item.productName || '',
+            description: item.description || productById.get(item.productId)?.description || '',
             category: item.categoryName || 'General',
             storageLocation: item.storageLocation || item.location || 'Main Warehouse',
             currentStock: Number(item.currentStock) || 0,
@@ -351,6 +355,7 @@ export function InventoryProvider({ children }) {
       storageLocation,
       physicalStock: physical,
       reason: entry.reason || 'Physical Count Discrepancy',
+      approvedBy: entry.approvedBy || undefined,
       adjustmentDate: dateVal,
       remarks: entry.remarks || undefined,
     })

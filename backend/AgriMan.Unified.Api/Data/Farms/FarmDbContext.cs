@@ -1903,6 +1903,11 @@ CREATE TABLE IF NOT EXISTS `stock_adjustments` (
                         await context.Database.ExecuteSqlRawAsync("ALTER TABLE `stock_adjustments` ADD COLUMN `ApprovedBy` VARCHAR(100) NULL AFTER `AdjustmentType`");
                     }
 
+                    if (!await ColumnExistsAsync(context, "products", "Description"))
+                    {
+                        await context.Database.ExecuteSqlRawAsync("ALTER TABLE `products` ADD COLUMN `Description` VARCHAR(500) NULL AFTER `StandardCost`");
+                    }
+
                     await context.Database.ExecuteSqlRawAsync("ALTER TABLE `products` MODIFY COLUMN `ReorderLevel` DECIMAL(18,2) NOT NULL DEFAULT 0");
                     await context.Database.ExecuteSqlRawAsync("ALTER TABLE `stock_adjustments` MODIFY COLUMN `Reason` VARCHAR(250) NOT NULL");
                     await context.Database.ExecuteSqlRawAsync("ALTER TABLE `inventory_transactions` MODIFY COLUMN `Id` BIGINT NOT NULL AUTO_INCREMENT");

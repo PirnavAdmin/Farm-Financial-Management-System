@@ -509,6 +509,7 @@ public class InventoryService : IInventoryService
             query = query.Where(p =>
                 p.Name.ToLower().Contains(s) ||
                 p.Code.ToLower().Contains(s) ||
+                (p.Description != null && p.Description.ToLower().Contains(s)) ||
                 (p.Category != null && p.Category.Name.ToLower().Contains(s)));
         }
 
@@ -548,6 +549,7 @@ public class InventoryService : IInventoryService
                 UnitShortCode = p.Units?.ShortCode ?? "",
                 ReorderLevel = p.ReorderLevel,
                 StandardCost = p.StandardCost,
+                Description = p.Description,
                 CurrentStock = stock?.CurrentStock ?? 0,
                 ReservedStock = stock?.ReservedStock ?? 0,
                 IsActive = p.IsActive
@@ -600,6 +602,7 @@ public class InventoryService : IInventoryService
             UnitShortCode = product.Units?.ShortCode ?? "",
             ReorderLevel = product.ReorderLevel,
             StandardCost = product.StandardCost,
+            Description = product.Description,
             CurrentStock = stock?.CurrentStock ?? 0,
             ReservedStock = stock?.ReservedStock ?? 0,
             IsActive = product.IsActive
@@ -669,6 +672,7 @@ public class InventoryService : IInventoryService
                 UnitId = dto.UnitId,
                 ReorderLevel = dto.ReorderLevel,
                 StandardCost = dto.StandardCost,
+                Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim(),
                 IsActive = dto.IsActive
             };
 
@@ -718,6 +722,7 @@ public class InventoryService : IInventoryService
                 UnitShortCode = unit.ShortCode,
                 ReorderLevel = product.ReorderLevel,
                 StandardCost = product.StandardCost,
+                Description = product.Description,
                 CurrentStock = dto.InitialStock,
                 ReservedStock = 0,
                 IsActive = product.IsActive
@@ -797,6 +802,7 @@ public class InventoryService : IInventoryService
         product.UnitId = dto.UnitId;
         product.ReorderLevel = dto.ReorderLevel;
         product.StandardCost = dto.StandardCost;
+        product.Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim();
         product.IsActive = dto.IsActive;
 
         await _context.SaveChangesAsync();
@@ -832,6 +838,7 @@ public class InventoryService : IInventoryService
             UnitShortCode = unit.ShortCode,
             ReorderLevel = product.ReorderLevel,
             StandardCost = product.StandardCost,
+            Description = product.Description,
             CurrentStock = stock?.CurrentStock ?? 0,
             ReservedStock = stock?.ReservedStock ?? 0,
             IsActive = product.IsActive
@@ -891,6 +898,7 @@ public class InventoryService : IInventoryService
             UnitShortCode = product.Units?.ShortCode ?? "",
             ReorderLevel = product.ReorderLevel,
             StandardCost = product.StandardCost,
+            Description = product.Description,
             CurrentStock = stock?.CurrentStock ?? 0,
             ReservedStock = stock?.ReservedStock ?? 0,
             IsActive = product.IsActive
@@ -903,7 +911,8 @@ public class InventoryService : IInventoryService
         int id,
         int? actorUserId = null,
         string? actorName = null,
-        string? ipAddress = null)
+        string? ipAddress = null,
+        bool permanent = false)
     {
         var product = await _context.Products.FindAsync(id);
         if (product == null)
@@ -911,7 +920,32 @@ public class InventoryService : IInventoryService
             return ServiceResult<bool>.NotFound($"Product with ID {id} was not found.");
         }
 
-        // Soft delete (deactivate) to protect relational integrity with PurchaseItems, InventoryTransactions, Sales, etc.
+        var hasHistory = await _context.InventoryTransactions.AnyAsync(t => t.ProductId == id)
+            || await _context.StockAdjustments.AnyAsync(sa => sa.ProductId == id);
+
+        if (permanent && !hasHistory)
+        {
+            var invRows = await _context.Inventory.Where(i => i.ProductId == id).ToListAsync();
+            if (invRows.Count > 0)
+            {
+                _context.Inventory.RemoveRange(invRows);
+            }
+            _context.Products.Remove(product);
+            await _context.SaveChangesAsync();
+
+            await _auditService.LogActionAsync(
+                actorUserId,
+                actorName,
+                "DELETE",
+                "Product",
+                product.Id.ToString(),
+                $"Permanently deleted unused product '{product.Name}' ({product.Code})",
+                ipAddress);
+
+            return ServiceResult<bool>.Ok(true, $"Product '{product.Name}' permanently deleted.");
+        }
+
+        // Soft delete (deactivate) to protect relational integrity with InventoryTransactions, StockAdjustments, Sales, etc.
         product.IsActive = false;
         await _context.SaveChangesAsync();
 
@@ -924,7 +958,11 @@ public class InventoryService : IInventoryService
             $"Deactivated/Soft-deleted product '{product.Name}' ({product.Code})",
             ipAddress);
 
-        return ServiceResult<bool>.Ok(true, $"Product '{product.Name}' deactivated successfully.");
+        var msg = permanent && hasHistory
+            ? $"Product '{product.Name}' has historical stock records and was safely deactivated instead of permanently deleted."
+            : $"Product '{product.Name}' deactivated successfully.";
+
+        return ServiceResult<bool>.Ok(true, msg);
     }
 
     private async Task<ServiceResult<T>> ExecuteInTransactionAsync<T>(Func<Task<ServiceResult<T>>> operation)

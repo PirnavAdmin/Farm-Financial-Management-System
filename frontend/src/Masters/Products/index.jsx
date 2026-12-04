@@ -867,6 +867,18 @@ export default function Products({ onNavigate }) {
                     )}
                   </div>
 
+                  {/* Description */}
+                  <div className="prd-field full">
+                    <label className="prd-label">Description</label>
+                    <textarea
+                      className="prd-input"
+                      rows={2}
+                      placeholder="Optional specifications, grade, or usage notes..."
+                      value={formData.description || ''}
+                      onChange={(e) => handleInputChange('description', e.target.value)}
+                    />
+                  </div>
+
                 </div>
               </div>
 

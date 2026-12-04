@@ -1,6 +1,7 @@
 import { ArrowLeftRight, ArrowRight, Check, ChevronLeft, ChevronRight, MapPin, Package, PackageOpen, Plus, RotateCcw, Search, TriangleAlert } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useInventoryContext } from '../InventoryContext'
+import useLocationStock from '../useLocationStock.js'
 import '../inventory.css'
 
 function getCategoryClass(cat = '') {
@@ -50,6 +51,21 @@ export default function StockTransfer() {
     return products.find((p) => String(p.id) === String(selectedProductId)) || null
   }, [products, selectedProductId])
 
+  const { getAvailableAt } = useLocationStock(selectedProduct?.id, (locs) => {
+    const withStock = locs.find((l) => (Number(l.currentStock) || 0) - (Number(l.reservedStock) || 0) > 0)
+    if (withStock?.storageLocation) {
+      setSourceLocation(withStock.storageLocation)
+      if (withStock.storageLocation === destinationLocation) {
+        const alt = locations.find((loc) => loc !== withStock.storageLocation)
+        if (alt) setDestinationLocation(alt)
+      }
+    }
+  })
+
+  const availableAtSource = selectedProduct
+    ? getAvailableAt(sourceLocation, selectedProduct.currentStock)
+    : 0
+
   const showToast = (msg) => {
     setToast(msg)
     setTimeout(() => setToast(''), 3000)
@@ -82,9 +98,9 @@ export default function StockTransfer() {
       return
     }
 
-    if (qty > Number(selectedProduct.currentStock)) {
+    if (qty > availableAtSource) {
       setFormError(
-        `Transfer exceeds available stock! Requested ${qty} ${selectedProduct.unit}, but only ${selectedProduct.currentStock} ${selectedProduct.unit} available.`
+        `Transfer exceeds available stock at ${sourceLocation}! Requested ${qty} ${selectedProduct.unit}, but only ${availableAtSource} ${selectedProduct.unit} available.`
       )
       return
     }
@@ -329,12 +345,15 @@ export default function StockTransfer() {
                     Source Location <em>*</em>
                     <select
                       value={sourceLocation}
-                      onChange={(e) => setSourceLocation(e.target.value)}
+                      onChange={(e) => {
+                        setSourceLocation(e.target.value)
+                        setFormError('')
+                      }}
                       required
                     >
                       {locations.map((loc) => (
                         <option key={loc} value={loc}>
-                          {loc}
+                          {loc} {selectedProduct ? `(${getAvailableAt(loc)} ${selectedProduct.unit})` : ''}
                         </option>
                       ))}
                     </select>
@@ -367,7 +386,16 @@ export default function StockTransfer() {
                     />
                   </label>
 
-
+                  {/* Reference Number */}
+                  <label>
+                    Transfer Reference No
+                    <input
+                      type="text"
+                      placeholder="e.g. TRF-2026-001"
+                      value={referenceNumber}
+                      onChange={(e) => setReferenceNumber(e.target.value)}
+                    />
+                  </label>
 
                   {/* Remarks */}
                   <label className="field-wide">

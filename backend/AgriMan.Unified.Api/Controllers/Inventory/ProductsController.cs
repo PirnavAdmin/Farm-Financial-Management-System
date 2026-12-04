@@ -179,17 +179,17 @@ public class ProductsController : ControllerBase
     }
 
     /// <summary>
-    /// Soft delete (deactivate) a product to maintain relational integrity with transactions and purchases.
+    /// Soft delete (deactivate) or permanently delete an unused product.
     /// </summary>
     [HttpDelete("{id}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Delete(int id)
+    public async Task<IActionResult> Delete(int id, [FromQuery] bool permanent = false)
     {
         var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
         var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
 
-        var result = await _inventoryService.DeleteProductAsync(id, actorId, actorName, ip);
+        var result = await _inventoryService.DeleteProductAsync(id, actorId, actorName, ip, permanent);
         if (!result.Success)
         {
             if (result.StatusCode == 404)
@@ -199,6 +199,7 @@ public class ProductsController : ControllerBase
             return BadRequest(new { message = result.Message });
         }
 
-        return Ok(new { success = true, message = result.Message });
+        var deletedPermanently = (result.Message ?? string.Empty).Contains("permanently deleted", StringComparison.OrdinalIgnoreCase);
+        return Ok(new { success = true, deactivated = !deletedPermanently, deleted = deletedPermanently, message = result.Message });
     }
 }

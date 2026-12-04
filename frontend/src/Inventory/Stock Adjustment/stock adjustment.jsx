@@ -1,6 +1,7 @@
 import { ChartNoAxesColumn, Check, ChevronLeft, ChevronRight, ClipboardList, PackageOpen, Plus, RotateCcw, Scale, Search, SlidersHorizontal, TriangleAlert } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useInventoryContext } from '../InventoryContext'
+import useLocationStock from '../useLocationStock.js'
 import '../inventory.css'
 
 function getCategoryClass(cat = '') {
@@ -17,6 +18,7 @@ export default function StockAdjustment() {
   const {
     products,
     categories,
+    locations,
     adjustmentReasons,
     stockAdjustmentRecords,
     recordStockAdjustment,
@@ -36,8 +38,10 @@ export default function StockAdjustment() {
 
   // Form state
   const [selectedProductId, setSelectedProductId] = useState('')
+  const [storageLocation, setStorageLocation] = useState('Main Warehouse')
   const [physicalStockInput, setPhysicalStockInput] = useState('')
   const [adjustmentReason, setAdjustmentReason] = useState(adjustmentReasons[0] || 'Physical Count Discrepancy')
+  const [approvedBy, setApprovedBy] = useState('')
   const [adjustmentDate, setAdjustmentDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [remarks, setRemarks] = useState('')
   const [formError, setFormError] = useState('')
@@ -53,17 +57,27 @@ export default function StockAdjustment() {
     return products.find((p) => String(p.id) === String(selectedProductId)) || null
   }, [products, selectedProductId])
 
-  // Automatically calculate difference
+  const { getBookAt } = useLocationStock(selectedProduct?.id, (locs) => {
+    if (locs[0]?.storageLocation) {
+      setStorageLocation(locs[0].storageLocation)
+    }
+  })
+
+  const bookStockAtLocation = selectedProduct
+    ? getBookAt(storageLocation, selectedProduct.currentStock)
+    : 0
+
+  // Automatically calculate difference against selected location book stock
   const { difference, autoType } = useMemo(() => {
     if (!selectedProduct || physicalStockInput === '' || Number.isNaN(Number(physicalStockInput))) {
-      return { difference: 0, autoType: 'Increase' }
+      return { difference: 0, autoType: 'Reconciliation (No Change)' }
     }
-    const diff = Number(physicalStockInput) - Number(selectedProduct.currentStock)
+    const diff = Number(physicalStockInput) - bookStockAtLocation
     return {
       difference: diff,
-      autoType: diff >= 0 ? 'Increase' : 'Decrease',
+      autoType: diff > 0 ? 'Increase' : (diff < 0 ? 'Decrease' : 'Reconciliation (No Change)'),
     }
-  }, [selectedProduct, physicalStockInput])
+  }, [selectedProduct, physicalStockInput, bookStockAtLocation])
 
   const showToast = (msg) => {
     setToast(msg)
@@ -72,8 +86,10 @@ export default function StockAdjustment() {
 
   const handleResetForm = () => {
     setSelectedProductId('')
+    setStorageLocation('Main Warehouse')
     setPhysicalStockInput('')
     setAdjustmentReason(adjustmentReasons[0] || 'Physical Count Discrepancy')
+    setApprovedBy('')
     setAdjustmentDate(new Date().toISOString().slice(0, 10))
     setRemarks('')
     setFormError('')
@@ -106,8 +122,9 @@ export default function StockAdjustment() {
         productCode: selectedProduct.productCode,
         physicalStock: physical,
         reason: adjustmentReason,
+        approvedBy: approvedBy.trim() || undefined,
         adjustmentDate,
-        storageLocation: selectedProduct.storageLocation || 'Main Warehouse',
+        storageLocation: storageLocation || selectedProduct.storageLocation || 'Main Warehouse',
         remarks: remarks.trim(),
       })
 
@@ -273,9 +290,30 @@ export default function StockAdjustment() {
                       required
                     >
                       <option value="">-- Choose inventory item --</option>
-                      {products.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.productName} ({p.productCode}) &bull; Current System Stock: {p.currentStock} {p.unit}
+                      {products
+                        .filter((p) => p.status === 'Active')
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.productName} ({p.productCode}) &bull; Total Stock: {p.currentStock} {p.unit}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+
+                  {/* Storage Location */}
+                  <label>
+                    Storage Location <em>*</em>
+                    <select
+                      value={storageLocation}
+                      onChange={(e) => {
+                        setStorageLocation(e.target.value)
+                        setFormError('')
+                      }}
+                      required
+                    >
+                      {(locations?.length ? locations : ['Main Warehouse']).map((loc) => (
+                        <option key={loc} value={loc}>
+                          {loc} {selectedProduct ? `(${getBookAt(loc)} ${selectedProduct.unit})` : ''}
                         </option>
                       ))}
                     </select>
@@ -283,12 +321,12 @@ export default function StockAdjustment() {
 
                   {/* System Stock */}
                   <label>
-                    System Recorded Stock
+                    System Recorded Stock ({storageLocation})
                     <input
                       readOnly
                       value={
                         selectedProduct
-                          ? `${selectedProduct.currentStock} ${selectedProduct.unit}`
+                          ? `${bookStockAtLocation} ${selectedProduct.unit}`
                           : 'Select a product first'
                       }
                       style={{ background: '#f8fafc', color: '#475569', fontWeight: 600 }}
@@ -346,8 +384,19 @@ export default function StockAdjustment() {
                       style={{
                         background: '#f8fafc',
                         fontWeight: 700,
-                        color: autoType === 'Increase' ? '#15803d' : '#dc2626',
+                        color: autoType === 'Increase' ? '#15803d' : (autoType === 'Decrease' ? '#dc2626' : '#475569'),
                       }}
+                    />
+                  </label>
+
+                  {/* Approved By */}
+                  <label>
+                    Approved By
+                    <input
+                      type="text"
+                      placeholder="e.g. Warehouse Manager"
+                      value={approvedBy}
+                      onChange={(e) => setApprovedBy(e.target.value)}
                     />
                   </label>
 
@@ -525,7 +574,7 @@ export default function StockAdjustment() {
                   <td className="col-align-center">
                     <span
                       style={{
-                        color: record.adjustmentType === 'Increase' ? '#15803d' : '#dc2626',
+                        color: record.adjustmentType === 'Increase' ? '#15803d' : (record.adjustmentType === 'Decrease' ? '#dc2626' : '#475569'),
                         fontWeight: 650,
                       }}
                     >
