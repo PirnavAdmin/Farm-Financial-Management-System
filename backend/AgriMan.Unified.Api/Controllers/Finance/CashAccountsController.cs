@@ -40,6 +40,13 @@ namespace FarmManagementApi.Controllers
     {
         private readonly FarmDbContext _context;
 
+        private static readonly HashSet<string> AllowedStatuses = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Active",
+            "Inactive",
+            "Closed"
+        };
+
         public CashAccountsController(FarmDbContext context)
         {
             _context = context;
@@ -163,6 +170,10 @@ namespace FarmManagementApi.Controllers
             if (account.OpeningBalance < 0m || (account.CurrentBalance.HasValue && account.CurrentBalance.Value < 0m))
                 return BadRequest(new { message = "Cash account balances cannot be negative." });
 
+            if (!string.IsNullOrWhiteSpace(account.Status) &&
+                !AllowedStatuses.Contains(account.Status.Trim()))
+                return BadRequest(new { message = $"Invalid status '{account.Status}'. Allowed values: Active, Inactive, Closed." });
+
             var scope = GetScope();
             var autoGenerateCode = string.IsNullOrWhiteSpace(account.AccountCode);
 
@@ -251,6 +262,10 @@ namespace FarmManagementApi.Controllers
 
             if (updated.OpeningBalance < 0m || (updated.CurrentBalance.HasValue && updated.CurrentBalance.Value < 0m))
                 return BadRequest(new { message = "Cash account balances cannot be negative." });
+
+            if (!string.IsNullOrWhiteSpace(updated.Status) &&
+                !AllowedStatuses.Contains(updated.Status.Trim()))
+                return BadRequest(new { message = $"Invalid status '{updated.Status}'. Allowed values: Active, Inactive, Closed." });
 
             var scope = GetScope();
 
