@@ -88,6 +88,13 @@ namespace FarmManagementApi.Models
 
         public int? LabourId { get; set; }
 
+        public int? FarmerId { get; set; }
+
+        public int? OwnerUserId { get; set; }
+
+        [MaxLength(64)]
+        public string? TenantId { get; set; }
+
         [MaxLength(500)]
         public string? Remarks { get; set; }
 
@@ -185,6 +192,13 @@ namespace FarmManagementApi.Models
         public int? BuyerId { get; set; }
 
         public int? SaleId { get; set; }
+
+        public int? FarmerId { get; set; }
+
+        public int? OwnerUserId { get; set; }
+
+        [MaxLength(64)]
+        public string? TenantId { get; set; }
 
         [MaxLength(500)]
         public string? Remarks { get; set; }

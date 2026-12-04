@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FarmManagementApi.Data;
@@ -8,6 +9,7 @@ using FarmManagementApi.Services.Finance;
 
 namespace FarmManagementApi.Controllers
 {
+    [Authorize]
     [ApiController]
     [Route("api/[controller]")]
     [Route("api/Loans")]
@@ -17,10 +19,131 @@ namespace FarmManagementApi.Controllers
         private readonly FarmDbContext _context;
         private readonly IWebHostEnvironment _env;
 
+        private const long MaxDocumentSizeBytes = 10 * 1024 * 1024; // 10 MB
+
+        private static readonly HashSet<string> AllowedLoanStatuses = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Active", "Closed", "Overdue", "Pending"
+        };
+
+        private static readonly Dictionary<string, HashSet<string>> AllowedDocumentTypes = new(StringComparer.OrdinalIgnoreCase)
+        {
+            [".pdf"] = new(StringComparer.OrdinalIgnoreCase) { "application/pdf" },
+            [".jpg"] = new(StringComparer.OrdinalIgnoreCase) { "image/jpeg", "image/jpg" },
+            [".jpeg"] = new(StringComparer.OrdinalIgnoreCase) { "image/jpeg", "image/jpg" },
+            [".png"] = new(StringComparer.OrdinalIgnoreCase) { "image/png" },
+            [".webp"] = new(StringComparer.OrdinalIgnoreCase) { "image/webp" },
+            [".doc"] = new(StringComparer.OrdinalIgnoreCase) { "application/msword", "application/octet-stream" },
+            [".docx"] = new(StringComparer.OrdinalIgnoreCase) { "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/zip" },
+            [".xls"] = new(StringComparer.OrdinalIgnoreCase) { "application/vnd.ms-excel", "application/octet-stream" },
+            [".xlsx"] = new(StringComparer.OrdinalIgnoreCase) { "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/zip" }
+        };
+
         public LoanController(FarmDbContext context, IWebHostEnvironment env)
         {
             _context = context;
             _env = env;
+        }
+
+        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+
+        private IQueryable<Loan> ApplyLoanScope(IQueryable<Loan> query, FinanceCallerScope scope)
+        {
+            if (!scope.IsAuthenticated)
+                return query;
+
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                var tenantId = scope.TenantId;
+                query = query.Where(l => l.TenantId == tenantId);
+            }
+
+            if (scope.RequiresOwnerFilter)
+            {
+                var uid = scope.UserId;
+                var fid = scope.FarmerId;
+                query = query.Where(l =>
+                    (uid.HasValue && l.OwnerUserId == uid.Value) ||
+                    (fid.HasValue && l.FarmerId == fid.Value));
+            }
+
+            return query;
+        }
+
+        private async Task<Loan?> LoadLoanForUpdateAsync(int loanId)
+        {
+            if (_context.Database.IsRelational())
+            {
+                // Acquire InnoDB row lock on the loan row via top-level FOR UPDATE (no .FirstOrDefaultAsync() composition)
+                await _context.Loans
+                    .FromSqlInterpolated($"SELECT * FROM `loans` WHERE `Id` = {loanId} FOR UPDATE")
+                    .ToListAsync();
+            }
+
+            return await _context.Loans
+                .Include(l => l.Disbursements)
+                .Include(l => l.Payments)
+                .Include(l => l.Installments)
+                .FirstOrDefaultAsync(l => l.Id == loanId);
+        }
+
+        private async Task<string> GenerateNextVoucherNoAsync(string prefix)
+        {
+            List<string> existingVouchers;
+            if (_context.Database.IsRelational())
+            {
+                var pattern = $"{prefix}%";
+                existingVouchers = await _context.Database
+                    .SqlQuery<string>($"SELECT `VoucherNo` AS `Value` FROM `loan_payments` WHERE `VoucherNo` LIKE {pattern} FOR UPDATE")
+                    .ToListAsync();
+            }
+            else
+            {
+                existingVouchers = await _context.LoanPayments
+                    .AsNoTracking()
+                    .Where(p => p.VoucherNo.StartsWith(prefix))
+                    .Select(p => p.VoucherNo)
+                    .ToListAsync();
+            }
+
+            int maxSeq = 0;
+            foreach (var v in existingVouchers)
+            {
+                if (v.Length > prefix.Length && int.TryParse(v[prefix.Length..], out int seq) && seq > maxSeq)
+                    maxSeq = seq;
+            }
+
+            return $"{prefix}{(maxSeq + 1):D3}";
+        }
+
+        private async Task<string> GenerateNextDisbursementNoAsync(string loanNo)
+        {
+            var prefix = $"DSB-{loanNo.Trim().ToUpperInvariant()}-";
+            List<string> existing;
+            if (_context.Database.IsRelational())
+            {
+                var pattern = $"{prefix}%";
+                existing = await _context.Database
+                    .SqlQuery<string>($"SELECT `DisbursementNo` AS `Value` FROM `loan_disbursements` WHERE `DisbursementNo` LIKE {pattern} FOR UPDATE")
+                    .ToListAsync();
+            }
+            else
+            {
+                existing = await _context.LoanDisbursements
+                    .AsNoTracking()
+                    .Where(d => d.DisbursementNo.StartsWith(prefix))
+                    .Select(d => d.DisbursementNo)
+                    .ToListAsync();
+            }
+
+            int maxSeq = 0;
+            foreach (var dNo in existing)
+            {
+                if (dNo.Length > prefix.Length && int.TryParse(dNo[prefix.Length..], out int seq) && seq > maxSeq)
+                    maxSeq = seq;
+            }
+
+            return $"{prefix}{(maxSeq + 1):D3}";
         }
 
         // =========================================================================
@@ -35,11 +158,11 @@ namespace FarmManagementApi.Controllers
             [FromQuery] string? loanType,
             [FromQuery] string? bank)
         {
-            var query = _context.Loans
+            var scope = GetScope();
+            var query = ApplyLoanScope(_context.Loans.AsNoTracking(), scope)
                 .Include(l => l.Disbursements)
                 .Include(l => l.Payments)
                 .Include(l => l.Installments)
-                .AsNoTracking()
                 .AsQueryable();
 
             if (!string.IsNullOrWhiteSpace(search))
@@ -117,10 +240,10 @@ namespace FarmManagementApi.Controllers
         [HttpGet("summary")]
         public async Task<ActionResult<LoanSummaryDto>> GetSummary()
         {
-            var loans = await _context.Loans
+            var scope = GetScope();
+            var loans = await ApplyLoanScope(_context.Loans.AsNoTracking(), scope)
                 .Include(l => l.Payments)
                 .Include(l => l.Installments)
-                .AsNoTracking()
                 .ToListAsync();
 
             var today = DateTime.UtcNow.Date;
@@ -161,10 +284,15 @@ namespace FarmManagementApi.Controllers
             [FromQuery] string? loanNo,
             [FromQuery] string? paymentMode)
         {
+            var scope = GetScope();
+            var allowedLoanIds = await ApplyLoanScope(_context.Loans.AsNoTracking(), scope)
+                .Select(l => l.Id)
+                .ToListAsync();
+
             var query = _context.LoanPayments
                 .Include(p => p.Loan)
                 .AsNoTracking()
-                .AsQueryable();
+                .Where(p => allowedLoanIds.Contains(p.LoanId));
 
             if (!string.IsNullOrWhiteSpace(search))
             {
@@ -216,7 +344,15 @@ namespace FarmManagementApi.Controllers
         [HttpGet("payment-summary")]
         public async Task<ActionResult<LoanPaymentSummaryDto>> GetPaymentSummary()
         {
-            var payments = await _context.LoanPayments.AsNoTracking().ToListAsync();
+            var scope = GetScope();
+            var allowedLoanIds = await ApplyLoanScope(_context.Loans.AsNoTracking(), scope)
+                .Select(l => l.Id)
+                .ToListAsync();
+
+            var payments = await _context.LoanPayments
+                .AsNoTracking()
+                .Where(p => allowedLoanIds.Contains(p.LoanId))
+                .ToListAsync();
 
             return Ok(new LoanPaymentSummaryDto
             {
@@ -231,12 +367,12 @@ namespace FarmManagementApi.Controllers
         [HttpGet("{id}")]
         public async Task<IActionResult> GetLoanById(int id)
         {
-            var loan = await _context.Loans
+            var scope = GetScope();
+            var loan = await ApplyLoanScope(_context.Loans.AsNoTracking(), scope)
                 .Include(l => l.Disbursements)
                 .Include(l => l.Installments.OrderBy(i => i.InstallmentNumber))
                 .Include(l => l.Payments.OrderByDescending(p => p.PaymentDate))
                 .Include(l => l.Documents)
-                .AsNoTracking()
                 .FirstOrDefaultAsync(l => l.Id == id);
 
             if (loan == null) return NotFound(new { message = $"Loan with ID {id} was not found." });
@@ -332,7 +468,7 @@ namespace FarmManagementApi.Controllers
         // 2. CREATE, EDIT & DELETE LOAN
         // =========================================================================
 
-        private void RebuildRemainingInstallments(Loan loan)
+        private void RebuildRemainingInstallments(Loan loan, decimal? explicitEmiOverride = null)
         {
             var settledInstallments = loan.Installments
                 .Where(i => i.Status == "Paid" || i.Status == "Partially Paid")
@@ -363,11 +499,13 @@ namespace FarmManagementApi.Controllers
 
             int periodsPerYear = LoanCalculationService.GetPeriodsPerYear(loan.RepaymentFrequency);
             int monthsPerPeriod = Math.Max(1, 12 / periodsPerYear);
-            decimal recalculatedEmi = LoanCalculationService.CalculateEmi(
-                loan.OutstandingPrincipal,
-                loan.InterestRate,
-                remainingPeriods * monthsPerPeriod,
-                loan.RepaymentFrequency);
+            decimal recalculatedEmi = explicitEmiOverride.HasValue && explicitEmiOverride.Value > 0m
+                ? Math.Round(explicitEmiOverride.Value, 2, MidpointRounding.AwayFromZero)
+                : LoanCalculationService.CalculateEmi(
+                    loan.OutstandingPrincipal,
+                    loan.InterestRate,
+                    remainingPeriods * monthsPerPeriod,
+                    loan.RepaymentFrequency);
 
             loan.EmiAmount = recalculatedEmi;
 
@@ -430,16 +568,23 @@ namespace FarmManagementApi.Controllers
             var existing = await _context.Loans.AnyAsync(l => l.LoanNo.ToLower() == dto.LoanNo.Trim().ToLower());
             if (existing)
             {
-                return BadRequest(new { message = $"Loan Number '{dto.LoanNo}' already exists." });
+                return Conflict(new { message = $"Loan Number '{dto.LoanNo}' already exists." });
             }
 
             var frequency = string.IsNullOrWhiteSpace(dto.RepaymentFrequency) ? "Monthly" : dto.RepaymentFrequency.Trim();
+            var principalForEmi = outstanding > 0m ? outstanding : disbursed;
             var emi = dto.Emi.HasValue && dto.Emi.Value > 0m
                 ? Math.Round(dto.Emi.Value, 2, MidpointRounding.AwayFromZero)
-                : LoanCalculationService.CalculateEmi(outstanding > 0m ? outstanding : disbursed, dto.InterestRate, tenure, frequency);
-            var nextDueDate = outstanding > 0m
+                : (principalForEmi > 0m ? LoanCalculationService.CalculateEmi(principalForEmi, dto.InterestRate, tenure, frequency) : 0m);
+            var nextDueDate = principalForEmi > 0m
                 ? (DateTime?)LoanCalculationService.GetPeriodDueDate(dto.StartDate, 1, frequency)
                 : null;
+
+            var initialStatus = disbursed == 0m && outstanding == 0m
+                ? (string.IsNullOrWhiteSpace(dto.Status) ? "Pending" : dto.Status.Trim())
+                : (outstanding <= 0m ? "Closed" : (string.IsNullOrWhiteSpace(dto.Status) ? "Active" : dto.Status.Trim()));
+
+            var scope = GetScope();
 
             return await EfTransactionHelper.ExecuteAsync(_context, async () =>
             {
@@ -462,9 +607,12 @@ namespace FarmManagementApi.Controllers
                     EndDate = endDate,
                     NextEmiDueDate = nextDueDate,
                     ProcessingFees = Math.Round(dto.ProcessingFees, 2, MidpointRounding.AwayFromZero),
-                    Status = outstanding <= 0m ? "Closed" : (dto.Status ?? "Active"),
+                    Status = initialStatus,
                     Remarks = dto.Remarks,
-                    FarmerId = dto.FarmerId,
+                    FarmerId = dto.FarmerId ?? scope.FarmerId,
+                    OwnerUserId = scope.UserId,
+                    TenantId = scope.TenantId,
+                    RowVersion = 1,
                     CreatedAt = DateTime.UtcNow
                 };
 
@@ -483,7 +631,7 @@ namespace FarmManagementApi.Controllers
                     });
                 }
 
-                // Generate Amortization Repayment Schedule
+                // Generate Amortization Repayment Schedule (returns empty if undisbursed)
                 var schedule = LoanCalculationService.GenerateSchedule(loan);
                 foreach (var inst in schedule)
                 {
@@ -512,8 +660,14 @@ namespace FarmManagementApi.Controllers
             if (dto.ProcessingFees < 0m)
                 return BadRequest(new { message = "Processing fees cannot be negative." });
 
+            if (dto.TenureMonths <= 0)
+                return BadRequest(new { message = "Tenure months must be greater than zero." });
+
             if (dto.EndDate.HasValue && dto.EndDate.Value < dto.StartDate)
                 return BadRequest(new { message = "Loan end date cannot be earlier than start date." });
+
+            if (dto.DisbursedAmount.HasValue && (dto.DisbursedAmount.Value < 0m || dto.DisbursedAmount.Value > dto.SanctionAmount))
+                return BadRequest(new { message = "Disbursed amount must be between 0 and the sanction amount." });
 
             if (dto.OutstandingAmount.HasValue && (dto.OutstandingAmount.Value < 0m || dto.OutstandingAmount.Value > dto.SanctionAmount))
                 return BadRequest(new { message = "Outstanding amount must be between 0 and the sanction amount." });
@@ -521,61 +675,113 @@ namespace FarmManagementApi.Controllers
             if (dto.Emi.HasValue && dto.Emi.Value < 0m)
                 return BadRequest(new { message = "EMI amount cannot be negative." });
 
-            return await EfTransactionHelper.ExecuteAsync(_context, async () =>
-            {
-                var loan = await _context.Loans
-                    .Include(l => l.Installments)
-                    .Include(l => l.Payments)
-                    .FirstOrDefaultAsync(l => l.Id == id);
+            if (!string.IsNullOrWhiteSpace(dto.Status) && !AllowedLoanStatuses.Contains(dto.Status.Trim()))
+                return BadRequest(new { message = $"Invalid loan status '{dto.Status}'. Allowed: Active, Closed, Overdue, Pending." });
 
-                if (loan == null) return (false, NotFound(new { message = $"Loan with ID {id} was not found." }));
+            var scope = GetScope();
 
-                if (!string.Equals(loan.LoanNo, dto.LoanNo.Trim(), StringComparison.OrdinalIgnoreCase))
+            return await EfTransactionHelper.ExecuteWithRetryAsync(
+                _context,
+                async _ =>
                 {
-                    var duplicate = await _context.Loans.AnyAsync(l => l.Id != id && l.LoanNo.ToLower() == dto.LoanNo.Trim().ToLower());
-                    if (duplicate) return (false, BadRequest(new { message = $"Loan Number '{dto.LoanNo}' already exists on another loan." }));
-                    loan.LoanNo = dto.LoanNo.Trim();
-                }
+                    var loan = await LoadLoanForUpdateAsync(id);
+                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId))
+                        return (false, NotFound(new { message = $"Loan with ID {id} was not found." }));
 
-                if (dto.SanctionAmount < loan.DisbursedAmount)
-                    return (false, BadRequest(new { message = $"Sanction amount (₹{dto.SanctionAmount:N2}) cannot be reduced below already disbursed amount (₹{loan.DisbursedAmount:N2})." }));
+                    if (!string.Equals(loan.LoanNo, dto.LoanNo.Trim(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        var duplicate = await _context.Loans.AnyAsync(l => l.Id != id && l.LoanNo.ToLower() == dto.LoanNo.Trim().ToLower());
+                        if (duplicate) return (false, Conflict(new { message = $"Loan Number '{dto.LoanNo}' already exists on another loan." }));
+                        loan.LoanNo = dto.LoanNo.Trim();
+                    }
 
-                loan.LoanAccountNo = dto.LoanAccountNo?.Trim();
-                loan.BankLender = dto.BankLender.Trim();
-                loan.LoanType = dto.LoanType;
-                loan.LoanPurpose = dto.LoanPurpose;
-                loan.SanctionAmount = Math.Round(dto.SanctionAmount, 2, MidpointRounding.AwayFromZero);
-                loan.InterestRate = dto.InterestRate;
-                loan.InterestType = dto.InterestType;
-                loan.StartDate = dto.StartDate;
-                loan.EndDate = dto.EndDate ?? loan.EndDate;
-                loan.ProcessingFees = Math.Round(dto.ProcessingFees, 2, MidpointRounding.AwayFromZero);
-                loan.Remarks = dto.Remarks;
-                loan.UpdatedAt = DateTime.UtcNow;
+                    var targetDisbursed = dto.DisbursedAmount.HasValue
+                        ? Math.Round(dto.DisbursedAmount.Value, 2, MidpointRounding.AwayFromZero)
+                        : loan.DisbursedAmount;
 
-                if (dto.OutstandingAmount.HasValue)
-                {
-                    loan.OutstandingPrincipal = Math.Round(dto.OutstandingAmount.Value, 2, MidpointRounding.AwayFromZero);
-                    if (loan.OutstandingPrincipal <= 0m) loan.Status = "Closed";
-                    else if (loan.Status == "Closed") loan.Status = "Active";
-                }
+                    if (dto.SanctionAmount < targetDisbursed)
+                        return (false, BadRequest(new { message = $"Sanction amount (₹{dto.SanctionAmount:N2}) cannot be reduced below disbursed amount (₹{targetDisbursed:N2})." }));
 
-                if (dto.Emi.HasValue && dto.Emi.Value > 0m)
-                {
-                    loan.EmiAmount = Math.Round(dto.Emi.Value, 2, MidpointRounding.AwayFromZero);
-                }
+                    var newSanction = Math.Round(dto.SanctionAmount, 2, MidpointRounding.AwayFromZero);
+                    var newFrequency = string.IsNullOrWhiteSpace(dto.RepaymentFrequency) ? loan.RepaymentFrequency : dto.RepaymentFrequency.Trim();
+                    var newOutstanding = dto.OutstandingAmount.HasValue
+                        ? Math.Round(dto.OutstandingAmount.Value, 2, MidpointRounding.AwayFromZero)
+                        : loan.OutstandingPrincipal;
+                    var explicitEmi = dto.Emi.HasValue && dto.Emi.Value > 0m
+                        ? Math.Round(dto.Emi.Value, 2, MidpointRounding.AwayFromZero)
+                        : (decimal?)null;
 
-                await _context.SaveChangesAsync();
+                    bool scheduleTermsChanged =
+                        loan.SanctionAmount != newSanction ||
+                        loan.DisbursedAmount != targetDisbursed ||
+                        loan.OutstandingPrincipal != newOutstanding ||
+                        loan.InterestRate != dto.InterestRate ||
+                        loan.TenureMonths != dto.TenureMonths ||
+                        !string.Equals(loan.RepaymentFrequency, newFrequency, StringComparison.OrdinalIgnoreCase) ||
+                        loan.StartDate.Date != dto.StartDate.Date ||
+                        (explicitEmi.HasValue && loan.EmiAmount != explicitEmi.Value);
 
-                return (true, Ok(new { message = "Loan updated successfully", loanId = loan.Id }));
-            });
+                    loan.LoanAccountNo = dto.LoanAccountNo?.Trim();
+                    loan.BankLender = dto.BankLender.Trim();
+                    loan.LoanType = dto.LoanType;
+                    loan.LoanPurpose = dto.LoanPurpose;
+                    loan.SanctionAmount = newSanction;
+                    loan.DisbursedAmount = targetDisbursed;
+                    loan.OutstandingPrincipal = newOutstanding;
+                    loan.InterestRate = dto.InterestRate;
+                    loan.InterestType = dto.InterestType;
+                    loan.TenureMonths = dto.TenureMonths;
+                    loan.RepaymentFrequency = newFrequency;
+                    loan.StartDate = dto.StartDate;
+                    loan.EndDate = dto.EndDate ?? dto.StartDate.AddMonths(dto.TenureMonths);
+                    loan.ProcessingFees = Math.Round(dto.ProcessingFees, 2, MidpointRounding.AwayFromZero);
+                    loan.Remarks = dto.Remarks;
+
+                    if (!string.IsNullOrWhiteSpace(dto.Status))
+                    {
+                        loan.Status = dto.Status.Trim();
+                    }
+
+                    if (loan.OutstandingPrincipal <= 0m && loan.DisbursedAmount > 0m)
+                    {
+                        loan.Status = "Closed";
+                        loan.ClosedDate ??= DateTime.UtcNow;
+                    }
+                    else if (loan.OutstandingPrincipal > 0m && string.Equals(loan.Status, "Closed", StringComparison.OrdinalIgnoreCase))
+                    {
+                        loan.Status = "Active";
+                        loan.ClosedDate = null;
+                    }
+
+                    if (scheduleTermsChanged)
+                    {
+                        // Pass explicitEmi only if the caller specifically changed EMI; otherwise recalculate EMI for the new terms
+                        decimal? emiOverride = explicitEmi.HasValue && explicitEmi.Value != loan.EmiAmount
+                            ? explicitEmi
+                            : null;
+                        RebuildRemainingInstallments(loan, emiOverride);
+                    }
+                    else if (explicitEmi.HasValue)
+                    {
+                        loan.EmiAmount = explicitEmi.Value;
+                    }
+
+                    loan.RowVersion++;
+                    loan.UpdatedAt = DateTime.UtcNow;
+
+                    await _context.SaveChangesAsync();
+
+                    return (true, Ok(new { message = "Loan updated successfully", loanId = loan.Id, emiAmount = loan.EmiAmount, status = loan.Status }));
+                },
+                maxAttempts: 5);
         }
 
         // DELETE: api/Loan/{id}
         [HttpDelete("{id}")]
         public async Task<IActionResult> DeleteLoan(int id)
         {
-            var loan = await _context.Loans
+            var scope = GetScope();
+            var loan = await ApplyLoanScope(_context.Loans, scope)
                 .Include(l => l.Payments)
                 .FirstOrDefaultAsync(l => l.Id == id);
 
@@ -604,6 +810,11 @@ namespace FarmManagementApi.Controllers
         [HttpGet("{loanId}/disbursements")]
         public async Task<IActionResult> GetDisbursements(int loanId)
         {
+            var scope = GetScope();
+            var exists = await ApplyLoanScope(_context.Loans.AsNoTracking(), scope)
+                .AnyAsync(l => l.Id == loanId);
+            if (!exists) return NotFound(new { message = $"Loan with ID {loanId} was not found." });
+
             var disbursements = await _context.LoanDisbursements
                 .Where(d => d.LoanId == loanId)
                 .OrderByDescending(d => d.DisbursementDate)
@@ -623,80 +834,89 @@ namespace FarmManagementApi.Controllers
             if (disbursedAmt <= 0m)
                 return BadRequest(new { message = "Disbursement amount must be greater than zero." });
 
-            return await EfTransactionHelper.ExecuteAsync(_context, async () =>
-            {
-                var loan = await _context.Loans
-                    .Include(l => l.Disbursements)
-                    .Include(l => l.Installments)
-                    .FirstOrDefaultAsync(l => l.Id == loanId);
+            var scope = GetScope();
+            var autoGeneratedNo = string.IsNullOrWhiteSpace(dto.DisbursementNo);
 
-                if (loan == null) return (false, NotFound(new { message = $"Loan with ID {loanId} was not found." }));
-
-                if (loan.Status == "Closed")
-                    return (false, BadRequest(new { message = "Cannot record a disbursement on a Closed loan." }));
-
-                if (dto.DisbursementDate < loan.StartDate.Date || dto.DisbursementDate > DateTime.UtcNow.AddYears(1))
-                    return (false, BadRequest(new { message = "Disbursement date cannot be earlier than loan start date or more than 1 year in the future." }));
-
-                var currentDisbursed = loan.Disbursements.Sum(d => d.DisbursedAmount);
-                if (currentDisbursed + disbursedAmt > loan.SanctionAmount)
+            return await EfTransactionHelper.ExecuteWithRetryAsync(
+                _context,
+                async _ =>
                 {
-                    return (false, BadRequest(new
+                    var loan = await LoadLoanForUpdateAsync(loanId);
+                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId))
+                        return (false, NotFound(new { message = $"Loan with ID {loanId} was not found." }));
+
+                    if (loan.Status == "Closed")
+                        return (false, BadRequest(new { message = "Cannot record a disbursement on a Closed loan." }));
+
+                    if (dto.DisbursementDate < loan.StartDate.Date || dto.DisbursementDate > DateTime.UtcNow.AddYears(1))
+                        return (false, BadRequest(new { message = "Disbursement date cannot be earlier than loan start date or more than 1 year in the future." }));
+
+                    var currentDisbursed = loan.Disbursements.Sum(d => d.DisbursedAmount);
+                    if (currentDisbursed + disbursedAmt > loan.SanctionAmount)
                     {
-                        message = $"Total disbursements (₹{currentDisbursed + disbursedAmt:N2}) would exceed the Sanctioned Amount (₹{loan.SanctionAmount:N2}). Requires authorized sanction revision."
+                        return (false, BadRequest(new
+                        {
+                            message = $"Total disbursements (₹{currentDisbursed + disbursedAmt:N2}) would exceed the Sanctioned Amount (₹{loan.SanctionAmount:N2}). Requires authorized sanction revision."
+                        }));
+                    }
+
+                    var dsbNo = autoGeneratedNo
+                        ? await GenerateNextDisbursementNoAsync(loan.LoanNo)
+                        : dto.DisbursementNo!.Trim();
+
+                    var dupDisbNo = await _context.LoanDisbursements.AnyAsync(d => d.DisbursementNo.ToLower() == dsbNo.ToLower());
+                    if (dupDisbNo)
+                    {
+                        if (autoGeneratedNo)
+                            throw new DbUpdateException("Duplicate entry for generated disbursement number.");
+                        return (false, Conflict(new { message = $"Disbursement number '{dsbNo}' already exists." }));
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(dto.ReferenceNo))
+                    {
+                        var refTrimmed = dto.ReferenceNo.Trim();
+                        var dupRef = loan.Disbursements.Any(d => !string.IsNullOrWhiteSpace(d.ReferenceNo)
+                            && d.ReferenceNo.Equals(refTrimmed, StringComparison.OrdinalIgnoreCase));
+                        if (dupRef)
+                            return (false, Conflict(new { message = $"Disbursement reference '{refTrimmed}' is already recorded on this loan." }));
+                    }
+
+                    var disbursement = new LoanDisbursement
+                    {
+                        LoanId = loanId,
+                        DisbursementNo = dsbNo,
+                        DisbursementDate = dto.DisbursementDate,
+                        DisbursedAmount = disbursedAmt,
+                        BankAccount = dto.BankAccount ?? loan.BankLender,
+                        ReferenceNo = dto.ReferenceNo?.Trim(),
+                        Remarks = dto.Remarks,
+                        CreatedAt = DateTime.UtcNow
+                    };
+
+                    _context.LoanDisbursements.Add(disbursement);
+
+                    // Update loan disbursed and outstanding principal safely
+                    loan.DisbursedAmount = Math.Round(currentDisbursed + disbursedAmt, 2, MidpointRounding.AwayFromZero);
+                    loan.OutstandingPrincipal = Math.Round(loan.OutstandingPrincipal + disbursedAmt, 2, MidpointRounding.AwayFromZero);
+                    if (loan.Status == "Pending") loan.Status = "Active";
+                    loan.RowVersion++;
+                    loan.UpdatedAt = DateTime.UtcNow;
+
+                    RebuildRemainingInstallments(loan);
+
+                    await _context.SaveChangesAsync();
+
+                    return (true, Ok(new
+                    {
+                        message = "Disbursement recorded successfully",
+                        disbursementId = disbursement.Id,
+                        disbursementNo = disbursement.DisbursementNo,
+                        totalDisbursed = loan.DisbursedAmount,
+                        outstandingPrincipal = loan.OutstandingPrincipal,
+                        emiAmount = loan.EmiAmount
                     }));
-                }
-
-                var dsbNo = !string.IsNullOrWhiteSpace(dto.DisbursementNo)
-                    ? dto.DisbursementNo.Trim()
-                    : $"DSB-{loan.LoanNo.ToUpperInvariant()}-{loan.Disbursements.Count + 1:D3}";
-
-                var dupDisbNo = await _context.LoanDisbursements.AnyAsync(d => d.DisbursementNo.ToLower() == dsbNo.ToLower());
-                if (dupDisbNo)
-                    return (false, BadRequest(new { message = $"Disbursement number '{dsbNo}' already exists." }));
-
-                if (!string.IsNullOrWhiteSpace(dto.ReferenceNo))
-                {
-                    var refTrimmed = dto.ReferenceNo.Trim();
-                    var dupRef = loan.Disbursements.Any(d => !string.IsNullOrWhiteSpace(d.ReferenceNo)
-                        && d.ReferenceNo.Equals(refTrimmed, StringComparison.OrdinalIgnoreCase));
-                    if (dupRef)
-                        return (false, BadRequest(new { message = $"Disbursement reference '{refTrimmed}' is already recorded on this loan." }));
-                }
-
-                var disbursement = new LoanDisbursement
-                {
-                    LoanId = loanId,
-                    DisbursementNo = dsbNo,
-                    DisbursementDate = dto.DisbursementDate,
-                    DisbursedAmount = disbursedAmt,
-                    BankAccount = dto.BankAccount ?? loan.BankLender,
-                    ReferenceNo = dto.ReferenceNo?.Trim(),
-                    Remarks = dto.Remarks,
-                    CreatedAt = DateTime.UtcNow
-                };
-
-                _context.LoanDisbursements.Add(disbursement);
-
-                // Update loan disbursed and outstanding principal safely
-                loan.DisbursedAmount = Math.Round(currentDisbursed + disbursedAmt, 2, MidpointRounding.AwayFromZero);
-                loan.OutstandingPrincipal = Math.Round(loan.OutstandingPrincipal + disbursedAmt, 2, MidpointRounding.AwayFromZero);
-                loan.UpdatedAt = DateTime.UtcNow;
-
-                RebuildRemainingInstallments(loan);
-
-                await _context.SaveChangesAsync();
-
-                return (true, Ok(new
-                {
-                    message = "Disbursement recorded successfully",
-                    disbursementId = disbursement.Id,
-                    disbursementNo = disbursement.DisbursementNo,
-                    totalDisbursed = loan.DisbursedAmount,
-                    outstandingPrincipal = loan.OutstandingPrincipal,
-                    emiAmount = loan.EmiAmount
-                }));
-            });
+                },
+                maxAttempts: 5);
         }
 
         // =========================================================================
@@ -707,6 +927,11 @@ namespace FarmManagementApi.Controllers
         [HttpGet("{loanId}/schedule")]
         public async Task<IActionResult> GetRepaymentSchedule(int loanId)
         {
+            var scope = GetScope();
+            var exists = await ApplyLoanScope(_context.Loans.AsNoTracking(), scope)
+                .AnyAsync(l => l.Id == loanId);
+            if (!exists) return NotFound(new { message = $"Loan with ID {loanId} was not found." });
+
             var installments = await _context.LoanInstallments
                 .Where(i => i.LoanId == loanId)
                 .OrderBy(i => i.InstallmentNumber)
@@ -720,22 +945,26 @@ namespace FarmManagementApi.Controllers
         [HttpPost("{loanId}/recalculate-schedule")]
         public async Task<IActionResult> RecalculateSchedule(int loanId)
         {
-            return await EfTransactionHelper.ExecuteAsync(_context, async () =>
-            {
-                var loan = await _context.Loans
-                    .Include(l => l.Installments)
-                    .FirstOrDefaultAsync(l => l.Id == loanId);
+            var scope = GetScope();
 
-                if (loan == null) return (false, NotFound(new { message = $"Loan with ID {loanId} was not found." }));
+            return await EfTransactionHelper.ExecuteWithRetryAsync(
+                _context,
+                async _ =>
+                {
+                    var loan = await LoadLoanForUpdateAsync(loanId);
+                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId))
+                        return (false, NotFound(new { message = $"Loan with ID {loanId} was not found." }));
 
-                RebuildRemainingInstallments(loan);
-                loan.UpdatedAt = DateTime.UtcNow;
+                    RebuildRemainingInstallments(loan);
+                    loan.RowVersion++;
+                    loan.UpdatedAt = DateTime.UtcNow;
 
-                await _context.SaveChangesAsync();
+                    await _context.SaveChangesAsync();
 
-                var activeScheduleCount = loan.Installments.Count(i => i.Status != "Paid");
-                return (true, Ok(new { message = "Repayment schedule recalculated successfully", count = activeScheduleCount, emiAmount = loan.EmiAmount }));
-            });
+                    var activeScheduleCount = loan.Installments.Count(i => i.Status != "Paid");
+                    return (true, Ok(new { message = "Repayment schedule recalculated successfully", count = activeScheduleCount, emiAmount = loan.EmiAmount }));
+                },
+                maxAttempts: 5);
         }
 
         // =========================================================================
@@ -762,172 +991,164 @@ namespace FarmManagementApi.Controllers
             if (dto.TotalPayment.HasValue && Math.Abs(dto.TotalPayment.Value - totalCalc) > 0.05m)
                 return BadRequest(new { message = "Total payment must equal the sum of Principal + Interest + Penalty." });
 
-            return await EfTransactionHelper.ExecuteAsync(_context, async () =>
-            {
-                var loan = await _context.Loans
-                    .Include(l => l.Payments)
-                    .Include(l => l.Installments.OrderBy(i => i.InstallmentNumber))
-                    .FirstOrDefaultAsync(l => l.Id == loanId);
+            var scope = GetScope();
+            var autoGeneratedVoucher = string.IsNullOrWhiteSpace(dto.VoucherNo);
 
-                if (loan == null) return (false, NotFound(new { message = $"Loan with ID {loanId} was not found." }));
-
-                if (loan.Status == "Closed")
-                    return (false, BadRequest(new { message = "This loan is already Closed. No further ordinary payments are accepted." }));
-
-                if (dto.PaymentDate == default || dto.PaymentDate < loan.StartDate.Date || dto.PaymentDate > DateTime.UtcNow.AddYears(1))
-                    return (false, BadRequest(new { message = "Payment date cannot be earlier than the loan start date or more than 1 year in the future." }));
-
-                if (principalPaid > loan.OutstandingPrincipal)
+            return await EfTransactionHelper.ExecuteWithRetryAsync(
+                _context,
+                async _ =>
                 {
-                    return (false, BadRequest(new
+                    var loan = await LoadLoanForUpdateAsync(loanId);
+                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId))
+                        return (false, NotFound(new { message = $"Loan with ID {loanId} was not found." }));
+
+                    if (loan.Status == "Closed")
+                        return (false, BadRequest(new { message = "This loan is already Closed. No further ordinary payments are accepted." }));
+
+                    if (dto.PaymentDate == default || dto.PaymentDate < loan.StartDate.Date || dto.PaymentDate > DateTime.UtcNow.AddYears(1))
+                        return (false, BadRequest(new { message = "Payment date cannot be earlier than the loan start date or more than 1 year in the future." }));
+
+                    if (principalPaid > loan.OutstandingPrincipal)
                     {
-                        message = $"Principal payment (₹{principalPaid:N2}) cannot exceed current outstanding principal (₹{loan.OutstandingPrincipal:N2})."
+                        return (false, BadRequest(new
+                        {
+                            message = $"Principal payment (₹{principalPaid:N2}) cannot exceed current outstanding principal (₹{loan.OutstandingPrincipal:N2})."
+                        }));
+                    }
+
+                    if (dto.InstallmentNumber.HasValue)
+                    {
+                        var target = loan.Installments.FirstOrDefault(i => i.InstallmentNumber == dto.InstallmentNumber.Value);
+                        if (target == null)
+                            return (false, BadRequest(new { message = $"Installment #{dto.InstallmentNumber.Value} does not exist on this loan." }));
+                        if (target.Status == "Paid")
+                            return (false, BadRequest(new { message = $"Installment #{dto.InstallmentNumber.Value} is already Paid." }));
+                    }
+
+                    string voucherNo;
+                    if (!autoGeneratedVoucher)
+                    {
+                        voucherNo = dto.VoucherNo!.Trim();
+                        var dupVoucher = await _context.LoanPayments.AnyAsync(p => p.VoucherNo.ToLower() == voucherNo.ToLower());
+                        if (dupVoucher)
+                            return (false, Conflict(new { message = $"Duplicate payment voucher number '{voucherNo}' already exists." }));
+                    }
+                    else
+                    {
+                        voucherNo = await GenerateNextVoucherNoAsync($"VCH-LN-{DateTime.UtcNow.Year}-");
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(dto.ReferenceNo))
+                    {
+                        var refTrimmed = dto.ReferenceNo.Trim();
+                        var dupRef = loan.Payments.Any(p => !string.IsNullOrWhiteSpace(p.ReferenceNo)
+                            && p.ReferenceNo.Equals(refTrimmed, StringComparison.OrdinalIgnoreCase));
+                        if (dupRef)
+                            return (false, Conflict(new { message = $"Duplicate reference number '{refTrimmed}' is already recorded on this loan." }));
+                    }
+
+                    var payment = new LoanPayment
+                    {
+                        LoanId = loanId,
+                        VoucherNo = voucherNo,
+                        PaymentDate = dto.PaymentDate,
+                        InstallmentNumber = dto.InstallmentNumber,
+                        Principal = principalPaid,
+                        Interest = interestPaid,
+                        Penalty = penaltyPaid,
+                        TotalPayment = totalCalc,
+                        PaymentMode = dto.PaymentMode,
+                        ReferenceNo = dto.ReferenceNo?.Trim(),
+                        Remarks = dto.Remarks,
+                        PaymentType = dto.PaymentType ?? "Regular EMI",
+                        CreatedAt = DateTime.UtcNow
+                    };
+
+                    _context.LoanPayments.Add(payment);
+
+                    // 1. Strictly reduce outstanding principal by principal portion only!
+                    loan.OutstandingPrincipal = Math.Round(Math.Max(0m, loan.OutstandingPrincipal - principalPaid), 2, MidpointRounding.AwayFromZero);
+
+                    // 2. Allocate Principal + Interest (excluding Penalty) to installment(s)
+                    decimal remainingEmiAllocation = Math.Round(principalPaid + interestPaid, 2, MidpointRounding.AwayFromZero);
+
+                    if (dto.InstallmentNumber.HasValue && remainingEmiAllocation > 0m)
+                    {
+                        var targetInst = loan.Installments.FirstOrDefault(i => i.InstallmentNumber == dto.InstallmentNumber.Value);
+                        if (targetInst != null && targetInst.Status != "Paid")
+                        {
+                            decimal needed = targetInst.RemainingAmount > 0m
+                                ? targetInst.RemainingAmount
+                                : Math.Max(0m, targetInst.EmiAmount - targetInst.PaidAmount);
+                            decimal alloc = Math.Min(needed, remainingEmiAllocation);
+                            targetInst.PaidAmount = Math.Round(targetInst.PaidAmount + alloc, 2, MidpointRounding.AwayFromZero);
+                            targetInst.RemainingAmount = Math.Round(Math.Max(0m, targetInst.EmiAmount - targetInst.PaidAmount), 2, MidpointRounding.AwayFromZero);
+                            targetInst.Status = targetInst.RemainingAmount <= 0m ? "Paid" : "Partially Paid";
+                            targetInst.PaidDate = dto.PaymentDate;
+                            remainingEmiAllocation = Math.Round(remainingEmiAllocation - alloc, 2, MidpointRounding.AwayFromZero);
+                        }
+                    }
+
+                    // Spill any unallocated Principal + Interest chronologically across open installments
+                    if (remainingEmiAllocation > 0m)
+                    {
+                        var pendingList = loan.Installments
+                            .Where(i => i.Status != "Paid")
+                            .OrderBy(i => i.InstallmentNumber)
+                            .ToList();
+
+                        foreach (var inst in pendingList)
+                        {
+                            if (remainingEmiAllocation <= 0m) break;
+                            decimal needed = inst.RemainingAmount > 0m
+                                ? inst.RemainingAmount
+                                : Math.Max(0m, inst.EmiAmount - inst.PaidAmount);
+                            if (needed <= 0m) continue;
+                            decimal alloc = Math.Min(needed, remainingEmiAllocation);
+
+                            inst.PaidAmount = Math.Round(inst.PaidAmount + alloc, 2, MidpointRounding.AwayFromZero);
+                            inst.RemainingAmount = Math.Round(Math.Max(0m, inst.EmiAmount - inst.PaidAmount), 2, MidpointRounding.AwayFromZero);
+                            inst.Status = inst.RemainingAmount <= 0m ? "Paid" : "Partially Paid";
+                            inst.PaidDate = dto.PaymentDate;
+
+                            remainingEmiAllocation = Math.Round(remainingEmiAllocation - alloc, 2, MidpointRounding.AwayFromZero);
+                        }
+                    }
+
+                    // 3. Update loan status
+                    if (loan.OutstandingPrincipal <= 0m)
+                    {
+                        loan.Status = "Closed";
+                        loan.ClosedDate = dto.PaymentDate;
+                        loan.NextEmiDueDate = null;
+                    }
+                    else
+                    {
+                        var nextPending = loan.Installments
+                            .Where(i => i.Status != "Paid")
+                            .OrderBy(i => i.DueDate)
+                            .FirstOrDefault();
+
+                        loan.NextEmiDueDate = nextPending?.DueDate;
+
+                        var isOverdue = loan.Installments.Any(i => i.Status == "Overdue" || (i.Status != "Paid" && i.DueDate < DateTime.UtcNow.Date));
+                        loan.Status = isOverdue ? "Overdue" : "Active";
+                    }
+
+                    loan.RowVersion++;
+                    loan.UpdatedAt = DateTime.UtcNow;
+                    await _context.SaveChangesAsync();
+
+                    return (true, Ok(new
+                    {
+                        message = "Payment recorded successfully",
+                        voucherNo = payment.VoucherNo,
+                        totalPaid = payment.TotalPayment,
+                        outstandingPrincipal = loan.OutstandingPrincipal,
+                        loanStatus = loan.Status
                     }));
-                }
-
-                if (dto.InstallmentNumber.HasValue)
-                {
-                    var target = loan.Installments.FirstOrDefault(i => i.InstallmentNumber == dto.InstallmentNumber.Value);
-                    if (target == null)
-                        return (false, BadRequest(new { message = $"Installment #{dto.InstallmentNumber.Value} does not exist on this loan." }));
-                    if (target.Status == "Paid")
-                        return (false, BadRequest(new { message = $"Installment #{dto.InstallmentNumber.Value} is already Paid." }));
-                }
-
-                string voucherNo;
-                if (!string.IsNullOrWhiteSpace(dto.VoucherNo))
-                {
-                    voucherNo = dto.VoucherNo.Trim();
-                    var dupVoucher = await _context.LoanPayments.AnyAsync(p => p.VoucherNo.ToLower() == voucherNo.ToLower());
-                    if (dupVoucher)
-                        return (false, BadRequest(new { message = $"Duplicate payment voucher number '{voucherNo}' already exists." }));
-                }
-                else
-                {
-                    var prefix = $"VCH-LN-{DateTime.UtcNow.Year}-";
-                    var existingVouchers = await _context.LoanPayments
-                        .AsNoTracking()
-                        .Where(p => p.VoucherNo.StartsWith(prefix))
-                        .Select(p => p.VoucherNo)
-                        .ToListAsync();
-                    int maxSeq = 0;
-                    foreach (var v in existingVouchers)
-                    {
-                        var suffix = v.Substring(prefix.Length);
-                        if (int.TryParse(suffix, out int seq) && seq > maxSeq) maxSeq = seq;
-                    }
-                    voucherNo = $"{prefix}{(maxSeq + 1):D3}";
-                }
-
-                if (!string.IsNullOrWhiteSpace(dto.ReferenceNo))
-                {
-                    var refTrimmed = dto.ReferenceNo.Trim();
-                    var dupRef = loan.Payments.Any(p => !string.IsNullOrWhiteSpace(p.ReferenceNo)
-                        && p.ReferenceNo.Equals(refTrimmed, StringComparison.OrdinalIgnoreCase));
-                    if (dupRef)
-                        return (false, BadRequest(new { message = $"Duplicate reference number '{refTrimmed}' is already recorded on this loan." }));
-                }
-
-                var payment = new LoanPayment
-                {
-                    LoanId = loanId,
-                    VoucherNo = voucherNo,
-                    PaymentDate = dto.PaymentDate,
-                    InstallmentNumber = dto.InstallmentNumber,
-                    Principal = principalPaid,
-                    Interest = interestPaid,
-                    Penalty = penaltyPaid,
-                    TotalPayment = totalCalc,
-                    PaymentMode = dto.PaymentMode,
-                    ReferenceNo = dto.ReferenceNo?.Trim(),
-                    Remarks = dto.Remarks,
-                    PaymentType = dto.PaymentType ?? "Regular EMI",
-                    CreatedAt = DateTime.UtcNow
-                };
-
-                _context.LoanPayments.Add(payment);
-
-                // 1. Strictly reduce outstanding principal by principal portion only!
-                loan.OutstandingPrincipal = Math.Round(Math.Max(0m, loan.OutstandingPrincipal - principalPaid), 2, MidpointRounding.AwayFromZero);
-
-                // 2. Allocate Principal + Interest (excluding Penalty) to installment(s)
-                decimal remainingEmiAllocation = Math.Round(principalPaid + interestPaid, 2, MidpointRounding.AwayFromZero);
-
-                if (dto.InstallmentNumber.HasValue && remainingEmiAllocation > 0m)
-                {
-                    var targetInst = loan.Installments.FirstOrDefault(i => i.InstallmentNumber == dto.InstallmentNumber.Value);
-                    if (targetInst != null && targetInst.Status != "Paid")
-                    {
-                        decimal needed = targetInst.RemainingAmount > 0m
-                            ? targetInst.RemainingAmount
-                            : Math.Max(0m, targetInst.EmiAmount - targetInst.PaidAmount);
-                        decimal alloc = Math.Min(needed, remainingEmiAllocation);
-                        targetInst.PaidAmount = Math.Round(targetInst.PaidAmount + alloc, 2, MidpointRounding.AwayFromZero);
-                        targetInst.RemainingAmount = Math.Round(Math.Max(0m, targetInst.EmiAmount - targetInst.PaidAmount), 2, MidpointRounding.AwayFromZero);
-                        targetInst.Status = targetInst.RemainingAmount <= 0m ? "Paid" : "Partially Paid";
-                        targetInst.PaidDate = dto.PaymentDate;
-                        remainingEmiAllocation = Math.Round(remainingEmiAllocation - alloc, 2, MidpointRounding.AwayFromZero);
-                    }
-                }
-
-                // Spill any unallocated Principal + Interest chronologically across open installments
-                if (remainingEmiAllocation > 0m)
-                {
-                    var pendingList = loan.Installments
-                        .Where(i => i.Status != "Paid")
-                        .OrderBy(i => i.InstallmentNumber)
-                        .ToList();
-
-                    foreach (var inst in pendingList)
-                    {
-                        if (remainingEmiAllocation <= 0m) break;
-                        decimal needed = inst.RemainingAmount > 0m
-                            ? inst.RemainingAmount
-                            : Math.Max(0m, inst.EmiAmount - inst.PaidAmount);
-                        if (needed <= 0m) continue;
-                        decimal alloc = Math.Min(needed, remainingEmiAllocation);
-
-                        inst.PaidAmount = Math.Round(inst.PaidAmount + alloc, 2, MidpointRounding.AwayFromZero);
-                        inst.RemainingAmount = Math.Round(Math.Max(0m, inst.EmiAmount - inst.PaidAmount), 2, MidpointRounding.AwayFromZero);
-                        inst.Status = inst.RemainingAmount <= 0m ? "Paid" : "Partially Paid";
-                        inst.PaidDate = dto.PaymentDate;
-
-                        remainingEmiAllocation = Math.Round(remainingEmiAllocation - alloc, 2, MidpointRounding.AwayFromZero);
-                    }
-                }
-
-                // 3. Update loan status
-                if (loan.OutstandingPrincipal <= 0m)
-                {
-                    loan.Status = "Closed";
-                    loan.ClosedDate = dto.PaymentDate;
-                    loan.NextEmiDueDate = null;
-                }
-                else
-                {
-                    var nextPending = loan.Installments
-                        .Where(i => i.Status != "Paid")
-                        .OrderBy(i => i.DueDate)
-                        .FirstOrDefault();
-
-                    loan.NextEmiDueDate = nextPending?.DueDate;
-
-                    var isOverdue = loan.Installments.Any(i => i.Status == "Overdue" || (i.Status != "Paid" && i.DueDate < DateTime.UtcNow.Date));
-                    loan.Status = isOverdue ? "Overdue" : "Active";
-                }
-
-                loan.UpdatedAt = DateTime.UtcNow;
-                await _context.SaveChangesAsync();
-
-                return (true, Ok(new
-                {
-                    message = "Payment recorded successfully",
-                    voucherNo = payment.VoucherNo,
-                    totalPaid = payment.TotalPayment,
-                    outstandingPrincipal = loan.OutstandingPrincipal,
-                    loanStatus = loan.Status
-                }));
-            });
+                },
+                maxAttempts: 5);
         }
 
         // =========================================================================
@@ -941,85 +1162,87 @@ namespace FarmManagementApi.Controllers
             if (dto.FinalSettlementAmount < 0m)
                 return BadRequest(new { message = "Final settlement amount cannot be negative." });
 
-            return await EfTransactionHelper.ExecuteAsync(_context, async () =>
-            {
-                var loan = await _context.Loans
-                    .Include(l => l.Payments)
-                    .Include(l => l.Installments)
-                    .FirstOrDefaultAsync(l => l.Id == loanId);
+            var scope = GetScope();
 
-                if (loan == null) return (false, NotFound(new { message = $"Loan with ID {loanId} was not found." }));
-
-                if (loan.Status == "Closed")
-                    return (false, BadRequest(new { message = "This loan is already Closed." }));
-
-                if (dto.ClosedDate == default || dto.ClosedDate < loan.StartDate.Date)
-                    return (false, BadRequest(new { message = "Closure date cannot be earlier than loan start date." }));
-
-                if (loan.OutstandingPrincipal > 0m && dto.FinalSettlementAmount < loan.OutstandingPrincipal)
+            return await EfTransactionHelper.ExecuteWithRetryAsync(
+                _context,
+                async _ =>
                 {
-                    return (false, BadRequest(new
+                    var loan = await LoadLoanForUpdateAsync(loanId);
+                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId))
+                        return (false, NotFound(new { message = $"Loan with ID {loanId} was not found." }));
+
+                    if (loan.Status == "Closed")
+                        return (false, BadRequest(new { message = "This loan is already Closed." }));
+
+                    if (dto.ClosedDate == default || dto.ClosedDate < loan.StartDate.Date)
+                        return (false, BadRequest(new { message = "Closure date cannot be earlier than loan start date." }));
+
+                    if (loan.OutstandingPrincipal > 0m && dto.FinalSettlementAmount < loan.OutstandingPrincipal)
                     {
-                        message = $"Final settlement amount (₹{dto.FinalSettlementAmount:N2}) must at least cover the remaining outstanding principal (₹{loan.OutstandingPrincipal:N2})."
+                        return (false, BadRequest(new
+                        {
+                            message = $"Final settlement amount (₹{dto.FinalSettlementAmount:N2}) must at least cover the remaining outstanding principal (₹{loan.OutstandingPrincipal:N2})."
+                        }));
+                    }
+
+                    // If outstanding principal > 0, record final settlement payment cleanly with atomic voucher generation
+                    if (loan.OutstandingPrincipal > 0m)
+                    {
+                        var finalPrincipal = Math.Round(loan.OutstandingPrincipal, 2, MidpointRounding.AwayFromZero);
+                        var finalInterest = Math.Round(Math.Max(0m, dto.FinalSettlementAmount - finalPrincipal), 2, MidpointRounding.AwayFromZero);
+                        var totalSettlement = Math.Round(finalPrincipal + finalInterest, 2, MidpointRounding.AwayFromZero);
+
+                        var settlementVoucher = await GenerateNextVoucherNoAsync($"VCH-LN-CLS-{DateTime.UtcNow.Year}-");
+
+                        var settlementPayment = new LoanPayment
+                        {
+                            LoanId = loanId,
+                            VoucherNo = settlementVoucher,
+                            PaymentDate = dto.ClosedDate,
+                            Principal = finalPrincipal,
+                            Interest = finalInterest,
+                            Penalty = 0m,
+                            TotalPayment = totalSettlement,
+                            PaymentMode = dto.PaymentMode,
+                            ReferenceNo = string.IsNullOrWhiteSpace(dto.ReferenceNo) ? "FULL-LOAN-FORECLOSURE" : dto.ReferenceNo.Trim(),
+                            Remarks = "Full loan settlement and closure payment",
+                            PaymentType = "Prepayment / Foreclosure",
+                            CreatedAt = DateTime.UtcNow
+                        };
+
+                        _context.LoanPayments.Add(settlementPayment);
+                        loan.OutstandingPrincipal = 0m;
+                    }
+
+                    // Mark all remaining installments as Paid / Settled AND synchronize PaidAmount
+                    foreach (var inst in loan.Installments.Where(i => i.Status != "Paid"))
+                    {
+                        inst.PaidAmount = inst.EmiAmount;
+                        inst.RemainingAmount = 0m;
+                        inst.Status = "Paid";
+                        inst.PaidDate = dto.ClosedDate;
+                    }
+
+                    loan.Status = "Closed";
+                    loan.ClosedDate = dto.ClosedDate;
+                    loan.ClosureCertificateUrl = dto.ClosureCertificateUrl;
+                    loan.ClosureRemarks = dto.Remarks ?? "Loan successfully settled and closed.";
+                    loan.NextEmiDueDate = null;
+                    loan.RowVersion++;
+                    loan.UpdatedAt = DateTime.UtcNow;
+
+                    await _context.SaveChangesAsync();
+
+                    return (true, Ok(new
+                    {
+                        message = $"Loan '{loan.LoanNo}' has been closed successfully.",
+                        closedDate = loan.ClosedDate,
+                        status = loan.Status,
+                        outstandingPrincipal = loan.OutstandingPrincipal
                     }));
-                }
-
-                // If outstanding principal > 0, record final settlement payment cleanly
-                if (loan.OutstandingPrincipal > 0m)
-                {
-                    var finalPrincipal = Math.Round(loan.OutstandingPrincipal, 2, MidpointRounding.AwayFromZero);
-                    var finalInterest = Math.Round(Math.Max(0m, dto.FinalSettlementAmount - finalPrincipal), 2, MidpointRounding.AwayFromZero);
-                    var totalSettlement = Math.Round(finalPrincipal + finalInterest, 2, MidpointRounding.AwayFromZero);
-
-                    var clsPrefix = $"VCH-LN-CLS-{DateTime.UtcNow.Year}-";
-                    var clsCount = await _context.LoanPayments.CountAsync(p => p.VoucherNo.StartsWith(clsPrefix));
-                    var settlementVoucher = $"{clsPrefix}{(clsCount + 1):D3}";
-
-                    var settlementPayment = new LoanPayment
-                    {
-                        LoanId = loanId,
-                        VoucherNo = settlementVoucher,
-                        PaymentDate = dto.ClosedDate,
-                        Principal = finalPrincipal,
-                        Interest = finalInterest,
-                        Penalty = 0m,
-                        TotalPayment = totalSettlement,
-                        PaymentMode = dto.PaymentMode,
-                        ReferenceNo = string.IsNullOrWhiteSpace(dto.ReferenceNo) ? "FULL-LOAN-FORECLOSURE" : dto.ReferenceNo.Trim(),
-                        Remarks = "Full loan settlement and closure payment",
-                        PaymentType = "Prepayment / Foreclosure",
-                        CreatedAt = DateTime.UtcNow
-                    };
-
-                    _context.LoanPayments.Add(settlementPayment);
-                    loan.OutstandingPrincipal = 0m;
-                }
-
-                // Mark all remaining installments as Paid / Settled
-                foreach (var inst in loan.Installments.Where(i => i.Status != "Paid"))
-                {
-                    inst.Status = "Paid";
-                    inst.PaidDate = dto.ClosedDate;
-                    inst.RemainingAmount = 0m;
-                }
-
-                loan.Status = "Closed";
-                loan.ClosedDate = dto.ClosedDate;
-                loan.ClosureCertificateUrl = dto.ClosureCertificateUrl;
-                loan.ClosureRemarks = dto.Remarks ?? "Loan successfully settled and closed.";
-                loan.NextEmiDueDate = null;
-                loan.UpdatedAt = DateTime.UtcNow;
-
-                await _context.SaveChangesAsync();
-
-                return (true, Ok(new
-                {
-                    message = $"Loan '{loan.LoanNo}' has been closed successfully.",
-                    closedDate = loan.ClosedDate,
-                    status = loan.Status,
-                    outstandingPrincipal = loan.OutstandingPrincipal
-                }));
-            });
+                },
+                maxAttempts: 5);
         }
 
         // =========================================================================
@@ -1036,11 +1259,11 @@ namespace FarmManagementApi.Controllers
             [FromQuery] string? loanType,
             [FromQuery] string? status)
         {
-            var loansQuery = _context.Loans
+            var scope = GetScope();
+            var loansQuery = ApplyLoanScope(_context.Loans.AsNoTracking(), scope)
                 .Include(l => l.Disbursements)
                 .Include(l => l.Installments)
                 .Include(l => l.Payments)
-                .AsNoTracking()
                 .AsQueryable();
 
             if (!string.IsNullOrWhiteSpace(bank) && !bank.Equals("All", StringComparison.OrdinalIgnoreCase))
@@ -1053,8 +1276,12 @@ namespace FarmManagementApi.Controllers
                 loansQuery = loansQuery.Where(l => l.Status == status);
 
             var loans = await loansQuery.ToListAsync();
+            var filteredLoanIds = loans.Select(l => l.Id).ToHashSet();
 
             var today = DateTime.UtcNow.Date;
+            DateTime? inclusiveToDate = toDate.HasValue
+                ? (toDate.Value.TimeOfDay == TimeSpan.Zero ? toDate.Value.Date.AddDays(1).AddTicks(-1) : toDate.Value)
+                : null;
 
             switch (reportType.ToLower())
             {
@@ -1150,12 +1377,10 @@ namespace FarmManagementApi.Controllers
                     var paymentsQuery = _context.LoanPayments
                         .Include(p => p.Loan)
                         .AsNoTracking()
-                        .AsQueryable();
+                        .Where(p => filteredLoanIds.Contains(p.LoanId));
 
-                    if (fromDate.HasValue) paymentsQuery = paymentsQuery.Where(p => p.PaymentDate >= fromDate.Value);
-                    if (toDate.HasValue) paymentsQuery = paymentsQuery.Where(p => p.PaymentDate <= toDate.Value);
-                    if (!string.IsNullOrWhiteSpace(bank) && !bank.Equals("All", StringComparison.OrdinalIgnoreCase))
-                        paymentsQuery = paymentsQuery.Where(p => p.Loan!.BankLender == bank);
+                    if (fromDate.HasValue) paymentsQuery = paymentsQuery.Where(p => p.PaymentDate >= fromDate.Value.Date);
+                    if (inclusiveToDate.HasValue) paymentsQuery = paymentsQuery.Where(p => p.PaymentDate <= inclusiveToDate.Value);
 
                     var payments = await paymentsQuery.OrderByDescending(p => p.PaymentDate).ToListAsync();
                     var pData = payments.Select(p => new
@@ -1163,6 +1388,8 @@ namespace FarmManagementApi.Controllers
                         p.VoucherNo,
                         LoanNo = p.Loan?.LoanNo,
                         BankLender = p.Loan?.BankLender,
+                        LoanType = p.Loan?.LoanType,
+                        LoanStatus = p.Loan?.Status,
                         p.PaymentDate,
                         p.InstallmentNumber,
                         p.Principal,
@@ -1179,16 +1406,19 @@ namespace FarmManagementApi.Controllers
                     var dsbQuery = _context.LoanDisbursements
                         .Include(d => d.Loan)
                         .AsNoTracking()
-                        .AsQueryable();
+                        .Where(d => filteredLoanIds.Contains(d.LoanId));
 
-                    if (fromDate.HasValue) dsbQuery = dsbQuery.Where(d => d.DisbursementDate >= fromDate.Value);
-                    if (toDate.HasValue) dsbQuery = dsbQuery.Where(d => d.DisbursementDate <= toDate.Value);
+                    if (fromDate.HasValue) dsbQuery = dsbQuery.Where(d => d.DisbursementDate >= fromDate.Value.Date);
+                    if (inclusiveToDate.HasValue) dsbQuery = dsbQuery.Where(d => d.DisbursementDate <= inclusiveToDate.Value);
 
                     var disbursements = await dsbQuery.OrderByDescending(d => d.DisbursementDate).ToListAsync();
                     var dData = disbursements.Select(d => new
                     {
                         d.DisbursementNo,
                         LoanNo = d.Loan?.LoanNo,
+                        BankLender = d.Loan?.BankLender,
+                        LoanType = d.Loan?.LoanType,
+                        LoanStatus = d.Loan?.Status,
                         d.DisbursementDate,
                         d.DisbursedAmount,
                         d.BankAccount,
@@ -1224,39 +1454,93 @@ namespace FarmManagementApi.Controllers
         // 8. LOAN DOCUMENTS
         // =========================================================================
 
+        private static bool HasValidMagicBytes(string extension, ReadOnlySpan<byte> header)
+        {
+            if (header.Length < 4) return false;
+            return extension.ToLowerInvariant() switch
+            {
+                ".pdf" => header[0] == 0x25 && header[1] == 0x50 && header[2] == 0x44 && header[3] == 0x46, // %PDF
+                ".png" => header.Length >= 8 && header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4E && header[3] == 0x47,
+                ".jpg" or ".jpeg" => header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF,
+                ".webp" => header.Length >= 12 && header[0] == 0x52 && header[1] == 0x49 && header[2] == 0x46 && header[3] == 0x46
+                           && header[8] == 0x57 && header[9] == 0x45 && header[10] == 0x42 && header[11] == 0x50,
+                ".docx" or ".xlsx" => header[0] == 0x50 && header[1] == 0x4B && (header[2] == 0x03 || header[2] == 0x05 || header[2] == 0x07),
+                ".doc" or ".xls" => header[0] == 0xD0 && header[1] == 0xCF && header[2] == 0x11 && header[3] == 0xE0,
+                _ => false
+            };
+        }
+
         // POST: api/Loan/{loanId}/documents
         [HttpPost("{loanId}/documents")]
         [Consumes("multipart/form-data")]
+        [RequestSizeLimit(MaxDocumentSizeBytes)]
         public async Task<IActionResult> UploadDocument(int loanId, IFormFile file, [FromForm] string? documentType)
         {
-            var loan = await _context.Loans.FindAsync(loanId);
+            var scope = GetScope();
+            var loan = await ApplyLoanScope(_context.Loans, scope)
+                .FirstOrDefaultAsync(l => l.Id == loanId);
             if (loan == null) return NotFound(new { message = $"Loan with ID {loanId} was not found." });
-
-            var docType = string.IsNullOrWhiteSpace(documentType) ? "Other" : documentType.Trim();
 
             if (file == null || file.Length == 0)
             {
                 return BadRequest(new { message = "No file was uploaded." });
             }
 
-            var uploadsFolder = Path.Combine(_env.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot"), "uploads", "loans");
+            if (file.Length > MaxDocumentSizeBytes)
+            {
+                return BadRequest(new { message = $"File exceeds maximum allowed size of {MaxDocumentSizeBytes / (1024 * 1024)} MB." });
+            }
+
+            var originalFileName = Path.GetFileName(file.FileName ?? string.Empty).Trim();
+            var extension = Path.GetExtension(originalFileName).ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(extension) || !AllowedDocumentTypes.TryGetValue(extension, out var allowedMimes))
+            {
+                return BadRequest(new { message = $"File type '{extension}' is not allowed. Permitted types: PDF, JPG, JPEG, PNG, WEBP, DOC, DOCX, XLS, XLSX." });
+            }
+
+            var contentType = (file.ContentType ?? string.Empty).Trim();
+            if (!string.IsNullOrWhiteSpace(contentType) && !allowedMimes.Contains(contentType))
+            {
+                return BadRequest(new { message = $"Content type '{contentType}' does not match allowed MIME types for '{extension}'." });
+            }
+
+            // Validate magic bytes to prevent disguised executable/HTML/SVG payloads
+            var header = new byte[12];
+            int bytesRead;
+            await using (var peekStream = file.OpenReadStream())
+            {
+                bytesRead = await peekStream.ReadAsync(header.AsMemory(0, header.Length));
+            }
+            if (!HasValidMagicBytes(extension, header.AsSpan(0, bytesRead)))
+            {
+                return BadRequest(new { message = "Uploaded file content does not match its declared file format." });
+            }
+
+            var uploadsFolder = Path.GetFullPath(Path.Combine(_env.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot"), "uploads", "loans"));
             if (!Directory.Exists(uploadsFolder)) Directory.CreateDirectory(uploadsFolder);
 
-            var fileName = $"{loan.LoanNo}_{DateTime.UtcNow.Ticks}_{Path.GetFileName(file.FileName)}";
-            var filePath = Path.Combine(uploadsFolder, fileName);
+            // Never interpolate loan.LoanNo or raw user fileName into disk path (prevents path traversal & stored XSS)
+            var safeFileName = $"loan_{loan.Id}_{Guid.NewGuid():N}{extension}";
+            var filePath = Path.GetFullPath(Path.Combine(uploadsFolder, safeFileName));
+            if (!filePath.StartsWith(uploadsFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
+                return BadRequest(new { message = "Invalid target file path." });
+            }
 
-            using (var stream = new FileStream(filePath, FileMode.Create))
+            await using (var stream = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 await file.CopyToAsync(stream);
             }
 
-            var fileUrl = $"/uploads/loans/{fileName}";
+            var fileUrl = $"/uploads/loans/{safeFileName}";
+            var sanitizedDisplayName = new string(originalFileName.Where(ch => !char.IsControl(ch)).ToArray());
+            if (sanitizedDisplayName.Length > 200) sanitizedDisplayName = sanitizedDisplayName[..200];
 
             var doc = new LoanDocument
             {
                 LoanId = loanId,
-                DocumentName = file.FileName,
-                DocumentType = string.IsNullOrWhiteSpace(documentType) ? "Sanction Letter" : documentType,
+                DocumentName = string.IsNullOrWhiteSpace(sanitizedDisplayName) ? safeFileName : sanitizedDisplayName,
+                DocumentType = string.IsNullOrWhiteSpace(documentType) ? "Sanction Letter" : documentType.Trim(),
                 FileUrl = fileUrl,
                 UploadedAt = DateTime.UtcNow
             };

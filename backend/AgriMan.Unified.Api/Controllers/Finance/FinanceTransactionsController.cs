@@ -75,15 +75,18 @@ namespace FarmManagementApi.Controllers
         }
 
         /// <summary>
-        /// Export filtered payment records as a downloadable CSV file.
+        /// Export filtered payment records or a specific payment report as a downloadable CSV file.
         /// </summary>
         [HttpGet("export/csv")]
+        [HttpGet("reports/{reportType}/export/csv")]
         [Produces("text/csv")]
-        public async Task<IActionResult> ExportCsv([FromQuery] PaymentQueryParameters parameters)
+        public async Task<IActionResult> ExportCsv([FromQuery] PaymentQueryParameters parameters, string? reportType = null)
         {
-            var csv = await _service.ExportPaymentsCsvAsync(parameters);
+            var effectiveReportType = !string.IsNullOrWhiteSpace(reportType) ? reportType : parameters.ReportType;
+            var csv = await _service.ExportPaymentsCsvAsync(parameters, effectiveReportType);
             var bytes = Encoding.UTF8.GetBytes(csv);
-            var fileName = $"agriman_payments_{DateTime.UtcNow:yyyy-MM-dd}.csv";
+            var suffix = string.IsNullOrWhiteSpace(effectiveReportType) ? "payments" : $"payments_{effectiveReportType.Trim().ToLowerInvariant()}";
+            var fileName = $"agriman_{suffix}_{DateTime.UtcNow:yyyy-MM-dd}.csv";
             return File(bytes, "text/csv; charset=utf-8", fileName);
         }
 
@@ -159,6 +162,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Transition payment status (Completed, Pending, Processing, Failed, Cancelled) with bank balance sync.
         /// </summary>
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPatch("{id:int}/status")]
         [ProducesResponseType(typeof(FinancePaymentResponseDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -178,6 +182,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Soft-cancel a payment with a cancellation reason, reversing any completed bank debit while preserving the audit trail.
         /// </summary>
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPost("{id:int}/cancel")]
         [ProducesResponseType(typeof(FinancePaymentResponseDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -196,6 +201,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Permanently delete a payment record and reverse any completed bank debit.
         /// </summary>
+        [Authorize(Roles = "Administrator,Admin,Manager")]
         [HttpDelete("{id:int}")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -278,15 +284,18 @@ namespace FarmManagementApi.Controllers
         }
 
         /// <summary>
-        /// Export filtered receipt records as a downloadable CSV file.
+        /// Export filtered receipt records or a specific receipt report as a downloadable CSV file.
         /// </summary>
         [HttpGet("export/csv")]
+        [HttpGet("reports/{reportType}/export/csv")]
         [Produces("text/csv")]
-        public async Task<IActionResult> ExportCsv([FromQuery] ReceiptQueryParameters parameters)
+        public async Task<IActionResult> ExportCsv([FromQuery] ReceiptQueryParameters parameters, string? reportType = null)
         {
-            var csv = await _service.ExportReceiptsCsvAsync(parameters);
+            var effectiveReportType = !string.IsNullOrWhiteSpace(reportType) ? reportType : parameters.ReportType;
+            var csv = await _service.ExportReceiptsCsvAsync(parameters, effectiveReportType);
             var bytes = Encoding.UTF8.GetBytes(csv);
-            var fileName = $"agriman_receipts_{DateTime.UtcNow:yyyy-MM-dd}.csv";
+            var suffix = string.IsNullOrWhiteSpace(effectiveReportType) ? "receipts" : $"receipts_{effectiveReportType.Trim().ToLowerInvariant()}";
+            var fileName = $"agriman_{suffix}_{DateTime.UtcNow:yyyy-MM-dd}.csv";
             return File(bytes, "text/csv; charset=utf-8", fileName);
         }
 
@@ -362,6 +371,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Transition receipt status (Completed, Pending, Processing, Failed, Cancelled) with bank balance sync.
         /// </summary>
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPatch("{id:int}/status")]
         [ProducesResponseType(typeof(FinanceReceiptResponseDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -381,6 +391,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Soft-cancel a receipt with a cancellation reason, reversing any completed bank credit while preserving the audit trail.
         /// </summary>
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPost("{id:int}/cancel")]
         [ProducesResponseType(typeof(FinanceReceiptResponseDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -399,6 +410,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Permanently delete a receipt record and reverse any completed bank credit.
         /// </summary>
+        [Authorize(Roles = "Administrator,Admin,Manager")]
         [HttpDelete("{id:int}")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]

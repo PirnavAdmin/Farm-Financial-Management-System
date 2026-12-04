@@ -63,6 +63,8 @@ public class ExpenseDbContext : DbContext
             entity.Property(e => e.Remarks).HasMaxLength(500);
             entity.Property(e => e.Status).HasMaxLength(50).HasDefaultValue("Paid");
             entity.Property(e => e.ReceiptAttachmentUrl).HasMaxLength(500);
+            entity.Property(e => e.TenantId).HasMaxLength(64);
+            entity.Property(e => e.IsDeleted).HasDefaultValue(false);
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
             entity.HasOne(e => e.Category)
@@ -240,6 +242,29 @@ public class ExpenseDbContext : DbContext
     {
         try
         {
+            if (context.Database.IsRelational())
+            {
+                var expCols = new (string Col, string Sql)[]
+                {
+                    ("farmer_id", "ALTER TABLE `expense_transactions` ADD COLUMN `farmer_id` INT NULL"),
+                    ("owner_user_id", "ALTER TABLE `expense_transactions` ADD COLUMN `owner_user_id` INT NULL"),
+                    ("tenant_id", "ALTER TABLE `expense_transactions` ADD COLUMN `tenant_id` VARCHAR(64) NULL"),
+                    ("is_deleted", "ALTER TABLE `expense_transactions` ADD COLUMN `is_deleted` TINYINT(1) NOT NULL DEFAULT 0"),
+                    ("deleted_at", "ALTER TABLE `expense_transactions` ADD COLUMN `deleted_at` DATETIME NULL")
+                };
+
+                foreach (var (col, sql) in expCols)
+                {
+                    var rows = await context.Database
+                        .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'expense_transactions' AND COLUMN_NAME = {col}")
+                        .ToListAsync();
+                    if (rows.FirstOrDefault() == 0)
+                    {
+                        await context.Database.ExecuteSqlRawAsync(sql);
+                    }
+                }
+            }
+
             var specCategories = new (string Code, string Name, string Description)[]
             {
                 ("SEEDS", "Seeds", "Certified seeds, hybrid varieties, nursery saplings, and planting materials"),

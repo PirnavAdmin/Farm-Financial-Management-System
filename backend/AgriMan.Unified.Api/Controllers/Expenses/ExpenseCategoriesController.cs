@@ -1,6 +1,7 @@
 using AgriMan.Expenses.Api.Data;
 using AgriMan.Expenses.Api.DTOs;
 using AgriMan.Expenses.Api.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -9,6 +10,7 @@ namespace AgriMan.Expenses.Api.Controllers;
 /// <summary>
 /// API endpoints for managing Farm Expense Categories (Fertilizers, Labour, Seeds, Machinery, Fuel, etc.).
 /// </summary>
+[Authorize]
 [ApiController]
 [Route("api/expense-categories")]
 [Route("api/v1/expense-categories")]

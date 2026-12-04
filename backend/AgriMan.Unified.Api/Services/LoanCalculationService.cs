@@ -71,11 +71,12 @@ namespace FarmManagementApi.Services
 
         /// <summary>
         /// Generates a complete amortization repayment schedule for the loan.
+        /// Undisbursed loans (DisbursedAmount == 0 and OutstandingPrincipal == 0) do not generate a schedule.
         /// </summary>
         public static List<LoanInstallment> GenerateSchedule(Loan loan)
         {
-            decimal principal = loan.OutstandingPrincipal > 0 ? loan.OutstandingPrincipal : (loan.DisbursedAmount > 0 ? loan.DisbursedAmount : loan.SanctionAmount);
-            if (principal <= 0) return new List<LoanInstallment>();
+            decimal principal = loan.OutstandingPrincipal > 0m ? loan.OutstandingPrincipal : loan.DisbursedAmount;
+            if (principal <= 0m) return new List<LoanInstallment>();
 
             int totalPeriods = GetTotalPeriods(loan.TenureMonths, loan.RepaymentFrequency);
             decimal emi = loan.EmiAmount > 0 ? loan.EmiAmount : CalculateEmi(principal, loan.InterestRate, loan.TenureMonths, loan.RepaymentFrequency);

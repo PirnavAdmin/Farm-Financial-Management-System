@@ -76,6 +76,14 @@ namespace FarmManagementApi.Models
 
         public int? FarmerId { get; set; }
 
+        public int? OwnerUserId { get; set; }
+
+        [MaxLength(64)]
+        public string? TenantId { get; set; }
+
+        [ConcurrencyCheck]
+        public int RowVersion { get; set; } = 1;
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         public DateTime? UpdatedAt { get; set; }

@@ -10,54 +10,15 @@ namespace AgriMan.Unified.Api.Migrations.Machinery
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<int>(
-                name: "CropId",
-                table: "machinery_expenses",
-                type: "int",
-                nullable: true);
+            MySqlMigrationHelper.AddColumnIfNotExists(migrationBuilder, "machinery_expenses", "CropId", "int NULL");
+            MySqlMigrationHelper.AddColumnIfNotExists(migrationBuilder, "machinery_expenses", "CropName", "varchar(100) CHARACTER SET utf8mb4 NULL");
+            MySqlMigrationHelper.AddColumnIfNotExists(migrationBuilder, "machinery_expenses", "FarmId", "int NULL");
+            MySqlMigrationHelper.AddColumnIfNotExists(migrationBuilder, "machinery_expenses", "FarmName", "varchar(150) CHARACTER SET utf8mb4 NULL");
+            MySqlMigrationHelper.AddColumnIfNotExists(migrationBuilder, "machinery_expenses", "FarmerId", "int NULL");
 
-            migrationBuilder.AddColumn<string>(
-                name: "CropName",
-                table: "machinery_expenses",
-                type: "varchar(100)",
-                maxLength: 100,
-                nullable: true)
-                .Annotation("MySql:CharSet", "utf8mb4");
-
-            migrationBuilder.AddColumn<int>(
-                name: "FarmId",
-                table: "machinery_expenses",
-                type: "int",
-                nullable: true);
-
-            migrationBuilder.AddColumn<string>(
-                name: "FarmName",
-                table: "machinery_expenses",
-                type: "varchar(150)",
-                maxLength: 150,
-                nullable: true)
-                .Annotation("MySql:CharSet", "utf8mb4");
-
-            migrationBuilder.AddColumn<int>(
-                name: "FarmerId",
-                table: "machinery_expenses",
-                type: "int",
-                nullable: true);
-
-            migrationBuilder.CreateIndex(
-                name: "IX_machinery_expenses_CropId",
-                table: "machinery_expenses",
-                column: "CropId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_machinery_expenses_FarmerId",
-                table: "machinery_expenses",
-                column: "FarmerId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_machinery_expenses_FarmId",
-                table: "machinery_expenses",
-                column: "FarmId");
+            MySqlMigrationHelper.CreateIndexIfNotExists(migrationBuilder, "machinery_expenses", "IX_machinery_expenses_CropId", "`CropId`");
+            MySqlMigrationHelper.CreateIndexIfNotExists(migrationBuilder, "machinery_expenses", "IX_machinery_expenses_FarmerId", "`FarmerId`");
+            MySqlMigrationHelper.CreateIndexIfNotExists(migrationBuilder, "machinery_expenses", "IX_machinery_expenses_FarmId", "`FarmId`");
         }
 
         /// <inheritdoc />

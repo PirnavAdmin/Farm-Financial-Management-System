@@ -12,116 +12,52 @@ namespace AgriMan.Unified.Api.Migrations.Farms
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<int>(
-                name: "CropId",
-                table: "inventory_transactions",
-                type: "int",
-                nullable: true);
+            MySqlMigrationHelper.AddColumnIfNotExists(migrationBuilder, "inventory_transactions", "CropId", "int NULL");
+            MySqlMigrationHelper.AddColumnIfNotExists(migrationBuilder, "inventory_transactions", "FarmId", "int NULL");
 
-            migrationBuilder.AddColumn<int>(
-                name: "FarmId",
-                table: "inventory_transactions",
-                type: "int",
-                nullable: true);
+            migrationBuilder.Sql(@"
+CREATE TABLE IF NOT EXISTS `rental_lands` (
+    `Id` int NOT NULL AUTO_INCREMENT,
+    `FarmerId` int NULL,
+    `TenantName` varchar(150) CHARACTER SET utf8mb4 NOT NULL,
+    `TenantCountryCode` varchar(20) CHARACTER SET utf8mb4 NOT NULL,
+    `TenantMobile` varchar(30) CHARACTER SET utf8mb4 NOT NULL,
+    `SurveyNumber` varchar(100) CHARACTER SET utf8mb4 NOT NULL,
+    `LandArea` decimal(18,2) NOT NULL,
+    `AreaUnit` varchar(30) CHARACTER SET utf8mb4 NOT NULL,
+    `Village` varchar(120) CHARACTER SET utf8mb4 NOT NULL,
+    `Mandal` varchar(120) CHARACTER SET utf8mb4 NOT NULL,
+    `District` varchar(120) CHARACTER SET utf8mb4 NOT NULL,
+    `State` varchar(120) CHARACTER SET utf8mb4 NOT NULL,
+    `PinCode` varchar(20) CHARACTER SET utf8mb4 NOT NULL,
+    `RentAmount` decimal(18,2) NOT NULL,
+    `RentFrequency` varchar(50) CHARACTER SET utf8mb4 NOT NULL,
+    `LeaseStartDate` varchar(30) CHARACTER SET utf8mb4 NOT NULL,
+    `LeaseEndDate` varchar(30) CHARACTER SET utf8mb4 NOT NULL,
+    `LeasePeriod` varchar(100) CHARACTER SET utf8mb4 NOT NULL,
+    `Status` varchar(30) CHARACTER SET utf8mb4 NOT NULL,
+    `Remarks` varchar(500) CHARACTER SET utf8mb4 NULL,
+    `CreatedAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    CONSTRAINT `PK_rental_lands` PRIMARY KEY (`Id`)
+) CHARACTER SET=utf8mb4;");
 
-            migrationBuilder.CreateTable(
-                name: "rental_lands",
-                columns: table => new
-                {
-                    Id = table.Column<int>(type: "int", nullable: false)
-                        .Annotation("MySql:ValueGenerationStrategy", MySqlValueGenerationStrategy.IdentityColumn),
-                    FarmerId = table.Column<int>(type: "int", nullable: true),
-                    TenantName = table.Column<string>(type: "varchar(150)", maxLength: 150, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    TenantCountryCode = table.Column<string>(type: "varchar(20)", maxLength: 20, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    TenantMobile = table.Column<string>(type: "varchar(30)", maxLength: 30, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    SurveyNumber = table.Column<string>(type: "varchar(100)", maxLength: 100, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    LandArea = table.Column<decimal>(type: "decimal(18,2)", nullable: false),
-                    AreaUnit = table.Column<string>(type: "varchar(30)", maxLength: 30, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    Village = table.Column<string>(type: "varchar(120)", maxLength: 120, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    Mandal = table.Column<string>(type: "varchar(120)", maxLength: 120, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    District = table.Column<string>(type: "varchar(120)", maxLength: 120, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    State = table.Column<string>(type: "varchar(120)", maxLength: 120, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    PinCode = table.Column<string>(type: "varchar(20)", maxLength: 20, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    RentAmount = table.Column<decimal>(type: "decimal(18,2)", nullable: false),
-                    RentFrequency = table.Column<string>(type: "varchar(50)", maxLength: 50, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    LeaseStartDate = table.Column<string>(type: "varchar(30)", maxLength: 30, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    LeaseEndDate = table.Column<string>(type: "varchar(30)", maxLength: 30, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    LeasePeriod = table.Column<string>(type: "varchar(100)", maxLength: 100, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    Status = table.Column<string>(type: "varchar(30)", maxLength: 30, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    Remarks = table.Column<string>(type: "varchar(500)", maxLength: 500, nullable: true)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    CreatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false, defaultValueSql: "CURRENT_TIMESTAMP")
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_rental_lands", x => x.Id);
-                })
-                .Annotation("MySql:CharSet", "utf8mb4");
+            migrationBuilder.Sql(@"
+CREATE TABLE IF NOT EXISTS `rental_land_documents` (
+    `Id` char(36) COLLATE ascii_general_ci NOT NULL,
+    `RentalLandId` int NOT NULL,
+    `FileName` varchar(255) CHARACTER SET utf8mb4 NOT NULL,
+    `FileSize` bigint NOT NULL,
+    `UploadedAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    `StorageFileName` varchar(255) CHARACTER SET utf8mb4 NOT NULL,
+    CONSTRAINT `PK_rental_land_documents` PRIMARY KEY (`Id`),
+    CONSTRAINT `FK_rental_land_documents_rental_lands_RentalLandId` FOREIGN KEY (`RentalLandId`) REFERENCES `rental_lands` (`Id`) ON DELETE CASCADE
+) CHARACTER SET=utf8mb4;");
 
-            migrationBuilder.CreateTable(
-                name: "rental_land_documents",
-                columns: table => new
-                {
-                    Id = table.Column<Guid>(type: "char(36)", nullable: false, collation: "ascii_general_ci"),
-                    RentalLandId = table.Column<int>(type: "int", nullable: false),
-                    FileName = table.Column<string>(type: "varchar(255)", maxLength: 255, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    FileSize = table.Column<long>(type: "bigint", nullable: false),
-                    UploadedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false, defaultValueSql: "CURRENT_TIMESTAMP"),
-                    StorageFileName = table.Column<string>(type: "varchar(255)", maxLength: 255, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4")
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_rental_land_documents", x => x.Id);
-                    table.ForeignKey(
-                        name: "FK_rental_land_documents_rental_lands_RentalLandId",
-                        column: x => x.RentalLandId,
-                        principalTable: "rental_lands",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.Cascade);
-                })
-                .Annotation("MySql:CharSet", "utf8mb4");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_inventory_transactions_CropId",
-                table: "inventory_transactions",
-                column: "CropId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_inventory_transactions_FarmId",
-                table: "inventory_transactions",
-                column: "FarmId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_inventory_transactions_TransactionType_TransactionDate",
-                table: "inventory_transactions",
-                columns: new[] { "TransactionType", "TransactionDate" });
-
-            migrationBuilder.CreateIndex(
-                name: "IX_rental_land_documents_RentalLandId",
-                table: "rental_land_documents",
-                column: "RentalLandId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_rental_lands_FarmerId",
-                table: "rental_lands",
-                column: "FarmerId");
+            MySqlMigrationHelper.CreateIndexIfNotExists(migrationBuilder, "inventory_transactions", "IX_inventory_transactions_CropId", "`CropId`");
+            MySqlMigrationHelper.CreateIndexIfNotExists(migrationBuilder, "inventory_transactions", "IX_inventory_transactions_FarmId", "`FarmId`");
+            MySqlMigrationHelper.CreateIndexIfNotExists(migrationBuilder, "inventory_transactions", "IX_inventory_transactions_TransactionType_TransactionDate", "`TransactionType`, `TransactionDate`");
+            MySqlMigrationHelper.CreateIndexIfNotExists(migrationBuilder, "rental_land_documents", "IX_rental_land_documents_RentalLandId", "`RentalLandId`");
+            MySqlMigrationHelper.CreateIndexIfNotExists(migrationBuilder, "rental_lands", "IX_rental_lands_FarmerId", "`FarmerId`");
         }
 
         /// <inheritdoc />

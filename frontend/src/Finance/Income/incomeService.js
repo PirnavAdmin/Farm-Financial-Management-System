@@ -84,7 +84,9 @@ export function normalizeIncome(row) {
 
   // Collection calculations
   let amountReceived
-  if (meta.Rcvd != null && !isNaN(Number(meta.Rcvd))) {
+  if (row.amountReceived != null && !isNaN(Number(row.amountReceived))) {
+    amountReceived = Number(row.amountReceived)
+  } else if (meta.Rcvd != null && !isNaN(Number(meta.Rcvd))) {
     amountReceived = Number(meta.Rcvd)
   } else if (status === 'Received' || rawStatusLower === 'paid') {
     amountReceived = netAmount

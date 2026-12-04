@@ -79,6 +79,22 @@ public class ExpenseTransaction
     [Column("receipt_attachment_url")]
     public string? ReceiptAttachmentUrl { get; set; }
 
+    [Column("farmer_id")]
+    public int? FarmerId { get; set; }
+
+    [Column("owner_user_id")]
+    public int? OwnerUserId { get; set; }
+
+    [MaxLength(64)]
+    [Column("tenant_id")]
+    public string? TenantId { get; set; }
+
+    [Column("is_deleted")]
+    public bool IsDeleted { get; set; } = false;
+
+    [Column("deleted_at")]
+    public DateTime? DeletedAt { get; set; }
+
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

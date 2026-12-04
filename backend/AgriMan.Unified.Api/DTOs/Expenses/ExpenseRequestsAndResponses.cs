@@ -116,6 +116,10 @@ public class ExpenseCreateRequest
     /// </summary>
     public decimal? AmountPaid { get; set; }
 
+    public int? FarmerId { get; set; }
+    public int? BankAccountId { get; set; }
+    public int? CashAccountId { get; set; }
+
     /// <summary>
     /// Optional line item breakdown for individual products/services in this expense.
     /// </summary>
@@ -178,6 +182,9 @@ public class ExpenseUpdateRequest
     public string Status { get; set; } = "Paid";
 
     public decimal? AmountPaid { get; set; }
+    public int? FarmerId { get; set; }
+    public int? BankAccountId { get; set; }
+    public int? CashAccountId { get; set; }
 
     public List<ExpenseItemDto>? Items { get; set; }
 }
@@ -198,6 +205,8 @@ public class ExpenseListItemResponse
     public string Supplier { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public decimal Amount { get; set; }
+    public decimal AmountPaid { get; set; }
+    public decimal PendingAmount { get; set; }
     public string FormattedAmount { get; set; } = string.Empty;
     public string PaymentMode { get; set; } = string.Empty;
     public string? ReferenceNo { get; set; }
@@ -324,6 +333,11 @@ public class ExpenseListQueryParameters
     /// Filter by Crop name.
     /// </summary>
     public string? Crop { get; set; }
+
+    /// <summary>
+    /// Filter by Supplier name.
+    /// </summary>
+    public string? Supplier { get; set; }
 
     /// <summary>
     /// Filter by payment mode (Cash, Bank, etc.).

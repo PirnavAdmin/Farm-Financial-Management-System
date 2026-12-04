@@ -21,6 +21,8 @@
         public decimal Discount { get; set; }
         public decimal OtherCharges { get; set; }
         public decimal NetAmount { get; set; }
+        public decimal AmountReceived { get; set; }
+        public decimal PendingAmount { get; set; }
 
         // Payment details
         public string PaymentMode { get; set; } = string.Empty;

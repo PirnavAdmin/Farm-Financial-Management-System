@@ -293,6 +293,8 @@ namespace FarmManagementApi.Data
 
                 entity.Property(e => e.Status).HasMaxLength(30).HasDefaultValue("Completed");
                 entity.Property(e => e.Remarks).HasMaxLength(500);
+                entity.Property(e => e.TenantId).HasMaxLength(64);
+                entity.Property(e => e.IsDeleted).HasDefaultValue(false);
                 entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
                 entity.HasOne(t => t.Category)
@@ -685,6 +687,8 @@ namespace FarmManagementApi.Data
                 entity.HasIndex(e => e.LoanNo).IsUnique();
                 entity.HasIndex(e => e.Status);
                 entity.HasIndex(e => e.BankLender);
+                entity.Property(e => e.RowVersion).IsConcurrencyToken().HasDefaultValue(1);
+                entity.Property(e => e.TenantId).HasMaxLength(64);
 
                 entity.HasMany(l => l.Disbursements)
                       .WithOne(d => d.Loan)
@@ -795,6 +799,8 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.OpeningBalance).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.CurrentBalance).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.MinimumBalance).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.TenantId).HasMaxLength(64);
+                entity.Property(e => e.RowVersion).IsConcurrencyToken().HasDefaultValue(1);
             });
 
             modelBuilder.Entity<CashAccount>(entity =>
@@ -805,6 +811,8 @@ namespace FarmManagementApi.Data
                 entity.HasIndex(e => e.AccountName);
                 entity.Property(e => e.OpeningBalance).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.CurrentBalance).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.TenantId).HasMaxLength(64);
+                entity.Property(e => e.RowVersion).IsConcurrencyToken().HasDefaultValue(1);
             });
 
             modelBuilder.Entity<PaymentMode>(entity =>
@@ -1121,13 +1129,21 @@ CREATE TABLE IF NOT EXISTS `bank_account_transactions` (
 ";
                 await context.Database.ExecuteSqlRawAsync(sql);
 
-                // Ensure missing columns on pre-existing income_categories before querying IncomeCategories
+                // Ensure missing columns on pre-existing tables before seeding via EF Core
                 try
                 {
                     await EnsureColumnExistsAsync(context, "income_categories", "Code", "ALTER TABLE `income_categories` ADD COLUMN `Code` VARCHAR(50) NULL AFTER `Id`");
                     await EnsureColumnExistsAsync(context, "income_categories", "Source", "ALTER TABLE `income_categories` ADD COLUMN `Source` VARCHAR(150) NULL AFTER `Name`");
                     await EnsureColumnExistsAsync(context, "income_categories", "Status", "ALTER TABLE `income_categories` ADD COLUMN `Status` VARCHAR(30) NOT NULL DEFAULT 'Active' AFTER `IsActive`");
                     await EnsureColumnExistsAsync(context, "income_categories", "CreatedAt", "ALTER TABLE `income_categories` ADD COLUMN `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP");
+                    await EnsureColumnExistsAsync(context, "income_transactions", "OwnerUserId", "ALTER TABLE `income_transactions` ADD COLUMN `OwnerUserId` INT NULL");
+                    await EnsureColumnExistsAsync(context, "income_transactions", "TenantId", "ALTER TABLE `income_transactions` ADD COLUMN `TenantId` VARCHAR(64) NULL");
+                    await EnsureColumnExistsAsync(context, "income_transactions", "IsDeleted", "ALTER TABLE `income_transactions` ADD COLUMN `IsDeleted` TINYINT(1) NOT NULL DEFAULT 0");
+                    await EnsureColumnExistsAsync(context, "income_transactions", "DeletedAt", "ALTER TABLE `income_transactions` ADD COLUMN `DeletedAt` DATETIME NULL");
+                    await EnsureColumnExistsAsync(context, "loans", "OwnerUserId", "ALTER TABLE `loans` ADD COLUMN `OwnerUserId` INT NULL");
+                    await EnsureColumnExistsAsync(context, "loans", "TenantId", "ALTER TABLE `loans` ADD COLUMN `TenantId` VARCHAR(64) NULL");
+                    await EnsureColumnExistsAsync(context, "loans", "RowVersion", "ALTER TABLE `loans` ADD COLUMN `RowVersion` INT NOT NULL DEFAULT 1");
+                    await EnsureBankAccountsSchemaAsync(context);
                     await context.Database.ExecuteSqlRawAsync("UPDATE `income_categories` SET `Code` = CONCAT('INC-CAT-', `Id`) WHERE `Code` IS NULL OR `Code` = ''");
                     await context.Database.ExecuteSqlRawAsync("UPDATE `income_categories` SET `Status` = 'Active' WHERE `Status` IS NULL OR `Status` = ''");
                 }
@@ -1363,6 +1379,9 @@ CREATE TABLE IF NOT EXISTS `finance_receipts` (
                     ("ChequeDate", "ALTER TABLE `finance_payments` ADD COLUMN `ChequeDate` DATETIME NULL"),
                     ("SupplierId", "ALTER TABLE `finance_payments` ADD COLUMN `SupplierId` BIGINT NULL"),
                     ("LabourId", "ALTER TABLE `finance_payments` ADD COLUMN `LabourId` INT NULL"),
+                    ("FarmerId", "ALTER TABLE `finance_payments` ADD COLUMN `FarmerId` INT NULL"),
+                    ("OwnerUserId", "ALTER TABLE `finance_payments` ADD COLUMN `OwnerUserId` INT NULL"),
+                    ("TenantId", "ALTER TABLE `finance_payments` ADD COLUMN `TenantId` VARCHAR(64) NULL"),
                     ("Status", "ALTER TABLE `finance_payments` ADD COLUMN `Status` VARCHAR(30) NOT NULL DEFAULT 'Completed'"),
                     ("CancellationReason", "ALTER TABLE `finance_payments` ADD COLUMN `CancellationReason` VARCHAR(300) NULL"),
                     ("CancelledAt", "ALTER TABLE `finance_payments` ADD COLUMN `CancelledAt` DATETIME NULL"),
@@ -1395,6 +1414,9 @@ CREATE TABLE IF NOT EXISTS `finance_receipts` (
                     ("ChequeDate", "ALTER TABLE `finance_receipts` ADD COLUMN `ChequeDate` DATETIME NULL"),
                     ("BuyerId", "ALTER TABLE `finance_receipts` ADD COLUMN `BuyerId` INT NULL"),
                     ("SaleId", "ALTER TABLE `finance_receipts` ADD COLUMN `SaleId` INT NULL"),
+                    ("FarmerId", "ALTER TABLE `finance_receipts` ADD COLUMN `FarmerId` INT NULL"),
+                    ("OwnerUserId", "ALTER TABLE `finance_receipts` ADD COLUMN `OwnerUserId` INT NULL"),
+                    ("TenantId", "ALTER TABLE `finance_receipts` ADD COLUMN `TenantId` VARCHAR(64) NULL"),
                     ("Status", "ALTER TABLE `finance_receipts` ADD COLUMN `Status` VARCHAR(30) NOT NULL DEFAULT 'Completed'"),
                     ("CancellationReason", "ALTER TABLE `finance_receipts` ADD COLUMN `CancellationReason` VARCHAR(300) NULL"),
                     ("CancelledAt", "ALTER TABLE `finance_receipts` ADD COLUMN `CancelledAt` DATETIME NULL"),
@@ -2013,11 +2035,19 @@ CREATE TABLE IF NOT EXISTS `bank_reconciliations` (
             await context.Database.ExecuteSqlRawAsync(createTablesSql);
 
             await EnsureColumnExistsAsync(context, "bank_accounts", "FarmerId", "ALTER TABLE `bank_accounts` ADD COLUMN `FarmerId` INT NULL AFTER `Id`");
+            await EnsureColumnExistsAsync(context, "bank_accounts", "OwnerUserId", "ALTER TABLE `bank_accounts` ADD COLUMN `OwnerUserId` INT NULL");
+            await EnsureColumnExistsAsync(context, "bank_accounts", "TenantId", "ALTER TABLE `bank_accounts` ADD COLUMN `TenantId` VARCHAR(64) NULL");
+            await EnsureColumnExistsAsync(context, "bank_accounts", "RowVersion", "ALTER TABLE `bank_accounts` ADD COLUMN `RowVersion` INT NOT NULL DEFAULT 1");
             await EnsureColumnExistsAsync(context, "bank_accounts", "AccountHolderName", "ALTER TABLE `bank_accounts` ADD COLUMN `AccountHolderName` VARCHAR(150) NOT NULL DEFAULT '' AFTER `FarmerId`");
             await EnsureColumnExistsAsync(context, "bank_accounts", "BranchAddress", "ALTER TABLE `bank_accounts` ADD COLUMN `BranchAddress` VARCHAR(300) NOT NULL DEFAULT '' AFTER `Branch`");
             await EnsureColumnExistsAsync(context, "bank_accounts", "OpeningBalanceDate", "ALTER TABLE `bank_accounts` ADD COLUMN `OpeningBalanceDate` DATETIME NULL AFTER `OpeningBalance`");
             await EnsureColumnExistsAsync(context, "bank_accounts", "MinimumBalance", "ALTER TABLE `bank_accounts` ADD COLUMN `MinimumBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00 AFTER `CurrentBalance`");
             await EnsureColumnExistsAsync(context, "bank_accounts", "Remarks", "ALTER TABLE `bank_accounts` ADD COLUMN `Remarks` VARCHAR(500) NOT NULL DEFAULT '' AFTER `Status`");
+
+            await EnsureColumnExistsAsync(context, "cash_accounts", "FarmerId", "ALTER TABLE `cash_accounts` ADD COLUMN `FarmerId` INT NULL");
+            await EnsureColumnExistsAsync(context, "cash_accounts", "OwnerUserId", "ALTER TABLE `cash_accounts` ADD COLUMN `OwnerUserId` INT NULL");
+            await EnsureColumnExistsAsync(context, "cash_accounts", "TenantId", "ALTER TABLE `cash_accounts` ADD COLUMN `TenantId` VARCHAR(64) NULL");
+            await EnsureColumnExistsAsync(context, "cash_accounts", "RowVersion", "ALTER TABLE `cash_accounts` ADD COLUMN `RowVersion` INT NOT NULL DEFAULT 1");
 
             await EnsureColumnExistsAsync(context, "bank_account_transactions", "Mode", "ALTER TABLE `bank_account_transactions` ADD COLUMN `Mode` VARCHAR(60) NOT NULL DEFAULT '' AFTER `Category`");
             await EnsureColumnExistsAsync(context, "bank_account_transactions", "RunningBalance", "ALTER TABLE `bank_account_transactions` ADD COLUMN `RunningBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00 AFTER `Debit`");

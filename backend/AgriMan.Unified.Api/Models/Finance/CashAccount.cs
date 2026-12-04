@@ -9,6 +9,13 @@ namespace FarmManagementApi.Models
         [Key]
         public int Id { get; set; }
 
+        public int? FarmerId { get; set; }
+
+        public int? OwnerUserId { get; set; }
+
+        [MaxLength(64)]
+        public string? TenantId { get; set; }
+
         [Required]
         [MaxLength(50)]
         public string AccountCode { get; set; } = string.Empty;
@@ -35,6 +42,9 @@ namespace FarmManagementApi.Models
 
         [MaxLength(500)]
         public string? Remarks { get; set; }
+
+        [ConcurrencyCheck]
+        public int RowVersion { get; set; } = 1;
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

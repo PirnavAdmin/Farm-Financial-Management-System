@@ -12,7 +12,7 @@ namespace FarmManagementApi.Services
         Task<PaymentSummaryDto> GetPaymentSummaryAsync(PaymentQueryParameters parameters);
         Task<FinanceServiceResult<PaymentVoucherDto>> GetPaymentVoucherAsync(int id);
         Task<AnalyticsReportResponseDto<FinancePaymentResponseDto>> GetPaymentReportAsync(string reportType, PaymentQueryParameters parameters);
-        Task<string> ExportPaymentsCsvAsync(PaymentQueryParameters parameters);
+        Task<string> ExportPaymentsCsvAsync(PaymentQueryParameters parameters, string? reportType = null);
         Task<FinanceServiceResult<FinancePaymentResponseDto>> CreatePaymentAsync(CreateFinancePaymentDto dto, ClaimsPrincipal? actor, string? ipAddress);
         Task<FinanceServiceResult<FinancePaymentResponseDto>> UpdatePaymentAsync(int id, UpdateFinancePaymentDto dto, ClaimsPrincipal? actor, string? ipAddress);
         Task<FinanceServiceResult<FinancePaymentResponseDto>> UpdatePaymentStatusAsync(int id, UpdateTransactionStatusDto dto, ClaimsPrincipal? actor, string? ipAddress);
@@ -26,7 +26,7 @@ namespace FarmManagementApi.Services
         Task<ReceiptSummaryDto> GetReceiptSummaryAsync(ReceiptQueryParameters parameters);
         Task<FinanceServiceResult<ReceiptVoucherDto>> GetReceiptVoucherAsync(int id);
         Task<AnalyticsReportResponseDto<FinanceReceiptResponseDto>> GetReceiptReportAsync(string reportType, ReceiptQueryParameters parameters);
-        Task<string> ExportReceiptsCsvAsync(ReceiptQueryParameters parameters);
+        Task<string> ExportReceiptsCsvAsync(ReceiptQueryParameters parameters, string? reportType = null);
         Task<FinanceServiceResult<FinanceReceiptResponseDto>> CreateReceiptAsync(CreateFinanceReceiptDto dto, ClaimsPrincipal? actor, string? ipAddress);
         Task<FinanceServiceResult<FinanceReceiptResponseDto>> UpdateReceiptAsync(int id, UpdateFinanceReceiptDto dto, ClaimsPrincipal? actor, string? ipAddress);
         Task<FinanceServiceResult<FinanceReceiptResponseDto>> UpdateReceiptStatusAsync(int id, UpdateTransactionStatusDto dto, ClaimsPrincipal? actor, string? ipAddress);

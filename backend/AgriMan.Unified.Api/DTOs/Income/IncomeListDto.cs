@@ -11,7 +11,10 @@
         public string IncomeType { get; set; } = string.Empty;
         public string Buyer { get; set; } = string.Empty;
         public decimal Amount { get; set; }
+        public decimal AmountReceived { get; set; }
+        public decimal PendingAmount { get; set; }
         public string PaymentMode { get; set; } = string.Empty;
         public string Status { get; set; } = string.Empty;
+        public string? Remarks { get; set; }
     }
 }

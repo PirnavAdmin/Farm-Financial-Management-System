@@ -121,9 +121,11 @@ export function normalizeExpense(raw) {
 
   const amount = Number(raw.amount ?? raw.totalAmount ?? 0)
 
-  // Compute amountPaid from payments[] if present, else infer from status
+  // Compute amountPaid from backend amountPaid / payments[] if present, else infer from status
   let amountPaid = 0
-  if (Array.isArray(raw.payments) && raw.payments.length > 0) {
+  if (raw.amountPaid != null && Number.isFinite(Number(raw.amountPaid))) {
+    amountPaid = Number(raw.amountPaid)
+  } else if (Array.isArray(raw.payments) && raw.payments.length > 0) {
     amountPaid = raw.payments.reduce((sum, p) => sum + Number(p.amount ?? 0), 0)
   } else {
     const rawStatus = (raw.status ?? '').toLowerCase()

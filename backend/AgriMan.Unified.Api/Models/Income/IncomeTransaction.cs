@@ -13,6 +13,11 @@
         public int? FarmerId { get; set; }
         public Farmer? Farmer { get; set; }
 
+        public int? OwnerUserId { get; set; }
+        public string? TenantId { get; set; }
+        public bool IsDeleted { get; set; } = false;
+        public DateTime? DeletedAt { get; set; }
+
         public string Farm { get; set; } = string.Empty;
         public string? Crop { get; set; }
         public string Buyer { get; set; } = string.Empty;

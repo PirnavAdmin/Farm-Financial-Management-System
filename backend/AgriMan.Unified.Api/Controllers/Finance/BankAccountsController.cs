@@ -1,8 +1,8 @@
 using System.Text;
-using FarmManagementApi.Data;
 using FarmManagementApi.DTOs;
 using FarmManagementApi.Models;
 using FarmManagementApi.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace FarmManagementApi.Controllers
@@ -35,6 +35,7 @@ namespace FarmManagementApi.Controllers
         public string? IdempotencyKey { get; set; }
     }
 
+    [Authorize]
     [ApiController]
     [Route("api/[controller]")]
     [Produces("application/json")]
@@ -43,9 +44,9 @@ namespace FarmManagementApi.Controllers
     {
         private readonly IBankAccountService _service;
 
-        public BankAccountsController(FarmDbContext context)
+        public BankAccountsController(IBankAccountService service)
         {
-            _service = new BankAccountService(context);
+            _service = service;
         }
 
         // =====================================================================

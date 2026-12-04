@@ -64,6 +64,7 @@ namespace FarmManagementApi.DTOs
         public bool SortDescending { get; set; } = true;
         public int? Page { get; set; }
         public int? PageSize { get; set; }
+        public string? ReportType { get; set; }
     }
 
     public class CreateFinancePaymentDto
@@ -247,6 +248,7 @@ namespace FarmManagementApi.DTOs
         public bool SortDescending { get; set; } = true;
         public int? Page { get; set; }
         public int? PageSize { get; set; }
+        public string? ReportType { get; set; }
     }
 
     public class CreateFinanceReceiptDto

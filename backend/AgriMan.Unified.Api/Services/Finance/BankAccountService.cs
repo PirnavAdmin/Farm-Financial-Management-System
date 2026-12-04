@@ -4,6 +4,8 @@ using System.Text.RegularExpressions;
 using FarmManagementApi.Data;
 using FarmManagementApi.DTOs;
 using FarmManagementApi.Models;
+using FarmManagementApi.Services.Finance;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
 namespace FarmManagementApi.Services
@@ -11,8 +13,7 @@ namespace FarmManagementApi.Services
     public class BankAccountService : IBankAccountService
     {
         private readonly FarmDbContext _context;
-        private static readonly SemaphoreSlim _schemaLock = new(1, 1);
-        private static volatile bool _schemaEnsured;
+        private readonly IHttpContextAccessor? _httpContextAccessor;
 
         private static readonly Regex IfscRegex = new(@"^[A-Z]{4}0[A-Z0-9]{6}$", RegexOptions.Compiled);
 
@@ -37,25 +38,69 @@ namespace FarmManagementApi.Services
             "Closed"
         };
 
-        public BankAccountService(FarmDbContext context)
+        public BankAccountService(FarmDbContext context, IHttpContextAccessor? httpContextAccessor = null)
         {
             _context = context;
+            _httpContextAccessor = httpContextAccessor;
         }
 
-        private async Task EnsureSchemaAsync()
+        private FinanceCallerScope GetCallerScope() => FinanceScopeResolver.FromHttpContext(_httpContextAccessor);
+
+        private IQueryable<BankAccount> ApplyBankScope(IQueryable<BankAccount> query, FinanceCallerScope scope)
         {
-            if (_schemaEnsured) return;
-            await _schemaLock.WaitAsync();
-            try
+            if (!scope.IsAuthenticated)
+                return query;
+
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
             {
-                if (_schemaEnsured) return;
-                await FarmDbContext.EnsureBankAccountsSchemaAsync(_context);
-                _schemaEnsured = true;
+                var tenantId = scope.TenantId;
+                query = query.Where(b => b.TenantId == tenantId);
             }
-            finally
+
+            if (scope.RequiresOwnerFilter)
             {
-                _schemaLock.Release();
+                var uid = scope.UserId;
+                var fid = scope.FarmerId;
+                query = query.Where(b =>
+                    (uid.HasValue && b.OwnerUserId == uid.Value) ||
+                    (fid.HasValue && b.FarmerId == fid.Value));
             }
+
+            return query;
+        }
+
+        private async Task<BankAccount?> LoadBankAccountForUpdateAsync(int id, CancellationToken ct)
+        {
+            if (_context.Database.IsRelational())
+            {
+                // Execute ToListAsync directly without composable LINQ operators so EF Core does NOT wrap FOR UPDATE in a subquery
+                var rows = await _context.BankAccounts
+                    .FromSqlInterpolated($"SELECT * FROM `bank_accounts` WHERE `Id` = {id} FOR UPDATE")
+                    .ToListAsync(ct);
+                return rows.FirstOrDefault();
+            }
+
+            return await _context.BankAccounts.FirstOrDefaultAsync(b => b.Id == id, ct);
+        }
+
+        private async Task<CashAccount?> LoadCashAccountForUpdateAsync(int id, CancellationToken ct)
+        {
+            if (_context.Database.IsRelational())
+            {
+                // Execute ToListAsync directly without composable LINQ operators so EF Core does NOT wrap FOR UPDATE in a subquery
+                var rows = await _context.CashAccounts
+                    .FromSqlInterpolated($"SELECT * FROM `cash_accounts` WHERE `Id` = {id} FOR UPDATE")
+                    .ToListAsync(ct);
+                return rows.FirstOrDefault();
+            }
+
+            return await _context.CashAccounts.FirstOrDefaultAsync(c => c.Id == id, ct);
+        }
+
+        private async Task<int> GetNextTransactionSequenceAsync(CancellationToken ct)
+        {
+            var maxId = await _context.BankAccountTransactions.MaxAsync(t => (int?)t.Id, ct) ?? 0;
+            return maxId + 1;
         }
 
         private static bool IsCashAccount(string? bankName, string? accountType) =>
@@ -103,6 +148,68 @@ namespace FarmManagementApi.Services
             return null;
         }
 
+        private async Task<TResult> ExecuteTransactionWithRetryAsync<TResult>(
+            Func<int, Task<(bool Commit, TResult Result)>> operation,
+            Func<TResult> onConflictExhausted,
+            CancellationToken ct,
+            int maxAttempts = 5)
+        {
+            for (int attempt = 1; attempt <= maxAttempts; attempt++)
+            {
+                try
+                {
+                    if (!_context.Database.IsRelational() || _context.Database.CurrentTransaction != null)
+                    {
+                        var (_, res) = await operation(attempt);
+                        return res;
+                    }
+
+                    var strategy = _context.Database.CreateExecutionStrategy();
+                    return await strategy.ExecuteAsync(async () =>
+                    {
+                        _context.ChangeTracker.Clear();
+                        await using var dbTx = await _context.Database.BeginTransactionAsync(ct);
+                        try
+                        {
+                            var (commit, res) = await operation(attempt);
+                            if (commit)
+                                await dbTx.CommitAsync(ct);
+                            else
+                                await dbTx.RollbackAsync(ct);
+                            return res;
+                        }
+                        catch
+                        {
+                            await dbTx.RollbackAsync(ct);
+                            throw;
+                        }
+                    });
+                }
+                catch (DbUpdateConcurrencyException) when (attempt < maxAttempts)
+                {
+                    _context.ChangeTracker.Clear();
+                    await Task.Delay(attempt * 15, ct);
+                }
+                catch (DbUpdateException ex) when (EfTransactionHelper.IsDuplicateKeyException(ex) && attempt < maxAttempts)
+                {
+                    _context.ChangeTracker.Clear();
+                    await Task.Delay(attempt * 15, ct);
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    _context.ChangeTracker.Clear();
+                    return onConflictExhausted();
+                }
+                catch (DbUpdateException ex) when (EfTransactionHelper.IsDuplicateKeyException(ex))
+                {
+                    _context.ChangeTracker.Clear();
+                    return onConflictExhausted();
+                }
+            }
+
+            return onConflictExhausted();
+        }
+
         public async Task<List<BankAccount>> GetAllAsync(
             string? search = null,
             string? accountType = null,
@@ -110,9 +217,8 @@ namespace FarmManagementApi.Services
             string? bankName = null,
             CancellationToken ct = default)
         {
-            await EnsureSchemaAsync();
-
-            var query = _context.BankAccounts.AsNoTracking().AsQueryable();
+            var scope = GetCallerScope();
+            var query = ApplyBankScope(_context.BankAccounts.AsNoTracking(), scope);
 
             if (!string.IsNullOrWhiteSpace(accountType) && !accountType.Equals("All", StringComparison.OrdinalIgnoreCase))
                 query = query.Where(b => b.AccountType == accountType.Trim());
@@ -139,22 +245,18 @@ namespace FarmManagementApi.Services
 
         public async Task<BankAccount?> GetByIdAsync(int id, CancellationToken ct = default)
         {
-            await EnsureSchemaAsync();
-            return await _context.BankAccounts.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id, ct);
+            var scope = GetCallerScope();
+            return await ApplyBankScope(_context.BankAccounts.AsNoTracking(), scope)
+                .FirstOrDefaultAsync(b => b.Id == id, ct);
         }
 
         public async Task<(BankAccount? Data, int StatusCode, string? Error)> CreateAsync(BankAccountUpsertDto dto, CancellationToken ct = default)
         {
-            await EnsureSchemaAsync();
-
             var err = ValidateAccountDto(dto);
             if (err != null) return (null, StatusCodes.Status400BadRequest, err);
 
+            var scope = GetCallerScope();
             var accNo = dto.AccountNumber.Trim();
-            var dup = await _context.BankAccounts.AsNoTracking()
-                .AnyAsync(b => b.AccountNumber.ToLower() == accNo.ToLower(), ct);
-            if (dup)
-                return (null, StatusCodes.Status409Conflict, $"A bank account with account number '{accNo}' already exists.");
 
             var accType = string.IsNullOrWhiteSpace(dto.AccountType) ? "Current" : dto.AccountType.Trim();
             var isCash = IsCashAccount(dto.BankName, accType);
@@ -163,130 +265,193 @@ namespace FarmManagementApi.Services
                 ifsc = "CASH0000001";
 
             var opening = Math.Round(dto.OpeningBalance ?? 0m, 2, MidpointRounding.AwayFromZero);
-            var initialCurrent = dto.CurrentBalance.HasValue && dto.CurrentBalance.Value > 0m
+            // Respect explicit CurrentBalance = 0 when provided
+            var initialCurrent = dto.CurrentBalance.HasValue
                 ? Math.Round(dto.CurrentBalance.Value, 2, MidpointRounding.AwayFromZero)
                 : opening;
 
-            var strategy = _context.Database.CreateExecutionStrategy();
-            return await strategy.ExecuteAsync<(BankAccount? Data, int StatusCode, string? Error)>(async () =>
-            {
-                await using var dbTx = await _context.Database.BeginTransactionAsync(ct);
-
-                var account = new BankAccount
+            return await ExecuteTransactionWithRetryAsync<(BankAccount? Data, int StatusCode, string? Error)>(
+                async _ =>
                 {
-                    FarmerId = dto.FarmerId,
-                    AccountHolderName = (dto.AccountHolderName ?? string.Empty).Trim(),
-                    BankName = dto.BankName.Trim(),
-                    AccountName = dto.AccountName.Trim(),
-                    AccountNumber = accNo,
-                    Ifsc = ifsc,
-                    Branch = string.IsNullOrWhiteSpace(dto.Branch) ? (isCash ? "Main Office" : "Main Branch") : dto.Branch.Trim(),
-                    BranchAddress = (dto.BranchAddress ?? string.Empty).Trim(),
-                    AccountType = accType,
-                    OpeningBalance = opening,
-                    OpeningBalanceDate = dto.OpeningBalanceDate ?? DateTime.UtcNow.Date,
-                    CurrentBalance = initialCurrent,
-                    MinimumBalance = Math.Round(dto.MinimumBalance ?? 0m, 2, MidpointRounding.AwayFromZero),
-                    Status = string.IsNullOrWhiteSpace(dto.Status) ? "Active" : dto.Status.Trim(),
-                    Remarks = (dto.Remarks ?? string.Empty).Trim(),
-                    CreatedAt = DateTime.UtcNow
-                };
+                    var dup = await _context.BankAccounts.AsNoTracking()
+                        .AnyAsync(b => b.AccountNumber.ToLower() == accNo.ToLower(), ct);
+                    if (dup)
+                        return (false, (null, StatusCodes.Status409Conflict, $"A bank account with account number '{accNo}' already exists."));
 
-                _context.BankAccounts.Add(account);
-                await _context.SaveChangesAsync(ct);
-
-                if (account.CurrentBalance > 0m)
-                {
-                    _context.BankAccountTransactions.Add(new BankAccountTransaction
+                    var account = new BankAccount
                     {
-                        TransactionNo = $"BNK-{DateTime.UtcNow:yyyyMMdd}-{account.Id:D3}-001",
-                        AccountKind = isCash ? "Cash" : "Bank",
-                        BankAccountId = account.Id,
-                        AccountName = $"{account.BankName} - {account.AccountName}",
-                        AccountNumber = account.AccountNumber,
-                        TransactionDate = account.OpeningBalanceDate ?? DateTime.UtcNow,
-                        TransactionType = "Opening Balance",
-                        Category = "Bank Account",
-                        Mode = "Opening",
-                        Description = $"Opening balance for {account.BankName} - {account.AccountName}",
-                        Credit = account.CurrentBalance,
-                        Debit = 0m,
-                        RunningBalance = account.CurrentBalance,
-                        Status = "Completed",
-                        Reconciled = true,
-                        ReconciledDate = DateTime.UtcNow,
+                        FarmerId = dto.FarmerId ?? scope.FarmerId,
+                        OwnerUserId = scope.UserId,
+                        TenantId = scope.TenantId,
+                        AccountHolderName = (dto.AccountHolderName ?? string.Empty).Trim(),
+                        BankName = dto.BankName.Trim(),
+                        AccountName = dto.AccountName.Trim(),
+                        AccountNumber = accNo,
+                        Ifsc = ifsc,
+                        Branch = string.IsNullOrWhiteSpace(dto.Branch) ? (isCash ? "Main Office" : "Main Branch") : dto.Branch.Trim(),
+                        BranchAddress = (dto.BranchAddress ?? string.Empty).Trim(),
+                        AccountType = accType,
+                        OpeningBalance = opening,
+                        OpeningBalanceDate = dto.OpeningBalanceDate ?? DateTime.UtcNow.Date,
+                        CurrentBalance = initialCurrent,
+                        MinimumBalance = Math.Round(dto.MinimumBalance ?? 0m, 2, MidpointRounding.AwayFromZero),
+                        Status = string.IsNullOrWhiteSpace(dto.Status) ? "Active" : dto.Status.Trim(),
+                        Remarks = (dto.Remarks ?? string.Empty).Trim(),
+                        RowVersion = 1,
                         CreatedAt = DateTime.UtcNow
-                    });
-                    await _context.SaveChangesAsync(ct);
-                }
+                    };
 
-                await dbTx.CommitAsync(ct);
-                return (account, StatusCodes.Status201Created, (string?)null);
-            });
+                    _context.BankAccounts.Add(account);
+                    await _context.SaveChangesAsync(ct);
+
+                    if (account.CurrentBalance > 0m)
+                    {
+                        _context.BankAccountTransactions.Add(new BankAccountTransaction
+                        {
+                            TransactionNo = $"BNK-{DateTime.UtcNow:yyyyMMdd}-{account.Id:D3}-001-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}",
+                            AccountKind = isCash ? "Cash" : "Bank",
+                            BankAccountId = account.Id,
+                            AccountName = $"{account.BankName} - {account.AccountName}",
+                            AccountNumber = account.AccountNumber,
+                            TransactionDate = account.OpeningBalanceDate ?? DateTime.UtcNow,
+                            TransactionType = "Opening Balance",
+                            Category = "Bank Account",
+                            Mode = "Opening",
+                            Description = $"Opening balance for {account.BankName} - {account.AccountName}",
+                            Credit = account.CurrentBalance,
+                            Debit = 0m,
+                            RunningBalance = account.CurrentBalance,
+                            Status = "Completed",
+                            Reconciled = true,
+                            ReconciledDate = DateTime.UtcNow,
+                            CreatedAt = DateTime.UtcNow
+                        });
+                        await _context.SaveChangesAsync(ct);
+                    }
+
+                    return (true, (account, StatusCodes.Status201Created, (string?)null));
+                },
+                () => (null, StatusCodes.Status409Conflict, $"A bank account with account number '{accNo}' already exists."),
+                ct,
+                maxAttempts: 2);
         }
 
         public async Task<(BankAccount? Data, int StatusCode, string? Error)> UpdateAsync(int id, BankAccountUpsertDto dto, CancellationToken ct = default)
         {
-            await EnsureSchemaAsync();
-
             if (dto.Id.HasValue && dto.Id.Value > 0 && dto.Id.Value != id)
                 return (null, StatusCodes.Status400BadRequest, "Route ID does not match payload ID.");
 
             var err = ValidateAccountDto(dto);
             if (err != null) return (null, StatusCodes.Status400BadRequest, err);
 
-            var existing = await _context.BankAccounts.FirstOrDefaultAsync(b => b.Id == id, ct);
-            if (existing == null)
-                return (null, StatusCodes.Status404NotFound, $"Bank account with ID {id} was not found.");
+            var scope = GetCallerScope();
 
-            var accNo = dto.AccountNumber.Trim();
-            var dup = await _context.BankAccounts.AsNoTracking()
-                .AnyAsync(b => b.Id != id && b.AccountNumber.ToLower() == accNo.ToLower(), ct);
-            if (dup)
-                return (null, StatusCodes.Status409Conflict, $"Another bank account with account number '{accNo}' already exists.");
+            return await ExecuteTransactionWithRetryAsync<(BankAccount? Data, int StatusCode, string? Error)>(
+                async _ =>
+                {
+                    var existing = await LoadBankAccountForUpdateAsync(id, ct);
+                    if (existing == null || !scope.CanAccessRecord(existing.OwnerUserId, existing.FarmerId, existing.TenantId))
+                        return (false, (null, StatusCodes.Status404NotFound, $"Bank account with ID {id} was not found."));
 
-            var accType = string.IsNullOrWhiteSpace(dto.AccountType) ? existing.AccountType : dto.AccountType.Trim();
-            var isCash = IsCashAccount(dto.BankName, accType);
-            var ifsc = (dto.Ifsc ?? string.Empty).Trim().ToUpperInvariant();
-            if (isCash && string.IsNullOrWhiteSpace(ifsc))
-                ifsc = string.IsNullOrWhiteSpace(existing.Ifsc) ? "CASH0000001" : existing.Ifsc;
+                    var accNo = dto.AccountNumber.Trim();
+                    var dup = await _context.BankAccounts.AsNoTracking()
+                        .AnyAsync(b => b.Id != id && b.AccountNumber.ToLower() == accNo.ToLower(), ct);
+                    if (dup)
+                        return (false, (null, StatusCodes.Status409Conflict, $"Another bank account with account number '{accNo}' already exists."));
 
-            var newOpening = dto.OpeningBalance.HasValue
-                ? Math.Round(dto.OpeningBalance.Value, 2, MidpointRounding.AwayFromZero)
-                : existing.OpeningBalance;
-            var openingDelta = Math.Round(newOpening - existing.OpeningBalance, 2, MidpointRounding.AwayFromZero);
-            var adjustedBalance = Math.Round(existing.CurrentBalance + openingDelta, 2, MidpointRounding.AwayFromZero);
-            if (adjustedBalance < 0m)
-                return (null, StatusCodes.Status400BadRequest, "Updating opening balance to this value would result in a negative current balance.");
+                    var accType = string.IsNullOrWhiteSpace(dto.AccountType) ? existing.AccountType : dto.AccountType.Trim();
+                    var isCash = IsCashAccount(dto.BankName, accType);
+                    var ifsc = (dto.Ifsc ?? string.Empty).Trim().ToUpperInvariant();
+                    if (isCash && string.IsNullOrWhiteSpace(ifsc))
+                        ifsc = string.IsNullOrWhiteSpace(existing.Ifsc) ? "CASH0000001" : existing.Ifsc;
 
-            existing.FarmerId = dto.FarmerId ?? existing.FarmerId;
-            if (dto.AccountHolderName != null) existing.AccountHolderName = dto.AccountHolderName.Trim();
-            existing.BankName = dto.BankName.Trim();
-            existing.AccountName = dto.AccountName.Trim();
-            existing.AccountNumber = accNo;
-            existing.Ifsc = ifsc;
-            existing.Branch = string.IsNullOrWhiteSpace(dto.Branch) ? existing.Branch : dto.Branch.Trim();
-            if (dto.BranchAddress != null) existing.BranchAddress = dto.BranchAddress.Trim();
-            existing.AccountType = accType;
-            existing.OpeningBalance = newOpening;
-            existing.OpeningBalanceDate = dto.OpeningBalanceDate ?? existing.OpeningBalanceDate;
-            existing.CurrentBalance = adjustedBalance;
-            if (dto.MinimumBalance.HasValue)
-                existing.MinimumBalance = Math.Round(dto.MinimumBalance.Value, 2, MidpointRounding.AwayFromZero);
-            existing.Status = string.IsNullOrWhiteSpace(dto.Status) ? existing.Status : dto.Status.Trim();
-            if (dto.Remarks != null) existing.Remarks = dto.Remarks.Trim();
-            existing.UpdatedAt = DateTime.UtcNow;
+                    var newOpening = dto.OpeningBalance.HasValue
+                        ? Math.Round(dto.OpeningBalance.Value, 2, MidpointRounding.AwayFromZero)
+                        : existing.OpeningBalance;
+                    var openingDelta = Math.Round(newOpening - existing.OpeningBalance, 2, MidpointRounding.AwayFromZero);
+                    var adjustedBalance = Math.Round(existing.CurrentBalance + openingDelta, 2, MidpointRounding.AwayFromZero);
+                    if (adjustedBalance < 0m)
+                        return (false, (null, StatusCodes.Status400BadRequest, "Updating opening balance to this value would result in a negative current balance."));
 
-            await _context.SaveChangesAsync(ct);
-            return (existing, StatusCodes.Status200OK, null);
+                    existing.FarmerId = dto.FarmerId ?? existing.FarmerId;
+                    if (dto.AccountHolderName != null) existing.AccountHolderName = dto.AccountHolderName.Trim();
+                    existing.BankName = dto.BankName.Trim();
+                    existing.AccountName = dto.AccountName.Trim();
+                    existing.AccountNumber = accNo;
+                    existing.Ifsc = ifsc;
+                    existing.Branch = string.IsNullOrWhiteSpace(dto.Branch) ? existing.Branch : dto.Branch.Trim();
+                    if (dto.BranchAddress != null) existing.BranchAddress = dto.BranchAddress.Trim();
+                    existing.AccountType = accType;
+                    existing.OpeningBalance = newOpening;
+                    existing.OpeningBalanceDate = dto.OpeningBalanceDate ?? existing.OpeningBalanceDate;
+                    existing.CurrentBalance = adjustedBalance;
+                    if (dto.MinimumBalance.HasValue)
+                        existing.MinimumBalance = Math.Round(dto.MinimumBalance.Value, 2, MidpointRounding.AwayFromZero);
+                    existing.Status = string.IsNullOrWhiteSpace(dto.Status) ? existing.Status : dto.Status.Trim();
+                    if (dto.Remarks != null) existing.Remarks = dto.Remarks.Trim();
+                    existing.RowVersion++;
+                    existing.UpdatedAt = DateTime.UtcNow;
+
+                    // Keep the "Opening Balance" ledger transaction synchronized with updated opening balance & metadata
+                    var openingTxn = await _context.BankAccountTransactions
+                        .FirstOrDefaultAsync(t => t.BankAccountId == existing.Id && t.TransactionType == "Opening Balance", ct);
+
+                    var displayName = $"{existing.BankName} - {existing.AccountName}";
+                    if (newOpening > 0m)
+                    {
+                        if (openingTxn != null)
+                        {
+                            openingTxn.AccountKind = isCash ? "Cash" : "Bank";
+                            openingTxn.AccountName = displayName;
+                            openingTxn.AccountNumber = existing.AccountNumber;
+                            openingTxn.TransactionDate = existing.OpeningBalanceDate ?? openingTxn.TransactionDate;
+                            openingTxn.Description = $"Opening balance for {displayName}";
+                            openingTxn.Credit = newOpening;
+                            openingTxn.Debit = 0m;
+                            openingTxn.RunningBalance = newOpening;
+                            openingTxn.UpdatedAt = DateTime.UtcNow;
+                        }
+                        else if (openingDelta != 0m)
+                        {
+                            _context.BankAccountTransactions.Add(new BankAccountTransaction
+                            {
+                                TransactionNo = $"BNK-{DateTime.UtcNow:yyyyMMdd}-{existing.Id:D3}-OPN-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}",
+                                AccountKind = isCash ? "Cash" : "Bank",
+                                BankAccountId = existing.Id,
+                                AccountName = displayName,
+                                AccountNumber = existing.AccountNumber,
+                                TransactionDate = existing.OpeningBalanceDate ?? DateTime.UtcNow,
+                                TransactionType = "Opening Balance",
+                                Category = "Bank Account",
+                                Mode = "Opening",
+                                Description = $"Opening balance for {displayName}",
+                                Credit = newOpening,
+                                Debit = 0m,
+                                RunningBalance = newOpening,
+                                Status = "Completed",
+                                Reconciled = true,
+                                ReconciledDate = DateTime.UtcNow,
+                                CreatedAt = DateTime.UtcNow
+                            });
+                        }
+                    }
+                    else if (openingTxn != null)
+                    {
+                        _context.BankAccountTransactions.Remove(openingTxn);
+                    }
+
+                    await _context.SaveChangesAsync(ct);
+                    return (true, (existing, StatusCodes.Status200OK, (string?)null));
+                },
+                () => (null, StatusCodes.Status409Conflict, "Bank account was modified concurrently. Please retry."),
+                ct);
         }
 
         public async Task<(bool Success, int StatusCode, string? Error)> DeleteAsync(int id, CancellationToken ct = default)
         {
-            await EnsureSchemaAsync();
-
+            var scope = GetCallerScope();
             var existing = await _context.BankAccounts.FirstOrDefaultAsync(b => b.Id == id, ct);
-            if (existing == null)
+            if (existing == null || !scope.CanAccessRecord(existing.OwnerUserId, existing.FarmerId, existing.TenantId))
                 return (false, StatusCodes.Status404NotFound, $"Bank account with ID {id} was not found.");
 
             var hasActivityTxns = await _context.BankAccountTransactions.AsNoTracking()
@@ -323,7 +488,6 @@ namespace FarmManagementApi.Services
 
         public async Task<List<PaymentMode>> GetPaymentModesAsync(CancellationToken ct = default)
         {
-            await EnsureSchemaAsync();
             return await _context.PaymentModes
                 .AsNoTracking()
                 .Where(m => m.IsActive)
@@ -344,9 +508,32 @@ namespace FarmManagementApi.Services
             string? search = null,
             CancellationToken ct = default)
         {
-            await EnsureSchemaAsync();
-
+            var scope = GetCallerScope();
             var query = _context.BankAccountTransactions.AsNoTracking().AsQueryable();
+
+            if (scope.IsAuthenticated && (!string.IsNullOrWhiteSpace(scope.TenantId) || scope.RequiresOwnerFilter))
+            {
+                var allowedBankIds = await ApplyBankScope(_context.BankAccounts.AsNoTracking(), scope)
+                    .Select(b => b.Id)
+                    .ToListAsync(ct);
+
+                var cashQuery = _context.CashAccounts.AsNoTracking().AsQueryable();
+                if (!string.IsNullOrWhiteSpace(scope.TenantId))
+                    cashQuery = cashQuery.Where(c => c.TenantId == scope.TenantId);
+                if (scope.RequiresOwnerFilter)
+                {
+                    var uid = scope.UserId;
+                    var fid = scope.FarmerId;
+                    cashQuery = cashQuery.Where(c =>
+                        (uid.HasValue && c.OwnerUserId == uid.Value) ||
+                        (fid.HasValue && c.FarmerId == fid.Value));
+                }
+                var allowedCashIds = await cashQuery.Select(c => c.Id).ToListAsync(ct);
+
+                query = query.Where(t =>
+                    (t.BankAccountId.HasValue && allowedBankIds.Contains(t.BankAccountId.Value)) ||
+                    (t.CashAccountId.HasValue && allowedCashIds.Contains(t.CashAccountId.Value)));
+            }
 
             if (bankAccountId.HasValue)
                 query = query.Where(t => t.BankAccountId == bankAccountId.Value);
@@ -417,8 +604,9 @@ namespace FarmManagementApi.Services
             bool? reconciled = null,
             CancellationToken ct = default)
         {
-            await EnsureSchemaAsync();
-            var exists = await _context.BankAccounts.AsNoTracking().AnyAsync(b => b.Id == accountId, ct);
+            var scope = GetCallerScope();
+            var exists = await ApplyBankScope(_context.BankAccounts.AsNoTracking(), scope)
+                .AnyAsync(b => b.Id == accountId, ct);
             if (!exists)
                 return (null, StatusCodes.Status404NotFound, $"Bank account with ID {accountId} was not found.");
 
@@ -441,132 +629,130 @@ namespace FarmManagementApi.Services
             CreateBankTransactionDto dto,
             CancellationToken ct = default)
         {
-            await EnsureSchemaAsync();
-
             var amount = Math.Round(dto.Amount, 2, MidpointRounding.AwayFromZero);
             if (amount <= 0m)
                 return (null, 0m, StatusCodes.Status400BadRequest, "Transaction amount must be greater than zero.");
 
             var normKind = NormalizeKind(kind);
+            var scope = GetCallerScope();
 
-            var strategy = _context.Database.CreateExecutionStrategy();
-            return await strategy.ExecuteAsync<(BankAccountTransaction? Tx, decimal Balance, int StatusCode, string? Error)>(async () =>
-            {
-                await using var dbTx = await _context.Database.BeginTransactionAsync(ct);
-
-                string accName;
-                string accNum;
-                decimal currentBalance;
-                string accStatus;
-                BankAccount? bank = null;
-                CashAccount? cash = null;
-
-                if (normKind == "Cash")
+            return await ExecuteTransactionWithRetryAsync<(BankAccountTransaction? Tx, decimal Balance, int StatusCode, string? Error)>(
+                async _ =>
                 {
-                    cash = await _context.CashAccounts.FirstOrDefaultAsync(c => c.Id == accountId, ct);
-                    if (cash == null)
-                        return ((BankAccountTransaction?)null, 0m, StatusCodes.Status404NotFound, $"Cash account ID {accountId} was not found.");
-                    accName = cash.AccountName;
-                    accNum = cash.AccountCode;
-                    currentBalance = cash.CurrentBalance;
-                    accStatus = cash.Status;
-                }
-                else
-                {
-                    bank = await _context.BankAccounts.FirstOrDefaultAsync(b => b.Id == accountId, ct);
-                    if (bank == null)
-                        return ((BankAccountTransaction?)null, 0m, StatusCodes.Status404NotFound, $"Bank account ID {accountId} was not found.");
-                    accName = $"{bank.BankName} - {bank.AccountName}";
-                    accNum = bank.AccountNumber;
-                    currentBalance = bank.CurrentBalance;
-                    accStatus = bank.Status;
-                }
+                    string accName;
+                    string accNum;
+                    decimal currentBalance;
+                    string accStatus;
+                    BankAccount? bank = null;
+                    CashAccount? cash = null;
 
-                if (!string.Equals(accStatus, "Active", StringComparison.OrdinalIgnoreCase))
-                    return ((BankAccountTransaction?)null, currentBalance, StatusCodes.Status400BadRequest, $"Cannot record transaction on {accStatus} account '{accName}'.");
+                    if (normKind == "Cash")
+                    {
+                        cash = await LoadCashAccountForUpdateAsync(accountId, ct);
+                        if (cash == null || !scope.CanAccessRecord(cash.OwnerUserId, cash.FarmerId, cash.TenantId))
+                            return (false, ((BankAccountTransaction?)null, 0m, StatusCodes.Status404NotFound, $"Cash account ID {accountId} was not found."));
+                        accName = cash.AccountName;
+                        accNum = cash.AccountCode;
+                        currentBalance = cash.CurrentBalance;
+                        accStatus = cash.Status;
+                    }
+                    else
+                    {
+                        bank = await LoadBankAccountForUpdateAsync(accountId, ct);
+                        if (bank == null || !scope.CanAccessRecord(bank.OwnerUserId, bank.FarmerId, bank.TenantId))
+                            return (false, ((BankAccountTransaction?)null, 0m, StatusCodes.Status404NotFound, $"Bank account ID {accountId} was not found."));
+                        accName = $"{bank.BankName} - {bank.AccountName}";
+                        accNum = bank.AccountNumber;
+                        currentBalance = bank.CurrentBalance;
+                        accStatus = bank.Status;
+                    }
 
-                if (!string.IsNullOrWhiteSpace(dto.IdempotencyKey))
-                {
-                    var key = dto.IdempotencyKey.Trim();
-                    var dupIdem = await _context.BankAccountTransactions.AsNoTracking()
-                        .FirstOrDefaultAsync(t => t.IdempotencyKey == key, ct);
-                    if (dupIdem != null)
-                        return ((BankAccountTransaction?)null, currentBalance, StatusCodes.Status409Conflict, $"Duplicate transaction detected (IdempotencyKey: {key}).");
-                }
+                    if (!string.Equals(accStatus, "Active", StringComparison.OrdinalIgnoreCase))
+                        return (false, ((BankAccountTransaction?)null, currentBalance, StatusCodes.Status400BadRequest, $"Cannot record transaction on {accStatus} account '{accName}'."));
 
-                var refNo = string.IsNullOrWhiteSpace(dto.ReferenceNo) ? null : dto.ReferenceNo.Trim();
-                if (refNo != null)
-                {
-                    var refLower = refNo.ToLowerInvariant();
-                    var dupRef = await _context.BankAccountTransactions.AsNoTracking()
-                        .AnyAsync(t =>
-                            (normKind == "Cash" ? t.CashAccountId == accountId : t.BankAccountId == accountId) &&
-                            t.ReferenceNo != null && t.ReferenceNo.ToLower() == refLower, ct);
-                    if (dupRef)
-                        return ((BankAccountTransaction?)null, currentBalance, StatusCodes.Status409Conflict, $"Duplicate transaction reference '{refNo}' already recorded for this account.");
-                }
+                    if (!string.IsNullOrWhiteSpace(dto.IdempotencyKey))
+                    {
+                        var key = dto.IdempotencyKey.Trim();
+                        var dupIdem = await _context.BankAccountTransactions.AsNoTracking()
+                            .FirstOrDefaultAsync(t => t.IdempotencyKey == key, ct);
+                        if (dupIdem != null)
+                            return (false, ((BankAccountTransaction?)null, currentBalance, StatusCodes.Status409Conflict, $"Duplicate transaction detected (IdempotencyKey: {key})."));
+                    }
 
-                if (isWithdrawal && currentBalance < amount)
-                    return ((BankAccountTransaction?)null, currentBalance, StatusCodes.Status400BadRequest, $"Insufficient balance in '{accName}' (available ₹{currentBalance:N2}).");
+                    var refNo = string.IsNullOrWhiteSpace(dto.ReferenceNo) ? null : dto.ReferenceNo.Trim();
+                    if (refNo != null)
+                    {
+                        var refLower = refNo.ToLowerInvariant();
+                        var dupRef = await _context.BankAccountTransactions.AsNoTracking()
+                            .AnyAsync(t =>
+                                (normKind == "Cash" ? t.CashAccountId == accountId : t.BankAccountId == accountId) &&
+                                t.ReferenceNo != null && t.ReferenceNo.ToLower() == refLower, ct);
+                        if (dupRef)
+                            return (false, ((BankAccountTransaction?)null, currentBalance, StatusCodes.Status409Conflict, $"Duplicate transaction reference '{refNo}' already recorded for this account."));
+                    }
 
-                var newBalance = Math.Round(currentBalance + (isWithdrawal ? -amount : amount), 2, MidpointRounding.AwayFromZero);
-                if (bank != null)
-                {
-                    bank.CurrentBalance = newBalance;
-                    bank.UpdatedAt = DateTime.UtcNow;
-                }
-                else if (cash != null)
-                {
-                    cash.CurrentBalance = newBalance;
-                    cash.UpdatedAt = DateTime.UtcNow;
-                }
+                    if (isWithdrawal && currentBalance < amount)
+                        return (false, ((BankAccountTransaction?)null, currentBalance, StatusCodes.Status400BadRequest, $"Insufficient balance in '{accName}' (available ₹{currentBalance:N2})."));
 
-                var nextSeq = await _context.BankAccountTransactions.CountAsync(ct) + 1;
-                var txDate = dto.TransactionDate ?? dto.Date ?? DateTime.UtcNow;
-                var txNo = $"{(normKind == "Cash" ? "CSH" : "BNK")}-{txDate:yyyyMMdd}-{nextSeq:D4}-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}";
+                    var newBalance = Math.Round(currentBalance + (isWithdrawal ? -amount : amount), 2, MidpointRounding.AwayFromZero);
+                    if (bank != null)
+                    {
+                        bank.CurrentBalance = newBalance;
+                        bank.RowVersion++;
+                        bank.UpdatedAt = DateTime.UtcNow;
+                    }
+                    else if (cash != null)
+                    {
+                        cash.CurrentBalance = newBalance;
+                        cash.RowVersion++;
+                        cash.UpdatedAt = DateTime.UtcNow;
+                    }
 
-                var tx = new BankAccountTransaction
-                {
-                    TransactionNo = txNo,
-                    AccountKind = normKind,
-                    BankAccountId = normKind == "Bank" ? accountId : null,
-                    CashAccountId = normKind == "Cash" ? accountId : null,
-                    AccountName = accName,
-                    AccountNumber = accNum,
-                    TransactionDate = txDate,
-                    TransactionType = string.IsNullOrWhiteSpace(dto.TransactionType ?? dto.Type)
-                        ? (isWithdrawal ? "Direct Withdrawal" : "Direct Deposit")
-                        : (dto.TransactionType ?? dto.Type)!.Trim(),
-                    Category = string.IsNullOrWhiteSpace(dto.Category) ? (isWithdrawal ? "Withdrawal" : "Deposit") : dto.Category.Trim(),
-                    Mode = (dto.Mode ?? string.Empty).Trim(),
-                    Description = string.IsNullOrWhiteSpace(dto.Description)
-                        ? $"{(isWithdrawal ? "Withdrawal from" : "Deposit to")} {accName}"
-                        : dto.Description.Trim(),
-                    ReferenceNo = refNo ?? txNo,
-                    LinkedRef = string.IsNullOrWhiteSpace(dto.LinkedRef) ? null : dto.LinkedRef.Trim(),
-                    Credit = isWithdrawal ? 0m : amount,
-                    Debit = isWithdrawal ? amount : 0m,
-                    RunningBalance = newBalance,
-                    Status = "Completed",
-                    Remarks = string.IsNullOrWhiteSpace(dto.Remarks) ? null : dto.Remarks.Trim(),
-                    IdempotencyKey = string.IsNullOrWhiteSpace(dto.IdempotencyKey) ? null : dto.IdempotencyKey.Trim(),
-                    CreatedAt = DateTime.UtcNow
-                };
+                    var nextSeq = await GetNextTransactionSequenceAsync(ct);
+                    var txDate = dto.TransactionDate ?? dto.Date ?? DateTime.UtcNow;
+                    var txNo = $"{(normKind == "Cash" ? "CSH" : "BNK")}-{txDate:yyyyMMdd}-{nextSeq:D4}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
 
-                _context.BankAccountTransactions.Add(tx);
-                await _context.SaveChangesAsync(ct);
-                await dbTx.CommitAsync(ct);
+                    var tx = new BankAccountTransaction
+                    {
+                        TransactionNo = txNo,
+                        AccountKind = normKind,
+                        BankAccountId = normKind == "Bank" ? accountId : null,
+                        CashAccountId = normKind == "Cash" ? accountId : null,
+                        AccountName = accName,
+                        AccountNumber = accNum,
+                        TransactionDate = txDate,
+                        TransactionType = string.IsNullOrWhiteSpace(dto.TransactionType ?? dto.Type)
+                            ? (isWithdrawal ? "Direct Withdrawal" : "Direct Deposit")
+                            : (dto.TransactionType ?? dto.Type)!.Trim(),
+                        Category = string.IsNullOrWhiteSpace(dto.Category) ? (isWithdrawal ? "Withdrawal" : "Deposit") : dto.Category.Trim(),
+                        Mode = (dto.Mode ?? string.Empty).Trim(),
+                        Description = string.IsNullOrWhiteSpace(dto.Description)
+                            ? $"{(isWithdrawal ? "Withdrawal from" : "Deposit to")} {accName}"
+                            : dto.Description.Trim(),
+                        ReferenceNo = refNo ?? txNo,
+                        LinkedRef = string.IsNullOrWhiteSpace(dto.LinkedRef) ? null : dto.LinkedRef.Trim(),
+                        Credit = isWithdrawal ? 0m : amount,
+                        Debit = isWithdrawal ? amount : 0m,
+                        RunningBalance = newBalance,
+                        Status = "Completed",
+                        Remarks = string.IsNullOrWhiteSpace(dto.Remarks) ? null : dto.Remarks.Trim(),
+                        IdempotencyKey = string.IsNullOrWhiteSpace(dto.IdempotencyKey) ? null : dto.IdempotencyKey.Trim(),
+                        CreatedAt = DateTime.UtcNow
+                    };
 
-                return (tx, newBalance, StatusCodes.Status201Created, (string?)null);
-            });
+                    _context.BankAccountTransactions.Add(tx);
+                    await _context.SaveChangesAsync(ct);
+
+                    return (true, (tx, newBalance, StatusCodes.Status201Created, (string?)null));
+                },
+                () => (null, 0m, StatusCodes.Status409Conflict, "Concurrent balance update conflict occurred. Please retry."),
+                ct);
         }
 
         public async Task<(string TransferRef, decimal FromBalance, decimal ToBalance, BankAccountTransaction? DebitTx, BankAccountTransaction? CreditTx, int StatusCode, string? Error)> RecordTransferAsync(
             CreateBankTransferDto dto,
             CancellationToken ct = default)
         {
-            await EnsureSchemaAsync();
-
             var amount = Math.Round(dto.Amount, 2, MidpointRounding.AwayFromZero);
             if (amount <= 0m)
                 return (string.Empty, 0m, 0m, null, null, StatusCodes.Status400BadRequest, "Transfer amount must be greater than zero.");
@@ -577,159 +763,183 @@ namespace FarmManagementApi.Services
             if (fromKind == toKind && dto.FromAccountId == dto.ToAccountId)
                 return (string.Empty, 0m, 0m, null, null, StatusCodes.Status400BadRequest, "Source and destination accounts must be different.");
 
-            var strategy = _context.Database.CreateExecutionStrategy();
-            return await strategy.ExecuteAsync<(string TransferRef, decimal FromBalance, decimal ToBalance, BankAccountTransaction? DebitTx, BankAccountTransaction? CreditTx, int StatusCode, string? Error)>(async () =>
-            {
-                await using var dbTx = await _context.Database.BeginTransactionAsync(ct);
+            var scope = GetCallerScope();
 
-                string fromName, fromNumber, fromStatus;
-                decimal fromBalance;
-                BankAccount? fromBank = null;
-                CashAccount? fromCash = null;
-
-                if (fromKind == "Cash")
+            return await ExecuteTransactionWithRetryAsync<(string TransferRef, decimal FromBalance, decimal ToBalance, BankAccountTransaction? DebitTx, BankAccountTransaction? CreditTx, int StatusCode, string? Error)>(
+                async _ =>
                 {
-                    fromCash = await _context.CashAccounts.FirstOrDefaultAsync(c => c.Id == dto.FromAccountId, ct);
-                    if (fromCash == null)
-                        return (string.Empty, 0m, 0m, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status404NotFound, $"Source cash account ID {dto.FromAccountId} was not found.");
-                    fromName = fromCash.AccountName;
-                    fromNumber = fromCash.AccountCode;
-                    fromBalance = fromCash.CurrentBalance;
-                    fromStatus = fromCash.Status;
-                }
-                else
-                {
-                    fromBank = await _context.BankAccounts.FirstOrDefaultAsync(b => b.Id == dto.FromAccountId, ct);
-                    if (fromBank == null)
-                        return (string.Empty, 0m, 0m, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status404NotFound, $"Source bank account ID {dto.FromAccountId} was not found.");
-                    fromName = $"{fromBank.BankName} - {fromBank.AccountName}";
-                    fromNumber = fromBank.AccountNumber;
-                    fromBalance = fromBank.CurrentBalance;
-                    fromStatus = fromBank.Status;
-                }
+                    // Acquire row locks in deterministic (Kind, AccountId) order to avoid deadlocks on opposite concurrent transfers
+                    var lockFirstSource = string.CompareOrdinal(fromKind, toKind) < 0
+                        || (fromKind == toKind && dto.FromAccountId < dto.ToAccountId);
 
-                string toName, toNumber, toStatus;
-                decimal toBalance;
-                BankAccount? toBank = null;
-                CashAccount? toCash = null;
+                    BankAccount? fromBank = null, toBank = null;
+                    CashAccount? fromCash = null, toCash = null;
 
-                if (toKind == "Cash")
-                {
-                    toCash = await _context.CashAccounts.FirstOrDefaultAsync(c => c.Id == dto.ToAccountId, ct);
-                    if (toCash == null)
-                        return (string.Empty, 0m, 0m, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status404NotFound, $"Destination cash account ID {dto.ToAccountId} was not found.");
-                    toName = toCash.AccountName;
-                    toNumber = toCash.AccountCode;
-                    toBalance = toCash.CurrentBalance;
-                    toStatus = toCash.Status;
-                }
-                else
-                {
-                    toBank = await _context.BankAccounts.FirstOrDefaultAsync(b => b.Id == dto.ToAccountId, ct);
-                    if (toBank == null)
-                        return (string.Empty, 0m, 0m, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status404NotFound, $"Destination bank account ID {dto.ToAccountId} was not found.");
-                    toName = $"{toBank.BankName} - {toBank.AccountName}";
-                    toNumber = toBank.AccountNumber;
-                    toBalance = toBank.CurrentBalance;
-                    toStatus = toBank.Status;
-                }
+                    if (lockFirstSource)
+                    {
+                        if (fromKind == "Cash") fromCash = await LoadCashAccountForUpdateAsync(dto.FromAccountId, ct);
+                        else fromBank = await LoadBankAccountForUpdateAsync(dto.FromAccountId, ct);
 
-                if (!string.Equals(fromStatus, "Active", StringComparison.OrdinalIgnoreCase))
-                    return (string.Empty, fromBalance, toBalance, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status400BadRequest, $"Source account '{fromName}' is not Active.");
-                if (!string.Equals(toStatus, "Active", StringComparison.OrdinalIgnoreCase))
-                    return (string.Empty, fromBalance, toBalance, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status400BadRequest, $"Destination account '{toName}' is not Active.");
+                        if (toKind == "Cash") toCash = await LoadCashAccountForUpdateAsync(dto.ToAccountId, ct);
+                        else toBank = await LoadBankAccountForUpdateAsync(dto.ToAccountId, ct);
+                    }
+                    else
+                    {
+                        if (toKind == "Cash") toCash = await LoadCashAccountForUpdateAsync(dto.ToAccountId, ct);
+                        else toBank = await LoadBankAccountForUpdateAsync(dto.ToAccountId, ct);
 
-                if (!string.IsNullOrWhiteSpace(dto.IdempotencyKey))
-                {
-                    var key = dto.IdempotencyKey.Trim();
-                    var dupIdem = await _context.BankAccountTransactions.AsNoTracking()
-                        .AnyAsync(t => t.IdempotencyKey == key || t.IdempotencyKey == key + "-OUT", ct);
-                    if (dupIdem)
-                        return (string.Empty, fromBalance, toBalance, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status409Conflict, $"Duplicate transfer detected (IdempotencyKey: {key}).");
-                }
+                        if (fromKind == "Cash") fromCash = await LoadCashAccountForUpdateAsync(dto.FromAccountId, ct);
+                        else fromBank = await LoadBankAccountForUpdateAsync(dto.FromAccountId, ct);
+                    }
 
-                if (!string.IsNullOrWhiteSpace(dto.ReferenceNo))
-                {
-                    var refLower = dto.ReferenceNo.Trim().ToLowerInvariant();
-                    var dupRef = await _context.BankAccountTransactions.AsNoTracking()
-                        .AnyAsync(t => t.ReferenceNo != null && t.ReferenceNo.ToLower() == refLower, ct);
-                    if (dupRef)
-                        return (string.Empty, fromBalance, toBalance, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status409Conflict, $"Duplicate transfer reference '{dto.ReferenceNo.Trim()}' already exists.");
-                }
+                    string fromName, fromNumber, fromStatus;
+                    decimal fromBalance;
 
-                if (fromBalance < amount)
-                    return (string.Empty, fromBalance, toBalance, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status400BadRequest, $"Insufficient balance in '{fromName}' (available ₹{fromBalance:N2}).");
+                    if (fromKind == "Cash")
+                    {
+                        if (fromCash == null || !scope.CanAccessRecord(fromCash.OwnerUserId, fromCash.FarmerId, fromCash.TenantId))
+                            return (false, (string.Empty, 0m, 0m, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status404NotFound, $"Source cash account ID {dto.FromAccountId} was not found."));
+                        fromName = fromCash.AccountName;
+                        fromNumber = fromCash.AccountCode;
+                        fromBalance = fromCash.CurrentBalance;
+                        fromStatus = fromCash.Status;
+                    }
+                    else
+                    {
+                        if (fromBank == null || !scope.CanAccessRecord(fromBank.OwnerUserId, fromBank.FarmerId, fromBank.TenantId))
+                            return (false, (string.Empty, 0m, 0m, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status404NotFound, $"Source bank account ID {dto.FromAccountId} was not found."));
+                        fromName = $"{fromBank.BankName} - {fromBank.AccountName}";
+                        fromNumber = fromBank.AccountNumber;
+                        fromBalance = fromBank.CurrentBalance;
+                        fromStatus = fromBank.Status;
+                    }
 
-                var newFromBalance = Math.Round(fromBalance - amount, 2, MidpointRounding.AwayFromZero);
-                var newToBalance = Math.Round(toBalance + amount, 2, MidpointRounding.AwayFromZero);
+                    string toName, toNumber, toStatus;
+                    decimal toBalance;
 
-                if (fromBank != null) { fromBank.CurrentBalance = newFromBalance; fromBank.UpdatedAt = DateTime.UtcNow; }
-                else if (fromCash != null) { fromCash.CurrentBalance = newFromBalance; fromCash.UpdatedAt = DateTime.UtcNow; }
+                    if (toKind == "Cash")
+                    {
+                        if (toCash == null || !scope.CanAccessRecord(toCash.OwnerUserId, toCash.FarmerId, toCash.TenantId))
+                            return (false, (string.Empty, 0m, 0m, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status404NotFound, $"Destination cash account ID {dto.ToAccountId} was not found."));
+                        toName = toCash.AccountName;
+                        toNumber = toCash.AccountCode;
+                        toBalance = toCash.CurrentBalance;
+                        toStatus = toCash.Status;
+                    }
+                    else
+                    {
+                        if (toBank == null || !scope.CanAccessRecord(toBank.OwnerUserId, toBank.FarmerId, toBank.TenantId))
+                            return (false, (string.Empty, 0m, 0m, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status404NotFound, $"Destination bank account ID {dto.ToAccountId} was not found."));
+                        toName = $"{toBank.BankName} - {toBank.AccountName}";
+                        toNumber = toBank.AccountNumber;
+                        toBalance = toBank.CurrentBalance;
+                        toStatus = toBank.Status;
+                    }
 
-                if (toBank != null) { toBank.CurrentBalance = newToBalance; toBank.UpdatedAt = DateTime.UtcNow; }
-                else if (toCash != null) { toCash.CurrentBalance = newToBalance; toCash.UpdatedAt = DateTime.UtcNow; }
+                    if (!string.Equals(fromStatus, "Active", StringComparison.OrdinalIgnoreCase))
+                        return (false, (string.Empty, fromBalance, toBalance, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status400BadRequest, $"Source account '{fromName}' is not Active."));
+                    if (!string.Equals(toStatus, "Active", StringComparison.OrdinalIgnoreCase))
+                        return (false, (string.Empty, fromBalance, toBalance, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status400BadRequest, $"Destination account '{toName}' is not Active."));
 
-                var baseSeq = await _context.BankAccountTransactions.CountAsync(ct) + 1;
-                var txDate = dto.TransferDate ?? dto.TransactionDate ?? dto.Date ?? DateTime.UtcNow;
-                var transferRef = $"TRF-{txDate:yyyyMMdd}-{baseSeq:D4}-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}";
-                var referenceNo = string.IsNullOrWhiteSpace(dto.ReferenceNo) ? transferRef : dto.ReferenceNo.Trim();
-                var desc = string.IsNullOrWhiteSpace(dto.Description) ? $"Transfer from {fromName} to {toName}" : dto.Description.Trim();
-                var idem = string.IsNullOrWhiteSpace(dto.IdempotencyKey) ? null : dto.IdempotencyKey.Trim();
+                    if (!string.IsNullOrWhiteSpace(dto.IdempotencyKey))
+                    {
+                        var key = dto.IdempotencyKey.Trim();
+                        var dupIdem = await _context.BankAccountTransactions.AsNoTracking()
+                            .AnyAsync(t => t.IdempotencyKey == key || t.IdempotencyKey == key + "-OUT", ct);
+                        if (dupIdem)
+                            return (false, (string.Empty, fromBalance, toBalance, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status409Conflict, $"Duplicate transfer detected (IdempotencyKey: {key})."));
+                    }
 
-                var outTx = new BankAccountTransaction
-                {
-                    TransactionNo = $"{transferRef}-OUT",
-                    AccountKind = fromKind,
-                    BankAccountId = fromKind == "Bank" ? dto.FromAccountId : null,
-                    CashAccountId = fromKind == "Cash" ? dto.FromAccountId : null,
-                    AccountName = fromName,
-                    AccountNumber = fromNumber,
-                    TransactionDate = txDate,
-                    TransactionType = "Transfer Out",
-                    Category = "Internal Transfer",
-                    Mode = "Bank Transfer",
-                    Description = desc,
-                    ReferenceNo = referenceNo,
-                    LinkedRef = toNumber,
-                    Debit = amount,
-                    Credit = 0m,
-                    RunningBalance = newFromBalance,
-                    Status = "Completed",
-                    Remarks = string.IsNullOrWhiteSpace(dto.Remarks) ? null : dto.Remarks.Trim(),
-                    IdempotencyKey = idem != null ? idem + "-OUT" : null,
-                    CreatedAt = DateTime.UtcNow
-                };
+                    // Scope ReferenceNo uniqueness to the participating transfer accounts (NOT globally across unrelated accounts)
+                    if (!string.IsNullOrWhiteSpace(dto.ReferenceNo))
+                    {
+                        var refLower = dto.ReferenceNo.Trim().ToLowerInvariant();
+                        var dupRef = await _context.BankAccountTransactions.AsNoTracking()
+                            .AnyAsync(t =>
+                                t.ReferenceNo != null &&
+                                t.ReferenceNo.ToLower() == refLower &&
+                                (
+                                    (fromKind == "Cash" ? t.CashAccountId == dto.FromAccountId : t.BankAccountId == dto.FromAccountId) ||
+                                    (toKind == "Cash" ? t.CashAccountId == dto.ToAccountId : t.BankAccountId == dto.ToAccountId)
+                                ), ct);
+                        if (dupRef)
+                            return (false, (string.Empty, fromBalance, toBalance, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status409Conflict, $"Duplicate transfer reference '{dto.ReferenceNo.Trim()}' already exists for the selected account(s)."));
+                    }
 
-                var inTx = new BankAccountTransaction
-                {
-                    TransactionNo = $"{transferRef}-IN",
-                    AccountKind = toKind,
-                    BankAccountId = toKind == "Bank" ? dto.ToAccountId : null,
-                    CashAccountId = toKind == "Cash" ? dto.ToAccountId : null,
-                    AccountName = toName,
-                    AccountNumber = toNumber,
-                    TransactionDate = txDate,
-                    TransactionType = "Transfer In",
-                    Category = "Internal Transfer",
-                    Mode = "Bank Transfer",
-                    Description = desc,
-                    ReferenceNo = referenceNo,
-                    LinkedRef = fromNumber,
-                    Credit = amount,
-                    Debit = 0m,
-                    RunningBalance = newToBalance,
-                    Status = "Completed",
-                    Remarks = string.IsNullOrWhiteSpace(dto.Remarks) ? null : dto.Remarks.Trim(),
-                    IdempotencyKey = idem != null ? idem + "-IN" : null,
-                    CreatedAt = DateTime.UtcNow
-                };
+                    if (fromBalance < amount)
+                        return (false, (string.Empty, fromBalance, toBalance, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status400BadRequest, $"Insufficient balance in '{fromName}' (available ₹{fromBalance:N2})."));
 
-                _context.BankAccountTransactions.AddRange(outTx, inTx);
-                await _context.SaveChangesAsync(ct);
-                await dbTx.CommitAsync(ct);
+                    var newFromBalance = Math.Round(fromBalance - amount, 2, MidpointRounding.AwayFromZero);
+                    var newToBalance = Math.Round(toBalance + amount, 2, MidpointRounding.AwayFromZero);
 
-                return (transferRef, newFromBalance, newToBalance, outTx, inTx, StatusCodes.Status201Created, (string?)null);
-            });
+                    if (fromBank != null) { fromBank.CurrentBalance = newFromBalance; fromBank.RowVersion++; fromBank.UpdatedAt = DateTime.UtcNow; }
+                    else if (fromCash != null) { fromCash.CurrentBalance = newFromBalance; fromCash.RowVersion++; fromCash.UpdatedAt = DateTime.UtcNow; }
+
+                    if (toBank != null) { toBank.CurrentBalance = newToBalance; toBank.RowVersion++; toBank.UpdatedAt = DateTime.UtcNow; }
+                    else if (toCash != null) { toCash.CurrentBalance = newToBalance; toCash.RowVersion++; toCash.UpdatedAt = DateTime.UtcNow; }
+
+                    var baseSeq = await GetNextTransactionSequenceAsync(ct);
+                    var txDate = dto.TransferDate ?? dto.TransactionDate ?? dto.Date ?? DateTime.UtcNow;
+                    var transferRef = $"TRF-{txDate:yyyyMMdd}-{baseSeq:D4}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
+                    var referenceNo = string.IsNullOrWhiteSpace(dto.ReferenceNo) ? transferRef : dto.ReferenceNo.Trim();
+                    var desc = string.IsNullOrWhiteSpace(dto.Description) ? $"Transfer from {fromName} to {toName}" : dto.Description.Trim();
+                    var idem = string.IsNullOrWhiteSpace(dto.IdempotencyKey) ? null : dto.IdempotencyKey.Trim();
+
+                    var outTx = new BankAccountTransaction
+                    {
+                        TransactionNo = $"{transferRef}-OUT",
+                        AccountKind = fromKind,
+                        BankAccountId = fromKind == "Bank" ? dto.FromAccountId : null,
+                        CashAccountId = fromKind == "Cash" ? dto.FromAccountId : null,
+                        AccountName = fromName,
+                        AccountNumber = fromNumber,
+                        TransactionDate = txDate,
+                        TransactionType = "Transfer Out",
+                        Category = "Internal Transfer",
+                        Mode = "Bank Transfer",
+                        Description = desc,
+                        ReferenceNo = referenceNo,
+                        LinkedRef = toNumber,
+                        Debit = amount,
+                        Credit = 0m,
+                        RunningBalance = newFromBalance,
+                        Status = "Completed",
+                        Remarks = string.IsNullOrWhiteSpace(dto.Remarks) ? null : dto.Remarks.Trim(),
+                        IdempotencyKey = idem != null ? idem + "-OUT" : null,
+                        CreatedAt = DateTime.UtcNow
+                    };
+
+                    var inTx = new BankAccountTransaction
+                    {
+                        TransactionNo = $"{transferRef}-IN",
+                        AccountKind = toKind,
+                        BankAccountId = toKind == "Bank" ? dto.ToAccountId : null,
+                        CashAccountId = toKind == "Cash" ? dto.ToAccountId : null,
+                        AccountName = toName,
+                        AccountNumber = toNumber,
+                        TransactionDate = txDate,
+                        TransactionType = "Transfer In",
+                        Category = "Internal Transfer",
+                        Mode = "Bank Transfer",
+                        Description = desc,
+                        ReferenceNo = referenceNo,
+                        LinkedRef = fromNumber,
+                        Credit = amount,
+                        Debit = 0m,
+                        RunningBalance = newToBalance,
+                        Status = "Completed",
+                        Remarks = string.IsNullOrWhiteSpace(dto.Remarks) ? null : dto.Remarks.Trim(),
+                        IdempotencyKey = idem != null ? idem + "-IN" : null,
+                        CreatedAt = DateTime.UtcNow
+                    };
+
+                    _context.BankAccountTransactions.AddRange(outTx, inTx);
+                    await _context.SaveChangesAsync(ct);
+
+                    return (true, (transferRef, newFromBalance, newToBalance, outTx, inTx, StatusCodes.Status201Created, (string?)null));
+                },
+                () => (string.Empty, 0m, 0m, null, null, StatusCodes.Status409Conflict, "Concurrent transfer balance conflict occurred. Please retry."),
+                ct);
         }
 
         public async Task<(BankAccountTransaction? Tx, int StatusCode, string? Error)> ReconcileTransactionAsync(
@@ -737,11 +947,23 @@ namespace FarmManagementApi.Services
             bool? reconciled,
             CancellationToken ct = default)
         {
-            await EnsureSchemaAsync();
-
+            var scope = GetCallerScope();
             var tx = await _context.BankAccountTransactions.FirstOrDefaultAsync(t => t.Id == txId, ct);
             if (tx == null)
                 return (null, StatusCodes.Status404NotFound, $"Transaction ID {txId} was not found.");
+
+            if (tx.BankAccountId.HasValue)
+            {
+                var bank = await _context.BankAccounts.AsNoTracking().FirstOrDefaultAsync(b => b.Id == tx.BankAccountId.Value, ct);
+                if (bank == null || !scope.CanAccessRecord(bank.OwnerUserId, bank.FarmerId, bank.TenantId))
+                    return (null, StatusCodes.Status404NotFound, $"Transaction ID {txId} was not found.");
+            }
+            else if (tx.CashAccountId.HasValue)
+            {
+                var cash = await _context.CashAccounts.AsNoTracking().FirstOrDefaultAsync(c => c.Id == tx.CashAccountId.Value, ct);
+                if (cash == null || !scope.CanAccessRecord(cash.OwnerUserId, cash.FarmerId, cash.TenantId))
+                    return (null, StatusCodes.Status404NotFound, $"Transaction ID {txId} was not found.");
+            }
 
             tx.Reconciled = reconciled ?? !tx.Reconciled;
             tx.ReconciledDate = tx.Reconciled ? DateTime.UtcNow : null;
@@ -756,9 +978,9 @@ namespace FarmManagementApi.Services
             SaveBankReconciliationDto dto,
             CancellationToken ct = default)
         {
-            await EnsureSchemaAsync();
-
-            var account = await _context.BankAccounts.AsNoTracking().FirstOrDefaultAsync(b => b.Id == accountId, ct);
+            var scope = GetCallerScope();
+            var account = await ApplyBankScope(_context.BankAccounts.AsNoTracking(), scope)
+                .FirstOrDefaultAsync(b => b.Id == accountId, ct);
             if (account == null)
                 return (null, StatusCodes.Status404NotFound, $"Bank account with ID {accountId} was not found.");
 
@@ -796,8 +1018,8 @@ namespace FarmManagementApi.Services
             var result = new BankReconciliationDto
             {
                 Id = rec.Id,
-                AccountId = rec.BankAccountId,
-                BankAccountId = rec.BankAccountId,
+                AccountId = account.Id,
+                BankAccountId = account.Id,
                 AccountName = account.AccountName,
                 BankName = account.BankName,
                 AccountNumber = account.AccountNumber,
@@ -818,11 +1040,14 @@ namespace FarmManagementApi.Services
 
         public async Task<List<BankReconciliationDto>> GetReconciliationsAsync(int? accountId = null, CancellationToken ct = default)
         {
-            await EnsureSchemaAsync();
+            var scope = GetCallerScope();
+            var allowedBankIds = await ApplyBankScope(_context.BankAccounts.AsNoTracking(), scope)
+                .Select(b => b.Id)
+                .ToListAsync(ct);
 
             var query = _context.BankReconciliations.AsNoTracking()
                 .Include(r => r.BankAccount)
-                .AsQueryable();
+                .Where(r => allowedBankIds.Contains(r.BankAccountId));
 
             if (accountId.HasValue && accountId.Value > 0)
                 query = query.Where(r => r.BankAccountId == accountId.Value);
@@ -855,16 +1080,31 @@ namespace FarmManagementApi.Services
 
         public async Task<BankAccountSummaryDto> GetSummaryAsync(CancellationToken ct = default)
         {
-            await EnsureSchemaAsync();
-
-            var bankAccounts = await _context.BankAccounts.AsNoTracking().OrderBy(b => b.Id).ToListAsync(ct);
-            var txns = await _context.BankAccountTransactions.AsNoTracking()
-                .Where(t => t.Status != "Cancelled" && t.TransactionType != "Opening Balance")
+            var scope = GetCallerScope();
+            var bankAccounts = await ApplyBankScope(_context.BankAccounts.AsNoTracking(), scope)
+                .OrderBy(b => b.Id)
                 .ToListAsync(ct);
+
+            var accountIds = bankAccounts.Select(b => b.Id).ToList();
+            var txStats = await _context.BankAccountTransactions.AsNoTracking()
+                .Where(t => t.BankAccountId.HasValue
+                    && accountIds.Contains(t.BankAccountId.Value)
+                    && t.Status != "Cancelled"
+                    && t.TransactionType != "Opening Balance")
+                .GroupBy(t => t.BankAccountId!.Value)
+                .Select(g => new
+                {
+                    BankAccountId = g.Key,
+                    TotalCredits = g.Sum(t => t.Credit),
+                    TotalDebits = g.Sum(t => t.Debit),
+                    TransactionCount = g.Count(),
+                    UnreconciledCount = g.Sum(t => t.Reconciled ? 0 : 1)
+                })
+                .ToDictionaryAsync(x => x.BankAccountId, ct);
 
             var summaries = bankAccounts.Select(b =>
             {
-                var accTxns = txns.Where(t => t.BankAccountId == b.Id).ToList();
+                txStats.TryGetValue(b.Id, out var stat);
                 return new AccountWiseSummaryDto
                 {
                     AccountId = b.Id,
@@ -876,10 +1116,10 @@ namespace FarmManagementApi.Services
                     Status = b.Status,
                     OpeningBalance = b.OpeningBalance,
                     CurrentBalance = b.CurrentBalance,
-                    TotalCredits = Math.Round(accTxns.Sum(t => t.Credit), 2, MidpointRounding.AwayFromZero),
-                    TotalDebits = Math.Round(accTxns.Sum(t => t.Debit), 2, MidpointRounding.AwayFromZero),
-                    TransactionCount = accTxns.Count,
-                    UnreconciledCount = accTxns.Count(t => !t.Reconciled)
+                    TotalCredits = Math.Round(stat?.TotalCredits ?? 0m, 2, MidpointRounding.AwayFromZero),
+                    TotalDebits = Math.Round(stat?.TotalDebits ?? 0m, 2, MidpointRounding.AwayFromZero),
+                    TransactionCount = stat?.TransactionCount ?? 0,
+                    UnreconciledCount = stat?.UnreconciledCount ?? 0
                 };
             }).ToList();
 
@@ -897,16 +1137,10 @@ namespace FarmManagementApi.Services
 
         public async Task<string> ExportAccountsCsvAsync(CancellationToken ct = default)
         {
-            await EnsureSchemaAsync();
-            var accounts = await _context.BankAccounts.AsNoTracking().OrderBy(b => b.Id).ToListAsync(ct);
-
-            static string Esc(string? val)
-            {
-                var s = val ?? string.Empty;
-                if (s.Contains(',') || s.Contains('"') || s.Contains('\n') || s.Contains('\r'))
-                    return $"\"{s.Replace("\"", "\"\"")}\"";
-                return s;
-            }
+            var scope = GetCallerScope();
+            var accounts = await ApplyBankScope(_context.BankAccounts.AsNoTracking(), scope)
+                .OrderBy(b => b.Id)
+                .ToListAsync(ct);
 
             var sb = new StringBuilder();
             sb.AppendLine("Id,AccountName,BankName,AccountNumber,IFSC,Branch,AccountType,OpeningBalance,CurrentBalance,MinimumBalance,Status,Remarks");
@@ -914,17 +1148,17 @@ namespace FarmManagementApi.Services
             {
                 sb.AppendLine(string.Join(",",
                     a.Id.ToString(CultureInfo.InvariantCulture),
-                    Esc(a.AccountName),
-                    Esc(a.BankName),
-                    Esc(a.AccountNumber),
-                    Esc(a.Ifsc),
-                    Esc(a.Branch),
-                    Esc(a.AccountType),
+                    FinanceCsvHelper.Escape(a.AccountName),
+                    FinanceCsvHelper.Escape(a.BankName),
+                    FinanceCsvHelper.Escape(a.AccountNumber),
+                    FinanceCsvHelper.Escape(a.Ifsc),
+                    FinanceCsvHelper.Escape(a.Branch),
+                    FinanceCsvHelper.Escape(a.AccountType),
                     a.OpeningBalance.ToString("0.00", CultureInfo.InvariantCulture),
                     a.CurrentBalance.ToString("0.00", CultureInfo.InvariantCulture),
                     a.MinimumBalance.ToString("0.00", CultureInfo.InvariantCulture),
-                    Esc(a.Status),
-                    Esc(a.Remarks)));
+                    FinanceCsvHelper.Escape(a.Status),
+                    FinanceCsvHelper.Escape(a.Remarks)));
             }
             return sb.ToString();
         }
