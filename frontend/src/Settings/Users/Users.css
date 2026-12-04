@@ -27,6 +27,8 @@
 .permission-grid { grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px 10px; margin-top:8px; }
 .permission-grid label { gap:6px; font-size:11.5px; }
 .permission-grid input { width:13px; height:13px; flex:none; }
+.inherited-perms-note { margin-top:8px; padding:8px 10px; border:1px solid #dce8df; border-radius:6px; background:#f4faf6; color:#31533d; font-size:11.5px; line-height:1.45; }
+.modal-footer button:disabled,.modal-close:disabled { opacity:.6; cursor:not-allowed; }
 .modal-footer { padding:11px 20px; }
 .modal-footer button { height:34px; }
 .users-table-wrap { overflow-x:auto; }

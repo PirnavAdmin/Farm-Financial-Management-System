@@ -2,8 +2,6 @@ import api from '../../services/api.js'
 import { salesService } from '../../services/salesService.js'
 import { farmerBankService } from '../../services/farmerBankService.js'
 
-const STORE_KEY = 'agriman_receipt_records_v1'
-
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 export const RECEIPT_PURPOSES = [
@@ -57,161 +55,6 @@ export const SEASONS = [
   'Off-Season Greenhouse',
 ]
 
-// ─── Initial Seed Records ─────────────────────────────────────────────────────
-
-export const INITIAL_RECEIPT_RECORDS = [
-  {
-    id: 3001,
-    receiptNo: 'REC-2026-0194',
-    receiptDate: '2026-10-22',
-    purpose: 'Paddy Sales Collection',
-    category: 'Crop Sales',
-    payerType: 'Wholesale Buyer / Trader',
-    payerName: 'Sri Lakshmi Traders',
-    contactInfo: '+91 98480 22334',
-    farm: 'North Field',
-    fieldParcel: 'Plot A',
-    crop: 'Paddy',
-    season: 'Kharif (Monsoon)',
-    refType: 'Sales Invoice',
-    refNo: 'SAL-2026-0042',
-    originalAmount: 175000,
-    outstandingAmount: 0,
-    amount: 175000,
-    discount: 0,
-    otherCharges: 0,
-    finalAmount: 175000,
-    collectionMode: 'Bank Transfer',
-    bankAccount: 'HDFC Farm Account',
-    transactionRef: 'UTR-091448123',
-    chequeNo: '',
-    chequeDate: '',
-    remarks: 'Full settlement for 50 quintals Grade-A paddy produce',
-    status: 'Completed',
-    createdAt: '2026-10-22T11:00:00Z',
-  },
-  {
-    id: 3002,
-    receiptNo: 'REC-2026-0193',
-    receiptDate: '2026-10-20',
-    purpose: 'Dairy & Livestock Sales',
-    category: 'Dairy & Livestock Income',
-    payerType: 'Agricultural Cooperative / Mandi',
-    payerName: 'Dairy Cooperative Society',
-    contactInfo: '+91 94400 11223',
-    farm: 'Main Dairy Shed',
-    fieldParcel: '',
-    crop: 'Cow Milk',
-    season: 'Kharif (Monsoon)',
-    refType: 'Income Record',
-    refNo: 'INC-2026-0141',
-    originalAmount: 34440,
-    outstandingAmount: 0,
-    amount: 34440,
-    discount: 0,
-    otherCharges: 0,
-    finalAmount: 34440,
-    collectionMode: 'UPI',
-    bankAccount: 'Cash Account',
-    transactionRef: 'UPI-984920-881',
-    chequeNo: '',
-    chequeDate: '',
-    remarks: 'Fortnightly milk collection payment direct to bank UPI',
-    status: 'Completed',
-    createdAt: '2026-10-20T14:30:00Z',
-  },
-  {
-    id: 3003,
-    receiptNo: 'REC-2026-0192',
-    receiptDate: '2026-10-17',
-    purpose: 'Cotton Sales Collection',
-    category: 'Crop Sales',
-    payerType: 'Food Processing Company',
-    payerName: 'Kisan Cotton Mill Ltd',
-    contactInfo: '+91 97001 88990',
-    farm: 'South Orchard',
-    fieldParcel: 'Block 2',
-    crop: 'Cotton',
-    season: 'Kharif (Monsoon)',
-    refType: 'Sales Invoice',
-    refNo: 'SAL-2026-0038',
-    originalAmount: 120000,
-    outstandingAmount: 35000,
-    amount: 85000,
-    discount: 0,
-    otherCharges: 0,
-    finalAmount: 85000,
-    collectionMode: 'Bank Transfer',
-    bankAccount: 'SBI Primary A/c',
-    transactionRef: 'NEFT-SBIN2026101704',
-    chequeNo: '',
-    chequeDate: '',
-    remarks: 'First installment payment against raw cotton bale consignment',
-    status: 'Completed',
-    createdAt: '2026-10-17T16:20:00Z',
-  },
-  {
-    id: 3004,
-    receiptNo: 'REC-2026-0191',
-    receiptDate: '2026-10-12',
-    purpose: 'Fruits & Vegetables Sales',
-    category: 'Vegetables Sales',
-    payerType: 'Retail Customer',
-    payerName: 'Gramin Agro Mart',
-    contactInfo: '+91 99887 66554',
-    farm: 'East Meadow',
-    fieldParcel: 'Plot C',
-    crop: 'Tomatoes',
-    season: 'Kharif (Monsoon)',
-    refType: 'Sales Invoice',
-    refNo: 'SAL-2026-0035',
-    originalAmount: 22500,
-    outstandingAmount: 0,
-    amount: 22500,
-    discount: 0,
-    otherCharges: 0,
-    finalAmount: 22500,
-    collectionMode: 'Cash',
-    bankAccount: 'Cash in Hand',
-    transactionRef: 'CSH-REC-8841',
-    chequeNo: '',
-    chequeDate: '',
-    remarks: 'Direct cash collection for freshly picked farm tomatoes',
-    status: 'Completed',
-    createdAt: '2026-10-12T09:40:00Z',
-  },
-  {
-    id: 3005,
-    receiptNo: 'REC-2026-0190',
-    receiptDate: '2026-10-08',
-    purpose: 'Equipment Rental Income',
-    category: 'Farm Equipment Rental',
-    payerType: 'Tenant Farmer',
-    payerName: 'Ravi Verma',
-    contactInfo: '+91 98492 55443',
-    farm: 'North Field',
-    fieldParcel: '',
-    crop: '',
-    season: 'Kharif (Monsoon)',
-    refType: 'Income Record',
-    refNo: 'INC-2026-0128',
-    originalAmount: 15000,
-    outstandingAmount: 15000,
-    amount: 15000,
-    discount: 0,
-    otherCharges: 0,
-    finalAmount: 15000,
-    collectionMode: 'Cheque',
-    bankAccount: 'HDFC Farm Account',
-    transactionRef: '',
-    chequeNo: 'CHQ-778120',
-    chequeDate: '2026-10-25',
-    remarks: 'Rotavator and Harvester 3-day rental fee — cheque clearance in process',
-    status: 'Pending',
-    createdAt: '2026-10-08T15:10:00Z',
-  },
-]
-
 // ─── Format & Date Helpers ───────────────────────────────────────────────────
 
 export function localDate() {
@@ -261,27 +104,6 @@ export function formatDate(val) {
 export function parseDecimal(val) {
   const n = Number(String(val ?? '').replace(/[^\d.-]/g, ''))
   return Number.isFinite(n) ? n : 0
-}
-
-// ─── Local Storage Store ─────────────────────────────────────────────────────
-
-function readLocalReceipts() {
-  try {
-    const raw = localStorage.getItem(STORE_KEY)
-    if (!raw) return INITIAL_RECEIPT_RECORDS
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_RECEIPT_RECORDS
-  } catch {
-    return INITIAL_RECEIPT_RECORDS
-  }
-}
-
-function writeLocalReceipts(records) {
-  try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(records))
-  } catch (err) {
-    console.warn('[Receipts Storage] Unable to persist records:', err)
-  }
 }
 
 // ─── Normalizer ──────────────────────────────────────────────────────────────
@@ -410,43 +232,6 @@ function buildReceiptPayload(formValues, amount, discount, otherCharges) {
     remarks: formValues.remarks?.trim() || null,
     status: formValues.status || 'Completed',
   }
-}
-
-function applyLocalReceiptFilters(list, filters = {}) {
-  let result = [...list]
-  result.sort((a, b) => b.receiptDate.localeCompare(a.receiptDate))
-
-  if (filters.search?.trim()) {
-    const q = filters.search.trim().toLowerCase()
-    result = result.filter((r) =>
-      r.receiptNo.toLowerCase().includes(q) ||
-      r.payerName.toLowerCase().includes(q) ||
-      r.purpose.toLowerCase().includes(q) ||
-      r.category.toLowerCase().includes(q) ||
-      r.refNo.toLowerCase().includes(q) ||
-      r.transactionRef.toLowerCase().includes(q) ||
-      r.remarks.toLowerCase().includes(q)
-    )
-  }
-  if (filters.status && filters.status !== 'All') {
-    result = result.filter((r) => r.status === filters.status)
-  }
-  if (filters.startDate) {
-    result = result.filter((r) => r.receiptDate >= filters.startDate)
-  }
-  if (filters.endDate) {
-    result = result.filter((r) => r.receiptDate <= filters.endDate)
-  }
-  if (filters.purpose && filters.purpose !== 'All Purposes') {
-    result = result.filter((r) => r.purpose === filters.purpose)
-  }
-  if (filters.payerType && filters.payerType !== 'All Payers') {
-    result = result.filter((r) => r.payerType === filters.payerType)
-  }
-  if (filters.collectionMode && filters.collectionMode !== 'All Modes') {
-    result = result.filter((r) => r.collectionMode === filters.collectionMode)
-  }
-  return result
 }
 
 // ─── API & Data Services ─────────────────────────────────────────────────────

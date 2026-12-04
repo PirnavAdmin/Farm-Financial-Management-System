@@ -82,28 +82,35 @@ export function normalizeIncome(row) {
   const invoiceNo = meta.Inv || row.invoiceNo || ''
   const fieldParcel = meta.Parcel || row.fieldParcel || ''
 
-  // Collection calculations
-  let amountReceived
+  // Collection calculations (never fabricate a 50% estimate when API omits amountReceived)
+  let amountReceived = null
   if (meta.Rcvd != null && !isNaN(Number(meta.Rcvd))) {
     amountReceived = Number(meta.Rcvd)
+  } else if (row.amountReceived != null && !isNaN(Number(row.amountReceived))) {
+    amountReceived = Number(row.amountReceived)
   } else if (status === 'Received' || rawStatusLower === 'paid') {
     amountReceived = netAmount
-  } else if (status === 'Pending') {
+  } else if (status === 'Pending' || status === 'Cancelled') {
     amountReceived = 0
+  } else if (status === 'Partially Paid') {
+    amountReceived = null
   } else {
-    amountReceived = Number(row.amountReceived ?? (status === 'Partially Paid' ? Math.round(netAmount * 0.5 * 100) / 100 : netAmount))
+    amountReceived = 0
   }
 
-  // Ensure amount received is within 0 and netAmount
-  amountReceived = Math.min(netAmount, Math.max(0, amountReceived))
-  const pendingAmount = Math.max(0, Math.round((netAmount - amountReceived + Number.EPSILON) * 100) / 100)
+  if (amountReceived != null) {
+    amountReceived = Math.min(netAmount, Math.max(0, amountReceived))
+  }
+  const pendingAmount = amountReceived == null
+    ? null
+    : Math.max(0, Math.round((netAmount - amountReceived + Number.EPSILON) * 100) / 100)
 
   // Determine intelligent collection status
   let collectionStatus = status
   if (status !== 'Cancelled') {
-    if (pendingAmount <= 0) {
+    if (pendingAmount != null && pendingAmount <= 0) {
       collectionStatus = 'Received'
-    } else if (amountReceived > 0 && pendingAmount > 0) {
+    } else if ((amountReceived != null && amountReceived > 0 && pendingAmount > 0) || status === 'Partially Paid') {
       collectionStatus = 'Partially Paid'
     } else if (expectedCollectionDate && expectedCollectionDate < todayLocalDate()) {
       collectionStatus = 'Overdue'

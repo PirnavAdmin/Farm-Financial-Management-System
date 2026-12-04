@@ -1,6 +1,7 @@
 ﻿import TableActionMenu from '../../TableActionMenu'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { downloadBlobFile } from '../financeCsvUtils'
+import FinancePageHeader, { DownloadSvgIcon, PlusSvgIcon } from '../FinancePageHeader'
 import {
   createPayment,
   deletePayment,
@@ -1938,23 +1939,24 @@ export default function Payments() {
       )}
 
       {/* Page Header */}
-      <div className="pay-page-header">
-        <div>
-          <div className="pay-eyebrow">FINANCE <span>/</span> PAYMENTS</div>
-          <h1 className="pay-page-title">Payment Management</h1>
-          <p className="pay-page-desc">
-            Manage outgoing payments, supplier settlements, labour wages, loan repayments, and printable payment vouchers.
-          </p>
-        </div>
-        <div className="pay-header-actions">
-          <button type="button" className="pay-btn pay-btn-secondary" onClick={handleExportCSV} disabled={exportingCsv}>
-            {exportingCsv ? 'Exporting...' : '⬇ Export CSV'}
-          </button>
-          <button type="button" className="pay-btn pay-btn-primary" onClick={handleAddClick} disabled={busy}>
-            + Record Payment
-          </button>
-        </div>
-      </div>
+      <FinancePageHeader
+        moduleKey="payments"
+        breadcrumb="Payments Management"
+        title="Payment Management"
+        description="Manage outgoing payments, supplier settlements, labour wages, loan repayments, and printable payment vouchers."
+        actions={
+          <>
+            <button type="button" className="fin-btn-secondary" onClick={handleExportCSV} disabled={exportingCsv}>
+              <DownloadSvgIcon />
+              {exportingCsv ? 'Exporting...' : 'Export CSV'}
+            </button>
+            <button type="button" className="fin-btn-primary" onClick={handleAddClick} disabled={busy}>
+              <PlusSvgIcon />
+              Record Payment
+            </button>
+          </>
+        }
+      />
 
       {/* Module Tabs Switcher */}
       <div className="pay-module-tabs">

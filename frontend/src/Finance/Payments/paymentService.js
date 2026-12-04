@@ -3,8 +3,6 @@ import { supplierService } from '../../services/supplierService.js'
 import { labourService } from '../../services/labourService.js'
 import { farmerBankService } from '../../services/farmerBankService.js'
 
-const STORE_KEY = 'agriman_payment_records_v1'
-
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 export const PAYMENT_PURPOSES = [
@@ -59,161 +57,6 @@ export const SEASONS = [
   'Off-Season Greenhouse',
 ]
 
-// ─── Initial Seed Records ─────────────────────────────────────────────────────
-
-export const INITIAL_PAYMENT_RECORDS = [
-  {
-    id: 1001,
-    paymentNo: 'PAY-2026-0316',
-    paymentDate: '2026-10-22',
-    purpose: 'Supplier Payment',
-    category: 'Fertilizers',
-    payeeType: 'Supplier / Vendor',
-    payeeName: 'GreenGrow Supplies',
-    contactInfo: '+91 98490 12345',
-    farm: 'North Field',
-    fieldParcel: 'Plot A',
-    crop: 'Paddy',
-    season: 'Kharif (Monsoon)',
-    refType: 'Expense',
-    refNo: 'EXP-2026-0098',
-    originalAmount: 18500,
-    outstandingAmount: 0,
-    amount: 18500,
-    additionalCharges: 0,
-    discount: 0,
-    totalAmount: 18500,
-    paymentMode: 'Bank Transfer',
-    bankAccount: 'HDFC Farm Account',
-    transactionRef: 'UTR-091334812',
-    chequeNo: '',
-    chequeDate: '',
-    remarks: 'Fertilizer bulk purchase settlement',
-    status: 'Completed',
-    createdAt: '2026-10-22T10:30:00Z',
-  },
-  {
-    id: 1002,
-    paymentNo: 'PAY-2026-0315',
-    paymentDate: '2026-10-21',
-    purpose: 'Labour Wages',
-    category: 'Labour Wages',
-    payeeType: 'Employee / Labourer',
-    payeeName: 'Village Labour Group',
-    contactInfo: '+91 94401 56789',
-    farm: 'South Orchard',
-    fieldParcel: 'Block 2',
-    crop: 'Cotton',
-    season: 'Kharif (Monsoon)',
-    refType: 'Expense',
-    refNo: 'EXP-2026-0097',
-    originalAmount: 8400,
-    outstandingAmount: 0,
-    amount: 8400,
-    additionalCharges: 0,
-    discount: 0,
-    totalAmount: 8400,
-    paymentMode: 'Cash',
-    bankAccount: 'Cash in Hand',
-    transactionRef: 'VOUCH-1021',
-    chequeNo: '',
-    chequeDate: '',
-    remarks: 'Weeding and intercultural operations',
-    status: 'Completed',
-    createdAt: '2026-10-21T16:00:00Z',
-  },
-  {
-    id: 1003,
-    paymentNo: 'PAY-2026-0314',
-    paymentDate: '2026-10-18',
-    purpose: 'Machinery & Equipment Rental',
-    category: 'Machinery Rental',
-    payeeType: 'Service Provider',
-    payeeName: 'Kisan Tractor Rentals',
-    contactInfo: '+91 97000 33445',
-    farm: 'East Meadow',
-    fieldParcel: 'Plot C',
-    crop: 'Maize',
-    season: 'Kharif (Monsoon)',
-    refType: 'Expense',
-    refNo: 'EXP-2026-0091',
-    originalAmount: 12000,
-    outstandingAmount: 4000,
-    amount: 8000,
-    additionalCharges: 0,
-    discount: 0,
-    totalAmount: 8000,
-    paymentMode: 'UPI',
-    bankAccount: 'SBI Primary A/c',
-    transactionRef: 'UPI-984912-993',
-    chequeNo: '',
-    chequeDate: '',
-    remarks: '50% advance for deep ploughing and harrowing',
-    status: 'Completed',
-    createdAt: '2026-10-18T11:15:00Z',
-  },
-  {
-    id: 1004,
-    paymentNo: 'PAY-2026-0313',
-    paymentDate: '2026-10-15',
-    purpose: 'Loan Repayment (Principal & Interest)',
-    category: 'Financial Payments',
-    payeeType: 'Financial Institution / Bank',
-    payeeName: 'State Bank of India (Agri Branch)',
-    contactInfo: '08452-224411',
-    farm: 'General Farm',
-    fieldParcel: '',
-    crop: '',
-    season: 'Kharif (Monsoon)',
-    refType: 'Loan',
-    refNo: 'LN-2026-001',
-    originalAmount: 15000,
-    outstandingAmount: 0,
-    amount: 15000,
-    additionalCharges: 0,
-    discount: 0,
-    totalAmount: 15000,
-    paymentMode: 'Bank Transfer',
-    bankAccount: 'SBI Primary A/c',
-    transactionRef: 'NEFT-SBIN2026101501',
-    chequeNo: '',
-    chequeDate: '',
-    remarks: 'Monthly EMI installment for Crop Loan',
-    status: 'Completed',
-    createdAt: '2026-10-15T09:45:00Z',
-  },
-  {
-    id: 1005,
-    paymentNo: 'PAY-2026-0312',
-    paymentDate: '2026-10-10',
-    purpose: 'Fuel & Electricity',
-    category: 'Fuel',
-    payeeType: 'Service Provider',
-    payeeName: 'HPCL Fuel Station',
-    contactInfo: '',
-    farm: 'Lake Farm',
-    fieldParcel: 'Pump House',
-    crop: '',
-    season: 'Kharif (Monsoon)',
-    refType: 'None',
-    refNo: 'INV-HPCL-8812',
-    originalAmount: 4500,
-    outstandingAmount: 4500,
-    amount: 4500,
-    additionalCharges: 0,
-    discount: 0,
-    totalAmount: 4500,
-    paymentMode: 'Cheque',
-    bankAccount: 'HDFC Farm Account',
-    transactionRef: '',
-    chequeNo: 'CHQ-882190',
-    chequeDate: '2026-10-28',
-    remarks: 'Diesel purchase for irrigation generators — cheque clearance pending',
-    status: 'Pending',
-    createdAt: '2026-10-10T14:20:00Z',
-  },
-]
-
 // ─── Format & Date Helpers ───────────────────────────────────────────────────
 
 export function localDate() {
@@ -263,27 +106,6 @@ export function formatDate(val) {
 export function parseDecimal(val) {
   const n = Number(String(val ?? '').replace(/[^\d.-]/g, ''))
   return Number.isFinite(n) ? n : 0
-}
-
-// ─── Local Storage Store ─────────────────────────────────────────────────────
-
-function readLocalPayments() {
-  try {
-    const raw = localStorage.getItem(STORE_KEY)
-    if (!raw) return INITIAL_PAYMENT_RECORDS
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_PAYMENT_RECORDS
-  } catch {
-    return INITIAL_PAYMENT_RECORDS
-  }
-}
-
-function writeLocalPayments(records) {
-  try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(records))
-  } catch (err) {
-    console.warn('[Payments Storage] Unable to persist records:', err)
-  }
 }
 
 // ─── Normalizer ──────────────────────────────────────────────────────────────
@@ -412,43 +234,6 @@ function buildPaymentPayload(formValues, amount, additionalCharges, discount) {
     remarks: formValues.remarks?.trim() || null,
     status: formValues.status || 'Completed',
   }
-}
-
-function applyLocalPaymentFilters(list, filters = {}) {
-  let result = [...list]
-  result.sort((a, b) => b.paymentDate.localeCompare(a.paymentDate))
-
-  if (filters.search?.trim()) {
-    const q = filters.search.trim().toLowerCase()
-    result = result.filter((p) =>
-      p.paymentNo.toLowerCase().includes(q) ||
-      p.payeeName.toLowerCase().includes(q) ||
-      p.purpose.toLowerCase().includes(q) ||
-      p.category.toLowerCase().includes(q) ||
-      p.refNo.toLowerCase().includes(q) ||
-      p.transactionRef.toLowerCase().includes(q) ||
-      p.remarks.toLowerCase().includes(q)
-    )
-  }
-  if (filters.status && filters.status !== 'All') {
-    result = result.filter((p) => p.status === filters.status)
-  }
-  if (filters.startDate) {
-    result = result.filter((p) => p.paymentDate >= filters.startDate)
-  }
-  if (filters.endDate) {
-    result = result.filter((p) => p.paymentDate <= filters.endDate)
-  }
-  if (filters.purpose && filters.purpose !== 'All Purposes') {
-    result = result.filter((p) => p.purpose === filters.purpose)
-  }
-  if (filters.payeeType && filters.payeeType !== 'All Payees') {
-    result = result.filter((p) => p.payeeType === filters.payeeType)
-  }
-  if (filters.paymentMode && filters.paymentMode !== 'All Modes') {
-    result = result.filter((p) => p.paymentMode === filters.paymentMode)
-  }
-  return result
 }
 
 // ─── API & Data Services ─────────────────────────────────────────────────────

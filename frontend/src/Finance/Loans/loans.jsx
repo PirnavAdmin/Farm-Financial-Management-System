@@ -3,6 +3,7 @@ import TableActionMenu from '../../TableActionMenu'
 import './loans.css'
 import { loanService } from './loanService'
 import { downloadBlobFile, escapeCsvCell } from '../financeCsvUtils'
+import FinancePageHeader, { DownloadSvgIcon, PlusSvgIcon } from '../FinancePageHeader'
 import {
   LandmarkIcon,
   WalletIcon,
@@ -788,39 +789,37 @@ export default function Loans() {
         </div>
       )}
 
-      {/* 1. Title Row */}
-      <div className="users-title-row">
-        <div>
-          <div className="users-eyebrow">
-            FINANCE <span>/</span> LOANS &amp; LIABILITIES MODULE
-          </div>
-          <h1>Loan &amp; Finance Management</h1>
-          <p>Complete enterprise agricultural credit, multi-tranche disbursements, repayment schedules, and debt liabilities.</p>
-        </div>
-
-        <div style={{ display: 'flex', gap: '8px' }}>
-          {view === 'loans' && (
-            <button className="users-add" type="button" onClick={handleOpenAddLoan} disabled={loading || saving}>
-              <PlusIcon size={16} /> Add New Loan
-            </button>
-          )}
-          {view === 'payments' && (
-            <button className="users-add" type="button" onClick={() => handleOpenAddPayment()} disabled={loading || saving || !loans.length}>
-              <PlusIcon size={16} /> Record Loan Payment
-            </button>
-          )}
-          {view === 'disbursements' && (
-            <button className="users-add" type="button" onClick={() => loans.length && handleOpenDisbursement(loans[0])} disabled={loading || saving || !loans.length}>
-              <PlusIcon size={16} /> Record Disbursement
-            </button>
-          )}
-          {view === 'reports' && (
-            <button className="loan-export-btn" type="button" onClick={handleExportCSV}>
-              <DownloadIcon size={15} /> Export Report (CSV)
-            </button>
-          )}
-        </div>
-      </div>
+      {/* 1. Standard Enterprise Header */}
+      <FinancePageHeader
+        moduleKey="loans"
+        breadcrumb="Loans & Finance"
+        title="Loan & Finance Management"
+        description="Complete enterprise agricultural credit, multi-tranche disbursements, repayment schedules, and debt liabilities."
+        actions={
+          <>
+            {view === 'loans' && (
+              <button className="fin-btn-primary" type="button" onClick={handleOpenAddLoan} disabled={loading || saving}>
+                <PlusSvgIcon /> Add New Loan
+              </button>
+            )}
+            {view === 'payments' && (
+              <button className="fin-btn-primary" type="button" onClick={() => handleOpenAddPayment()} disabled={loading || saving || !loans.length}>
+                <PlusSvgIcon /> Record Loan Payment
+              </button>
+            )}
+            {view === 'disbursements' && (
+              <button className="fin-btn-primary" type="button" onClick={() => loans.length && handleOpenDisbursement(loans[0])} disabled={loading || saving || !loans.length}>
+                <PlusSvgIcon /> Record Disbursement
+              </button>
+            )}
+            {view === 'reports' && (
+              <button className="fin-btn-secondary" type="button" onClick={handleExportCSV}>
+                <DownloadSvgIcon /> Export Report (CSV)
+              </button>
+            )}
+          </>
+        }
+      />
 
       {/* 2. Top-Level Module Sub-Navigation Switch */}
       <div className="finance-view-switch">

@@ -121,42 +121,74 @@ export function normalizeExpense(raw) {
 
   const amount = Number(raw.amount ?? raw.totalAmount ?? 0)
 
-  // Compute amountPaid from payments[] if present, else infer from status
-  let amountPaid = 0
-  if (Array.isArray(raw.payments) && raw.payments.length > 0) {
+  // Compute amountPaid from explicit API field or payments[]; never fabricate a 50% estimate
+  let amountPaid = null
+  const rawStatus = (raw.status ?? '').toLowerCase()
+  if (raw.amountPaid != null && !isNaN(Number(raw.amountPaid))) {
+    amountPaid = Number(raw.amountPaid)
+  } else if (Array.isArray(raw.payments) && raw.payments.length > 0) {
     amountPaid = raw.payments.reduce((sum, p) => sum + Number(p.amount ?? 0), 0)
+  } else if (rawStatus === 'paid') {
+    amountPaid = amount
+  } else if (rawStatus === 'partially paid') {
+    amountPaid = null
   } else {
-    const rawStatus = (raw.status ?? '').toLowerCase()
-    if (rawStatus === 'paid') amountPaid = amount
-    else if (rawStatus === 'partially paid') amountPaid = Math.round(amount * 0.5 * 100) / 100
-    else amountPaid = 0
+    amountPaid = 0
   }
-  amountPaid = Math.min(amount, Math.max(0, Math.round(amountPaid * 100) / 100))
-  const pendingAmount = Math.max(0, Math.round((amount - amountPaid) * 100) / 100)
+
+  if (amountPaid != null) {
+    amountPaid = Math.min(amount, Math.max(0, Math.round(amountPaid * 100) / 100))
+  }
+  const pendingAmount = amountPaid == null
+    ? null
+    : Math.max(0, Math.round((amount - amountPaid) * 100) / 100)
 
   // Derive status
   let status = raw.status ?? ''
-  if (pendingAmount <= 0) status = 'Paid'
-  else if (amountPaid > 0) status = 'Partially Paid'
-  else {
+  if (rawStatus === 'cancelled') {
+    status = 'Cancelled'
+  } else if (pendingAmount != null && pendingAmount <= 0) {
+    status = 'Paid'
+  } else if ((amountPaid != null && amountPaid > 0) || rawStatus === 'partially paid') {
+    status = 'Partially Paid'
+  } else {
     const dueDate = raw.dueDate ? raw.dueDate.slice(0, 10) : null
     if (dueDate && dueDate < localDate()) status = 'Overdue'
     else status = 'Pending'
   }
-  if ((raw.status ?? '').toLowerCase() === 'cancelled') status = 'Cancelled'
 
   const expenseDateRaw = raw.expenseDate ?? raw.date ?? ''
   const expenseDateIso = expenseDateRaw ? expenseDateRaw.slice(0, 10) : ''
 
   let expenseSubcategory = raw.expenseSubcategory || ''
   let cleanRemarks = raw.remarks ?? ''
-  if (raw.remarks) {
-    const subMatch = raw.remarks.match(/\[Subcategory:\s*(.*?)\]/)
+  if (cleanRemarks) {
+    const subMatch = cleanRemarks.match(/\[Subcategory:\s*(.*?)\]/)
     if (subMatch) {
       expenseSubcategory = subMatch[1]
       cleanRemarks = cleanRemarks.replace(/\[Subcategory:\s*.*?\]/, '').trim()
     }
   }
+
+  const meta = {}
+  if (cleanRemarks) {
+    const metaMatch = cleanRemarks.match(/\[Meta:\s*([^\]]+)\]/)
+    if (metaMatch) {
+      metaMatch[1].split('|').forEach((pair) => {
+        const idx = pair.indexOf('=')
+        if (idx > 0) {
+          const k = pair.slice(0, idx).trim()
+          const v = pair.slice(idx + 1).trim()
+          if (k) meta[k] = v
+        }
+      })
+      cleanRemarks = cleanRemarks.replace(/\[Meta:\s*[^\]]+\]/, '').trim()
+    }
+  }
+
+  const items = Array.isArray(raw.items) ? raw.items : []
+  const firstItem = items[0] || null
+  const calcMode = meta.Mode || (firstItem && Number(firstItem.quantity) > 0 && Number(firstItem.unitPrice) > 0 && !(Number(firstItem.quantity) === 1 && Number(firstItem.unitPrice) === amount) ? 'rate' : 'direct')
 
   return {
     ...raw,
@@ -172,20 +204,32 @@ export function normalizeExpense(raw) {
     farmer: typeof raw.farmer === 'object' ? (raw.farmer?.name ?? '') : (raw.farmer ?? ''),
     farm: typeof raw.farm === 'object' ? (raw.farm?.farmName ?? raw.farm?.name ?? '') : (raw.farm ?? ''),
     crop: typeof raw.crop === 'object' ? (raw.crop?.cropName ?? raw.crop?.name ?? '') : (raw.crop ?? ''),
+    fieldParcel: raw.fieldParcel ?? meta.Parcel ?? '',
+    season: raw.season ?? meta.Season ?? '',
+    invoiceNo: raw.invoiceNo ?? meta.Inv ?? '',
+    invoiceDate: raw.invoiceDate ? String(raw.invoiceDate).slice(0, 10) : (meta.InvDate ?? ''),
+    supplierRef: raw.supplierRef ?? meta.SupRef ?? '',
+    dueDate: raw.dueDate ? String(raw.dueDate).slice(0, 10) : (meta.Due ?? ''),
+    bankCash: raw.bankCash ?? raw.bankAccount ?? meta.Bank ?? '',
+    paymentRef: raw.paymentRef ?? meta.PayRef ?? '',
+    calcMode,
+    discount: raw.discount != null ? String(raw.discount) : (meta.Disc ?? '0'),
+    taxPercent: raw.taxPercent != null ? String(raw.taxPercent) : (meta.Tax ?? '0'),
+    otherCharges: raw.otherCharges != null ? String(raw.otherCharges) : (meta.Other ?? '0'),
     description: raw.description ?? raw.particulars ?? '',
     amount,
     amountDisplay: raw.formattedAmount ?? formatCurrency(amount),
     amountPaid,
-    amountPaidDisplay: formatCurrency(amountPaid),
+    amountPaidDisplay: amountPaid == null ? '—' : formatCurrency(amountPaid),
     pendingAmount,
-    pendingAmountDisplay: formatCurrency(pendingAmount),
+    pendingAmountDisplay: pendingAmount == null ? '—' : formatCurrency(pendingAmount),
     status,
     paymentMode: raw.paymentMode ?? raw.paymentMethod ?? '',
     referenceNo: raw.referenceNo ?? raw.referenceNumber ?? '',
     remarks: cleanRemarks,
     rawRemarks: raw.remarks ?? '',
     payments: Array.isArray(raw.payments) ? raw.payments : [],
-    items: Array.isArray(raw.items) ? raw.items : [],
+    items,
   }
 }
 
@@ -353,11 +397,64 @@ export function buildExpensePayload(formValues, categories = []) {
 
   const expenseDate = isoDateTime(formValues.expenseDate || localDate())
 
+  const metaParts = [
+    ['Parcel', formValues.fieldParcel],
+    ['Season', formValues.season],
+    ['Inv', formValues.invoiceNo],
+    ['InvDate', formValues.invoiceDate],
+    ['SupRef', formValues.supplierRef],
+    ['Due', formValues.dueDate],
+    ['Bank', formValues.bankCash],
+    ['PayRef', formValues.paymentRef],
+    ['Mode', formValues.calcMode],
+    ['Disc', formValues.discount && Number(formValues.discount) !== 0 ? formValues.discount : ''],
+    ['Tax', formValues.taxPercent && Number(formValues.taxPercent) !== 0 ? formValues.taxPercent : ''],
+    ['Other', formValues.otherCharges && Number(formValues.otherCharges) !== 0 ? formValues.otherCharges : ''],
+  ]
+    .filter(([, val]) => val !== undefined && val !== null && String(val).trim() !== '')
+    .map(([k, val]) => `${k}=${String(val).replace(/[[\]|]/g, ' ').trim()}`)
+
   let remarks = (formValues.remarks ?? '').trim()
   if (formValues.expenseSubcategory?.trim()) {
     remarks = remarks
       ? `[Subcategory: ${formValues.expenseSubcategory.trim()}] ${remarks}`
       : `[Subcategory: ${formValues.expenseSubcategory.trim()}]`
+  }
+  if (metaParts.length > 0) {
+    const metaTag = `[Meta: ${metaParts.join(' | ')}]`
+    remarks = remarks ? `${remarks} ${metaTag}` : metaTag
+  }
+  if (remarks.length > 500) {
+    remarks = remarks.slice(0, 500)
+  }
+
+  let items
+  if (Array.isArray(formValues.items) && formValues.items.length > 0 && formValues.calcMode !== 'rate') {
+    items = formValues.items.map((it) => ({
+      itemName: String(it.itemName || description).trim(),
+      quantity: parseDecimal(it.quantity) || 1,
+      unit: String(it.unit || formValues.unit || 'unit').trim(),
+      unitPrice: parseDecimal(it.unitPrice),
+      totalAmount: parseDecimal(it.totalAmount),
+    }))
+  } else if (formValues.calcMode === 'rate' && parseDecimal(formValues.quantity) > 0 && parseDecimal(formValues.rate) > 0) {
+    const qty = parseDecimal(formValues.quantity)
+    const unitPrice = parseDecimal(formValues.rate)
+    items = [{
+      itemName: description,
+      quantity: qty,
+      unit: String(formValues.unit || 'kg').trim(),
+      unitPrice,
+      totalAmount: amount,
+    }]
+  } else {
+    items = [{
+      itemName: description,
+      quantity: 1,
+      unit: String(formValues.unit || 'unit').trim(),
+      unitPrice: amount,
+      totalAmount: amount,
+    }]
   }
 
   const payload = {
@@ -373,9 +470,10 @@ export function buildExpensePayload(formValues, categories = []) {
     amount,
     amountPaid: formValues.amountPaid !== undefined && formValues.amountPaid !== '' ? parseDecimal(formValues.amountPaid) : undefined,
     paymentMode: (formValues.paymentMode ?? '').trim() || undefined,
-    referenceNo: (formValues.referenceNo ?? '').trim() || undefined,
+    referenceNo: (formValues.referenceNo ?? '').trim() || (formValues.paymentRef ?? '').trim() || undefined,
     remarks: remarks || undefined,
     status: formValues.status || 'Pending',
+    items,
   }
 
   // Remove undefined keys

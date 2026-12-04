@@ -3,6 +3,7 @@ import TableActionMenu from '../../TableActionMenu';
 import './bank accounts.css';
 import { bankAccountService } from './bankAccountService';
 import { downloadBlobFile, escapeCsvCell } from '../financeCsvUtils';
+import FinancePageHeader, { DownloadSvgIcon, PlusSvgIcon } from '../FinancePageHeader';
 import {
   LandmarkIcon,
   WalletIcon,
@@ -457,8 +458,8 @@ export default function BankAccounts() {
       return;
     }
 
-    const accountId = Number(formData.get('accountId'));
-    const targetAcc = accounts.find((a) => a.id === accountId);
+    const accountId = String(formData.get('accountId') || '').trim();
+    const targetAcc = accounts.find((a) => String(a.id) === accountId);
     if (!targetAcc || targetAcc.status !== 'Active') {
       alert('Selected account is not active for deposits.');
       return;
@@ -524,8 +525,8 @@ export default function BankAccounts() {
       return;
     }
 
-    const accountId = Number(formData.get('accountId'));
-    const targetAcc = accounts.find((a) => a.id === accountId);
+    const accountId = String(formData.get('accountId') || '').trim();
+    const targetAcc = accounts.find((a) => String(a.id) === accountId);
     if (!targetAcc || targetAcc.status !== 'Active') {
       alert('Selected account is not active for withdrawals.');
       return;
@@ -585,8 +586,8 @@ export default function BankAccounts() {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
     const amount = bankAccountService.parseAmount(formData.get('amount'));
-    const fromAccountId = Number(formData.get('fromAccountId'));
-    const toAccountId = Number(formData.get('toAccountId'));
+    const fromAccountId = String(formData.get('fromAccountId') || '').trim();
+    const toAccountId = String(formData.get('toAccountId') || '').trim();
 
     if (fromAccountId === toAccountId) {
       alert('Source and destination accounts must be different.');
@@ -597,8 +598,8 @@ export default function BankAccounts() {
       return;
     }
 
-    const sourceAcc = accounts.find((a) => a.id === fromAccountId);
-    const destAcc = accounts.find((a) => a.id === toAccountId);
+    const sourceAcc = accounts.find((a) => String(a.id) === fromAccountId);
+    const destAcc = accounts.find((a) => String(a.id) === toAccountId);
     if (!sourceAcc || !destAcc) {
       alert('Please select valid source and destination accounts.');
       return;
@@ -672,7 +673,7 @@ export default function BankAccounts() {
 
   const handleSaveReconStatement = async () => {
     if (!reconSelectedAccount) return;
-    if (reconSelectedAccount.accountKind === 'Cash' && Number(reconSelectedAccount.id) >= 100000) {
+    if (reconSelectedAccount.accountKind === 'Cash') {
       alert('Bank statement reconciliation applies to Bank Accounts.');
       return;
     }
@@ -763,77 +764,73 @@ export default function BankAccounts() {
 
   return (
     <div ref={pageRootRef} className="users-page finance-screen">
-      {/* 1. Module Header */}
-      <div className="users-title-row">
-        <div className="bank-title-left">
-          <div className="users-eyebrow">
-            FINANCE <span>/</span> BANK ACCOUNTS
-          </div>
-          <h1>Bank Accounts</h1>
-          <p>
-            Manage agricultural bank accounts, monitor balances, track deposits &amp; withdrawals, view transaction history, and reconcile statements.
-          </p>
-        </div>
-
-        <div className="bank-header-actions">
-          <div className="bank-txn-dropdown-wrap" ref={txnMenuRef}>
-            <button
-              className="bank-btn-secondary"
-              type="button"
-              onClick={() => setTxnMenuOpen((o) => !o)}
-              disabled={loading || !accounts.length}
-              aria-haspopup="menu"
-              aria-expanded={txnMenuOpen}
-            >
-              <ArrowLeftRightIcon size={15} />
-              <span>Transactions</span>
-              <span aria-hidden="true" style={{ fontSize: '11px', opacity: 0.75 }}>▾</span>
-            </button>
-            {txnMenuOpen && (
-              <div className="bank-txn-menu" role="menu" aria-label="Bank transaction actions">
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="bank-txn-menu-item"
-                  onClick={() => { setTxnMenuOpen(false); handleOpenDeposit(); }}
-                  disabled={loading || !accounts.length}
-                >
-                  <ArrowDownLeftIcon size={14} />
-                  <span>Record Deposit</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="bank-txn-menu-item"
-                  onClick={() => { setTxnMenuOpen(false); handleOpenWithdrawal(); }}
-                  disabled={loading || !accounts.length}
-                >
-                  <ArrowUpRightIcon size={14} />
-                  <span>Record Withdrawal</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="bank-txn-menu-item"
-                  onClick={() => { setTxnMenuOpen(false); handleOpenTransfer(); }}
-                  disabled={loading || accounts.length < 2}
-                >
-                  <ArrowLeftRightIcon size={14} />
-                  <span>Internal Transfer</span>
-                </button>
-              </div>
+      {/* 1. Standard Enterprise Header */}
+      <FinancePageHeader
+        moduleKey="bank-accounts"
+        breadcrumb="Bank Accounts"
+        title="Bank Accounts"
+        description="Manage agricultural bank accounts, monitor balances, track deposits & withdrawals, view transaction history, and reconcile statements."
+        actions={
+          <>
+            <div className="bank-txn-dropdown-wrap" ref={txnMenuRef}>
+              <button
+                className="fin-btn-secondary"
+                type="button"
+                onClick={() => setTxnMenuOpen((o) => !o)}
+                disabled={loading || !accounts.length}
+                aria-haspopup="menu"
+                aria-expanded={txnMenuOpen}
+              >
+                <ArrowLeftRightIcon size={15} />
+                <span>Transactions</span>
+                <span aria-hidden="true" style={{ fontSize: '11px', opacity: 0.75 }}>▾</span>
+              </button>
+              {txnMenuOpen && (
+                <div className="bank-txn-menu" role="menu" aria-label="Bank transaction actions">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="bank-txn-menu-item"
+                    onClick={() => { setTxnMenuOpen(false); handleOpenDeposit(); }}
+                    disabled={loading || !accounts.length}
+                  >
+                    <ArrowDownLeftIcon size={14} />
+                    <span>Record Deposit</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="bank-txn-menu-item"
+                    onClick={() => { setTxnMenuOpen(false); handleOpenWithdrawal(); }}
+                    disabled={loading || !accounts.length}
+                  >
+                    <ArrowUpRightIcon size={14} />
+                    <span>Record Withdrawal</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="bank-txn-menu-item"
+                    onClick={() => { setTxnMenuOpen(false); handleOpenTransfer(); }}
+                    disabled={loading || accounts.length < 2}
+                  >
+                    <ArrowLeftRightIcon size={14} />
+                    <span>Internal Transfer</span>
+                  </button>
+                </div>
+              )}
+            </div>
+            {view === 'reports' && (
+              <button className="fin-btn-secondary" type="button" onClick={handleExportCSV}>
+                <DownloadSvgIcon /> Export CSV
+              </button>
             )}
-          </div>
-          {view === 'reports' && (
-            <button className="bank-btn-secondary" type="button" onClick={handleExportCSV}>
-              <DownloadIcon size={15} /> Export CSV
+            <button className="fin-btn-primary" type="button" onClick={handleOpenAddAccount} disabled={loading}>
+              <PlusSvgIcon /> Add Bank Account
             </button>
-          )}
-          <button className="bank-btn-primary" type="button" onClick={handleOpenAddAccount} disabled={loading}>
-            <PlusIcon size={15} /> Add Bank Account
-          </button>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* Offline / Tunnel Banner if needed */}
       {errorBanner && (

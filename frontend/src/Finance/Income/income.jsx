@@ -1,6 +1,7 @@
 import TableActionMenu from '../../TableActionMenu'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { downloadBlobFile, escapeCsvCell } from '../financeCsvUtils'
+import FinancePageHeader, { DownloadSvgIcon, PlusSvgIcon } from '../FinancePageHeader'
 import {
   createIncome,
   deleteIncome,
@@ -1175,34 +1176,26 @@ export default function Income() {
       {screen === 'list' ? (
         <>
           {/* Header */}
-          <header className="income-page-heading">
-            <div>
-              <div className="income-breadcrumb">
-                <span>Finance</span>
-                <span>/</span>
-                <strong>Income Management</strong>
-              </div>
-              <h1>Income Management</h1>
-              <p>
-                Track harvest crop sales, dairy revenue, government subsidies, equipment rentals, and operational farm income.
-              </p>
-            </div>
-            <div className="income-header-actions">
-              {activeTab === 'registry' && (
-                <button className="income-secondary-button" type="button" onClick={exportRegistryCSV} title="Export current records to CSV">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="7 10 12 15 17 10" />
-                    <line x1="12" y1="15" x2="12" y2="3" />
-                  </svg>
-                  Export CSV
+          <FinancePageHeader
+            moduleKey="income"
+            breadcrumb="Income Management"
+            title="Income Management"
+            description="Track harvest crop sales, dairy revenue, government subsidies, equipment rentals, and operational farm income."
+            actions={
+              <>
+                {activeTab === 'registry' && (
+                  <button className="fin-btn-secondary" type="button" onClick={exportRegistryCSV} title="Export current records to CSV">
+                    <DownloadSvgIcon />
+                    Export CSV
+                  </button>
+                )}
+                <button className="fin-btn-primary" type="button" onClick={openAdd}>
+                  <PlusSvgIcon />
+                  Record Income
                 </button>
-              )}
-              <button className="income-primary-button" type="button" onClick={openAdd}>
-                <span style={{ fontSize: '16px', lineHeight: 1 }}>＋</span> Record Income
-              </button>
-            </div>
-          </header>
+              </>
+            }
+          />
 
           {/* Module Primary Tab Switcher */}
           <div className="income-module-tabs" role="tablist">
@@ -1560,10 +1553,10 @@ export default function Income() {
                               {formatCurrency(record.netAmount)}
                             </td>
                             <td className="income-number-cell" style={{ color: '#059669', fontWeight: 600 }}>
-                              {formatCurrency(record.amountReceived)}
+                              {record.amountReceived == null ? '—' : formatCurrency(record.amountReceived)}
                             </td>
                             <td className="income-number-cell" style={{ color: record.pendingAmount > 0 ? '#b45309' : '#94a3b8', fontWeight: record.pendingAmount > 0 ? 600 : 400 }}>
-                              {record.pendingAmount > 0 ? formatCurrency(record.pendingAmount) : '—'}
+                              {record.pendingAmount == null ? '—' : (record.pendingAmount > 0 ? formatCurrency(record.pendingAmount) : '—')}
                             </td>
                             <td>
                               <StatusBadge status={record.status} />
@@ -1574,7 +1567,7 @@ export default function Income() {
                                   items={[
                                     { label: 'View Details', icon: 'view', onClick: () => openDetails(record) },
                                     { label: 'Edit Income', icon: 'edit', onClick: () => openEdit(record) },
-                                    record.pendingAmount > 0 && record.status !== 'Cancelled' ? {
+                                    (record.pendingAmount > 0 || record.status === 'Partially Paid') && record.status !== 'Cancelled' ? {
                                       label: 'Record Collection',
                                       icon: 'pay',
                                       onClick: () => openCollectionModal(record),
@@ -2388,11 +2381,11 @@ export default function Income() {
                   <div style={{ textAlign: 'right' }}>
                     <small style={{ display: 'block', color: '#64748b', fontSize: '11px' }}>Received / Pending</small>
                     <span style={{ fontWeight: 700, color: '#059669', fontSize: '14px' }}>
-                      {formatCurrency(selectedRecord.amountReceived)}
+                      {selectedRecord.amountReceived == null ? '—' : formatCurrency(selectedRecord.amountReceived)}
                     </span>
                     {' / '}
                     <span style={{ fontWeight: 700, color: selectedRecord.pendingAmount > 0 ? '#b45309' : '#64748b', fontSize: '14px' }}>
-                      {formatCurrency(selectedRecord.pendingAmount)}
+                      {selectedRecord.pendingAmount == null ? '—' : formatCurrency(selectedRecord.pendingAmount)}
                     </span>
                   </div>
                   <StatusBadge status={selectedRecord.status} />
@@ -2442,11 +2435,11 @@ export default function Income() {
                   />
                   <DetailItem
                     label="Amount Received"
-                    value={formatCurrency(selectedRecord.amountReceived)}
+                    value={selectedRecord.amountReceived == null ? '—' : formatCurrency(selectedRecord.amountReceived)}
                   />
                   <DetailItem
                     label="Pending Balance"
-                    value={selectedRecord.pendingAmount > 0 ? formatCurrency(selectedRecord.pendingAmount) : 'Settled (₹0)'}
+                    value={selectedRecord.pendingAmount == null ? '—' : (selectedRecord.pendingAmount > 0 ? formatCurrency(selectedRecord.pendingAmount) : 'Settled (₹0)')}
                   />
                   <DetailItem label="Payment Terms" value={selectedRecord.paymentTerms || 'Immediate'} />
                   <DetailItem label="Expected Collection Due Date" value={formatDate(selectedRecord.expectedCollectionDate)} />

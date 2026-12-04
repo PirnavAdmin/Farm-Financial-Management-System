@@ -1,0 +1,439 @@
+/* ==========================================================================
+   AGRIMAN FINANCE MODULE – UNIFIED ENTERPRISE DESIGN SYSTEM
+   Consistent palette, header, typography, KPI cards, tables, forms & dark mode
+   across all six submodules:
+   Income, Expenses, Payments, Receipts, Loans & Finance, Bank Accounts
+   ========================================================================== */
+
+:root {
+  --fin-primary: #166534;
+  --fin-dark: #14532D;
+  --fin-light: #F0FDF4;
+  --fin-text: #111827;
+  --fin-muted: #64748B;
+  --fin-bg: #F8FAFC;
+  --fin-card: #FFFFFF;
+  --fin-border: #E2E8F0;
+  --fin-success: #16A34A;
+  --fin-warning: #D97706;
+  --fin-error: #DC2626;
+}
+
+/* --------------------------------------------------------------------------
+   1. STANDARD ENTERPRISE PAGE HEADER (All Six Submodules)
+   -------------------------------------------------------------------------- */
+.fin-enterprise-header {
+  background-color: var(--fin-card);
+  border: 1px solid var(--fin-border);
+  border-bottom: 2px solid var(--fin-primary);
+  border-radius: 12px;
+  padding: 16px 24px 18px;
+  margin-bottom: 18px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  box-sizing: border-box;
+}
+
+.fin-breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  line-height: 1.3;
+  margin-bottom: 12px;
+}
+
+.fin-breadcrumb-home {
+  color: var(--fin-muted);
+  flex-shrink: 0;
+}
+
+.fin-breadcrumb-root {
+  color: var(--fin-muted);
+  font-weight: 500;
+}
+
+.fin-breadcrumb-sep {
+  color: #94A3B8;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.fin-breadcrumb-current {
+  color: var(--fin-primary);
+  font-weight: 600;
+}
+
+.fin-header-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.fin-header-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  flex: 1 1 420px;
+}
+
+.fin-header-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background-color: var(--fin-light);
+  border: 1px solid #DCFCE7;
+  color: var(--fin-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.fin-header-divider {
+  width: 1px;
+  height: 44px;
+  background-color: var(--fin-border);
+  flex-shrink: 0;
+}
+
+.fin-header-copy {
+  min-width: 0;
+}
+
+.fin-header-copy h1 {
+  margin: 0 0 4px 0;
+  color: var(--fin-text);
+  font-size: 22px;
+  font-weight: 750;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+
+.fin-header-copy p {
+  margin: 0;
+  color: var(--fin-muted);
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  max-width: 640px;
+}
+
+.fin-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.fin-btn-secondary,
+.fin-btn-primary {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
+  box-sizing: border-box;
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.15s ease, box-shadow 0.18s ease;
+}
+
+.fin-btn-secondary {
+  background-color: #FFFFFF;
+  color: var(--fin-text);
+  border: 1px solid #CBD5E1;
+}
+
+.fin-btn-secondary:hover:not(:disabled) {
+  background-color: #F8FAFC;
+  border-color: #94A3B8;
+}
+
+.fin-btn-primary {
+  background-color: var(--fin-primary);
+  color: #FFFFFF;
+  border: 1px solid var(--fin-primary);
+  box-shadow: 0 2px 6px rgba(22, 101, 52, 0.18);
+}
+
+.fin-btn-primary:hover:not(:disabled) {
+  background-color: var(--fin-dark);
+  border-color: var(--fin-dark);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(20, 83, 45, 0.24);
+}
+
+.fin-btn-secondary:disabled,
+.fin-btn-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* --------------------------------------------------------------------------
+   2. UNIFIED FINANCE PAGE SHELL, TABS, KPI CARDS, TABLES & INPUTS
+   -------------------------------------------------------------------------- */
+.income-page,
+.expense-page,
+.payments-page,
+.receipts-page,
+.users-page.finance-screen {
+  background-color: var(--fin-bg);
+  color: var(--fin-text);
+}
+
+/* Consistent Module Tab Switchers */
+.income-module-tabs,
+.exp-module-tabs,
+.pay-module-tabs,
+.rec-module-tabs,
+.bank-tabs {
+  border-bottom: 1.5px solid var(--fin-border);
+  margin-bottom: 18px;
+  gap: 6px;
+}
+
+.income-module-tab-btn.active,
+.exp-module-tab-btn.active,
+.pay-module-tab-btn.active,
+.rec-module-tab-btn.active,
+.bank-tab.active {
+  color: var(--fin-primary) !important;
+  border-bottom-color: var(--fin-primary) !important;
+}
+
+/* Unified Enterprise KPI Cards */
+.income-kpi-card,
+.exp-kpi-card,
+.pay-kpi-card,
+.rec-kpi-card,
+.finance-screen .users-stats article {
+  background: var(--fin-card);
+  border: 1px solid var(--fin-border);
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+/* Unified Table Header & Cell Readability */
+.income-table-card,
+.exp-table-card,
+.pay-table-card,
+.rec-table-card,
+.finance-screen .users-panel {
+  border: 1px solid var(--fin-border);
+  border-radius: 12px;
+  background: var(--fin-card);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.income-table th,
+.exp-table th,
+.pay-table th,
+.rec-table th,
+.finance-screen .users-table th {
+  background: #F8FAFC;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--fin-border);
+}
+
+.income-table td,
+.exp-table td,
+.pay-table td,
+.rec-table td,
+.finance-screen .users-table td {
+  border-bottom: 1px solid #F1F5F9;
+  color: var(--fin-text);
+  font-size: 13px;
+}
+
+/* Unified Form Inputs & Dropdowns */
+.income-input:focus,
+.exp-input:focus,
+.pay-input:focus,
+.rec-input:focus,
+.finance-screen .form-grid input:focus,
+.finance-screen .form-grid select:focus {
+  border-color: var(--fin-primary);
+  box-shadow: 0 0 0 3px rgba(22, 101, 52, 0.12);
+}
+
+/* Sticky Modal Header & Footer for Long Forms */
+.income-modal-header,
+.exp-form-header,
+.pay-form-header,
+.rec-form-header,
+.finance-screen .modal-header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--fin-card);
+}
+
+.income-modal-footer,
+.exp-form-footer,
+.pay-form-footer,
+.rec-form-footer,
+.finance-screen .modal-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  background: var(--fin-card);
+}
+
+/* --------------------------------------------------------------------------
+   3. DARK MODE SUPPORT
+   -------------------------------------------------------------------------- */
+[data-theme="dark"] .fin-enterprise-header {
+  background-color: #111b15;
+  border-color: #24382c;
+  border-bottom-color: #22C55E;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+[data-theme="dark"] .fin-breadcrumb-root,
+[data-theme="dark"] .fin-breadcrumb-home {
+  color: #94A3B8;
+}
+
+[data-theme="dark"] .fin-breadcrumb-current {
+  color: #4ADE80;
+}
+
+[data-theme="dark"] .fin-header-icon {
+  background-color: #16291e;
+  border-color: #264833;
+  color: #4ADE80;
+}
+
+[data-theme="dark"] .fin-header-divider {
+  background-color: #24382c;
+}
+
+[data-theme="dark"] .fin-header-copy h1 {
+  color: #F1F5F9;
+}
+
+[data-theme="dark"] .fin-header-copy p {
+  color: #94A3B8;
+}
+
+[data-theme="dark"] .fin-btn-secondary {
+  background-color: #17241c;
+  color: #E2E8F0;
+  border-color: #2d4436;
+}
+
+[data-theme="dark"] .fin-btn-secondary:hover:not(:disabled) {
+  background-color: #1e3025;
+  border-color: #3f5e4b;
+}
+
+[data-theme="dark"] .fin-btn-primary {
+  background-color: #16A34A;
+  border-color: #16A34A;
+}
+
+[data-theme="dark"] .fin-btn-primary:hover:not(:disabled) {
+  background-color: #15803D;
+  border-color: #15803D;
+}
+
+[data-theme="dark"] .income-page,
+[data-theme="dark"] .expense-page,
+[data-theme="dark"] .payments-page,
+[data-theme="dark"] .receipts-page,
+[data-theme="dark"] .users-page.finance-screen {
+  background-color: #0b120e;
+  color: #E2E8F0;
+}
+
+[data-theme="dark"] .income-kpi-card,
+[data-theme="dark"] .exp-kpi-card,
+[data-theme="dark"] .pay-kpi-card,
+[data-theme="dark"] .rec-kpi-card,
+[data-theme="dark"] .income-table-card,
+[data-theme="dark"] .exp-table-card,
+[data-theme="dark"] .pay-table-card,
+[data-theme="dark"] .rec-table-card,
+[data-theme="dark"] .finance-screen .users-stats article,
+[data-theme="dark"] .finance-screen .users-panel {
+  background-color: #111b15;
+  border-color: #24382c;
+}
+
+[data-theme="dark"] .income-table th,
+[data-theme="dark"] .exp-table th,
+[data-theme="dark"] .pay-table th,
+[data-theme="dark"] .rec-table th,
+[data-theme="dark"] .finance-screen .users-table th {
+  background-color: #16231b !important;
+  color: #94A3B8 !important;
+  border-bottom-color: #24382c !important;
+}
+
+[data-theme="dark"] .income-table td,
+[data-theme="dark"] .exp-table td,
+[data-theme="dark"] .pay-table td,
+[data-theme="dark"] .rec-table td,
+[data-theme="dark"] .finance-screen .users-table td {
+  color: #E2E8F0;
+  border-bottom-color: #1e2f25;
+}
+
+[data-theme="dark"] .income-modal-header,
+[data-theme="dark"] .exp-form-header,
+[data-theme="dark"] .pay-form-header,
+[data-theme="dark"] .rec-form-header,
+[data-theme="dark"] .finance-screen .modal-header,
+[data-theme="dark"] .income-modal-footer,
+[data-theme="dark"] .exp-form-footer,
+[data-theme="dark"] .pay-form-footer,
+[data-theme="dark"] .rec-form-footer,
+[data-theme="dark"] .finance-screen .modal-footer {
+  background-color: #111b15;
+  border-color: #24382c;
+}
+
+/* --------------------------------------------------------------------------
+   4. RESPONSIVE HEADER
+   -------------------------------------------------------------------------- */
+@media (max-width: 768px) {
+  .fin-enterprise-header {
+    padding: 14px 16px 16px;
+  }
+
+  .fin-header-divider {
+    display: none;
+  }
+
+  .fin-header-icon {
+    width: 42px;
+    height: 42px;
+  }
+
+  .fin-header-copy h1 {
+    font-size: 20px;
+  }
+
+  .fin-header-actions {
+    width: 100%;
+  }
+
+  .fin-btn-secondary,
+  .fin-btn-primary {
+    flex: 1 1 auto;
+  }
+}

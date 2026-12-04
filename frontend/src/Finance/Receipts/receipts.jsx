@@ -1,6 +1,7 @@
 ﻿import TableActionMenu from '../../TableActionMenu'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { downloadBlobFile } from '../financeCsvUtils'
+import FinancePageHeader, { DownloadSvgIcon, PlusSvgIcon } from '../FinancePageHeader'
 import {
   createReceipt,
   deleteReceipt,
@@ -1957,23 +1958,24 @@ export default function Receipts() {
       )}
 
       {/* Page Header */}
-      <div className="rec-page-header">
-        <div>
-          <div className="rec-eyebrow">FINANCE <span>/</span> RECEIPTS</div>
-          <h1 className="rec-page-title">Receipt Management</h1>
-          <p className="rec-page-desc">
-            Record customer collections, sales produce receipts, rental income, and official receipt vouchers.
-          </p>
-        </div>
-        <div className="rec-header-actions">
-          <button type="button" className="rec-btn rec-btn-secondary" onClick={handleExportCSV} disabled={exportingCsv}>
-            {exportingCsv ? 'Exporting...' : '⬇ Export CSV'}
-          </button>
-          <button type="button" className="rec-btn rec-btn-primary" onClick={handleAddClick} disabled={busy}>
-            + Record Receipt
-          </button>
-        </div>
-      </div>
+      <FinancePageHeader
+        moduleKey="receipts"
+        breadcrumb="Receipts Management"
+        title="Receipt Management"
+        description="Record customer collections, sales produce receipts, rental income, and official receipt vouchers."
+        actions={
+          <>
+            <button type="button" className="fin-btn-secondary" onClick={handleExportCSV} disabled={exportingCsv}>
+              <DownloadSvgIcon />
+              {exportingCsv ? 'Exporting...' : 'Export CSV'}
+            </button>
+            <button type="button" className="fin-btn-primary" onClick={handleAddClick} disabled={busy}>
+              <PlusSvgIcon />
+              Record Receipt
+            </button>
+          </>
+        }
+      />
 
       {/* Module Tabs Switcher */}
       <div className="rec-module-tabs">

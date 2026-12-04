@@ -1,5 +1,6 @@
 import TableActionMenu from '../../TableActionMenu'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import FinancePageHeader, { DownloadSvgIcon, PlusSvgIcon } from '../FinancePageHeader'
 import {
   buildExpensePayload,
   computeSummaryCards,
@@ -1150,18 +1151,20 @@ export default function Expenses() {
     try {
       setBusy(true)
       const full = await getExpenseById(record.id)
+      const firstItem = Array.isArray(full.items) && full.items.length > 0 ? full.items[0] : null
+      const restoredMode = full.calcMode || (firstItem && Number(firstItem.quantity) > 0 && Number(firstItem.unitPrice) > 0 ? 'rate' : 'direct')
       setEditRecord({
         ...full,
         expenseDate: full.expenseDate || localDate(),
-        calcMode: 'direct',
+        calcMode: restoredMode,
         directAmount: String(full.amount || ''),
-        quantity: '',
-        unit: 'kg',
-        rate: '',
-        discount: '0',
-        taxPercent: '0',
-        otherCharges: '0',
-        amountPaid: String(full.amountPaid || '0'),
+        quantity: firstItem && restoredMode === 'rate' ? String(firstItem.quantity || '') : '',
+        unit: firstItem?.unit || 'kg',
+        rate: firstItem && restoredMode === 'rate' ? String(firstItem.unitPrice || '') : '',
+        discount: String(full.discount ?? '0'),
+        taxPercent: String(full.taxPercent ?? '0'),
+        otherCharges: String(full.otherCharges ?? '0'),
+        amountPaid: full.amountPaid != null ? String(full.amountPaid) : '0',
       })
       setScreen('edit')
     } catch (err) {
@@ -1290,19 +1293,24 @@ export default function Expenses() {
       )}
 
       {/* Page Header */}
-      <div className="exp-page-header">
-        <div>
-          <div className="exp-eyebrow">FINANCE <span>/</span> EXPENSES</div>
-          <h1 className="exp-page-title">Expense Management</h1>
-          <p className="exp-page-desc">Track seed, fertilizer, labour, machinery, and all farm operational costs.</p>
-        </div>
-        <div className="exp-header-actions">
-          <button type="button" className="exp-btn exp-btn-secondary" onClick={handleExportRegistryCSV}>⬇ Export CSV</button>
-          <button type="button" className="exp-btn exp-btn-primary" onClick={handleAddClick} disabled={busy}>
-            + Add Expense
-          </button>
-        </div>
-      </div>
+      <FinancePageHeader
+        moduleKey="expenses"
+        breadcrumb="Expense Management"
+        title="Expense Management"
+        description="Track seed, fertilizer, labour, machinery, and all farm operational costs."
+        actions={
+          <>
+            <button type="button" className="fin-btn-secondary" onClick={handleExportRegistryCSV}>
+              <DownloadSvgIcon />
+              Export CSV
+            </button>
+            <button type="button" className="fin-btn-primary" onClick={handleAddClick} disabled={busy}>
+              <PlusSvgIcon />
+              Add Expense
+            </button>
+          </>
+        }
+      />
 
       {/* Module Tab Switcher */}
       <div className="exp-module-tabs">
