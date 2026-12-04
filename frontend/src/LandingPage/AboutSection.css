@@ -1,10 +1,9 @@
 /* ==========================================================================
-   ABOUT PLATFORM SECTION
-   - Exact recreation of approved reference design
-   - Left Column: Agricultural image with floating decorative icon badges & label
-   - Right Column: Kicker, Heading with leaf, 2-paragraph intro & 3 feature cards
-   - Feature cards: Left vibrant green vertical accent border, icon container & text
-   - Background: Soft pale cream/green gradient, corner foliage & bottom waves
+   ABOUT AGRIMAN SECTION
+   Matches the approved reference screenshot:
+   - Left (~45%): Pill badge, About AGRIMAN heading with green underline, 2 paragraphs, 3 cards
+   - Right (~55%): Three-panel angled & rounded agricultural photography collage
+   - Subtle green curved accent along the bottom-right edge
    ========================================================================== */
 
 .about-platform-section {
@@ -12,467 +11,303 @@
   width: 100%;
   box-sizing: border-box;
   overflow: hidden;
-  /* Soft off-white and pale-green subtle gradient */
-  background: linear-gradient(135deg, #F8FCF8 0%, #FFFFFF 42%, #F2FAF4 100%);
-  padding: 72px 0 110px 0;
-  border-top: 1px solid rgba(22, 128, 68, 0.08);
-  border-bottom: 1px solid rgba(22, 128, 68, 0.08);
+  background: radial-gradient(circle at 82% 45%, #F2F9EF 0%, #FFFFFF 55%, #FFFFFF 100%);
+  padding: 58px 0 68px;
 }
 
-/* --------------------------------------------------------------------------
-   Botanical Corner Foliage & Bottom Waves
-   -------------------------------------------------------------------------- */
-.about-corner-leaves-tl {
-  position: absolute;
-  top: 0;
-  left: 0;
-  pointer-events: none;
-  z-index: 2;
-  opacity: 0.95;
-}
-
-.about-corner-leaves-tr {
-  position: absolute;
-  top: 0;
-  right: 0;
-  pointer-events: none;
-  z-index: 2;
-  opacity: 0.95;
-}
-
-.about-bottom-waves {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 85px;
-  pointer-events: none;
-  z-index: 2;
-}
-
-.about-bottom-waves svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-/* --------------------------------------------------------------------------
-   Centered Content Container & Split Layout
-   -------------------------------------------------------------------------- */
 .about-container {
   position: relative;
-  z-index: 5;
-  width: 100%;
-  max-width: 1360px;
+  z-index: 3;
+  width: 96%;
+  max-width: 1680px;
   margin: 0 auto;
-  padding: 0 40px;
+  padding: 0 16px;
   box-sizing: border-box;
 }
 
 .about-split-layout {
   display: grid;
-  grid-template-columns: 1.05fr 1.15fr;
-  gap: 56px;
+  grid-template-columns: 46% minmax(0, 1fr);
+  gap: clamp(28px, 3vw, 52px);
   align-items: center;
 }
 
 /* --------------------------------------------------------------------------
-   Left Side: Agricultural Image with Floating Decorative Icons
-   -------------------------------------------------------------------------- */
-.about-image-column {
-  position: relative;
-  width: 100%;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-}
-
-/* Organic soft green radial glow backdrop behind the image */
-.about-organic-blob {
-  position: absolute;
-  top: -24px;
-  left: -28px;
-  right: 36px;
-  bottom: -28px;
-  border-radius: 46% 54% 50% 50% / 44% 46% 54% 56%;
-  background: radial-gradient(circle at 40% 40%, #DCFCE7 0%, rgba(220, 252, 231, 0.5) 70%, transparent 100%);
-  z-index: 1;
-  filter: blur(4px);
-  pointer-events: none;
-}
-
-/* Main Image Frame (approx 560px × 430px, 38px rounded corners) */
-.about-image-frame {
-  position: relative;
-  z-index: 2;
-  width: 100%;
-  max-width: 560px;
-  height: 430px;
-  border-radius: 38px;
-  overflow: hidden;
-  border: 3px solid #FFFFFF;
-  box-shadow: 0 20px 48px rgba(18, 99, 52, 0.14), 0 4px 14px rgba(0, 0, 0, 0.04);
-  background-color: #E2E8F0;
-}
-
-.about-farm-photo {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-  transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.about-image-frame:hover .about-farm-photo {
-  transform: scale(1.03);
-}
-
-/* Bottom-Left Translucent Dark-Green Label Badge */
-.about-image-badge {
-  position: absolute;
-  bottom: 22px;
-  left: 22px;
-  background: rgba(19, 78, 38, 0.88);
-  color: #FFFFFF;
-  padding: 8px 18px 8px 14px;
-  border-radius: 30px;
-  font-size: 13.5px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
-  z-index: 3;
-  user-select: none;
-}
-
-.badge-leaf-icon {
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.2));
-}
-
-/* Floating Decorative Icons (Non-clickable, decorative only) */
-.about-floating-icon {
-  position: absolute;
-  z-index: 4;
-  pointer-events: none;
-  user-select: none;
-}
-
-.about-floating-icon-inner {
-  width: 60px;
-  height: 60px;
-  border-radius: 18px;
-  background: #FFFFFF;
-  border: 1px solid rgba(22, 128, 68, 0.12);
-  box-shadow: 0 10px 24px rgba(18, 99, 52, 0.16), 0 2px 6px rgba(0, 0, 0, 0.04);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-/* Position 1: Upper-left corner */
-.about-float-tl {
-  top: 24px;
-  left: -20px;
-}
-
-/* Position 2: Upper-right corner */
-.about-float-tr {
-  top: 14px;
-  right: -20px;
-}
-
-/* Position 3: Lower-right corner */
-.about-float-br {
-  bottom: 30px;
-  right: -20px;
-}
-
-/* --------------------------------------------------------------------------
-   Right Side: Heading, Introduction & Feature Information Cards
+   Left Section (~45%): Heading, Description & Three Feature Cards
    -------------------------------------------------------------------------- */
 .about-content-column {
   display: flex;
   flex-direction: column;
-  width: 100%;
+  align-items: flex-start;
+  min-width: 0;
 }
 
-/* Kicker with thin horizontal green lines */
-.about-kicker-wrap {
+.about-pill-badge {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
-  width: auto;
-}
-
-.about-kicker-text {
-  color: #126334;
+  gap: 8px;
+  padding: 6px 15px;
+  border-radius: 999px;
+  background: #EDF7E9;
+  border: 1px solid #D3E7CB;
+  color: #111827;
   font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 2px;
-  text-transform: uppercase;
+  font-weight: 700;
+  margin-bottom: 14px;
 }
 
-.about-kicker-line {
-  display: inline-block;
-  width: 34px;
-  height: 2.5px;
-  background-color: #126334;
-  border-radius: 2px;
-}
-
-/* Main Heading: "About AGRIMAN" + Leaf */
 .about-main-heading {
-  color: #0F172A;
-  font-size: clamp(34px, 2.7vw, 44px);
-  font-weight: 850;
-  line-height: 1.18;
-  letter-spacing: -0.5px;
-  margin: 0 0 14px 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  color: #0B1324;
+  font-size: clamp(34px, 3.3vw, 46px);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.6px;
+  margin: 0 0 18px 0;
 }
 
 .about-brand-highlight {
-  color: #126334;
-  font-weight: 850;
-}
-
-.about-heading-leaf {
-  width: 28px;
-  height: 28px;
+  position: relative;
   display: inline-block;
-  flex-shrink: 0;
-  filter: drop-shadow(0 2px 4px rgba(18, 99, 52, 0.2));
+  color: #08752D;
 }
 
-/* Primary Lead Introduction */
-.about-lead-intro {
-  color: #0F172A;
-  font-size: 18px;
-  font-weight: 750;
-  line-height: 1.48;
+.about-brand-underline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -7px;
+  width: 100%;
+  height: 9px;
+  pointer-events: none;
+}
+
+.about-lead-copy {
+  color: #111827;
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.45;
   margin: 0 0 10px 0;
-  max-width: 600px;
+  max-width: 640px;
 }
 
-/* Supporting Description */
-.about-sub-intro {
-  color: #64748B;
-  font-size: 15px;
+.about-sub-copy {
+  color: #475569;
+  font-size: 14px;
   font-weight: 400;
-  line-height: 1.6;
-  margin: 0 0 28px 0;
-  max-width: 600px;
+  line-height: 1.52;
+  margin: 0 0 22px 0;
+  max-width: 640px;
 }
 
-/* Three Feature Information Cards List */
-.about-feature-cards-list {
+/* Three Horizontal Feature Cards */
+.about-feature-cards {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   width: 100%;
 }
 
-/* Feature Information Card */
 .about-feature-card {
-  position: relative;
-  width: 100%;
-  background: #FFFFFF;
-  border: 1px solid rgba(22, 128, 68, 0.12);
-  border-left: 5px solid #22C55E;
-  border-radius: 20px;
-  padding: 18px 24px;
-  box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 20px;
-  box-shadow: 0 6px 20px rgba(18, 99, 52, 0.05), 0 2px 6px rgba(0, 0, 0, 0.02);
-  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1),
-              box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1),
-              border-color 0.25s ease;
+  gap: 14px;
+  width: 100%;
+  min-height: 74px;
+  padding: 12px 16px;
+  background: #FFFFFF;
+  border: 1px solid #E5E7EB;
+  border-radius: 14px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.045);
+  box-sizing: border-box;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .about-feature-card:hover {
-  transform: translateX(6px);
-  border-color: rgba(22, 128, 68, 0.28);
-  border-left-color: #16A34A;
-  box-shadow: 0 10px 26px rgba(18, 99, 52, 0.1);
+  border-color: #C7DFC2;
+  box-shadow: 0 8px 20px rgba(8, 117, 45, 0.08);
 }
 
-/* Pale-Green Rounded Icon Container */
 .about-card-icon-wrap {
-  width: 54px;
-  height: 54px;
-  min-width: 54px;
-  border-radius: 16px;
-  background-color: #E8F8ED;
+  width: 48px;
+  height: 48px;
+  border-radius: 11px;
+  background: #EDF7E9;
+  color: #08752D;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #137C20;
   flex-shrink: 0;
-  transition: transform 0.25s ease, background-color 0.25s ease;
 }
 
-.about-feature-card:hover .about-card-icon-wrap {
-  transform: scale(1.06);
-  background-color: #DCFCE7;
+.about-card-divider {
+  width: 1px;
+  height: 40px;
+  background: #E5E7EB;
+  flex-shrink: 0;
 }
 
-/* Card Content: Title & Description */
 .about-card-content {
-  display: flex;
-  flex-direction: column;
   flex: 1;
-  text-align: left;
+  min-width: 0;
 }
 
 .about-card-title {
-  color: #0F172A;
-  font-size: 17px;
-  font-weight: 800;
-  line-height: 1.25;
-  margin: 0 0 5px 0;
+  color: #111827;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.28;
+  margin: 0 0 3px 0;
 }
 
 .about-card-desc {
-  color: #64748B;
-  font-size: 13.5px;
+  color: #475569;
+  font-size: 12.2px;
   font-weight: 400;
-  line-height: 1.45;
+  line-height: 1.4;
   margin: 0;
 }
 
 /* --------------------------------------------------------------------------
-   Responsive Adjustments
+   Right Section (~55%): Three-Panel Angled Agricultural Image Composition
    -------------------------------------------------------------------------- */
-@media (max-width: 1100px) {
-  .about-platform-section {
-    padding: 60px 0 90px 0;
-  }
+.about-collage-column {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
 
+.about-collage-stage {
+  position: relative;
+  width: 100%;
+  max-width: none;
+  height: clamp(440px, 34vw, 540px);
+}
+
+.about-panel {
+  position: absolute;
+  overflow: hidden;
+  border-radius: 36px;
+  border: 5px solid #FFFFFF;
+  background: #E5E7EB;
+  transform: skewX(-17deg);
+  box-shadow: 0 18px 38px rgba(15, 23, 42, 0.13), 0 4px 12px rgba(15, 23, 42, 0.05);
+  box-sizing: border-box;
+}
+
+.about-panel-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  transform: skewX(17deg) scale(1.3);
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.about-panel:hover .about-panel-img {
+  transform: skewX(17deg) scale(1.35);
+}
+
+/* Panel 1: Main Central Agricultural Sunrise Image */
+.about-panel-main {
+  left: 6%;
+  top: 8%;
+  width: 49%;
+  height: 82%;
+  z-index: 2;
+}
+
+/* Panel 2: Top-Right Crop Leaves with Water Droplets */
+.about-panel-top-right {
+  right: 4%;
+  top: 0;
+  width: 41%;
+  height: 46%;
+  z-index: 3;
+}
+
+/* Panel 3: Bottom-Right Agricultural Drone Spraying Crops */
+.about-panel-bottom-right {
+  right: 8%;
+  bottom: 0;
+  width: 44%;
+  height: 47%;
+  z-index: 4;
+}
+
+/* Subtle Bottom-Right Curved Green Accent */
+.about-bottom-accent {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 62px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.about-bottom-accent svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* --------------------------------------------------------------------------
+   Responsive Behaviour
+   -------------------------------------------------------------------------- */
+@media (max-width: 1060px) {
   .about-split-layout {
-    grid-template-columns: 1fr;
-    gap: 48px;
+    grid-template-columns: 46% minmax(0, 1fr);
+    gap: 24px;
   }
 
-  .about-image-frame {
-    max-width: 500px;
-    height: 380px;
+  .about-collage-stage {
+    height: 400px;
   }
 
-  .about-content-column {
-    align-items: center;
-    text-align: center;
-  }
-
-  .about-main-heading {
-    justify-content: center;
-  }
-
-  .about-lead-intro,
-  .about-sub-intro {
-    text-align: center;
+  .about-panel {
+    border-radius: 28px;
   }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 860px) {
+  .about-platform-section {
+    padding: 44px 0 56px;
+  }
+
   .about-container {
     padding: 0 20px;
   }
 
-  .about-image-frame {
-    height: 280px;
-    border-radius: 26px;
+  .about-split-layout {
+    grid-template-columns: 1fr;
+    gap: 32px;
   }
 
-  .about-floating-icon-inner {
-    width: 48px;
-    height: 48px;
-    border-radius: 14px;
+  .about-collage-stage {
+    max-width: 540px;
+    height: 360px;
+    margin: 0 auto;
+  }
+}
+
+@media (max-width: 560px) {
+  .about-collage-stage {
+    height: 290px;
   }
 
-  .about-floating-icon-inner svg {
-    width: 22px;
-    height: 22px;
+  .about-panel {
+    border-radius: 20px;
+    border-width: 3px;
+    transform: skewX(-12deg);
   }
 
-  .about-float-tl {
-    top: 10px;
-    left: -10px;
+  .about-panel-img {
+    transform: skewX(12deg) scale(1.26);
   }
 
-  .about-float-tr {
-    top: 8px;
-    right: -10px;
-  }
-
-  .about-float-br {
-    bottom: 16px;
-    right: -10px;
-  }
-
-  .about-image-badge {
-    bottom: 14px;
-    left: 14px;
-    font-size: 12px;
-    padding: 6px 12px;
-  }
-
-  .about-main-heading {
-    font-size: 28px;
-  }
-
-  .about-lead-intro {
-    font-size: 16px;
-  }
-
-  .about-sub-intro {
-    font-size: 14px;
-  }
-
-  .about-feature-card {
-    padding: 14px 16px;
-    gap: 14px;
-  }
-
-  .about-card-icon-wrap {
-    width: 46px;
-    height: 46px;
-    min-width: 46px;
-    border-radius: 12px;
-  }
-
-  .about-card-icon-wrap svg {
-    width: 24px;
-    height: 24px;
-  }
-
-  .about-card-title {
-    font-size: 15.5px;
-  }
-
-  .about-card-desc {
-    font-size: 12.5px;
-  }
-
-  .about-corner-leaves-tl svg,
-  .about-corner-leaves-tr svg {
-    width: 140px;
-    height: 100px;
-  }
-
-  .about-bottom-waves {
-    height: 55px;
+  .about-card-divider {
+    display: none;
   }
 }

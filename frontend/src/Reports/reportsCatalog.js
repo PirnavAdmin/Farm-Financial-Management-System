@@ -250,7 +250,7 @@ export const REPORTS_CATALOG = [
     filterConfig: [
       { key: 'fromDate', label: 'From Date', type: 'date' },
       { key: 'toDate', label: 'To Date', type: 'date' },
-      { key: 'account', label: 'Account', type: 'select', options: ['All Accounts', 'SBI Agriculture Current A/c', 'HDFC Primary Farm A/c', 'Petty Cash Register'] }
+      { key: 'account', label: 'Payment Mode / Account', type: 'select', options: ['All Accounts', 'Bank', 'Bank Transfer', 'UPI', 'Cash'] }
     ],
     columns: [
       { key: 'date', label: 'DATE', align: 'center', width: '110px' },
@@ -672,7 +672,7 @@ export const REPORTS_CATALOG = [
       status: 'All Statuses'
     },
     filterConfig: [
-      { key: 'category', label: 'Product Category', type: 'select', options: ['All Categories', 'Fertilizer', 'Pesticide', 'Seed', 'Equipment Spares', 'Fuel'] },
+      { key: 'category', label: 'Product Category', type: 'select', options: ['All Categories', 'Seeds', 'Fertilizers', 'Pesticides', 'Sprayer Chemicals', 'Spare Parts', 'Consumables', 'Fuel'] },
       { key: 'status', label: 'Stock Status', type: 'select', options: ['All Statuses', 'In Stock', 'Low Stock', 'Critical', 'Out of Stock'] }
     ],
     columns: [
@@ -800,7 +800,7 @@ export const REPORTS_CATALOG = [
       severity: 'All Urgencies'
     },
     filterConfig: [
-      { key: 'category', label: 'Category', type: 'select', options: ['All Categories', 'Fertilizer', 'Pesticide', 'Seed', 'Spares'] },
+      { key: 'category', label: 'Category', type: 'select', options: ['All Categories', 'Seeds', 'Fertilizers', 'Pesticides', 'Sprayer Chemicals', 'Spare Parts', 'Consumables'] },
       { key: 'severity', label: 'Stock Urgency', type: 'select', options: ['All Urgencies', 'Critical (< 50% min)', 'Warning (Below Min)', 'Depleted (Zero)'] }
     ],
     columns: [

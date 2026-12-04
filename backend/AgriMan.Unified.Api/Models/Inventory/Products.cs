@@ -32,6 +32,9 @@ namespace FarmManagementApi.Models
         [Column(TypeName = "decimal(18,2)")]
         public decimal StandardCost { get; set; }
 
+        [MaxLength(500)]
+        public string? Description { get; set; }
+
         public bool IsActive { get; set; } = true;
     }
 }

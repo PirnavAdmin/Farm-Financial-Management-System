@@ -1,5 +1,16 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import { test } from 'node:test'
+import api from '../src/services/api.js'
+import {
+  buildCropProfitabilityParams,
+  calculateWhatIfScenario,
+  exportCropProfitability,
+  fetchCropTransactions,
+  fetchCropWisePnl,
+  getCropProfitabilityErrorInfo,
+} from '../src/Reports/Crop Profit/cropProfitService.js'
 import {
   applyMetricOverrides,
   BENCHMARK_CROP_PNL_RECORDS,
@@ -221,4 +232,173 @@ test('normalizeApiCropPnlRow handles /api/crop-profitability CropProfitabilityIt
   assert.equal(normalized.expenseBreakdown.seeds, 25000)
   assert.equal(normalized.expenseBreakdown.transport, 18000)
   assert.equal(normalized.counts.expenses, 7)
+})
+
+test('Reports/index.jsx routes crop-wise-profit directly to CropProfit with onBackToReports', () => {
+  const reportsIndex = fs.readFileSync(path.resolve('frontend/src/Reports/index.jsx'), 'utf8')
+  assert.match(reportsIndex, /import\s+CropProfit\s+from\s+'\.\/Crop Profit\/crop profit\.jsx'/)
+  assert.match(reportsIndex, /selectedReportId\s*===\s*'crop-wise-profit'/)
+  assert.match(reportsIndex, /<CropProfit\s+onBackToReports=\{handleBackToReports\}\s*\/>/)
+})
+
+test('buildCropProfitabilityParams forwards farmerId and all 5 cost-source flags', () => {
+  const params = buildCropProfitabilityParams({
+    fromDate: '2026-06-01',
+    toDate: '2026-11-30',
+    farm: 'North Block',
+    season: 'Kharif',
+    farmerId: '21',
+    includePurchases: false,
+    includeLabourAttendance: true,
+    includeMachineryExpenses: false,
+    includeInventoryStockOut: true,
+    includeCropActivities: true,
+  })
+
+  assert.equal(params.farmerId, '21')
+  assert.equal(params.includePurchases, false)
+  assert.equal(params.includeLabourAttendance, true)
+  assert.equal(params.includeMachineryExpenses, false)
+  assert.equal(params.includeInventoryStockOut, true)
+  assert.equal(params.includeCropActivities, true)
+
+  const allFarmers = buildCropProfitabilityParams({ farmerId: 'All' })
+  assert.equal('farmerId' in allFarmers, false)
+})
+
+test('exportCropProfitability requests backend excel, pdf, and csv endpoints with filters', async () => {
+  const origGet = api.get
+  const origDoc = globalThis.document
+  const origUrl = globalThis.URL
+  const calls = []
+
+  globalThis.document = {
+    body: { appendChild() {}, removeChild() {} },
+    createElement: () => ({ href: '', download: '', click() {} }),
+  }
+  globalThis.URL = {
+    createObjectURL: () => 'blob:mock',
+    revokeObjectURL() {},
+  }
+  api.get = async (url, cfg) => {
+    calls.push({ url, cfg })
+    return {
+      data: new Blob(['ok']),
+      headers: { 'content-type': 'application/octet-stream' },
+    }
+  }
+
+  try {
+    await exportCropProfitability('excel', { farmerId: '4', includePurchases: true })
+    await exportCropProfitability('pdf', { farmerId: '4', includeCropActivities: true })
+    await exportCropProfitability('csv', { farmerId: '4', includeInventoryStockOut: false })
+
+    assert.equal(calls[0].url, '/api/crop-profitability/export/excel')
+    assert.equal(calls[1].url, '/api/crop-profitability/export/pdf')
+    assert.equal(calls[2].url, '/api/crop-profitability/export/csv')
+    assert.equal(calls[0].cfg.responseType, 'blob')
+    assert.equal(calls[0].cfg.params.farmerId, '4')
+    assert.equal(calls[1].cfg.params.includeCropActivities, true)
+    assert.equal(calls[2].cfg.params.includeInventoryStockOut, false)
+  } finally {
+    api.get = origGet
+    globalThis.document = origDoc
+    globalThis.URL = origUrl
+  }
+})
+
+test('fetchCropTransactions calls drill-down endpoint with type and category', async () => {
+  const origGet = api.get
+  let captured = null
+  api.get = async (url, cfg) => {
+    captured = { url, cfg }
+    return {
+      data: [
+        {
+          date: '2026-09-10',
+          referenceNumber: 'EXP-2026-0091',
+          source: 'Expenses',
+          party: 'GreenGrow Supplies',
+          farm: 'North Block',
+          amount: 18500,
+          status: 'Paid',
+        },
+      ],
+    }
+  }
+
+  try {
+    const rows = await fetchCropTransactions('Cotton', {
+      type: 'Expense',
+      category: 'Fertilizer',
+      farmerId: '6',
+    })
+    assert.equal(captured.url, '/api/crop-profitability/Cotton/transactions')
+    assert.equal(captured.cfg.params.type, 'Expense')
+    assert.equal(captured.cfg.params.category, 'Fertilizer')
+    assert.equal(captured.cfg.params.farmerId, '6')
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].referenceNumber, 'EXP-2026-0091')
+    assert.equal(rows[0].amount, 18500)
+  } finally {
+    api.get = origGet
+  }
+})
+
+test('calculateWhatIfScenario posts scenario payload and returns backend metrics', async () => {
+  const origPost = api.post
+  let captured = null
+  api.post = async (url, body) => {
+    captured = { url, body }
+    return {
+      data: {
+        crop: 'Cotton',
+        netProfit: 594000,
+        metrics: { costPerAcre: 25600, costPerKg: 21.69, roiPercent: 232.03 },
+      },
+    }
+  }
+
+  try {
+    const res = await calculateWhatIfScenario({
+      crop: 'Cotton',
+      areaAcres: '10',
+      quantityKg: '11800',
+      cropSales: '850000',
+      seeds: '25000',
+      fertilizer: '45000',
+      labour: '85000',
+      diesel: '25000',
+      machinery: '20000',
+      transport: '18000',
+    })
+    assert.equal(captured.url, '/api/crop-profitability/calculate')
+    assert.equal(captured.body.areaAcres, 10)
+    assert.equal(captured.body.cropSales, 850000)
+    assert.equal(res.netProfit, 594000)
+    assert.equal(res.metrics.roiPercent, 232.03)
+  } finally {
+    api.post = origPost
+  }
+})
+
+test('fetchCropWisePnl propagates API errors and getCropProfitabilityErrorInfo handles 401/403', async () => {
+  const origGet = api.get
+  api.get = async () => {
+    const err = new Error('Unauthorized')
+    err.statusCode = 401
+    throw err
+  }
+
+  try {
+    await assert.rejects(() => fetchCropWisePnl({}), /Unauthorized/)
+    const info401 = getCropProfitabilityErrorInfo({ statusCode: 401 })
+    const info403 = getCropProfitabilityErrorInfo({ statusCode: 403 })
+    assert.equal(info401.statusCode, 401)
+    assert.equal(info401.isAuthError, true)
+    assert.equal(info403.statusCode, 403)
+    assert.equal(info403.isAuthError, true)
+  } finally {
+    api.get = origGet
+  }
 })

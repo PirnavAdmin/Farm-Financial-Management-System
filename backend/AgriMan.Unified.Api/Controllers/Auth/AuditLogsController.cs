@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AgriMan.Api.Controllers
 {
     [ApiController]
-    [Authorize]
+    [Authorize(Policy = "SettingsAuditRead")]
     [Route("api/audit-logs")]
     [Route("api/v1/audit-logs")]
     [Produces("application/json")]
@@ -153,7 +153,15 @@ namespace AgriMan.Api.Controllers
 
             if (toDate.HasValue)
             {
-                query = query.Where(a => a.CreatedAt <= toDate.Value);
+                if (toDate.Value.TimeOfDay == TimeSpan.Zero)
+                {
+                    var endExclusive = toDate.Value.Date.AddDays(1);
+                    query = query.Where(a => a.CreatedAt < endExclusive);
+                }
+                else
+                {
+                    query = query.Where(a => a.CreatedAt <= toDate.Value);
+                }
             }
 
             return query;
@@ -162,7 +170,13 @@ namespace AgriMan.Api.Controllers
         private static string CsvEscape(string? value)
         {
             if (string.IsNullOrEmpty(value)) return "\"\"";
-            return $"\"{value.Replace("\"", "\"\"")}\"";
+            var sanitized = value;
+            if (sanitized[0] == '=' || sanitized[0] == '+' || sanitized[0] == '-' ||
+                sanitized[0] == '@' || sanitized[0] == '\t' || sanitized[0] == '\r')
+            {
+                sanitized = "'" + sanitized;
+            }
+            return $"\"{sanitized.Replace("\"", "\"\"")}\"";
         }
     }
 }

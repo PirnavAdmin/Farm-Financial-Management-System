@@ -10,6 +10,11 @@ namespace AgriMan.Api.Models
         [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
         public int Id { get; set; }
 
+        /// <summary>
+        /// Enforces a single company profile row in company_settings.
+        /// </summary>
+        public int SingletonKey { get; set; } = 1;
+
         [Required]
         [MaxLength(150)]
         public string CompanyName { get; set; } = "AGRIMAN Farms Pvt Ltd";

@@ -30,6 +30,16 @@ import {
   Sprout,
   Package
 } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend
+} from 'recharts';
 import { getReportById } from './reportsCatalog';
 import { fetchReportData, exportReportToCSV, formatINR, formatDate, getTodayIST, generateSampleRows } from './reportsService';
 import { printDailyIncomeReport } from './printReportHelper';
@@ -501,6 +511,113 @@ export default function ReportViewer({
           <span className="rpt-notice-tag">Data Source</span>
           <span className="rpt-notice-text">{reportData.backendNotice}</span>
         </div>
+      )}
+
+      {/* ── 4b. Cash Flow Analytics Dashboard (Monthly Trend & Mode Liquidity) */}
+      {reportMeta.id === 'cash-flow' && !loading && !error && reportData?.cashFlowMeta && (
+        <section className="rpt-cashflow-dashboard" aria-label="Cash Flow Dashboard">
+          <div className="rpt-cf-card">
+            <div className="rpt-cf-card-head">
+              <div>
+                <h2 className="rpt-cf-card-title">Monthly Cash Flow Trend</h2>
+                <p className="rpt-cf-card-sub">Cash inflows vs outflows across active months</p>
+              </div>
+            </div>
+            {reportData.cashFlowMeta.monthlyCashFlow.length === 0 ? (
+              <div className="rpt-cf-empty">No monthly cash flow points for the selected filters.</div>
+            ) : (
+              <div className="rpt-cf-chart-wrap">
+                <ResponsiveContainer width="100%" height={250}>
+                  <BarChart
+                    data={reportData.cashFlowMeta.monthlyCashFlow}
+                    margin={{ top: 10, right: 16, left: 0, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis
+                      dataKey="monthLabel"
+                      tick={{ fill: '#64748b', fontSize: 12, fontWeight: 500 }}
+                      axisLine={{ stroke: '#cbd5e1' }}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tickFormatter={(v) => {
+                        const n = Number(v) || 0;
+                        if (Math.abs(n) >= 100000) return `₹${(n / 100000).toFixed(1)}L`;
+                        if (Math.abs(n) >= 1000) return `₹${(n / 1000).toFixed(0)}k`;
+                        return `₹${n}`;
+                      }}
+                      tick={{ fill: '#64748b', fontSize: 11 }}
+                      axisLine={{ stroke: '#cbd5e1' }}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      formatter={(val, name) => [
+                        formatINR(val),
+                        name === 'inflow' ? 'Cash Inflow' : name === 'outflow' ? 'Cash Outflow' : 'Net Cash Flow'
+                      ]}
+                      contentStyle={{
+                        backgroundColor: '#ffffff',
+                        borderColor: '#e2e8f0',
+                        borderRadius: '8px',
+                        fontSize: '12px'
+                      }}
+                    />
+                    <Legend
+                      formatter={(val) =>
+                        val === 'inflow' ? 'Cash Inflow' : val === 'outflow' ? 'Cash Outflow' : 'Net Cash Flow'
+                      }
+                    />
+                    <Bar dataKey="inflow" fill="#16a34a" radius={[4, 4, 0, 0]} maxBarSize={36} />
+                    <Bar dataKey="outflow" fill="#e58a2b" radius={[4, 4, 0, 0]} maxBarSize={36} />
+                    <Bar dataKey="netCashFlow" fill="#0f766e" radius={[4, 4, 0, 0]} maxBarSize={36} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+
+          <div className="rpt-cf-card">
+            <div className="rpt-cf-card-head">
+              <div>
+                <h2 className="rpt-cf-card-title">Liquidity by Payment Mode</h2>
+                <p className="rpt-cf-card-sub">Inflow, outflow & net position per channel</p>
+              </div>
+            </div>
+            {reportData.cashFlowMeta.byPaymentMode.length === 0 ? (
+              <div className="rpt-cf-empty">No payment channel activity for the selected filters.</div>
+            ) : (
+              <div className="rpt-cf-mode-list">
+                {reportData.cashFlowMeta.byPaymentMode.map((m) => (
+                  <div key={m.paymentMode} className="rpt-cf-mode-row">
+                    <div className="rpt-cf-mode-name">{m.paymentMode}</div>
+                    <div className="rpt-cf-mode-metrics">
+                      <span className="rpt-cf-pill in">In: {formatINR(m.inflow)}</span>
+                      <span className="rpt-cf-pill out">Out: {formatINR(m.outflow)}</span>
+                      <span className={`rpt-cf-pill net ${m.netFlow >= 0 ? 'pos' : 'neg'}`}>
+                        Net: {formatINR(m.netFlow)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {(reportData.cashFlowMeta.inflowSources.length > 0 || reportData.cashFlowMeta.outflowSources.length > 0) && (
+              <div className="rpt-cf-sources">
+                {reportData.cashFlowMeta.inflowSources.map((s) => (
+                  <span key={`in-${s.label}`} className="rpt-cf-source-chip in">
+                    +{s.label}: {formatINR(s.amount)}
+                  </span>
+                ))}
+                {reportData.cashFlowMeta.outflowSources.map((s) => (
+                  <span key={`out-${s.label}`} className="rpt-cf-source-chip out">
+                    -{s.label}: {formatINR(s.amount)}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
       )}
 
       {/* ── 5. Results Table & States ─────────────────────────────────────── */}

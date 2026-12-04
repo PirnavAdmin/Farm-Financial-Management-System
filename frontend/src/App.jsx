@@ -42,6 +42,12 @@ import Notifications from './Notifications/index.jsx'
 import { fetchUnreadNotificationCount, NOTIF_UPDATED_EVENT } from './Notifications/notificationFeed.js'
 import Sidebar, { defaultSidebarMenuGroups } from './Sidebar/Sidebar.jsx'
 import Navbar from './Navbar/Navbar.jsx'
+import {
+  PUBLIC_ROUTES,
+  findSidebarGroupForScreen,
+  getPathForScreen,
+  resolveLocationState,
+} from './routes.js'
 
 
 const isReportScreen = (name) => {
@@ -147,13 +153,27 @@ function App() {
       || sessionStorage.getItem('agriman_user_email')
       || 'User'
   })
-  const [active, setActive] = useState('Dashboard')
-  const [labourInitialTab, setLabourInitialTab] = useState('labourers')
-  const [expanded, setExpanded] = useState({})
+  const [initialRoute] = useState(() =>
+    resolveLocationState(window.location.pathname, window.location.hash)
+  )
+  const [active, setActive] = useState(() =>
+    initialRoute.kind === 'app' ? initialRoute.active : 'Dashboard'
+  )
+  const [labourInitialTab, setLabourInitialTab] = useState(() =>
+    initialRoute.labourTab || 'labourers'
+  )
+  const [expanded, setExpanded] = useState(() => {
+    if (initialRoute.kind === 'app') {
+      const groupLabel = findSidebarGroupForScreen(initialRoute.active, defaultSidebarMenuGroups)
+      if (groupLabel) return { [groupLabel]: true }
+    }
+    return {}
+  })
   const [showUserMenu, setShowUserMenu] = useState(false)
   const [showNotifMenu, setShowNotifMenu] = useState(false)
   const [publicRoute, setPublicRoute] = useState(() => {
-    return window.location.hash === '#login' ? 'login' : 'landing'
+    if (initialRoute.kind === 'public') return initialRoute.publicRoute
+    return 'login'
   })
   const [transitionStage, setTransitionStage] = useState('active') // 'active' | 'exiting' | 'entering'
   const isTransitioningRef = useRef(false)
@@ -190,13 +210,23 @@ function App() {
     }
   }, [loggedIn])
 
+  const syncUrl = useCallback((path, { replace = false } = {}) => {
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`
+    if (current === path) return
+    if (replace) {
+      window.history.replaceState(null, '', path)
+    } else {
+      window.history.pushState(null, '', path)
+    }
+  }, [])
+
   const handleNavigateToLogin = useCallback(() => {
-    if (isTransitioningRef.current || publicRoute === 'login') return
+    if (isTransitioningRef.current || (publicRoute === 'login' && window.location.pathname === PUBLIC_ROUTES.login)) return
     isTransitioningRef.current = true
     setTransitionStage('exiting')
 
     setTimeout(() => {
-      window.location.hash = '#login'
+      syncUrl(PUBLIC_ROUTES.login)
       setPublicRoute('login')
       setTransitionStage('entering')
 
@@ -212,15 +242,15 @@ function App() {
         })
       })
     }, 220)
-  }, [publicRoute])
+  }, [publicRoute, syncUrl])
 
   const handleBackToHome = useCallback(() => {
-    if (isTransitioningRef.current || publicRoute === 'landing') return
+    if (isTransitioningRef.current || (publicRoute === 'landing' && window.location.pathname === PUBLIC_ROUTES.landing)) return
     isTransitioningRef.current = true
     setTransitionStage('exiting')
 
     setTimeout(() => {
-      window.location.hash = '#home'
+      syncUrl(PUBLIC_ROUTES.landing)
       setPublicRoute('landing')
       setTransitionStage('entering')
 
@@ -236,24 +266,46 @@ function App() {
         })
       })
     }, 220)
-  }, [publicRoute])
+  }, [publicRoute, syncUrl])
+
+  const applyRouteFromBrowser = useCallback(() => {
+    const resolved = resolveLocationState(window.location.pathname, window.location.hash)
+    if (!loggedIn) {
+      if (resolved.kind === 'public') {
+        syncUrl(resolved.canonicalPath, { replace: true })
+        setPublicRoute(resolved.publicRoute)
+      } else {
+        syncUrl(PUBLIC_ROUTES.login, { replace: true })
+        setPublicRoute('login')
+      }
+      return
+    }
+
+    if (resolved.kind === 'app') {
+      syncUrl(resolved.canonicalPath, { replace: true })
+      setActive(resolved.active)
+      if (resolved.labourTab) {
+        setLabourInitialTab(resolved.labourTab)
+      }
+      const groupLabel = findSidebarGroupForScreen(resolved.active, defaultSidebarMenuGroups)
+      if (groupLabel) {
+        setExpanded((current) => (current[groupLabel] ? current : { ...current, [groupLabel]: true }))
+      }
+    } else {
+      syncUrl('/dashboard', { replace: true })
+      setActive('Dashboard')
+    }
+  }, [loggedIn, syncUrl])
 
   useEffect(() => {
-    const handleHashChange = () => {
-      if (isTransitioningRef.current) return
-      const hash = window.location.hash.toLowerCase()
-      if (hash === '#login' && publicRoute !== 'login') {
-        handleNavigateToLogin()
-      } else if (
-        (hash === '#home' || hash === '' || hash === '#features' || hash === '#about' || hash === '#how-it-works') &&
-        publicRoute !== 'landing'
-      ) {
-        handleBackToHome()
-      }
+    applyRouteFromBrowser()
+    window.addEventListener('popstate', applyRouteFromBrowser)
+    window.addEventListener('hashchange', applyRouteFromBrowser)
+    return () => {
+      window.removeEventListener('popstate', applyRouteFromBrowser)
+      window.removeEventListener('hashchange', applyRouteFromBrowser)
     }
-    window.addEventListener('hashchange', handleHashChange)
-    return () => window.removeEventListener('hashchange', handleHashChange)
-  }, [publicRoute, handleNavigateToLogin, handleBackToHome])
+  }, [applyRouteFromBrowser])
 
   useEffect(() => {
     const handleDocumentClick = () => {
@@ -423,11 +475,15 @@ function App() {
     setAccountEmail(email)
     setUserName(user.fullName || user.name || displayName)
     setUserRole(role)
+    setActive('Dashboard')
+    setExpanded({})
+    syncUrl('/dashboard', { replace: true })
     setLoggedIn(true)
   }
 
   function handleLogout() {
     setLoggedIn(false)
+    setPublicRoute('login')
     setShowUserMenu(false)
     for (const storage of [localStorage, sessionStorage]) {
       storage.removeItem('agriman_access_token')
@@ -441,6 +497,7 @@ function App() {
     setAccountEmail('')
     setUserName('User')
     setUserRole('User')
+    syncUrl(PUBLIC_ROUTES.login, { replace: true })
   }
 
   function selectItem(label) {
@@ -462,17 +519,29 @@ function App() {
       )
     }
 
-    setActive(normalizedLabel)
-    const activeGroup = defaultSidebarMenuGroups.find(({ label: groupLabel, children }) =>
-      children?.includes(normalizedLabel) || (children?.length && groupLabel === normalizedLabel)
-    )
-    if (activeGroup) {
-      setExpanded((current) => current[activeGroup.label]
+    const targetPath = getPathForScreen(label)
+    const resolvedTarget = resolveLocationState(targetPath, '')
+    const canonicalActive = resolvedTarget.kind === 'app' ? resolvedTarget.active : normalizedLabel
+
+    setActive(canonicalActive)
+    syncUrl(resolvedTarget.kind === 'app' ? resolvedTarget.canonicalPath : targetPath)
+
+    const groupLabel = findSidebarGroupForScreen(canonicalActive, defaultSidebarMenuGroups)
+    if (groupLabel) {
+      setExpanded((current) => (current[groupLabel]
         ? current
-        : { ...current, [activeGroup.label]: true }
-      )
+        : { ...current, [groupLabel]: true }
+      ))
     }
     setShowUserMenu(false)
+  }
+
+  function handleReportChange(reportIdOrReports) {
+    if (!reportIdOrReports || reportIdOrReports === 'Reports') {
+      selectItem('Reports')
+    } else {
+      selectItem(`Reports/${reportIdOrReports}`)
+    }
   }
 
   const userInitials = getInitials(userName, userEmail)
@@ -594,7 +663,7 @@ function App() {
             ) : active === 'Income Categories' ? (
               <IncomeCategories />
             ) : isReportScreen(active) ? (
-              <Reports activeReport={active} onNavigate={selectItem} />
+              <Reports activeReport={active} onNavigate={selectItem} onReportChange={handleReportChange} />
             ) : active === 'Roles' ? (
               <Roles />
             ) : active === 'Company' ? (

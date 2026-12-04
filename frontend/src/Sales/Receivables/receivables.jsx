@@ -1,6 +1,7 @@
 import TableActionMenu from '../../TableActionMenu';
 import { useEffect, useMemo, useState, useRef } from 'react';
 import salesService, { formatCurrency, formatDate } from '../../services/salesService';
+import ComboInput from '../ComboInput';
 import './receivables.css';
 
 export default function Receivables({ onNavigate }) {
@@ -214,6 +215,47 @@ export default function Receivables({ onNavigate }) {
     const filtered = receivables.filter((r) => r.buyer === formData.buyer);
     return filtered.length > 0 ? filtered : receivables;
   }, [receivables, formData.buyer]);
+
+  const buyerOptions = useMemo(() => {
+    const map = new Map();
+    buyers.forEach((b) => {
+      if (b?.buyerName) {
+        map.set(b.buyerName, {
+          value: b.buyerName,
+          label: b.buyerCode ? `${b.buyerName} (${b.buyerCode})` : b.buyerName
+        });
+      }
+    });
+    receivables.forEach((r) => {
+      if (r?.buyer && !map.has(r.buyer)) {
+        map.set(r.buyer, { value: r.buyer, label: r.buyer });
+      }
+    });
+    payments.forEach((p) => {
+      if (p?.buyer && !map.has(p.buyer)) {
+        map.set(p.buyer, { value: p.buyer, label: p.buyer });
+      }
+    });
+    return Array.from(map.values());
+  }, [buyers, receivables, payments]);
+
+  const paymentSalesNoOptions = useMemo(
+    () =>
+      availableSalesForBuyer.map((r) => ({
+        value: r.salesNo,
+        label: `${r.salesNo} — ${r.buyer} (${formatCurrency(r.outstandingAmount > 0 ? r.outstandingAmount : r.totalSalesAmount)})`
+      })),
+    [availableSalesForBuyer]
+  );
+
+  const receivableSalesNoOptions = useMemo(
+    () =>
+      receivables.map((r) => ({
+        value: r.salesNo,
+        label: `${r.salesNo} — ${r.buyer} (${formatCurrency(r.totalSalesAmount)})`
+      })),
+    [receivables]
+  );
 
   // Open Record Payment Modal with screen-matching fields for the active tab
   const openRecordPaymentModal = (preselectedSale = null) => {
@@ -1010,37 +1052,27 @@ export default function Receivables({ onNavigate }) {
                     <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
                       <label>
                         Buyer *
-                        <select
+                        <ComboInput
                           name="buyer"
                           value={formData.buyer || ''}
                           onChange={handleBuyerSelect}
+                          options={buyerOptions}
+                          placeholder="Select or enter Buyer"
                           required
-                        >
-                          <option value="">Select Buyer</option>
-                          {buyers.map((b) => (
-                            <option key={b.id || b.buyerCode} value={b.buyerName}>
-                              {b.buyerName} ({b.buyerCode})
-                            </option>
-                          ))}
-                        </select>
+                        />
                         {formErrors.buyer && <small className="field-error">{formErrors.buyer}</small>}
                       </label>
 
                       <label>
                         Reference Sales No *
-                        <select
+                        <ComboInput
                           name="salesNo"
                           value={formData.salesNo || ''}
                           onChange={handleSaleSelect}
+                          options={paymentSalesNoOptions}
+                          placeholder="Select or enter Reference Sales No"
                           required
-                        >
-                          <option value="">Select Reference Sales No</option>
-                          {availableSalesForBuyer.map((r) => (
-                            <option key={r.salesNo} value={r.salesNo}>
-                              {r.salesNo} — {r.buyer} ({formatCurrency(r.outstandingAmount > 0 ? r.outstandingAmount : r.totalSalesAmount)})
-                            </option>
-                          ))}
-                        </select>
+                        />
                         {formErrors.salesNo && <small className="field-error">{formErrors.salesNo}</small>}
                       </label>
                     </div>
@@ -1143,37 +1175,27 @@ export default function Receivables({ onNavigate }) {
                     <div className="sales-form-grid-2">
                       <label>
                         Buyer *
-                        <select
+                        <ComboInput
                           name="buyer"
                           value={formData.buyer || ''}
                           onChange={handleBuyerSelect}
+                          options={buyerOptions}
+                          placeholder="Select or enter Buyer"
                           required
-                        >
-                          <option value="">Select Buyer</option>
-                          {buyers.map((b) => (
-                            <option key={b.id || b.buyerCode} value={b.buyerName}>
-                              {b.buyerName} ({b.buyerCode})
-                            </option>
-                          ))}
-                        </select>
+                        />
                         {formErrors.buyer && <small className="field-error">{formErrors.buyer}</small>}
                       </label>
 
                       <label>
                         Sales Number *
-                        <select
+                        <ComboInput
                           name="salesNo"
                           value={formData.salesNo || ''}
                           onChange={handleSaleSelect}
+                          options={receivableSalesNoOptions}
+                          placeholder="Select or enter Sales Number"
                           required
-                        >
-                          <option value="">Select Sales Number</option>
-                          {receivables.map((r) => (
-                            <option key={r.salesNo} value={r.salesNo}>
-                              {r.salesNo} — {r.buyer} ({formatCurrency(r.totalSalesAmount)})
-                            </option>
-                          ))}
-                        </select>
+                        />
                         {formErrors.salesNo && <small className="field-error">{formErrors.salesNo}</small>}
                       </label>
                     </div>

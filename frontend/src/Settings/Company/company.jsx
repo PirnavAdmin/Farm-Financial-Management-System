@@ -1,8 +1,8 @@
 ﻿import { useEffect, useState } from 'react'
 import './company.css'
-import api from '../../services/api.js'
+import api, { BUSINESS_API_BASE_URL } from '../../services/api.js'
 
-const companyApiBase = import.meta.env.DEV ? '' : (import.meta.env.VITE_API_BASE_URL || 'https://travel-daringly-tapering.ngrok-free.dev')
+const companyApiBase = BUSINESS_API_BASE_URL
 const defaults = {
   companyName: '', businessType: 'Agriculture', email: '', phone: '', gstin: '', address: '',
   village: '', district: '', state: '', pinCode: '', financialYear: '2026-2027', currency: 'INR (₹)',
@@ -118,7 +118,7 @@ export default function Company() {
         <label className="field-wide">Address<input name="address" value={company.address} onChange={update} /></label>
         <label>Village / Town<input name="village" value={company.village} onChange={update} /></label>
         <label>District<input name="district" value={company.district} onChange={update} /></label>
-        <label>State<input name="state" value={company.state} onChange={update} /></label>
+        <label className="field-wide">State<input name="state" value={company.state} onChange={update} /></label>
       </div></div>
       <div className="company-section"><div className="company-section-heading"><h2>Financial Settings</h2><p>Used for financial reports and transaction defaults.</p></div><div className="form-grid">
         <label>Financial Year<select name="financialYear" value={company.financialYear} onChange={update}><option>2025-2026</option><option>2026-2027</option><option>2027-2028</option></select></label>

@@ -82,30 +82,35 @@ export function normalizeIncome(row) {
   const invoiceNo = meta.Inv || row.invoiceNo || ''
   const fieldParcel = meta.Parcel || row.fieldParcel || ''
 
-  // Collection calculations
-  let amountReceived
+  // Collection calculations (prefer backend amountReceived, fall back to metadata; never fabricate 50%)
+  let amountReceived = null
   if (row.amountReceived != null && !isNaN(Number(row.amountReceived))) {
     amountReceived = Number(row.amountReceived)
   } else if (meta.Rcvd != null && !isNaN(Number(meta.Rcvd))) {
     amountReceived = Number(meta.Rcvd)
   } else if (status === 'Received' || rawStatusLower === 'paid') {
     amountReceived = netAmount
-  } else if (status === 'Pending') {
+  } else if (status === 'Pending' || status === 'Cancelled') {
     amountReceived = 0
+  } else if (status === 'Partially Paid') {
+    amountReceived = null
   } else {
-    amountReceived = Number(row.amountReceived ?? (status === 'Partially Paid' ? Math.round(netAmount * 0.5 * 100) / 100 : netAmount))
+    amountReceived = 0
   }
 
-  // Ensure amount received is within 0 and netAmount
-  amountReceived = Math.min(netAmount, Math.max(0, amountReceived))
-  const pendingAmount = Math.max(0, Math.round((netAmount - amountReceived + Number.EPSILON) * 100) / 100)
+  if (amountReceived != null) {
+    amountReceived = Math.min(netAmount, Math.max(0, amountReceived))
+  }
+  const pendingAmount = amountReceived == null
+    ? null
+    : Math.max(0, Math.round((netAmount - amountReceived + Number.EPSILON) * 100) / 100)
 
   // Determine intelligent collection status
   let collectionStatus = status
   if (status !== 'Cancelled') {
-    if (pendingAmount <= 0) {
+    if (pendingAmount != null && pendingAmount <= 0) {
       collectionStatus = 'Received'
-    } else if (amountReceived > 0 && pendingAmount > 0) {
+    } else if ((amountReceived != null && amountReceived > 0 && pendingAmount > 0) || status === 'Partially Paid') {
       collectionStatus = 'Partially Paid'
     } else if (expectedCollectionDate && expectedCollectionDate < todayLocalDate()) {
       collectionStatus = 'Overdue'
@@ -167,7 +172,7 @@ export async function exportIncomeReportCsv(reportType = 'monthly', params = {})
   const href = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = href
-  link.download = `AGRIMAN_Income_Report_${spec.exportKey}_${localDate()}.csv`
+  link.download = `AGRIMAN_Income_Report_${spec.exportKey}_${todayLocalDate()}.csv`
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
@@ -272,15 +277,15 @@ export function buildIncomePayload(values, categories, farmers, existing = null)
   })
 
   // Ensure categoryId passed to backend is valid (if category was virtual standard category, use existing or 1)
-  const apiCategoryId = typeof category.id === 'number' && category.id < 1000 ? category.id : (existing?.categoryId || 1)
+  const apiCategoryId = typeof category.id === 'number' && !category.isVirtual ? category.id : (existing?.categoryId || 1)
 
   return {
     incomeDate,
     categoryId: apiCategoryId,
     farmerId,
-    farm: values.farm || null,
+    farm: values.farm || '',
     crop: values.crop || null,
-    buyer: values.buyer || null,
+    buyer: values.buyer || '',
     quantity,
     unit: values.unit,
     rate,

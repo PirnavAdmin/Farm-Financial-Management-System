@@ -38,11 +38,22 @@ const STOCK_IN_COLUMNS = [
 export default function StockIn() {
   const {
     products,
+    categories,
+    locations,
     stockInRecords,
     recordStockIn,
+    loading,
+    error,
+    endpointErrors,
+    refreshInventoryData,
     prefilledStockInProduct,
     setPrefilledStockInProduct,
   } = useInventoryContext()
+  const stockInError = endpointErrors?.stockIn || error
+  const categoryOptions = useMemo(
+    () => (categories?.length ? categories : [...new Set(stockInRecords.map((r) => r.category).filter(Boolean))]),
+    [categories, stockInRecords]
+  )
 
   // Modal open state
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -54,6 +65,7 @@ export default function StockIn() {
   const [supplierName, setSupplierName] = useState('')
   const [purchaseDate, setPurchaseDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [invoiceNumber, setInvoiceNumber] = useState('')
+  const [storageLocation, setStorageLocation] = useState('Main Warehouse')
   const [remarks, setRemarks] = useState('')
   const [formError, setFormError] = useState('')
   const [toast, setToast] = useState('')
@@ -70,6 +82,7 @@ export default function StockIn() {
       setSelectedProductId(String(prefilledStockInProduct.id))
       setUnitPrice(prefilledStockInProduct.costPrice ? String(prefilledStockInProduct.costPrice) : '')
       if (prefilledStockInProduct.supplier) setSupplierName(prefilledStockInProduct.supplier)
+      if (prefilledStockInProduct.storageLocation) setStorageLocation(prefilledStockInProduct.storageLocation)
       const prefillQty = prefilledStockInProduct.suggestedQty ?? prefilledStockInProduct.deficit
       if (prefillQty) setReceivedQty(String(prefillQty))
       setPrefilledStockInProduct(null)
@@ -103,6 +116,7 @@ export default function StockIn() {
     if (found) {
       if (found.costPrice && !unitPrice) setUnitPrice(String(found.costPrice))
       if (found.supplier && !supplierName) setSupplierName(found.supplier)
+      if (found.storageLocation) setStorageLocation(found.storageLocation)
     }
   }
 
@@ -113,6 +127,7 @@ export default function StockIn() {
     setSupplierName('')
     setPurchaseDate(new Date().toISOString().slice(0, 10))
     setInvoiceNumber('')
+    setStorageLocation('Main Warehouse')
     setRemarks('')
     setFormError('')
   }
@@ -151,7 +166,7 @@ export default function StockIn() {
         supplierName: supplierName.trim() || selectedProduct.supplier || 'Direct Agro Supplier',
         purchaseDate,
         invoiceNumber: invoiceNumber.trim() || `INV-${Date.now().toString().slice(-4)}`,
-        storageLocation: selectedProduct.storageLocation || 'Main Warehouse',
+        storageLocation: storageLocation || selectedProduct.storageLocation || 'Main Warehouse',
         remarks: remarks.trim(),
       })
 
@@ -316,11 +331,13 @@ export default function StockIn() {
                     Select Product <em>*</em>
                     <select value={selectedProductId} onChange={handleProductChange} required>
                       <option value="">-- Choose product from catalog --</option>
-                      {products.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.productName} ({p.productCode}) &bull; Current Stock: {p.currentStock} {p.unit}
-                        </option>
-                      ))}
+                      {products
+                        .filter((p) => p.status === 'Active')
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.productName} ({p.productCode}) &bull; Current Stock: {p.currentStock} {p.unit}
+                          </option>
+                        ))}
                     </select>
                   </label>
 
@@ -410,6 +427,33 @@ export default function StockIn() {
                     />
                   </label>
 
+                  {/* Storage Location */}
+                  <label>
+                    Storage Location <em>*</em>
+                    <select
+                      value={storageLocation}
+                      onChange={(e) => setStorageLocation(e.target.value)}
+                      required
+                    >
+                      {(locations?.length ? locations : ['Main Warehouse']).map((loc) => (
+                        <option key={loc} value={loc}>
+                          {loc}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  {/* Invoice Number */}
+                  <label>
+                    Invoice / Bill No
+                    <input
+                      type="text"
+                      placeholder="e.g. INV-2026-101"
+                      value={invoiceNumber}
+                      onChange={(e) => setInvoiceNumber(e.target.value)}
+                    />
+                  </label>
+
                   {/* Remarks */}
                   <label className="field-wide">
                     Consignment Remarks
@@ -471,13 +515,11 @@ export default function StockIn() {
               }}
             >
               <option value="All">All Categories</option>
-              {['Seeds', 'Fertilizers', 'Pesticides', 'Sprayer Chemicals', 'Spare Parts', 'Other Consumables'].map(
-                (cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                )
-              )}
+              {categoryOptions.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
             </select>
 
             <button
@@ -567,20 +609,33 @@ export default function StockIn() {
                   <td colSpan={STOCK_IN_COLUMNS.length}>
                     <div className="inv-empty">
                       <span className="inv-empty-icon" aria-hidden="true">
-                        <Search size={22} strokeWidth={2} />
+                        {stockInError ? <TriangleAlert size={22} strokeWidth={2} /> : <Search size={22} strokeWidth={2} />}
                       </span>
-                      <strong>No stock in records found</strong>
-                      <p>Record a new consignment above or clear search filters.</p>
-                      <button
-                        className="inv-secondary-btn"
-                        type="button"
-                        onClick={() => {
-                          setQuery('')
-                          setSelectedCategory('All')
-                        }}
-                      >
-                        Clear Filters
-                      </button>
+                      <strong>
+                        {loading
+                          ? 'Loading stock in records...'
+                          : stockInError
+                          ? 'Unable to load stock in records'
+                          : 'No stock in records found'}
+                      </strong>
+                      <p>{stockInError || 'Record a new consignment above or clear search filters.'}</p>
+                      <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+                        {stockInError && (
+                          <button className="inv-secondary-btn" type="button" onClick={refreshInventoryData}>
+                            Retry
+                          </button>
+                        )}
+                        <button
+                          className="inv-secondary-btn"
+                          type="button"
+                          onClick={() => {
+                            setQuery('')
+                            setSelectedCategory('All')
+                          }}
+                        >
+                          Clear Filters
+                        </button>
+                      </div>
                     </div>
                   </td>
                 </tr>

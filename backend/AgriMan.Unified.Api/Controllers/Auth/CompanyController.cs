@@ -9,12 +9,13 @@ using Microsoft.EntityFrameworkCore;
 namespace AgriMan.Api.Controllers
 {
     [ApiController]
-    [Authorize]
+    [Authorize(Policy = "SettingsCompanyRead")]
     [Route("api/company")]
     [Route("api/v1/company")]
     [Produces("application/json")]
     public class CompanyController : ControllerBase
     {
+        private static readonly SemaphoreSlim _updateLock = new(1, 1);
         private readonly ApplicationDbContext _context;
         private readonly IAuditService _auditService;
 
@@ -31,39 +32,19 @@ namespace AgriMan.Api.Controllers
         [ProducesResponseType(typeof(CompanySettingResponseDto), StatusCodes.Status200OK)]
         public async Task<IActionResult> GetSettings()
         {
-            var settings = await _context.CompanySettings.FirstOrDefaultAsync();
-            if (settings == null)
-            {
-                settings = new CompanySetting
-                {
-                    CompanyName = "AGRIMAN Farms Pvt Ltd",
-                    BusinessType = "Agriculture",
-                    Email = "contact@agriman.in",
-                    Phone = "+91 98765 00000",
-                    Address = "Plot 42, Green Agro Tech Park, Farm City",
-                    Village = "Serilingampally",
-                    City = "Hyderabad",
-                    State = "Telangana",
-                    Country = "India",
-                    PostalCode = "500081",
-                    TaxNumber = "GSTIN36AABCA1234F1Z5",
-                    FinancialYear = "2026-2027",
-                    Currency = "INR",
-                    Timezone = "Asia/Kolkata",
-                    Website = "https://agriman.in",
-                    UpdatedAt = DateTime.UtcNow
-                };
-                _context.CompanySettings.Add(settings);
-                await _context.SaveChangesAsync();
-            }
+            var settings = await _context.CompanySettings
+                .AsNoTracking()
+                .OrderBy(c => c.Id)
+                .FirstOrDefaultAsync();
 
-            return Ok(MapResponse(settings));
+            return Ok(MapResponse(settings ?? CreateDefaultSettingsTemplate()));
         }
 
         /// <summary>
         /// Update organization profile and company settings
         /// </summary>
         [HttpPut]
+        [Authorize(Policy = "SettingsCompanyWrite")]
         [ProducesResponseType(typeof(CompanySettingResponseDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> UpdateSettings([FromBody] UpdateCompanySettingDto dto)
@@ -73,13 +54,59 @@ namespace AgriMan.Api.Controllers
                 return BadRequest(ModelState);
             }
 
-            var settings = await _context.CompanySettings.FirstOrDefaultAsync();
-            if (settings == null)
+            CompanySetting settings;
+            await _updateLock.WaitAsync();
+            try
             {
-                settings = new CompanySetting();
-                _context.CompanySettings.Add(settings);
+                try
+                {
+                    settings = await UpsertSingletonSettingsAsync(dto);
+                }
+                catch (DbUpdateException)
+                {
+                    // Another instance may have inserted the singleton row simultaneously; detach and update it.
+                    _context.ChangeTracker.Clear();
+                    settings = await UpsertSingletonSettingsAsync(dto);
+                }
+            }
+            finally
+            {
+                _updateLock.Release();
             }
 
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+            var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
+            await _auditService.LogActionAsync(actorId, actorName, "UPDATE", "Company", settings.Id.ToString(), $"Updated company settings for '{settings.CompanyName}'.", ip);
+
+            return Ok(MapResponse(settings));
+        }
+
+        private Task<CompanySetting> UpsertSingletonSettingsAsync(UpdateCompanySettingDto dto)
+        {
+            return SettingsControllerHelper.ExecuteInTransactionAsync(_context, async () =>
+            {
+                var settings = await _context.CompanySettings
+                    .OrderBy(c => c.Id)
+                    .FirstOrDefaultAsync();
+
+                if (settings == null)
+                {
+                    settings = new CompanySetting { SingletonKey = 1 };
+                    _context.CompanySettings.Add(settings);
+                }
+                else
+                {
+                    settings.SingletonKey = 1;
+                }
+
+                ApplySettings(settings, dto);
+                await _context.SaveChangesAsync();
+                return settings;
+            });
+        }
+
+        private static void ApplySettings(CompanySetting settings, UpdateCompanySettingDto dto)
+        {
             settings.CompanyName = dto.CompanyName.Trim();
             if (dto.BusinessType != null) settings.BusinessType = string.IsNullOrWhiteSpace(dto.BusinessType) ? null : dto.BusinessType.Trim();
             if (dto.Email != null) settings.Email = string.IsNullOrWhiteSpace(dto.Email) ? null : dto.Email.Trim();
@@ -96,15 +123,28 @@ namespace AgriMan.Api.Controllers
             if (!string.IsNullOrWhiteSpace(dto.Timezone)) settings.Timezone = dto.Timezone.Trim();
             if (dto.Website != null) settings.Website = string.IsNullOrWhiteSpace(dto.Website) ? null : dto.Website.Trim();
             settings.UpdatedAt = DateTime.UtcNow;
-
-            await _context.SaveChangesAsync();
-
-            var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
-            var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
-            await _auditService.LogActionAsync(actorId, actorName, "UPDATE", "Company", settings.Id.ToString(), $"Updated company settings for '{settings.CompanyName}'.", ip);
-
-            return Ok(MapResponse(settings));
         }
+
+        private static CompanySetting CreateDefaultSettingsTemplate() => new()
+        {
+            Id = 0,
+            CompanyName = "AGRIMAN Farms Pvt Ltd",
+            BusinessType = "Agriculture",
+            Email = "contact@agriman.in",
+            Phone = "+91 98765 00000",
+            Address = "Plot 42, Green Agro Tech Park, Farm City",
+            Village = "Serilingampally",
+            City = "Hyderabad",
+            State = "Telangana",
+            Country = "India",
+            PostalCode = "500081",
+            TaxNumber = "GSTIN36AABCA1234F1Z5",
+            FinancialYear = "2026-2027",
+            Currency = "INR",
+            Timezone = "Asia/Kolkata",
+            Website = "https://agriman.in",
+            UpdatedAt = DateTime.UtcNow
+        };
 
         private static CompanySettingResponseDto MapResponse(CompanySetting s) => new()
         {

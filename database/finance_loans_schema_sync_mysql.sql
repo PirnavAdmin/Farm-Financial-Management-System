@@ -70,18 +70,25 @@ INSERT IGNORE INTO `expense_categories` (`code`, `name`, `description`, `is_acti
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `bank_accounts` (
     `Id` INT NOT NULL AUTO_INCREMENT,
+    `FarmerId` INT NULL,
+    `AccountHolderName` VARCHAR(150) NOT NULL DEFAULT '',
     `BankName` VARCHAR(150) NOT NULL,
     `AccountName` VARCHAR(150) NOT NULL,
     `AccountNumber` VARCHAR(100) NOT NULL,
-    `Ifsc` VARCHAR(50) NULL,
-    `Branch` VARCHAR(150) NULL,
-    `AccountType` VARCHAR(50) NOT NULL DEFAULT 'Current',
+    `Ifsc` VARCHAR(50) NOT NULL DEFAULT '',
+    `Branch` VARCHAR(150) NOT NULL DEFAULT '',
+    `BranchAddress` VARCHAR(300) NOT NULL DEFAULT '',
+    `AccountType` VARCHAR(60) NOT NULL DEFAULT 'Current',
     `OpeningBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `OpeningBalanceDate` DATETIME NULL,
     `CurrentBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `MinimumBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
     `Status` VARCHAR(30) NOT NULL DEFAULT 'Active',
+    `Remarks` VARCHAR(500) NOT NULL DEFAULT '',
     `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `UpdatedAt` DATETIME NULL,
-    PRIMARY KEY (`Id`)
+    PRIMARY KEY (`Id`),
+    UNIQUE KEY `UX_bank_accounts_AccountNumber` (`AccountNumber`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `cash_accounts` (
@@ -138,21 +145,48 @@ CREATE TABLE IF NOT EXISTS `bank_account_transactions` (
     `TransactionDate` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `TransactionType` VARCHAR(60) NOT NULL DEFAULT 'Direct Deposit',
     `Category` VARCHAR(100) NOT NULL DEFAULT 'General',
+    `Mode` VARCHAR(60) NOT NULL DEFAULT '',
     `Description` VARCHAR(300) NOT NULL,
     `ReferenceNo` VARCHAR(100) NULL,
     `LinkedRef` VARCHAR(100) NULL,
     `Credit` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
     `Debit` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `RunningBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
     `Status` VARCHAR(30) NOT NULL DEFAULT 'Completed',
     `Reconciled` TINYINT(1) NOT NULL DEFAULT 0,
     `ReconciledDate` DATETIME NULL,
     `Remarks` VARCHAR(500) NULL,
+    `IdempotencyKey` VARCHAR(120) NULL,
     `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `UpdatedAt` DATETIME NULL,
     PRIMARY KEY (`Id`),
     UNIQUE KEY `UX_bank_account_transactions_TransactionNo` (`TransactionNo`),
     KEY `IX_bat_BankAccountId` (`BankAccountId`),
     KEY `IX_bat_CashAccountId` (`CashAccountId`),
     KEY `IX_bat_TransactionDate` (`TransactionDate`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `bank_reconciliations` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `BankAccountId` INT NOT NULL,
+    `AccountNumber` VARCHAR(100) NOT NULL,
+    `StatementDate` DATETIME(6) NOT NULL,
+    `StatementOpeningBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `StatementClosingBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `SystemBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `DifferenceAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `MatchedCount` INT NOT NULL DEFAULT 0,
+    `UnmatchedCount` INT NOT NULL DEFAULT 0,
+    `Status` VARCHAR(40) NOT NULL DEFAULT 'Reconciled',
+    `Notes` VARCHAR(500) NULL,
+    `CreatedAt` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    `UpdatedAt` DATETIME(6) NULL,
+    PRIMARY KEY (`Id`),
+    KEY `IX_bank_reconciliations_BankAccountId` (`BankAccountId`),
+    KEY `IX_bank_reconciliations_StatementDate` (`StatementDate`),
+    KEY `IX_bank_reconciliations_Status` (`Status`),
+    CONSTRAINT `FK_bank_reconciliations_bank_accounts_BankAccountId`
+        FOREIGN KEY (`BankAccountId`) REFERENCES `bank_accounts` (`Id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ----------------------------------------------------------------------------

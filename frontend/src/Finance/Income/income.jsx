@@ -1,11 +1,11 @@
 import TableActionMenu from '../../TableActionMenu'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { downloadBlobFile, escapeCsvCell } from '../financeCsvUtils'
+import FinancePageHeader, { DownloadSvgIcon, PlusSvgIcon } from '../FinancePageHeader'
 import {
   createIncome,
   deleteIncome,
-  exportIncomeReportCsv,
   getIncomeById,
-  getIncomeReport,
   listIncome,
   listIncomeCategories,
   listIncomeFarmers,
@@ -754,9 +754,6 @@ export default function Income() {
   const [seasonFilter, setSeasonFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [showMoreFilters, setShowMoreFilters] = useState(false)
-  const [dateFromText, setDateFromText] = useState('')
-  const [dateToText, setDateToText] = useState('')
-  const [dateRangeError, setDateRangeError] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [pendingDelete, setPendingDelete] = useState(null)
@@ -792,7 +789,10 @@ export default function Income() {
   }, [crops, safeRecords])
 
   // Load Data (using backend-supported query parameters on GET /api/Income)
+  const loadSeqRef = useRef(0)
+
   const loadData = async () => {
+    const reqId = ++loadSeqRef.current
     setLoading(true)
     setError('')
     try {
@@ -811,6 +811,7 @@ export default function Income() {
         listIncomeCrops(),
       ])
 
+      if (reqId !== loadSeqRef.current) return
       if (incomeRes.status === 'fulfilled') setRecords(incomeRes.value)
       if (typesRes.status === 'fulfilled') setCategories(typesRes.value)
       if (farmersRes.status === 'fulfilled') setFarmers(farmersRes.value)
@@ -822,7 +823,9 @@ export default function Income() {
         setError(sanitizeApiError(err?.friendlyMessage || err?.message))
       }
     } finally {
-      setLoading(false)
+      if (reqId === loadSeqRef.current) {
+        setLoading(false)
+      }
     }
   }
 
@@ -1061,29 +1064,31 @@ export default function Income() {
     if (!collectionModal || busyRef.current) return
     const collAmt = Number(collectionForm.amount)
     if (!collAmt || collAmt <= 0) {
-      alert('Please enter a collection amount greater than ₹0.')
+      setError('Please enter a collection amount greater than ₹0.')
       return
     }
 
     busyRef.current = true
     setBusy(true)
     try {
-      const prevRcvd = Number(collectionModal.amountReceived || 0)
-      const newRcvd = Math.min(Number(collectionModal.netAmount), prevRcvd + collAmt)
-      const newPending = Math.max(0, Number(collectionModal.netAmount) - newRcvd)
+      const detail = await getIncomeById(collectionModal.id).catch(() => collectionModal)
+      const prevRcvd = Number(detail.amountReceived || 0)
+      const netAmount = Number(detail.netAmount || collectionModal.netAmount || 0)
+      const newRcvd = Math.min(netAmount, prevRcvd + collAmt)
+      const newPending = Math.max(0, netAmount - newRcvd)
       const newStatus = newPending <= 0 ? 'Received' : 'Partially Paid'
 
       const updatedValues = {
-        ...toFormValues(collectionModal),
+        ...toFormValues(detail),
         amountReceived: String(newRcvd),
         paymentMode: collectionForm.mode,
         bankCash: collectionForm.bank,
-        referenceNumber: collectionForm.ref || collectionModal.referenceNumber,
-        remarks: `${collectionModal.remarks ? collectionModal.remarks + '. ' : ''}Collected ${formatCurrency(collAmt)} on ${formatDate(collectionForm.date)}. ${collectionForm.notes}`.trim(),
+        referenceNumber: collectionForm.ref || detail.referenceNumber,
+        remarks: `${detail.remarks ? detail.remarks + '. ' : ''}Collected ${formatCurrency(collAmt)} on ${formatDate(collectionForm.date)}. ${collectionForm.notes}`.trim(),
         status: newStatus,
       }
 
-      await updateIncome(collectionModal.id, toRecordValues(updatedValues), categories, farmers, collectionModal)
+      await updateIncome(collectionModal.id, toRecordValues(updatedValues), categories, farmers, detail)
       await loadData()
       setCollectionModal(null)
       setNotice(`Recorded collection of ${formatCurrency(collAmt)} for ${collectionModal.incomeNo}.`)
@@ -1100,9 +1105,6 @@ export default function Income() {
     setDatePreset('all_time')
     setDateFrom('')
     setDateTo('')
-    setDateFromText('')
-    setDateToText('')
-    setDateRangeError('')
     setTypeFilter('')
     setSourceFilter('')
     setFarmFilter('')
@@ -1127,7 +1129,6 @@ export default function Income() {
 
   function handleDatePresetChange(preset) {
     setDatePreset(preset)
-    setDateRangeError('')
     if (preset === 'custom') {
       setPage(1)
       return
@@ -1135,8 +1136,6 @@ export default function Income() {
     const { from, to } = computeIncomeDateRange(preset)
     setDateFrom(from)
     setDateTo(to)
-    setDateFromText(isoToDisplayDate(from))
-    setDateToText(isoToDisplayDate(to))
     setPage(1)
   }
 
@@ -1147,15 +1146,27 @@ export default function Income() {
     setPage(1)
   }
 
-  // CSV Export for Registry (via backend /api/Reports/export/monthly-income)
-  async function exportRegistryCSV() {
+  // CSV Export for Registry (exports filtered registry rows with formula-injection protection)
+  function exportRegistryCSV() {
     try {
-      await exportIncomeReportCsv('monthly', {
-        fromDate: dateFrom || undefined,
-        toDate: dateTo || undefined,
-      })
+      const headers = ['Income No', 'Date', 'Category', 'Farm', 'Crop', 'Buyer', 'Net Amount', 'Received', 'Pending', 'Status', 'Payment Mode']
+      const rows = filteredRecords.map((r) => [
+        r.incomeNo,
+        r.incomeDate,
+        r.categoryName || r.incomeType || '',
+        r.farm || '',
+        r.crop || '',
+        r.buyer || '',
+        Number(r.netAmount || 0).toFixed(2),
+        Number(r.amountReceived || 0).toFixed(2),
+        Number(r.pendingAmount || 0).toFixed(2),
+        r.status || '',
+        r.paymentMode || '',
+      ])
+      const csv = [headers, ...rows].map((row) => row.map(escapeCsvCell).join(',')).join('\n')
+      downloadBlobFile(csv, `agriman_income_registry_${localDate()}.csv`)
     } catch (err) {
-      setError(sanitizeApiError(err?.friendlyMessage || err?.message || 'Unable to export income CSV from backend.'))
+      setError(sanitizeApiError(err?.friendlyMessage || err?.message || 'Unable to export income CSV.'))
     }
   }
 
@@ -1165,34 +1176,26 @@ export default function Income() {
       {screen === 'list' ? (
         <>
           {/* Header */}
-          <header className="income-page-heading">
-            <div>
-              <div className="income-breadcrumb">
-                <span>Finance</span>
-                <span>/</span>
-                <strong>Income Management</strong>
-              </div>
-              <h1>Income Management</h1>
-              <p>
-                Track harvest crop sales, dairy revenue, government subsidies, equipment rentals, and operational farm income.
-              </p>
-            </div>
-            <div className="income-header-actions">
-              {activeTab === 'registry' && (
-                <button className="income-secondary-button" type="button" onClick={exportRegistryCSV} title="Export current records to CSV">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="7 10 12 15 17 10" />
-                    <line x1="12" y1="15" x2="12" y2="3" />
-                  </svg>
-                  Export CSV
+          <FinancePageHeader
+            moduleKey="income"
+            breadcrumb="Income Management"
+            title="Income Management"
+            description="Track harvest crop sales, dairy revenue, government subsidies, equipment rentals, and operational farm income."
+            actions={
+              <>
+                {activeTab === 'registry' && (
+                  <button className="fin-btn-secondary" type="button" onClick={exportRegistryCSV} title="Export current records to CSV">
+                    <DownloadSvgIcon />
+                    Export CSV
+                  </button>
+                )}
+                <button className="fin-btn-primary" type="button" onClick={openAdd}>
+                  <PlusSvgIcon />
+                  Record Income
                 </button>
-              )}
-              <button className="income-primary-button" type="button" onClick={openAdd}>
-                <span style={{ fontSize: '16px', lineHeight: 1 }}>＋</span> Record Income
-              </button>
-            </div>
-          </header>
+              </>
+            }
+          />
 
           {/* Module Primary Tab Switcher */}
           <div className="income-module-tabs" role="tablist">
@@ -1550,10 +1553,10 @@ export default function Income() {
                               {formatCurrency(record.netAmount)}
                             </td>
                             <td className="income-number-cell" style={{ color: '#059669', fontWeight: 600 }}>
-                              {formatCurrency(record.amountReceived)}
+                              {record.amountReceived == null ? '—' : formatCurrency(record.amountReceived)}
                             </td>
                             <td className="income-number-cell" style={{ color: record.pendingAmount > 0 ? '#b45309' : '#94a3b8', fontWeight: record.pendingAmount > 0 ? 600 : 400 }}>
-                              {record.pendingAmount > 0 ? formatCurrency(record.pendingAmount) : '—'}
+                              {record.pendingAmount == null ? '—' : (record.pendingAmount > 0 ? formatCurrency(record.pendingAmount) : '—')}
                             </td>
                             <td>
                               <StatusBadge status={record.status} />
@@ -1564,7 +1567,7 @@ export default function Income() {
                                   items={[
                                     { label: 'View Details', icon: 'view', onClick: () => openDetails(record) },
                                     { label: 'Edit Income', icon: 'edit', onClick: () => openEdit(record) },
-                                    record.pendingAmount > 0 && record.status !== 'Cancelled' ? {
+                                    (record.pendingAmount > 0 || record.status === 'Partially Paid') && record.status !== 'Cancelled' ? {
                                       label: 'Record Collection',
                                       icon: 'pay',
                                       onClick: () => openCollectionModal(record),
@@ -2378,11 +2381,11 @@ export default function Income() {
                   <div style={{ textAlign: 'right' }}>
                     <small style={{ display: 'block', color: '#64748b', fontSize: '11px' }}>Received / Pending</small>
                     <span style={{ fontWeight: 700, color: '#059669', fontSize: '14px' }}>
-                      {formatCurrency(selectedRecord.amountReceived)}
+                      {selectedRecord.amountReceived == null ? '—' : formatCurrency(selectedRecord.amountReceived)}
                     </span>
                     {' / '}
                     <span style={{ fontWeight: 700, color: selectedRecord.pendingAmount > 0 ? '#b45309' : '#64748b', fontSize: '14px' }}>
-                      {formatCurrency(selectedRecord.pendingAmount)}
+                      {selectedRecord.pendingAmount == null ? '—' : formatCurrency(selectedRecord.pendingAmount)}
                     </span>
                   </div>
                   <StatusBadge status={selectedRecord.status} />
@@ -2432,11 +2435,11 @@ export default function Income() {
                   />
                   <DetailItem
                     label="Amount Received"
-                    value={formatCurrency(selectedRecord.amountReceived)}
+                    value={selectedRecord.amountReceived == null ? '—' : formatCurrency(selectedRecord.amountReceived)}
                   />
                   <DetailItem
                     label="Pending Balance"
-                    value={selectedRecord.pendingAmount > 0 ? formatCurrency(selectedRecord.pendingAmount) : 'Settled (₹0)'}
+                    value={selectedRecord.pendingAmount == null ? '—' : (selectedRecord.pendingAmount > 0 ? formatCurrency(selectedRecord.pendingAmount) : 'Settled (₹0)')}
                   />
                   <DetailItem label="Payment Terms" value={selectedRecord.paymentTerms || 'Immediate'} />
                   <DetailItem label="Expected Collection Due Date" value={formatDate(selectedRecord.expectedCollectionDate)} />
@@ -2784,16 +2787,27 @@ function IncomeReportsSection({
 }) {
   const [reportSeasonFilter, setReportSeasonFilter] = useState('')
   const [farmCropView, setFarmCropView] = useState('farm')
+  const [allReportRecords, setAllReportRecords] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    listIncome({})
+      .then((rows) => { if (active && Array.isArray(rows)) setAllReportRecords(rows) })
+      .catch(() => {})
+    return () => { active = false }
+  }, [])
+
+  const sourceRecords = allReportRecords ?? records
 
   const activeRecords = useMemo(() => {
-    const nonCancelled = records.filter(r => r.status !== 'Cancelled')
+    const nonCancelled = sourceRecords.filter(r => r.status !== 'Cancelled')
     return nonCancelled.filter(r => {
       if (reportSeasonFilter && r.season !== reportSeasonFilter) return false
       if (dateFrom && (!r.incomeDate || r.incomeDate < dateFrom)) return false
       if (dateTo && (!r.incomeDate || r.incomeDate > dateTo)) return false
       return true
     })
-  }, [records, dateFrom, dateTo, reportSeasonFilter])
+  }, [sourceRecords, dateFrom, dateTo, reportSeasonFilter])
 
   const totalEarned = useMemo(
     () => activeRecords.reduce((s, r) => s + Number(r.netAmount || 0), 0),
@@ -2913,36 +2927,36 @@ function IncomeReportsSection({
   function exportReportCSV() {
     let headers = []
     let rows = []
-    let filename = `AGRIMAN_Income_Report_${reportType}_${datePreset}_${localDate()}.csv`
+    const filename = `AGRIMAN_Income_Report_${reportType}_${datePreset}_${localDate()}.csv`
 
     if (reportType === 'category') {
       headers = ['Category', 'Transactions', 'Total Income', 'Received Amount', 'Pending Amount']
-      rows = categorySummary.map(c => [`"${c.name}"`, c.count, c.total, c.received, c.pending])
+      rows = categorySummary.map(c => [c.name, c.count, c.total, c.received, c.pending])
     } else if (reportType === 'farm') {
       headers = ['Farm', 'Transactions', 'Total Income', 'Received Amount', 'Pending Amount']
-      rows = farmSummary.map(f => [`"${f.name}"`, f.count, f.total, f.received, f.pending])
+      rows = farmSummary.map(f => [f.name, f.count, f.total, f.received, f.pending])
     } else if (reportType === 'crop') {
       headers = ['Crop / Produce', 'Transactions', 'Total Quantity', 'Unit', 'Total Revenue']
-      rows = cropSummary.map(c => [`"${c.name}"`, c.count, c.quantity, `"${c.unit}"`, c.total])
+      rows = cropSummary.map(c => [c.name, c.count, c.quantity, c.unit, c.total])
     } else if (reportType === 'monthly') {
       headers = ['Month', 'Transactions', 'Total Income', 'Received Amount', 'Pending Amount']
-      rows = monthSummary.map(m => [`"${m.month}"`, m.count, m.total, m.received, m.pending])
+      rows = monthSummary.map(m => [m.month, m.count, m.total, m.received, m.pending])
     } else if (reportType === 'season') {
       headers = ['Season', 'Transactions', 'Total Income', 'Received Amount', 'Pending Amount']
-      rows = seasonSummary.map(s => [`"${s.season}"`, s.count, s.total, s.received, s.pending])
+      rows = seasonSummary.map(s => [s.season, s.count, s.total, s.received, s.pending])
     } else if (reportType === 'buyer') {
       headers = ['Buyer / Customer', 'Transactions', 'Total Purchased', 'Amount Paid', 'Outstanding Balance']
-      rows = buyerSummary.map(b => [`"${b.buyer}"`, b.count, b.total, b.received, b.pending])
+      rows = buyerSummary.map(b => [b.buyer, b.count, b.total, b.received, b.pending])
     } else if (reportType === 'receivables') {
       headers = ['Income No', 'Date', 'Customer/Buyer', 'Total Amount', 'Received', 'Pending Due', 'Due Date', 'Status']
       rows = receivablesAging.map(r => [
-        `"${r.incomeNo}"`,
-        `"${r.incomeDate}"`,
-        `"${r.buyer || ''}"`,
+        r.incomeNo,
+        r.incomeDate,
+        r.buyer || '',
         r.netAmount,
         r.amountReceived,
         r.pendingAmount,
-        `"${r.dueDate}"`,
+        r.dueDate,
         r.isOverdue ? 'Overdue' : 'Pending',
       ])
     } else {
@@ -2959,16 +2973,10 @@ function IncomeReportsSection({
 
     const csvContent = [
       `# Period: ${selectedPeriodLabel}${reportSeasonFilter ? ` | Season: ${reportSeasonFilter}` : ''}`,
-      headers.join(','),
-      ...rows.map(e => e.join(',')),
+      headers.map(escapeCsvCell).join(','),
+      ...rows.map(row => row.map(escapeCsvCell).join(',')),
     ].join('\n')
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = filename
-    link.click()
-    URL.revokeObjectURL(url)
+    downloadBlobFile(csvContent, filename)
   }
 
   function handlePrint() {

@@ -34,6 +34,11 @@ namespace FarmManagementApi.Services.Finance
             Func<Task<(bool Commit, ActionResult<T> Result)>> operation)
             => ExecuteCoreAsync(context, operation);
 
+        public static Task<TResult> ExecuteAsync<TResult>(
+            DbContext context,
+            Func<Task<(bool Commit, TResult Result)>> operation)
+            => ExecuteCoreAsync(context, operation);
+
         /// <summary>
         /// Executes a transactional operation with automatic retries on DbUpdateConcurrencyException
         /// or duplicate-key DbUpdateException (e.g., concurrent voucher/sequence generation).

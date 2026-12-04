@@ -11,8 +11,12 @@ import {
   YAxis,
 } from 'recharts'
 import {
+  AlertTriangle,
+  ArrowLeft,
   Calculator,
   Download,
+  FileSpreadsheet,
+  FileText,
   IndianRupee,
   Layers,
   Percent,
@@ -22,6 +26,7 @@ import {
   Sprout,
   TrendingDown,
   TrendingUp,
+  X,
 } from 'lucide-react'
 import './crop profit.css'
 import {
@@ -32,73 +37,38 @@ import {
   formatPercent,
   round2,
 } from './cropProfitData.js'
-import { fetchCropWisePnl, getBenchmarkCropPnl } from './cropProfitService.js'
+import {
+  calculateWhatIfScenario,
+  DEFAULT_COST_SOURCE_FLAGS,
+  exportCropProfitability,
+  fetchCropProfitabilityFarmers,
+  fetchCropTransactions,
+  fetchCropWisePnl,
+  getBenchmarkCropPnl,
+  getCropProfitabilityErrorInfo,
+} from './cropProfitService.js'
 
 const PAGE_SIZE = 8
 
-function exportCropPnlCsv(rows) {
-  const columns = [
-    'Crop',
-    'Area (Acres)',
-    'Crop Sales',
-    'Other Income',
-    'Total Income',
-    'Seeds',
-    'Fertilizer',
-    'Pesticides',
-    'Labour',
-    'Diesel',
-    'Machinery',
-    'Transport',
-    'Other Expenses',
-    'Total Expense',
-    'Net Profit',
-    'Cost / Acre',
-    'Income / Acre',
-    'Profit / Acre',
-    'Total Qty (Kg)',
-    'Cost / Kg',
-    'Selling Price / Kg',
-    'ROI %',
-  ]
-  const quote = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`
-  const lines = [
-    columns.map(quote).join(','),
-    ...rows.map((r) =>
-      [
-        r.crop,
-        r.areaAcres,
-        r.incomeBreakdown?.cropSales ?? 0,
-        r.incomeBreakdown?.otherIncome ?? 0,
-        r.totalIncome,
-        r.expenseBreakdown?.seeds ?? 0,
-        r.expenseBreakdown?.fertilizer ?? 0,
-        r.expenseBreakdown?.pesticides ?? 0,
-        r.expenseBreakdown?.labour ?? 0,
-        r.expenseBreakdown?.diesel ?? 0,
-        r.expenseBreakdown?.machinery ?? 0,
-        r.expenseBreakdown?.transport ?? 0,
-        r.expenseBreakdown?.other ?? 0,
-        r.totalExpenses,
-        r.netProfit,
-        r.costPerAcre ?? '',
-        r.incomePerAcre ?? '',
-        r.profitPerAcre ?? '',
-        r.totalQuantityKg ?? '',
-        r.costPerKg ?? '',
-        r.sellingPricePerKg ?? '',
-        r.roiPercent ?? '',
-      ]
-        .map(quote)
-        .join(',')
-    ),
-  ].join('\n')
+const COST_SOURCE_OPTIONS = [
+  { key: 'includePurchases', label: 'Purchases' },
+  { key: 'includeLabourAttendance', label: 'Labour Attendance' },
+  { key: 'includeMachineryExpenses', label: 'Machinery Expenses' },
+  { key: 'includeInventoryStockOut', label: 'Inventory Stock-Out' },
+  { key: 'includeCropActivities', label: 'Crop Activities' },
+]
 
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob([lines], { type: 'text/csv;charset=utf-8;' }))
-  link.download = `crop-wise-profit-loss-${new Date().toISOString().slice(0, 10)}.csv`
-  link.click()
-  URL.revokeObjectURL(link.href)
+const EMPTY_WHAT_IF = {
+  crop: 'Cotton',
+  areaAcres: '',
+  quantityKg: '',
+  cropSales: '',
+  seeds: '',
+  fertilizer: '',
+  labour: '',
+  diesel: '',
+  machinery: '',
+  transport: '',
 }
 
 function formatAxisTick(value) {
@@ -110,10 +80,11 @@ function formatAxisTick(value) {
   return `${sign}₹${abs}`
 }
 
-export default function CropProfit() {
+export default function CropProfit({ onBackToReports } = {}) {
   const [rawRows, setRawRows] = useState([])
   const [dataSource, setDataSource] = useState({ source: 'loading', label: 'Loading live data...' })
   const [loading, setLoading] = useState(true)
+  const [apiError, setApiError] = useState(null)
   const [benchmarkMode, setBenchmarkMode] = useState(false)
 
   // Filters
@@ -122,36 +93,78 @@ export default function CropProfit() {
   const [dateTo, setDateTo] = useState('')
   const [farmFilter, setFarmFilter] = useState('All')
   const [seasonFilter, setSeasonFilter] = useState('All')
+  const [farmerFilter, setFarmerFilter] = useState('All')
+  const [farmersList, setFarmersList] = useState([])
+  const [costSources, setCostSources] = useState({ ...DEFAULT_COST_SOURCE_FLAGS })
   const [sortBy, setSortBy] = useState('netProfit')
   const [page, setPage] = useState(1)
+
+  // Export state
+  const [exportingFormat, setExportingFormat] = useState('')
+  const [exportError, setExportError] = useState('')
+
+  // Transaction Drill-Down Modal state
+  const [drillDown, setDrillDown] = useState(null) // { cropName, type, category }
+  const [drillLoading, setDrillLoading] = useState(false)
+  const [drillError, setDrillError] = useState('')
+  const [drillRows, setDrillRows] = useState([])
+
+  // What-If Scenario Calculator Modal state
+  const [showWhatIf, setShowWhatIf] = useState(false)
+  const [whatIfForm, setWhatIfForm] = useState({ ...EMPTY_WHAT_IF })
+  const [whatIfLoading, setWhatIfLoading] = useState(false)
+  const [whatIfError, setWhatIfError] = useState('')
+  const [whatIfResult, setWhatIfResult] = useState(null)
 
   // Selected crop & optional per-crop Area/Kg overrides for unit-economics simulation
   const [selectedCropId, setSelectedCropId] = useState('')
   const [overrides, setOverrides] = useState({})
   const [showAdjustBar, setShowAdjustBar] = useState(false)
 
+  useEffect(() => {
+    fetchCropProfitabilityFarmers()
+      .then((list) => setFarmersList(list))
+      .catch(() => {
+        // Keep farmer dropdown graceful if /api/Farmers fails independently
+      })
+  }, [])
+
+  const activeFilterParams = useMemo(
+    () => ({
+      fromDate: dateFrom,
+      toDate: dateTo,
+      farm: farmFilter,
+      season: seasonFilter,
+      farmerId: farmerFilter,
+      ...costSources,
+    }),
+    [dateFrom, dateTo, farmFilter, seasonFilter, farmerFilter, costSources]
+  )
+
   const loadData = useCallback(async () => {
     if (benchmarkMode) {
       const bm = getBenchmarkCropPnl()
       setRawRows(bm.rows)
+      setApiError(null)
       setDataSource({ source: bm.source, label: bm.sourceLabel })
       setLoading(false)
       return
     }
     setLoading(true)
+    setApiError(null)
     try {
-      const result = await fetchCropWisePnl({
-        fromDate: dateFrom,
-        toDate: dateTo,
-        farm: farmFilter,
-        season: seasonFilter,
-      })
+      const result = await fetchCropWisePnl(activeFilterParams)
       setRawRows(result.rows)
       setDataSource({ source: result.source, label: result.sourceLabel })
+    } catch (err) {
+      const info = getCropProfitabilityErrorInfo(err)
+      setApiError(info)
+      setRawRows([])
+      setDataSource({ source: 'error', label: 'API Error' })
     } finally {
       setLoading(false)
     }
-  }, [benchmarkMode, dateFrom, dateTo, farmFilter, seasonFilter])
+  }, [benchmarkMode, activeFilterParams])
 
   useEffect(() => {
     loadData()
@@ -259,8 +272,101 @@ export default function CropProfit() {
     setDateTo('')
     setFarmFilter('All')
     setSeasonFilter('All')
+    setFarmerFilter('All')
+    setCostSources({ ...DEFAULT_COST_SOURCE_FLAGS })
     setSortBy('netProfit')
     setPage(1)
+  }
+
+  const handleToggleCostSource = (key) => {
+    setCostSources((prev) => ({ ...prev, [key]: !prev[key] }))
+    setPage(1)
+  }
+
+  const handleExport = async (format) => {
+    setExportingFormat(format)
+    setExportError('')
+    try {
+      await exportCropProfitability(format, activeFilterParams)
+    } catch (err) {
+      const info = getCropProfitabilityErrorInfo(err)
+      setExportError(info.message)
+    } finally {
+      setExportingFormat('')
+    }
+  }
+
+  const loadTransactions = useCallback(
+    async (target) => {
+      if (!target) return
+      setDrillLoading(true)
+      setDrillError('')
+      try {
+        const list = await fetchCropTransactions(target.cropName, {
+          type: target.type,
+          category: target.category,
+          ...activeFilterParams,
+        })
+        setDrillRows(list)
+      } catch (err) {
+        const info = getCropProfitabilityErrorInfo(err)
+        setDrillError(info.message)
+        setDrillRows([])
+      } finally {
+        setDrillLoading(false)
+      }
+    },
+    [activeFilterParams]
+  )
+
+  const handleOpenDrillDown = (type, category) => {
+    if (!selectedCrop?.crop) return
+    const target = { cropName: selectedCrop.crop, type, category }
+    setDrillDown(target)
+    loadTransactions(target)
+  }
+
+  const handleOpenWhatIf = () => {
+    setWhatIfForm({
+      crop: selectedCrop?.crop || 'Cotton',
+      areaAcres: selectedCrop?.areaAcres ? String(selectedCrop.areaAcres) : '',
+      quantityKg: selectedCrop?.totalQuantityKg ? String(selectedCrop.totalQuantityKg) : '',
+      cropSales: selectedCrop?.incomeBreakdown?.cropSales ? String(selectedCrop.incomeBreakdown.cropSales) : '',
+      seeds: selectedCrop?.expenseBreakdown?.seeds ? String(selectedCrop.expenseBreakdown.seeds) : '',
+      fertilizer: selectedCrop?.expenseBreakdown?.fertilizer ? String(selectedCrop.expenseBreakdown.fertilizer) : '',
+      labour: selectedCrop?.expenseBreakdown?.labour ? String(selectedCrop.expenseBreakdown.labour) : '',
+      diesel: selectedCrop?.expenseBreakdown?.diesel ? String(selectedCrop.expenseBreakdown.diesel) : '',
+      machinery: selectedCrop?.expenseBreakdown?.machinery ? String(selectedCrop.expenseBreakdown.machinery) : '',
+      transport: selectedCrop?.expenseBreakdown?.transport ? String(selectedCrop.expenseBreakdown.transport) : '',
+    })
+    setWhatIfError('')
+    setWhatIfResult(null)
+    setShowWhatIf(true)
+  }
+
+  const handleCalculateWhatIf = async (e) => {
+    e.preventDefault()
+    if (!String(whatIfForm.crop || '').trim()) {
+      setWhatIfError('Crop name is required.')
+      return
+    }
+    const numericFields = ['areaAcres', 'quantityKg', 'cropSales', 'seeds', 'fertilizer', 'labour', 'diesel', 'machinery', 'transport']
+    if (numericFields.some((k) => whatIfForm[k] !== '' && Number(whatIfForm[k]) < 0)) {
+      setWhatIfError('All numeric inputs must be zero or positive.')
+      return
+    }
+    setWhatIfLoading(true)
+    setWhatIfError('')
+    try {
+      const res = await calculateWhatIfScenario(whatIfForm)
+      setWhatIfResult(res)
+    } catch (err) {
+      const info = getCropProfitabilityErrorInfo(err)
+      setWhatIfError(info.message)
+      setWhatIfResult(null)
+    } finally {
+      setWhatIfLoading(false)
+    }
   }
 
   return (
@@ -269,6 +375,12 @@ export default function CropProfit() {
       <div className="cp-header">
         <div>
           <div className="cp-breadcrumb">
+            {onBackToReports && (
+              <button type="button" className="cp-back-btn" onClick={onBackToReports}>
+                <ArrowLeft size={14} />
+                <span>Back to Reports</span>
+              </button>
+            )}
             <span>REPORTS</span>
             <span>/</span>
             <strong>CROP-WISE PROFIT &amp; LOSS</strong>
@@ -290,9 +402,19 @@ export default function CropProfit() {
         <div className="cp-header-actions">
           <button
             type="button"
+            className="cp-btn-secondary"
+            onClick={handleOpenWhatIf}
+            title="Run What-If Profitability Scenario via Backend Calculator"
+          >
+            <Calculator size={15} />
+            <span>What-If Calculator</span>
+          </button>
+
+          <button
+            type="button"
             className={`cp-btn-secondary ${benchmarkMode ? 'active' : ''}`}
             onClick={() => setBenchmarkMode((v) => !v)}
-            title="Toggle between live database/browser records and the Cotton 10-acre benchmark dataset"
+            title="Toggle between live database records and the Cotton 10-acre benchmark dataset"
           >
             <Layers size={15} />
             <span>{benchmarkMode ? 'Using Sample Benchmark' : 'Preview Cotton Benchmark'}</span>
@@ -310,15 +432,57 @@ export default function CropProfit() {
 
           <button
             type="button"
+            className="cp-btn-secondary"
+            onClick={() => handleExport('excel')}
+            disabled={loading || Boolean(exportingFormat)}
+          >
+            <FileSpreadsheet size={15} />
+            <span>{exportingFormat === 'excel' ? 'Exporting…' : 'Export Excel'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="cp-btn-secondary"
+            onClick={() => handleExport('pdf')}
+            disabled={loading || Boolean(exportingFormat)}
+          >
+            <FileText size={15} />
+            <span>{exportingFormat === 'pdf' ? 'Exporting…' : 'Export PDF'}</span>
+          </button>
+
+          <button
+            type="button"
             className="cp-btn-primary"
-            onClick={() => exportCropPnlCsv(filtered)}
-            disabled={loading || filtered.length === 0}
+            onClick={() => handleExport('csv')}
+            disabled={loading || Boolean(exportingFormat)}
           >
             <Download size={15} />
-            <span>Export CSV</span>
+            <span>{exportingFormat === 'csv' ? 'Exporting…' : 'Export CSV'}</span>
           </button>
         </div>
       </div>
+
+      {(apiError || exportError) && (
+        <div className="cp-error-banner" role="alert">
+          <div className="cp-error-msg">
+            <AlertTriangle size={16} />
+            <span>{exportError || apiError?.message}</span>
+          </div>
+          <div className="cp-error-actions">
+            {apiError && (
+              <button type="button" className="cp-btn-secondary" onClick={loadData}>
+                <RefreshCw size={13} />
+                <span>Retry</span>
+              </button>
+            )}
+            {exportError && (
+              <button type="button" className="cp-btn-secondary" onClick={() => setExportError('')}>
+                Dismiss
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* 2. Executive Portfolio KPI Strip */}
       <div className="cp-kpi-grid">
@@ -445,6 +609,25 @@ export default function CropProfit() {
           </div>
 
           <div className="cp-filter-group">
+            <span>Farmer</span>
+            <select
+              aria-label="Filter by farmer"
+              value={farmerFilter}
+              onChange={(e) => {
+                setFarmerFilter(e.target.value)
+                setPage(1)
+              }}
+            >
+              <option value="All">All Farmers</option>
+              {farmersList.map((f) => (
+                <option key={f.id} value={String(f.id)}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="cp-filter-group">
             <span>Sort</span>
             <select aria-label="Sort crops" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
               <option value="netProfit">Highest Net Profit</option>
@@ -459,6 +642,20 @@ export default function CropProfit() {
             <RefreshCw size={13} />
             <span>Reset</span>
           </button>
+        </div>
+
+        <div className="cp-cost-sources-bar">
+          <span className="cp-crop-pills-label">Cost Sources:</span>
+          {COST_SOURCE_OPTIONS.map((opt) => (
+            <label key={opt.key} className={`cp-source-toggle ${costSources[opt.key] ? 'active' : ''}`}>
+              <input
+                type="checkbox"
+                checked={Boolean(costSources[opt.key])}
+                onChange={() => handleToggleCostSource(opt.key)}
+              />
+              <span>{opt.label}</span>
+            </label>
+          ))}
         </div>
 
         {filtered.length > 0 && (
@@ -586,14 +783,18 @@ export default function CropProfit() {
                   <span>Amount</span>
                 </div>
                 {(selectedCrop.incomeBreakdown?.items || []).length === 0 ? (
-                  <div className="cp-ledger-row">
+                  <button
+                    type="button"
+                    className="cp-ledger-row cp-ledger-row-clickable"
+                    onClick={() => handleOpenDrillDown('Income', 'Crop Sales')}
+                  >
                     <span className="cp-ledger-row-name">Crop Sales</span>
                     <div className="cp-share-bar-wrap">
                       <div className="cp-share-track" />
                       <span className="cp-share-pct">0%</span>
                     </div>
                     <span className="cp-ledger-amount">₹0</span>
-                  </div>
+                  </button>
                 ) : (
                   selectedCrop.incomeBreakdown.items.map((item) => {
                     const pct =
@@ -601,7 +802,13 @@ export default function CropProfit() {
                         ? Math.round((item.amount / selectedCrop.totalIncome) * 100)
                         : 0
                     return (
-                      <div key={item.category} className="cp-ledger-row">
+                      <button
+                        key={item.category}
+                        type="button"
+                        className="cp-ledger-row cp-ledger-row-clickable"
+                        onClick={() => handleOpenDrillDown('Income', item.category)}
+                        title={`View ${item.category} transactions`}
+                      >
                         <span className="cp-ledger-row-name">
                           <span className="cp-dot" style={{ background: '#059669' }} />
                           {item.category}
@@ -616,7 +823,7 @@ export default function CropProfit() {
                           <span className="cp-share-pct">{pct}%</span>
                         </div>
                         <span className="cp-ledger-amount">{formatINR(item.amount)}</span>
-                      </div>
+                      </button>
                     )
                   })
                 )}
@@ -639,7 +846,13 @@ export default function CropProfit() {
                       : '0.0'
                   const color = EXPENSE_BUCKET_COLORS[item.category] || EXPENSE_BUCKET_COLORS.Other
                   return (
-                    <div key={item.category} className="cp-ledger-row">
+                    <button
+                      key={item.category}
+                      type="button"
+                      className="cp-ledger-row cp-ledger-row-clickable"
+                      onClick={() => handleOpenDrillDown('Expense', item.category)}
+                      title={`View ${item.category} transactions`}
+                    >
                       <span className="cp-ledger-row-name">
                         <span className="cp-dot" style={{ background: color }} />
                         {item.category}
@@ -654,7 +867,7 @@ export default function CropProfit() {
                         <span className="cp-share-pct">{pct}%</span>
                       </div>
                       <span className="cp-ledger-amount">{formatINR(item.amount)}</span>
-                    </div>
+                    </button>
                   )
                 })}
                 <div className="cp-ledger-total expense">
@@ -949,6 +1162,240 @@ export default function CropProfit() {
         Formula: <strong>Net Profit = Total Income − Total Expenses</strong> •{' '}
         <strong>ROI % = (Net Profit ÷ Total Expenses) × 100</strong> • Data source: {dataSource.label}.
       </div>
+
+      {/* Transaction Drill-Down Modal */}
+      {drillDown && (
+        <div className="cp-modal-overlay" role="dialog" aria-modal="true" aria-label="Crop Transactions">
+          <div className="cp-modal-card cp-modal-wide">
+            <div className="cp-modal-header">
+              <div>
+                <h3>{drillDown.cropName} — {drillDown.category}</h3>
+                <p>{drillDown.type} transactions returned by backend API</p>
+              </div>
+              <button type="button" className="cp-modal-close" onClick={() => setDrillDown(null)} aria-label="Close">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="cp-modal-body">
+              {drillLoading ? (
+                <div className="cp-empty-box">Loading transactions…</div>
+              ) : drillError ? (
+                <div className="cp-error-banner" role="alert">
+                  <div className="cp-error-msg">
+                    <AlertTriangle size={16} />
+                    <span>{drillError}</span>
+                  </div>
+                  <button type="button" className="cp-btn-secondary" onClick={() => loadTransactions(drillDown)}>
+                    <RefreshCw size={13} />
+                    <span>Retry</span>
+                  </button>
+                </div>
+              ) : drillRows.length === 0 ? (
+                <div className="cp-empty-box">
+                  <h3>No transactions found</h3>
+                  <p>No {drillDown.type.toLowerCase()} records matched {drillDown.category} for {drillDown.cropName}.</p>
+                </div>
+              ) : (
+                <div className="cp-table-wrap">
+                  <table className="cp-table cp-modal-table">
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Reference Number</th>
+                        <th>Source</th>
+                        <th>Party</th>
+                        <th>Farm</th>
+                        <th className="num">Amount</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {drillRows.map((tx) => (
+                        <tr key={tx.id}>
+                          <td>{tx.date ? String(tx.date).slice(0, 10) : '—'}</td>
+                          <td><strong>{tx.referenceNumber}</strong></td>
+                          <td>{tx.source}</td>
+                          <td>{tx.party}</td>
+                          <td>{tx.farm}</td>
+                          <td className="num"><strong>{formatINR(tx.amount)}</strong></td>
+                          <td><span className="cp-status-pill">{tx.status}</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* What-If Scenario Calculator Modal */}
+      {showWhatIf && (
+        <div className="cp-modal-overlay" role="dialog" aria-modal="true" aria-label="What-If Scenario Calculator">
+          <div className="cp-modal-card">
+            <div className="cp-modal-header">
+              <div>
+                <h3>What-If Scenario Calculator</h3>
+                <p>Server-calculated crop P&amp;L and unit economics via /api/crop-profitability/calculate</p>
+              </div>
+              <button type="button" className="cp-modal-close" onClick={() => setShowWhatIf(false)} aria-label="Close">
+                <X size={18} />
+              </button>
+            </div>
+            <form className="cp-modal-body" onSubmit={handleCalculateWhatIf}>
+              {whatIfError && (
+                <div className="cp-error-banner" role="alert">
+                  <div className="cp-error-msg">
+                    <AlertTriangle size={16} />
+                    <span>{whatIfError}</span>
+                  </div>
+                </div>
+              )}
+              <div className="cp-whatif-grid">
+                <label>
+                  Crop Name *
+                  <input
+                    type="text"
+                    value={whatIfForm.crop}
+                    onChange={(e) => setWhatIfForm((p) => ({ ...p, crop: e.target.value }))}
+                    required
+                  />
+                </label>
+                <label>
+                  Area (Acres)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={whatIfForm.areaAcres}
+                    onChange={(e) => setWhatIfForm((p) => ({ ...p, areaAcres: e.target.value }))}
+                  />
+                </label>
+                <label>
+                  Quantity (Kg)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={whatIfForm.quantityKg}
+                    onChange={(e) => setWhatIfForm((p) => ({ ...p, quantityKg: e.target.value }))}
+                  />
+                </label>
+                <label>
+                  Crop Sales (₹)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={whatIfForm.cropSales}
+                    onChange={(e) => setWhatIfForm((p) => ({ ...p, cropSales: e.target.value }))}
+                  />
+                </label>
+                <label>
+                  Seeds (₹)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={whatIfForm.seeds}
+                    onChange={(e) => setWhatIfForm((p) => ({ ...p, seeds: e.target.value }))}
+                  />
+                </label>
+                <label>
+                  Fertilizer (₹)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={whatIfForm.fertilizer}
+                    onChange={(e) => setWhatIfForm((p) => ({ ...p, fertilizer: e.target.value }))}
+                  />
+                </label>
+                <label>
+                  Labour (₹)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={whatIfForm.labour}
+                    onChange={(e) => setWhatIfForm((p) => ({ ...p, labour: e.target.value }))}
+                  />
+                </label>
+                <label>
+                  Diesel (₹)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={whatIfForm.diesel}
+                    onChange={(e) => setWhatIfForm((p) => ({ ...p, diesel: e.target.value }))}
+                  />
+                </label>
+                <label>
+                  Machinery (₹)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={whatIfForm.machinery}
+                    onChange={(e) => setWhatIfForm((p) => ({ ...p, machinery: e.target.value }))}
+                  />
+                </label>
+                <label>
+                  Transport (₹)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={whatIfForm.transport}
+                    onChange={(e) => setWhatIfForm((p) => ({ ...p, transport: e.target.value }))}
+                  />
+                </label>
+              </div>
+
+              {whatIfResult && (
+                <div className="cp-whatif-results">
+                  <div className="cp-metric-tile highlight">
+                    <small>Net Profit</small>
+                    <strong>{formatINR(whatIfResult.netProfit ?? 0)}</strong>
+                  </div>
+                  <div className="cp-metric-tile">
+                    <small>Cost per Acre</small>
+                    <strong>{formatMetricINR(whatIfResult.metrics?.costPerAcre ?? 0)}</strong>
+                  </div>
+                  <div className="cp-metric-tile">
+                    <small>Cost per Kg</small>
+                    <strong>{formatMetricINR(whatIfResult.metrics?.costPerKg ?? 0)}</strong>
+                  </div>
+                  <div className="cp-metric-tile roi">
+                    <small>ROI %</small>
+                    <strong>{formatPercent(whatIfResult.metrics?.roiPercent ?? 0)}</strong>
+                  </div>
+                </div>
+              )}
+
+              <div className="cp-modal-footer">
+                <button
+                  type="button"
+                  className="cp-btn-secondary"
+                  onClick={() => {
+                    setWhatIfForm({ ...EMPTY_WHAT_IF })
+                    setWhatIfResult(null)
+                    setWhatIfError('')
+                  }}
+                >
+                  Reset
+                </button>
+                <button type="submit" className="cp-btn-primary" disabled={whatIfLoading}>
+                  <Calculator size={14} />
+                  <span>{whatIfLoading ? 'Calculating…' : 'Calculate'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

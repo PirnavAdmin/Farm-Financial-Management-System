@@ -6,9 +6,12 @@ namespace FarmManagementApi.DTOs
 {
     public class PurchaseItemDto
     {
+        public int? ProductId { get; set; }
+
         [Required]
         public string ProductName { get; set; } = string.Empty;
         public string? Unit { get; set; }
+        public string? StorageLocation { get; set; }
         [Range(0.001, double.MaxValue)]
         public decimal Quantity { get; set; }
         [Range(0, double.MaxValue)]
@@ -28,6 +31,7 @@ namespace FarmManagementApi.DTOs
         public DateTime? PurchaseDate { get; set; }
         public long? FarmId { get; set; }
         public long? CropId { get; set; }
+        public string? StorageLocation { get; set; }
         public string? Notes { get; set; }
 
         [Required]
@@ -53,6 +57,7 @@ namespace FarmManagementApi.DTOs
         public DateTime? PurchaseDate { get; set; }
         public long? FarmId { get; set; }
         public long? CropId { get; set; }
+        public string? StorageLocation { get; set; }
         public string? Notes { get; set; }
         public string? PaymentStatus { get; set; }
         public decimal? PaidAmount { get; set; }

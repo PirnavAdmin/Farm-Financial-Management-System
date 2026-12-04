@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import ReportsLanding from './ReportsLanding';
 import ReportViewer from './ReportViewer';
+import CropProfit from './Crop Profit/crop profit.jsx';
 import { getReportById } from './reportsCatalog';
 import './reports.css';
 
@@ -44,6 +45,10 @@ export default function Reports({
       setSelectedReportId(null);
     }
   };
+
+  if (selectedReportId === 'crop-wise-profit') {
+    return <CropProfit onBackToReports={handleBackToReports} />;
+  }
 
   if (selectedReportId) {
     return (

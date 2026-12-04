@@ -1,12 +1,5 @@
 /* ==========================================================================
-   AGRIMAN PREMIUM FOOTER - OPTIMIZED HEIGHT & SPACING
-   - Spacing and sizing optimization (25-30% height reduction)
-   - Preserves complete design identity, colors, illustrations and 3-column layout
-   - Top CTA Banner: Forest-green gradient, white + lime heading, vector landscape
-   - Main Footer: Compact 330-350px three-column white layout with dividers,
-     reduced logo (~155px), compact social buttons (30px), reduced links gap (8px),
-     compact agricultural operations panel (105px height) with small tractor
-   - Bottom Bar: Compact light mint bar with copyright and italic tagline
+   AGRIMAN PREMIUM CTA BANNER & THREE-COLUMN ENTERPRISE FOOTER
    ========================================================================== */
 
 .footer-wrapper {
@@ -18,192 +11,220 @@
 }
 
 /* --------------------------------------------------------------------------
-   1. TOP CTA BANNER: Ready to Manage Your Farm Better?
-   (Completely preserved as per strict restrictions)
+   1. FINAL CTA BANNER: Ready to Manage Your Farm Better?
    -------------------------------------------------------------------------- */
 .cta-banner-section {
   position: relative;
   width: 100%;
+  min-height: 360px;
+  padding: 62px 0 82px;
   box-sizing: border-box;
   overflow: hidden;
-  /* Deep forest-green gradient */
-  background: linear-gradient(135deg, #09471E 0%, #0F5E2A 40%, #15803D 80%, #166534 100%);
-  padding: 52px 0 68px 0;
-  min-height: 310px;
   display: flex;
   align-items: center;
-  justify-content: center;
+  background-color: #064E32;
 }
 
-/* Corner foliage branch */
-.cta-corner-leaves-tl {
+/* Full-width photographic agricultural background */
+.cta-banner-bg {
   position: absolute;
-  top: 0;
-  left: 0;
-  pointer-events: none;
-  z-index: 2;
-  opacity: 0.95;
-}
-
-/* Right-side agricultural landscape illustration (sunrise, farmhouse, windmill, furrows) */
-.cta-landscape-backdrop {
-  position: absolute;
-  bottom: 0;
-  right: 0;
-  pointer-events: none;
+  inset: 0;
+  background-image: url('/cta-farm-banner.jpg');
+  background-size: cover;
+  background-position: right center;
+  background-repeat: no-repeat;
   z-index: 1;
 }
 
-/* Bottom layered waves of the CTA banner */
-.cta-bottom-waves {
+/* Deep forest-green gradient overlay transitioning smoothly from left to right */
+.cta-banner-overlay {
   position: absolute;
-  bottom: 0;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    #064E32 0%,
+    rgba(6, 78, 50, 0.97) 30%,
+    rgba(6, 78, 50, 0.84) 48%,
+    rgba(6, 78, 50, 0.32) 68%,
+    rgba(6, 78, 50, 0.04) 100%
+  );
+  z-index: 2;
+}
+
+/* Wide desktop container aligned with the rest of the landing page */
+.cta-banner-container {
+  position: relative;
+  z-index: 4;
+  width: 96%;
+  max-width: 1680px;
+  margin: 0 auto;
+  padding: 0 24px;
+  box-sizing: border-box;
+}
+
+.cta-banner-content {
+  max-width: 580px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+}
+
+/* Subtle — 🌿 — accent above heading */
+.cta-eyebrow-accent {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.cta-eyebrow-line {
+  display: inline-block;
+  width: 30px;
+  height: 1.5px;
+  background-color: rgba(255, 255, 255, 0.55);
+  border-radius: 2px;
+}
+
+.cta-eyebrow-leaf {
+  display: block;
+  flex-shrink: 0;
+}
+
+/* Main CTA Heading */
+.cta-banner-heading {
+  color: #FFFFFF;
+  font-size: clamp(30px, 3vw, 46px);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  margin: 0 0 14px 0;
+}
+
+.cta-highlight-better {
+  position: relative;
+  display: inline-block;
+  color: #84CC16;
+  font-weight: 800;
+}
+
+.cta-better-underline {
+  position: absolute;
   left: 0;
   right: 0;
-  height: 50px;
+  bottom: -6px;
+  width: 100%;
+  height: 10px;
+  pointer-events: none;
+}
+
+/* Supporting Text */
+.cta-banner-subtext {
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 15.5px;
+  font-weight: 400;
+  line-height: 1.55;
+  margin: 0 0 26px 0;
+  max-width: 520px;
+}
+
+/* Side-by-Side CTA Buttons */
+.cta-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.cta-btn-primary,
+.cta-btn-secondary {
+  height: 44px;
+  padding: 0 24px;
+  border-radius: 9px;
+  font-size: 14.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  box-sizing: border-box;
+  transition: transform 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.cta-btn-primary {
+  background-color: #FFFFFF;
+  color: #064E32;
+  border: 1.5px solid #FFFFFF;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+}
+
+.cta-btn-primary:hover {
+  background-color: #F8FAF9;
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.24);
+}
+
+.cta-btn-primary svg {
+  transition: transform 0.2s ease;
+}
+
+.cta-btn-primary:hover svg {
+  transform: translateX(3px);
+}
+
+.cta-btn-secondary {
+  background-color: rgba(6, 78, 50, 0.45);
+  color: #FFFFFF;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+}
+
+.cta-btn-secondary:hover {
+  background-color: rgba(255, 255, 255, 0.14);
+  border-color: #FFFFFF;
+  transform: translateY(-1px);
+}
+
+.cta-play-circle {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background-color: #FFFFFF;
+  color: #064E32;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cta-play-circle svg {
+  margin-left: 1px;
+}
+
+/* Single restrained curved green bottom edge */
+.cta-bottom-curve {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 42px;
   pointer-events: none;
   z-index: 3;
 }
 
-.cta-bottom-waves svg {
+.cta-bottom-curve svg {
   display: block;
   width: 100%;
   height: 100%;
 }
 
-/* Centered CTA Content */
-.cta-banner-content-container {
-  position: relative;
-  z-index: 4;
-  width: 100%;
-  max-width: 780px;
-  margin: 0 auto;
-  padding: 0 24px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  box-sizing: border-box;
-}
-
-/* Centered leaf accent above heading: — 🍃 — */
-.cta-center-foliage-wrap {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  margin-bottom: 12px;
-}
-
-.cta-foliage-line {
-  display: inline-block;
-  width: 38px;
-  height: 2px;
-  background: rgba(134, 239, 172, 0.75);
-  border-radius: 2px;
-}
-
-.cta-foliage-leaves {
-  display: block;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.25));
-}
-
-/* Main Heading: White with Lime-Yellow "Better?" */
-.cta-banner-heading {
-  color: #FFFFFF;
-  font-size: clamp(30px, 2.8vw, 42px);
-  font-weight: 850;
-  line-height: 1.2;
-  letter-spacing: -0.5px;
-  margin: 0 0 10px 0;
-  text-align: center;
-}
-
-.cta-highlight-better {
-  color: #C4F22C;
-  font-weight: 850;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
-}
-
-/* Supporting Subtext */
-.cta-banner-subtext {
-  color: rgba(255, 255, 255, 0.92);
-  font-size: 16px;
-  line-height: 1.5;
-  margin: 0 0 26px 0;
-  text-align: center;
-  max-width: 580px;
-}
-
-/* Buttons Container */
-.cta-banner-actions {
-  display: flex;
-  gap: 16px;
-  justify-content: center;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-/* White filled Get Started button */
-.cta-btn-white {
-  background-color: #FFFFFF;
-  color: #126334;
-  font-size: 15px;
-  font-weight: 700;
-  border-radius: 10px;
-  padding: 12px 28px;
-  border: none;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.cta-btn-white:hover {
-  background-color: #F0FDF4;
-  transform: translateY(-2px);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
-}
-
-.cta-btn-white svg {
-  transition: transform 0.2s ease;
-}
-
-.cta-btn-white:hover svg {
-  transform: translateX(4px);
-}
-
-/* Transparent Login button with white border */
-.cta-btn-transparent {
-  background-color: transparent;
-  border: 1.8px solid #FFFFFF;
-  color: #FFFFFF;
-  font-size: 15px;
-  font-weight: 700;
-  border-radius: 10px;
-  padding: 11px 34px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.cta-btn-transparent:hover {
-  background-color: rgba(255, 255, 255, 0.15);
-  transform: translateY(-2px);
-}
-
 /* --------------------------------------------------------------------------
-   2. MAIN FOOTER: Three Columns with Vertical Separators
-   - Optimized height: 330–350px desktop footprint (25-30% height reduction)
-   - Reduced padding: 36px top, 30px bottom
+   2. MAIN FOOTER: Three Columns with Subtle Dividers
    -------------------------------------------------------------------------- */
 .main-footer-section {
   background-color: #FFFFFF;
-  padding: 36px 0 30px 0;
+  padding: 36px 0 34px;
   position: relative;
   z-index: 5;
   width: 100%;
@@ -211,109 +232,132 @@
 }
 
 .main-footer-container {
-  max-width: 1360px;
+  width: 96%;
+  max-width: 1680px;
   margin: 0 auto;
-  padding: 0 40px;
+  padding: 0 24px;
   box-sizing: border-box;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  gap: 20px;
 }
 
-/* Common Column Box */
 .footer-col {
   box-sizing: border-box;
 }
 
-/* Column 1: Branding */
+/* Column 1: AGRIMAN Branding */
 .footer-col-brand {
-  flex: 0 0 35%;
-  max-width: 370px;
-  padding-right: 20px;
+  flex: 1 1 34%;
+  max-width: 420px;
 }
 
-/* Logo reduced by ~20%: 155px width */
+.footer-brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
 .footer-brand-logo {
-  width: 155px;
-  max-width: 100%;
-  height: auto;
+  width: 52px;
+  height: 52px;
   object-fit: contain;
   display: block;
-  margin-bottom: 10px;
+  flex-shrink: 0;
 }
 
-/* Compact description text */
+.footer-brand-titles {
+  display: flex;
+  flex-direction: column;
+}
+
+.footer-brand-name {
+  color: #064E32;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+}
+
+.footer-brand-subtitle {
+  color: #64748B;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  margin-top: 2px;
+}
+
 .footer-brand-description {
   color: #64748B;
   font-size: 13.5px;
-  line-height: 1.5;
-  margin: 0 0 16px 0;
-  max-width: 310px;
+  line-height: 1.55;
+  margin: 0 0 18px 0;
+  max-width: 340px;
 }
 
-/* Compact Social Icons (30px size, 8px gap) */
+/* Social Icons: Light green square-rounded tiles */
 .footer-social-links {
   display: flex;
-  gap: 8px;
   align-items: center;
+  gap: 10px;
 }
 
 .footer-social-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background-color: #E8F8ED;
-  color: #137C20;
-  display: flex;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background-color: #EDF7F0;
+  color: #064E32;
+  border: 1px solid rgba(8, 117, 45, 0.1);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   text-decoration: none;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-  box-shadow: 0 2px 5px rgba(18, 99, 52, 0.06);
+  transition: background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
 }
 
 .footer-social-btn svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
 }
 
 .footer-social-btn:hover {
-  background-color: #137C20;
+  background-color: #08752D;
   color: #FFFFFF;
   transform: translateY(-2px);
-  box-shadow: 0 4px 10px rgba(18, 99, 52, 0.18);
 }
 
-/* Subtle Vertical Green-Tinted Column Dividers (Compact 142px height) */
+/* Subtle Vertical Column Divider */
 .footer-col-divider {
   width: 1px;
-  height: 142px;
-  background-color: rgba(226, 232, 240, 0.85);
-  margin: 0 24px;
+  height: 146px;
+  background-color: #E5E7EB;
   align-self: center;
   flex-shrink: 0;
 }
 
-/* Column 2: Quick Links (Compact 8px spacing) */
+/* Column 2: Quick Links */
 .footer-col-links {
-  flex: 0 0 22%;
-  min-width: 170px;
+  flex: 0 1 24%;
+  min-width: 190px;
 }
 
 .footer-col-title {
-  color: #0F172A;
+  color: #064E32;
   font-size: 17px;
   font-weight: 800;
-  line-height: 1.2;
-  margin: 0 0 5px 0;
+  line-height: 1.25;
+  margin: 0 0 7px 0;
 }
 
 .footer-title-bar {
-  width: 30px;
+  width: 28px;
   height: 2.5px;
-  background-color: #126334;
+  background-color: #08752D;
   border-radius: 2px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 
 .footer-quick-links-list {
@@ -322,107 +366,114 @@
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .footer-nav-link-btn {
   background: none;
   border: none;
-  padding: 0;
-  color: #1E293B;
-  font-size: 14px;
+  padding: 2px 0;
+  color: #111827;
+  font-size: 14.5px;
   font-weight: 500;
+  font-family: inherit;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  text-decoration: none;
-  transition: all 0.2s ease;
-  font-family: inherit;
+  gap: 8px;
+  transition: color 0.2s ease, transform 0.2s ease;
 }
 
 .footer-nav-link-btn:hover {
-  color: #126334;
-  transform: translateX(4px);
+  color: #08752D;
+  transform: translateX(3px);
 }
 
 .footer-link-chevron {
-  color: #16A34A;
+  color: #08752D;
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1;
-  transition: transform 0.2s ease;
 }
 
-.footer-nav-link-btn:hover .footer-link-chevron {
-  transform: translateX(2px);
-}
-
-/* Column 3: Agricultural Operations (Compact 105px panel) */
+/* Column 3: Agricultural Operations */
 .footer-col-operations {
-  flex: 0 0 34%;
-  max-width: 390px;
+  flex: 1 1 34%;
+  max-width: 420px;
 }
 
-.footer-operations-card {
+.footer-operations-photo-wrap {
   width: 100%;
-  border-radius: 16px;
+  height: 106px;
+  border-radius: 12px;
   overflow: hidden;
-  border: 1px solid rgba(22, 128, 68, 0.16);
-  box-shadow: 0 3px 12px rgba(18, 99, 52, 0.06);
-  background-color: #E8F8ED;
-  display: block;
-  line-height: 0;
+  border: 1px solid #E5E7EB;
+  background-color: #F8FAF9;
+  box-shadow: 0 4px 12px rgba(6, 78, 50, 0.06);
 }
 
-.footer-operations-card svg {
-  display: block;
+.footer-operations-photo {
   width: 100%;
-  height: 105px;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 62%;
+  display: block;
+  transition: transform 0.35s ease;
+}
+
+.footer-operations-photo-wrap:hover .footer-operations-photo {
+  transform: scale(1.03);
 }
 
 .footer-operations-caption {
   color: #64748B;
-  font-size: 13px;
-  line-height: 1.45;
-  margin: 8px 0 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  margin: 10px 0 0 0;
 }
 
 /* --------------------------------------------------------------------------
    3. BOTTOM COPYRIGHT BAR
-   - Compact vertical padding (11px)
    -------------------------------------------------------------------------- */
 .footer-bottom-bar {
   width: 100%;
-  background-color: #F4FBF6;
-  border-top: 1px solid rgba(22, 128, 68, 0.12);
-  padding: 11px 0;
+  background-color: #F8FAF9;
+  border-top: 1px solid #E5E7EB;
+  padding: 14px 0;
   box-sizing: border-box;
 }
 
 .footer-bottom-container {
-  max-width: 1360px;
+  width: 96%;
+  max-width: 1680px;
   margin: 0 auto;
-  padding: 0 40px;
+  padding: 0 24px;
   box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
 }
 
 .footer-copyright-text {
   color: #64748B;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 400;
   margin: 0;
 }
 
 .footer-tagline-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
+}
+
+.footer-bottom-sep {
+  width: 1px;
+  height: 16px;
+  background-color: #D1D5DB;
+  margin-right: 10px;
 }
 
 .footer-tagline-leaf {
@@ -432,47 +483,53 @@
 }
 
 .footer-tagline-text {
-  color: #126334;
-  font-size: 13.5px;
-  font-weight: 750;
+  color: #064E32;
+  font-size: 13px;
+  font-weight: 700;
   font-style: italic;
-  margin: 0;
 }
 
 /* --------------------------------------------------------------------------
-   4. RESPONSIVE DESIGN
+   4. RESPONSIVE LAYOUTS (Tablet & Mobile)
    -------------------------------------------------------------------------- */
-@media (max-width: 1080px) {
-  .cta-landscape-backdrop {
-    opacity: 0.6;
+@media (max-width: 1060px) {
+  .cta-banner-overlay {
+    background: linear-gradient(
+      90deg,
+      #064E32 0%,
+      rgba(6, 78, 50, 0.94) 42%,
+      rgba(6, 78, 50, 0.62) 72%,
+      rgba(6, 78, 50, 0.18) 100%
+    );
   }
 
   .main-footer-container {
-    padding: 0 28px;
+    gap: 16px;
   }
 
   .footer-col-divider {
-    margin: 0 16px;
+    margin: 0 4px;
   }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 860px) {
   .cta-banner-section {
-    padding: 44px 0 58px 0;
+    min-height: 320px;
+    padding: 52px 0 72px;
   }
 
-  .cta-landscape-backdrop {
-    display: none;
-  }
-
-  .main-footer-section {
-    padding: 32px 0 28px 0;
+  .cta-banner-overlay {
+    background: linear-gradient(
+      180deg,
+      rgba(6, 78, 50, 0.92) 0%,
+      rgba(6, 78, 50, 0.8) 65%,
+      rgba(6, 78, 50, 0.68) 100%
+    );
   }
 
   .main-footer-container {
     flex-direction: column;
     gap: 28px;
-    padding: 0 24px;
   }
 
   .footer-col-brand,
@@ -481,53 +538,58 @@
     flex: unset;
     width: 100%;
     max-width: 100%;
-    padding-right: 0;
   }
 
   .footer-col-divider {
     display: none;
   }
 
-  .footer-operations-card {
+  .footer-operations-photo-wrap {
     max-width: 440px;
+    height: 120px;
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 560px) {
+  .cta-banner-container,
+  .main-footer-container,
+  .footer-bottom-container {
+    width: 100%;
+    padding: 0 18px;
+  }
+
   .cta-banner-heading {
-    font-size: 26px;
+    font-size: 28px;
   }
 
-  .cta-banner-subtext {
-    font-size: 14.5px;
+  .cta-banner-actions {
+    width: 100%;
   }
 
-  .cta-corner-leaves-tl svg {
-    width: 140px;
-    height: 100px;
+  .cta-btn-primary,
+  .cta-btn-secondary {
+    flex: 1 1 auto;
+    min-width: 140px;
+    padding: 0 18px;
   }
 
   .footer-bottom-container {
-    padding: 0 20px;
     flex-direction: column;
-    text-align: center;
-    gap: 6px;
+    align-items: flex-start;
+    gap: 8px;
   }
 
-  .footer-copyright-text,
-  .footer-tagline-text {
-    font-size: 12px;
+  .footer-bottom-sep {
+    display: none;
   }
 }
 
-/* --------------------------------------------------------------------------
-   Accessibility: Reduced Motion
-   -------------------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
-  .cta-btn-white,
-  .cta-btn-transparent,
+  .cta-btn-primary,
+  .cta-btn-secondary,
   .footer-social-btn,
-  .footer-nav-link-btn {
+  .footer-nav-link-btn,
+  .footer-operations-photo {
     transition: none !important;
     transform: none !important;
   }

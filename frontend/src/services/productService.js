@@ -1,4 +1,5 @@
 import api from './api.js';
+import { fetchInventoryList } from './inventoryList.js';
 
 // ─── Predefined Product Categories (Agricultural Inputs) ──────────────────────
 export const SEED_PRODUCT_CATEGORIES = [
@@ -421,22 +422,11 @@ export function normalizeProduct(raw, index = 0, categories = SEED_PRODUCT_CATEG
 }
 
 export function sortAndSequenceProducts(productsList = []) {
-  const sorted = [...productsList].sort((a, b) => {
+  return [...productsList].sort((a, b) => {
     const idA = Number(a?.id) || 0;
     const idB = Number(b?.id) || 0;
     if (idA !== idB) return idA - idB;
     return String(a?.code || '').localeCompare(String(b?.code || ''), undefined, { numeric: true });
-  });
-
-  return sorted.map((p, idx) => {
-    const rawCode = String(p.rawCode || p.code || '').trim();
-    const seqCode = `PRD-${String(idx + 1).padStart(3, '0')}`;
-    const isStandardOrEmpty = !rawCode || /^PRD-\d+$/i.test(rawCode);
-    return {
-      ...p,
-      rawCode,
-      code: isStandardOrEmpty ? seqCode : rawCode
-    };
   });
 }
 
@@ -472,82 +462,54 @@ function extractApiError(err) {
 
 // ─── Product Service Implementation ───────────────────────────────────────────
 export const productService = {
-  // 0. Generate Next Sequential Product Code (in ascending order 1, 2, 3...)
+  // 0. Generate Next Sequential Product Code (from backend endpoint first)
   generateNextCode: async (currentList = null) => {
+    try {
+      const response = await api.get('/api/Products/next-code', { timeout: 6000 });
+      const nextCode = response.data?.nextCode || response.data?.code;
+      if (nextCode) return String(nextCode).trim();
+    } catch {
+      // Fallback cleanly when offline
+    }
     const list = Array.isArray(currentList)
       ? currentList
-      : sortAndSequenceProducts(getStorage(STORAGE_KEY_PRODUCTS, SEED_PRODUCTS));
+      : sortAndSequenceProducts(getStorage(STORAGE_KEY_PRODUCTS, []));
     return generateProductCode(list);
   },
 
   // 1. Get Categories
   getCategories: async () => {
-    try {
-      const response = await api.get('/api/Products/categories');
-      const data = response.data;
-      if (Array.isArray(data) && data.length > 0) {
-        setStorage(STORAGE_KEY_CATEGORIES, data);
-        return data;
-      }
-    } catch {
-      // Backend offline or fallback
-    }
-    return getStorage(STORAGE_KEY_CATEGORIES, SEED_PRODUCT_CATEGORIES);
+    const records = await fetchInventoryList('/api/Products/categories');
+    setStorage(STORAGE_KEY_CATEGORIES, records);
+    return records;
   },
 
   // 2. Get Units
   getUnits: async () => {
-    try {
-      const response = await api.get('/api/Products/units');
-      const data = response.data;
-      if (Array.isArray(data) && data.length > 0) {
-        setStorage(STORAGE_KEY_UNITS, data);
-        return data;
-      }
-    } catch {
-      // Backend offline or fallback
-    }
-    return getStorage(STORAGE_KEY_UNITS, SEED_UNITS);
+    const records = await fetchInventoryList('/api/Products/units');
+    setStorage(STORAGE_KEY_UNITS, records);
+    return records;
   },
 
   // 3. Get Products List with Optional Category and Search Filters
   getProducts: async ({ categoryId, search, status } = {}) => {
     const categories = await productService.getCategories();
     const units = await productService.getUnits();
-    let backendRecords = null;
-
-    try {
-      const params = { page: 1, pageSize: 100 };
-      if (categoryId && categoryId !== 'All') params.categoryId = categoryId;
-      if (search && search.trim()) params.search = search.trim();
-
-      const response = await api.get('/api/Products', { params, timeout: 3500 });
-      const rawList = Array.isArray(response.data)
-        ? response.data
-        : (response.data?.items ?? response.data?.data);
-      if (Array.isArray(rawList)) {
-        backendRecords = rawList.map((item, idx) => normalizeProduct(item, idx, categories, units));
-      }
-    } catch {
-      // Backend offline or endpoint returned error; gracefully use local cache
-    }
+    const params = {};
+    if (categoryId && categoryId !== 'All') params.categoryId = categoryId;
+    if (search && search.trim()) params.search = search.trim();
 
     let records;
-    if (backendRecords !== null) {
-      records = backendRecords;
-      setStorage(STORAGE_KEY_PRODUCTS, records);
-    } else {
-      records = getStorage(STORAGE_KEY_PRODUCTS, SEED_PRODUCTS).map((item, idx) =>
-        normalizeProduct(item, idx, categories, units)
-      );
-      // Ensure seed records exist if empty
-      if (records.length === 0) {
-        records = SEED_PRODUCTS;
-        setStorage(STORAGE_KEY_PRODUCTS, records);
-      }
+    try {
+      const items = await fetchInventoryList('/api/Products', { paginated: true, params, timeout: 10000 });
+      records = items.map((item, idx) => normalizeProduct(item, idx, categories, units));
+    } catch (err) {
+      throw new Error(extractApiError(err));
     }
 
-    // Sort ascending & enforce sequential 1, 2, 3... codes before filtering
+    setStorage(STORAGE_KEY_PRODUCTS, records);
+
+    // Sort ascending while preserving backend product codes
     let result = sortAndSequenceProducts(records);
     if (categoryId && categoryId !== 'All') {
       result = result.filter(
@@ -620,7 +582,9 @@ export const productService = {
       reorderLevel: Number(productData.reorderLevel) || 0,
       standardCost: Number(productData.standardCost) || 0,
       initialStock: 0,
-      storageLocation: 'Main Warehouse'
+      storageLocation: 'Main Warehouse',
+      description: (productData.description || '').trim() || null,
+      isActive: productData.status !== 'Inactive'
     };
 
     let created = null;
@@ -704,6 +668,7 @@ export const productService = {
       unitId,
       reorderLevel: Number(productData.reorderLevel) || 0,
       standardCost: Number(productData.standardCost) || 0,
+      description: (productData.description || '').trim() || null,
       isActive
     };
 
@@ -763,13 +728,22 @@ export const productService = {
     let message = 'Product deleted successfully.';
 
     try {
-      const response = await api.delete(`/api/Products/${id}`);
-      if (response.data?.deactivated) {
+      const permanentQuery = forceDeactivate ? '' : '?permanent=true';
+      const response = await api.delete(`/api/Products/${id}${permanentQuery}`);
+      if (response.data?.deleted) {
+        isDeactivated = false;
+        message = response.data.message || 'Product permanently deleted.';
+      } else if (response.data?.deactivated) {
         isDeactivated = true;
         message = response.data.message || 'Product has been safely deactivated to protect record history.';
+      } else if (response.data?.message) {
+        message = response.data.message;
       }
-    } catch {
-      // Local fallback: if requested or safe deactivation
+    } catch (err) {
+      if (err.response) {
+        throw new Error(extractApiError(err));
+      }
+      // Local fallback when offline
     }
 
     let updatedList;
@@ -778,7 +752,9 @@ export const productService = {
       updatedList = existingList.map((p) =>
         String(p.id) === String(id) ? { ...p, status: 'Inactive', isActive: false } : p
       );
-      message = 'Product safely deactivated. Existing records and references are preserved.';
+      if (!message || message === 'Product deleted successfully.') {
+        message = 'Product safely deactivated. Existing records and references are preserved.';
+      }
     } else {
       // Hard delete from active catalog
       updatedList = existingList.filter((p) => String(p.id) !== String(id));

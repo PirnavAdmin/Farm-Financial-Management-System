@@ -196,6 +196,8 @@ namespace AgriMan.Api.Data
             {
                 entity.ToTable("company_settings");
                 entity.HasKey(e => e.Id);
+                entity.Property(e => e.SingletonKey).HasDefaultValue(1);
+                entity.HasIndex(e => e.SingletonKey).IsUnique();
                 entity.Property(e => e.CompanyName).IsRequired().HasMaxLength(150);
                 entity.Property(e => e.BusinessType).HasMaxLength(100);
                 entity.Property(e => e.Email).HasMaxLength(150);
@@ -223,7 +225,10 @@ namespace AgriMan.Api.Data
                 "ALTER TABLE `company_settings` ADD COLUMN `BusinessType` VARCHAR(100) NULL DEFAULT 'Agriculture'",
                 "ALTER TABLE `company_settings` ADD COLUMN `Village` VARCHAR(100) NULL",
                 "ALTER TABLE `company_settings` ADD COLUMN `State` VARCHAR(100) NULL",
-                "ALTER TABLE `company_settings` ADD COLUMN `FinancialYear` VARCHAR(20) NOT NULL DEFAULT '2026-2027'"
+                "ALTER TABLE `company_settings` ADD COLUMN `FinancialYear` VARCHAR(20) NOT NULL DEFAULT '2026-2027'",
+                "ALTER TABLE `company_settings` ADD COLUMN `SingletonKey` INT NOT NULL DEFAULT 1",
+                "DELETE c1 FROM `company_settings` c1 INNER JOIN `company_settings` c2 ON c1.Id > c2.Id",
+                "ALTER TABLE `company_settings` ADD UNIQUE INDEX `IX_company_settings_SingletonKey` (`SingletonKey`)"
             };
 
             foreach (var sql in statements)

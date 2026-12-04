@@ -1,10 +1,11 @@
 ﻿import TableActionMenu from '../../TableActionMenu'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { downloadBlobFile } from '../financeCsvUtils'
+import FinancePageHeader, { DownloadSvgIcon, PlusSvgIcon } from '../FinancePageHeader'
 import {
   createPayment,
   deletePayment,
   cancelPayment,
-  displayDateToIso,
   exportPaymentsCsv,
   formatCurrency,
   formatDate,
@@ -20,7 +21,6 @@ import {
   listPayments,
   listPaymentSuppliers,
   localDate,
-  normalizePayment,
   parseDecimal,
   PAYEE_TYPES,
   PAYMENT_MODES,
@@ -468,7 +468,7 @@ function PaymentForm({
     additionalCharges: initialData?.additionalCharges != null ? String(initialData.additionalCharges) : '0',
     discount: initialData?.discount != null ? String(initialData.discount) : '0',
     paymentMode: initialData?.paymentMode || 'Bank Transfer',
-    bankAccount: initialData?.bankAccount || (bankAccounts[0]?.name || 'AGRIMAN Farm Account'),
+    bankAccount: initialData?.bankAccount || (bankAccounts[0]?.name || 'Cash in Hand'),
     transactionRef: initialData?.transactionRef || '',
     chequeNo: initialData?.chequeNo || '',
     chequeDate: initialData?.chequeDate || '',
@@ -479,11 +479,15 @@ function PaymentForm({
   const [errors, setErrors] = useState({})
   const [customPayeeMode, setCustomPayeeMode] = useState(false)
   const [customRefMode, setCustomRefMode] = useState(false)
+  const autoNoRef = useRef('')
 
-  // Auto-fill code if adding new
+  // Auto-fill preview code if adding new
   useEffect(() => {
     if (!isEdit && !form.paymentNo) {
-      getNextPaymentNo().then((code) => setForm((prev) => ({ ...prev, paymentNo: code })))
+      getNextPaymentNo().then((code) => {
+        autoNoRef.current = code
+        setForm((prev) => ({ ...prev, paymentNo: code }))
+      })
     }
   }, [isEdit, form.paymentNo])
 
@@ -567,14 +571,19 @@ function PaymentForm({
       return
     }
 
+    const matchedBankId = bankAccounts.find((b) => b.name === form.bankAccount)?.id
+    const matchedSupplierId = suppliers.find((s) => s.name === form.payeeName)?.id
+    const matchedLabourId = labours.find((l) => l.name === form.payeeName)?.id
+
     onSave({
       ...form,
-      bankAccountId: bankAccounts.find((b) => b.name === form.bankAccount)?.id ?? initialData?.bankAccountId ?? null,
+      paymentNo: !isEdit && form.paymentNo === autoNoRef.current ? '' : form.paymentNo,
+      bankAccountId: matchedBankId ?? (form.bankAccount === initialData?.bankAccount ? initialData?.bankAccountId ?? null : null),
       supplierId: form.payeeType === 'Supplier / Vendor'
-        ? (suppliers.find((s) => s.name === form.payeeName)?.id ?? initialData?.supplierId ?? null)
+        ? (matchedSupplierId ?? (form.payeeName === initialData?.payeeName ? initialData?.supplierId ?? null : null))
         : null,
       labourId: form.payeeType === 'Employee / Labourer'
-        ? (labours.find((l) => l.name === form.payeeName)?.id ?? initialData?.labourId ?? null)
+        ? (matchedLabourId ?? (form.payeeName === initialData?.payeeName ? initialData?.labourId ?? null : null))
         : null,
       totalAmount: calculatedTotal,
     })
@@ -1517,7 +1526,8 @@ function ReportsSection({ filters = {}, onError }) {
   const exportCSV = async () => {
     setExporting(true)
     try {
-      await exportPaymentsCsv({ ...filters, reportType: selectedReport })
+      const blob = await exportPaymentsCsv({ ...filters, reportType: selectedReport })
+      downloadBlobFile(blob, `payments_${selectedReport}_${localDate()}.csv`)
     } catch (err) {
       onError?.(err?.message || 'Unable to export payment report CSV from the server.')
     } finally {
@@ -1566,7 +1576,7 @@ function ReportsSection({ filters = {}, onError }) {
           {loadingReport ? (
             <div className="pay-empty-state">Loading report from backend…</div>
           ) : (
-          <table className="pay-table">
+          <table className="pay-table pay-reports-table">
             {report.isGrouped ? (
               <>
                 <thead>
@@ -1702,18 +1712,28 @@ export default function Payments() {
 
   const [summary, setSummary] = useState({ totalRecords: 0, totalPayments: 0, successfulAmount: 0, pendingAmount: 0, thisMonthAmount: 0 })
 
+  const [debouncedSearch, setDebouncedSearch] = useState(search)
+  const fetchSeqRef = useRef(0)
+  const [exportingCsv, setExportingCsv] = useState(false)
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search), 300)
+    return () => clearTimeout(timer)
+  }, [search])
+
   const queryFilters = useMemo(() => ({
     status: statusFilter,
-    search,
+    search: debouncedSearch,
     startDate: dateFrom,
     endDate: dateTo,
     purpose: purposeFilter,
     payeeType: payeeTypeFilter,
     paymentMode: modeFilter,
-  }), [statusFilter, search, dateFrom, dateTo, purposeFilter, payeeTypeFilter, modeFilter])
+  }), [statusFilter, debouncedSearch, dateFrom, dateTo, purposeFilter, payeeTypeFilter, modeFilter])
 
   // ─── Fetch Payments & Summary ────────────────────────────────────────────────
   const fetchPayments = useCallback(async () => {
+    const reqId = ++fetchSeqRef.current
     setLoading(true)
     setLoadError('')
     try {
@@ -1721,6 +1741,7 @@ export default function Payments() {
         listPayments(queryFilters),
         getPaymentSummary(queryFilters),
       ])
+      if (reqId !== fetchSeqRef.current) return
       setRecords(data)
       setSummary({
         totalRecords: Number(summaryData?.totalRecords ?? 0),
@@ -1730,12 +1751,15 @@ export default function Payments() {
         thisMonthAmount: Number(summaryData?.thisMonthAmount ?? 0),
       })
     } catch (err) {
+      if (reqId !== fetchSeqRef.current) return
       console.error('[Payments Fetch] Error:', err)
       setLoadError(err?.message || 'Unable to load payments from the server. Please check your connection and retry.')
       setRecords([])
       setSummary({ totalRecords: 0, totalPayments: 0, successfulAmount: 0, pendingAmount: 0, thisMonthAmount: 0 })
     } finally {
-      setLoading(false)
+      if (reqId === fetchSeqRef.current) {
+        setLoading(false)
+      }
     }
   }, [queryFilters])
 
@@ -1821,6 +1845,9 @@ export default function Payments() {
 
   const totalRecords = sortedRecords.length
   const totalPages = Math.max(1, Math.ceil(totalRecords / PAGE_SIZE))
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages)
+  }, [page, totalPages])
   const paginatedRecords = useMemo(() => {
     const start = (page - 1) * PAGE_SIZE
     return sortedRecords.slice(start, start + PAGE_SIZE)
@@ -1842,7 +1869,7 @@ export default function Payments() {
     setBusy(true)
     try {
       if (editRecord?.id) {
-        await updatePayment(editRecord.id, { ...editRecord, ...formValues })
+        await updatePayment(editRecord.id, { ...editRecord, ...formValues, paymentType: formValues.purpose })
         showToast(`Payment ${formValues.paymentNo} updated successfully!`)
       } else {
         await createPayment(formValues, records)
@@ -1889,10 +1916,14 @@ export default function Payments() {
   }
 
   const handleExportCSV = async () => {
+    setExportingCsv(true)
     try {
-      await exportPaymentsCsv(queryFilters)
+      const blob = await exportPaymentsCsv(queryFilters)
+      downloadBlobFile(blob, `payments_export_${localDate()}.csv`)
     } catch (err) {
       showToast(err?.message || 'Unable to export payments CSV from the server.', 'error')
+    } finally {
+      setExportingCsv(false)
     }
   }
 
@@ -1908,23 +1939,24 @@ export default function Payments() {
       )}
 
       {/* Page Header */}
-      <div className="pay-page-header">
-        <div>
-          <div className="pay-eyebrow">FINANCE <span>/</span> PAYMENTS</div>
-          <h1 className="pay-page-title">Payment Management</h1>
-          <p className="pay-page-desc">
-            Manage outgoing payments, supplier settlements, labour wages, loan repayments, and printable payment vouchers.
-          </p>
-        </div>
-        <div className="pay-header-actions">
-          <button type="button" className="pay-btn pay-btn-secondary" onClick={handleExportCSV}>
-            ⬇ Export CSV
-          </button>
-          <button type="button" className="pay-btn pay-btn-primary" onClick={handleAddClick} disabled={busy}>
-            + Record Payment
-          </button>
-        </div>
-      </div>
+      <FinancePageHeader
+        moduleKey="payments"
+        breadcrumb="Payments Management"
+        title="Payment Management"
+        description="Manage outgoing payments, supplier settlements, labour wages, loan repayments, and printable payment vouchers."
+        actions={
+          <>
+            <button type="button" className="fin-btn-secondary" onClick={handleExportCSV} disabled={exportingCsv}>
+              <DownloadSvgIcon />
+              {exportingCsv ? 'Exporting...' : 'Export CSV'}
+            </button>
+            <button type="button" className="fin-btn-primary" onClick={handleAddClick} disabled={busy}>
+              <PlusSvgIcon />
+              Record Payment
+            </button>
+          </>
+        }
+      />
 
       {/* Module Tabs Switcher */}
       <div className="pay-module-tabs">

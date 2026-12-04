@@ -1,256 +1,19 @@
 import api from '../../services/api';
 
-// Seed accounts with realistic agricultural details
-export const SEED_ACCOUNTS = [
-  {
-    id: 1,
-    farmerId: 1,
-    accountHolderName: 'Ramesh Kumar (FARM-001)',
-    accountName: 'AGRIMAN Main Operational Account',
-    bankName: 'HDFC Bank',
-    accountNumber: '50100428912456',
-    ifsc: 'HDFC0001042',
-    branch: 'Vijayawada Rural',
-    branchAddress: 'Main Road, Benz Circle, Vijayawada, AP - 520010',
-    accountType: 'Current Account',
-    openingBalance: 200000,
-    openingBalanceDate: '2026-04-01',
-    minimumBalance: 10000,
-    status: 'Active',
-    remarks: 'Primary operational bank account for sales receipts and supplier settlements',
-  },
-  {
-    id: 2,
-    farmerId: 1,
-    accountHolderName: 'Ramesh Kumar (FARM-001)',
-    accountName: 'KCC & Subsidized Agriculture Credit Account',
-    bankName: 'State Bank of India',
-    accountNumber: '31980045217891',
-    ifsc: 'SBIN0004521',
-    branch: 'Agri Commercial Branch, Guntur',
-    branchAddress: 'Kisan Bhawan Road, Guntur, AP - 522002',
-    accountType: 'Agricultural Business Account',
-    openingBalance: 150000,
-    openingBalanceDate: '2026-04-01',
-    minimumBalance: 5000,
-    status: 'Active',
-    remarks: 'Dedicated account for Kisan Credit Card loan inflows and seasonal crop disbursements',
-  },
-  {
-    id: 3,
-    farmerId: 1,
-    accountHolderName: 'Ramesh Kumar (FARM-001)',
-    accountName: 'Farm Cash & Vault Reserve',
-    bankName: 'Cash Account',
-    accountNumber: 'CASH-VAULT-001',
-    ifsc: 'CASH0000001',
-    branch: 'Main Farm Office',
-    branchAddress: 'Central Agriman Farmhouse, Plot 4A, Vijayawada',
-    accountType: 'Cash Account',
-    openingBalance: 35000,
-    openingBalanceDate: '2026-04-01',
-    minimumBalance: 0,
-    status: 'Active',
-    remarks: 'Physical petty cash for daily labor wages and local spot purchases',
-  },
-  {
-    id: 4,
-    farmerId: 1,
-    accountHolderName: 'Ramesh Kumar (FARM-001)',
-    accountName: 'District Co-op Reserve Savings',
-    bankName: 'District Cooperative Central Bank (DCCB)',
-    accountNumber: '1004589230112',
-    ifsc: 'DCCB0000412',
-    branch: 'Tenali Branch',
-    branchAddress: 'Bazaar Street, Tenali, AP - 522201',
-    accountType: 'Savings Account',
-    openingBalance: 75000,
-    openingBalanceDate: '2026-04-01',
-    minimumBalance: 2000,
-    status: 'Active',
-    remarks: 'Emergency reserve savings with local cooperative',
-  },
-];
+// ── Helpers ──────────────────────────────────────────────────────────────────
 
-// Seed transactions reflecting agricultural operations
-export const SEED_TRANSACTIONS = [
-  {
-    id: 'TXN-2026-001',
-    accountId: 1,
-    accountNumber: '50100428912456',
-    bankName: 'HDFC Bank',
-    date: '2026-04-01',
-    referenceNo: 'INIT-OP-BAL',
-    description: 'Initial Opening Balance Carryforward',
-    type: 'Direct Deposit',
-    category: 'Opening Balance',
-    credit: 200000,
-    debit: 0,
-    linkedRef: 'OB-2026',
-    status: 'Reconciled',
-    reconciled: true,
-  },
-  {
-    id: 'TXN-2026-002',
-    accountId: 2,
-    accountNumber: '31980045217891',
-    bankName: 'State Bank of India',
-    date: '2026-04-01',
-    referenceNo: 'INIT-OP-BAL',
-    description: 'KCC Account Opening Sanction Inflow',
-    type: 'Direct Deposit',
-    category: 'Opening Balance',
-    credit: 150000,
-    debit: 0,
-    linkedRef: 'OB-2026',
-    status: 'Reconciled',
-    reconciled: true,
-  },
-  {
-    id: 'TXN-2026-003',
-    accountId: 3,
-    accountNumber: 'CASH-VAULT-001',
-    bankName: 'Cash Account',
-    date: '2026-04-01',
-    referenceNo: 'INIT-OP-BAL',
-    description: 'Petty Cash Opening Vault Balance',
-    type: 'Direct Deposit',
-    category: 'Opening Balance',
-    credit: 35000,
-    debit: 0,
-    linkedRef: 'OB-2026',
-    status: 'Reconciled',
-    reconciled: true,
-  },
-  {
-    id: 'TXN-2026-004',
-    accountId: 1,
-    accountNumber: '50100428912456',
-    bankName: 'HDFC Bank',
-    date: '2026-05-15',
-    referenceNo: 'REC-2026-042',
-    description: 'Paddy Harvest Collection from Sri Lakshmi Traders',
-    type: 'Customer Receipt',
-    category: 'Crop Sales',
-    credit: 380000,
-    debit: 0,
-    linkedRef: 'SALES-2026-088',
-    status: 'Completed',
-    reconciled: true,
-  },
-  {
-    id: 'TXN-2026-005',
-    accountId: 1,
-    accountNumber: '50100428912456',
-    bankName: 'HDFC Bank',
-    date: '2026-06-10',
-    referenceNo: 'PMT-2026-015',
-    description: 'Bulk Urea & Complex Fertilizer Payment to Coromandel',
-    type: 'Supplier Payment',
-    category: 'Fertilizers & Chemicals',
-    credit: 0,
-    debit: 125000,
-    linkedRef: 'EXP-2026-034',
-    status: 'Completed',
-    reconciled: true,
-  },
-  {
-    id: 'TXN-2026-006',
-    accountId: 2,
-    accountNumber: '31980045217891',
-    bankName: 'State Bank of India',
-    date: '2026-07-02',
-    referenceNo: 'DSB-2026-001',
-    description: 'Kisan Credit Card Loan 1st Tranche Release',
-    type: 'Loan Disbursement',
-    category: 'Financing',
-    credit: 250000,
-    debit: 0,
-    linkedRef: 'LOAN-2026-001',
-    status: 'Completed',
-    reconciled: true,
-  },
-  {
-    id: 'TXN-2026-007',
-    accountId: 1,
-    accountNumber: '50100428912456',
-    bankName: 'HDFC Bank',
-    date: '2026-08-20',
-    referenceNo: 'TRF-2026-001',
-    description: 'Cash replenishment from HDFC Bank to Farm Cash Vault',
-    type: 'Internal Transfer Out',
-    category: 'Internal Transfer',
-    credit: 0,
-    debit: 50000,
-    linkedRef: 'TRF-2026-001',
-    status: 'Completed',
-    reconciled: true,
-  },
-  {
-    id: 'TXN-2026-008',
-    accountId: 3,
-    accountNumber: 'CASH-VAULT-001',
-    bankName: 'Cash Account',
-    date: '2026-08-20',
-    referenceNo: 'TRF-2026-001',
-    description: 'Cash received from HDFC Bank ATM replenishment',
-    type: 'Internal Transfer In',
-    category: 'Internal Transfer',
-    credit: 50000,
-    debit: 0,
-    linkedRef: 'TRF-2026-001',
-    status: 'Completed',
-    reconciled: true,
-  },
-  {
-    id: 'TXN-2026-009',
-    accountId: 3,
-    accountNumber: 'CASH-VAULT-001',
-    bankName: 'Cash Account',
-    date: '2026-09-05',
-    referenceNo: 'PMT-2026-072',
-    description: 'Transplanting & Weeding Seasonal Labor Wages (Cash)',
-    type: 'Expense Settlement',
-    category: 'Labor Wages',
-    credit: 0,
-    debit: 32000,
-    linkedRef: 'EXP-2026-081',
-    status: 'Completed',
-    reconciled: true,
-  },
-  {
-    id: 'TXN-2026-010',
-    accountId: 2,
-    accountNumber: '31980045217891',
-    bankName: 'State Bank of India',
-    date: '2026-10-15',
-    referenceNo: 'PMT-2026-095',
-    description: 'KCC Half-Yearly Interest Repayment',
-    type: 'Loan Repayment',
-    category: 'Loan EMI / Interest',
-    credit: 0,
-    debit: 18500,
-    linkedRef: 'LOAN-2026-001',
-    status: 'Completed',
-    reconciled: true,
-  },
-  {
-    id: 'TXN-2026-011',
-    accountId: 1,
-    accountNumber: '50100428912456',
-    bankName: 'HDFC Bank',
-    date: '2026-11-10',
-    referenceNo: 'DEP-2026-004',
-    description: 'Solar Drip Irrigation State Government Subsidy Inflow',
-    type: 'Direct Deposit',
-    category: 'Government Subsidy',
-    credit: 75000,
-    debit: 0,
-    linkedRef: 'SUB-2026-90',
-    status: 'Completed',
-    reconciled: false,
-  },
-];
+function parseAccountIdentity(idOrKey, fallbackKind = null) {
+  const raw = String(idOrKey ?? '').trim();
+  if (raw.startsWith('cash:')) {
+    return { isCash: true, kind: 'Cash', apiId: Number(raw.slice(5)) };
+  }
+  if (raw.startsWith('bank:')) {
+    return { isCash: false, kind: 'Bank', apiId: Number(raw.slice(5)) };
+  }
+  const numId = Number(raw);
+  const isCash = fallbackKind === 'Cash';
+  return { isCash, kind: isCash ? 'Cash' : 'Bank', apiId: numId };
+}
 
 // ── Service Definition ────────────────────────────────────────────────────────
 
@@ -261,15 +24,15 @@ export const bankAccountService = {
   async getBankAccounts(params = {}) {
     const [bankRes, cashRes] = await Promise.all([
       api.get('/api/BankAccounts', { params }),
-      api.get('/api/CashAccounts').catch(() => ({ data: [] })),
+      api.get('/api/CashAccounts'),
     ]);
 
     const bankRows = Array.isArray(bankRes.data) ? bankRes.data : (Array.isArray(bankRes.data?.data) ? bankRes.data.data : []);
     const cashRows = Array.isArray(cashRes.data) ? cashRes.data : (Array.isArray(cashRes.data?.data) ? cashRes.data.data : []);
 
     const mappedBanks = bankRows.map((b) => ({
-      id: b.id,
-      apiId: b.id,
+      id: `bank:${b.id}`,
+      apiId: Number(b.id),
       accountKind: b.accountType === 'Cash' || b.accountType === 'Cash Account' ? 'Cash' : 'Bank',
       farmerId: b.farmerId ?? null,
       accountHolderName: b.accountHolderName || b.accountName || '',
@@ -290,8 +53,8 @@ export const bankAccountService = {
     }));
 
     const mappedCash = cashRows.map((c) => ({
-      id: 100000 + Number(c.id),
-      apiId: c.id,
+      id: `cash:${c.id}`,
+      apiId: Number(c.id),
       accountKind: 'Cash',
       farmerId: null,
       accountHolderName: c.custodian || 'Farm Custodian',
@@ -318,12 +81,12 @@ export const bankAccountService = {
    * Fetch single bank account by ID from backend /api/BankAccounts/{id} or /api/CashAccounts/{id}
    */
   async getBankAccountById(id) {
-    const numId = Number(id);
-    if (numId >= 100000) {
-      const res = await api.get(`/api/CashAccounts/${numId - 100000}`);
+    const { isCash, apiId } = parseAccountIdentity(id);
+    if (isCash) {
+      const res = await api.get(`/api/CashAccounts/${encodeURIComponent(apiId)}`);
       return res.data?.data || res.data || null;
     }
-    const res = await api.get(`/api/BankAccounts/${encodeURIComponent(id)}`);
+    const res = await api.get(`/api/BankAccounts/${encodeURIComponent(apiId)}`);
     return res.data?.data || res.data || null;
   },
 
@@ -347,8 +110,8 @@ export const bankAccountService = {
       });
       const c = res.data?.data || res.data;
       return {
-        id: 100000 + Number(c.id),
-        apiId: c.id,
+        id: `cash:${c.id}`,
+        apiId: Number(c.id),
         accountKind: 'Cash',
         accountName: c.accountName,
         bankName: 'Cash Account',
@@ -392,9 +155,12 @@ export const bankAccountService = {
    * Update existing bank or cash account strictly via backend API.
    */
   async updateBankAccount(id, data) {
-    const numId = Number(id);
-    const isCash = numId >= 100000 || data.accountType === 'Cash Account' || data.bankName === 'Cash Account' || data.accountKind === 'Cash';
-    const apiId = numId >= 100000 ? numId - 100000 : numId;
+    const parsed = parseAccountIdentity(
+      id,
+      (data.accountType === 'Cash Account' || data.bankName === 'Cash Account' || data.accountKind === 'Cash') ? 'Cash' : 'Bank'
+    );
+    const isCash = parsed.isCash;
+    const apiId = parsed.apiId;
 
     if (isCash) {
       const res = await api.put(`/api/CashAccounts/${encodeURIComponent(apiId)}`, {
@@ -404,7 +170,7 @@ export const bankAccountService = {
         location: String(data.branch || 'Main Farm Office').trim(),
         custodian: String(data.accountHolderName || '').trim() || undefined,
         openingBalance: Number(data.openingBalance) || 0,
-        currentBalance: Number(data.currentBalance ?? data.openingBalance) || 0,
+        ...(data.currentBalance !== undefined ? { currentBalance: Number(data.currentBalance) } : {}),
         status: data.status || 'Active',
         remarks: data.remarks || '',
       });
@@ -438,9 +204,7 @@ export const bankAccountService = {
    * Delete bank or cash account strictly via backend API.
    */
   async deleteBankAccount(id) {
-    const numId = Number(id);
-    const isCash = numId >= 100000;
-    const apiId = isCash ? numId - 100000 : numId;
+    const { isCash, apiId } = parseAccountIdentity(id);
     await api.delete(isCash ? `/api/CashAccounts/${encodeURIComponent(apiId)}` : `/api/BankAccounts/${encodeURIComponent(apiId)}`);
     return true;
   },
@@ -459,16 +223,16 @@ export const bankAccountService = {
   async getTransactions(accountId = null) {
     const params = {};
     if (accountId && accountId !== 'All') {
-      const numId = Number(accountId);
-      if (numId >= 100000) params.cashAccountId = numId - 100000;
-      else if (Number.isFinite(numId)) params.bankAccountId = numId;
+      const { isCash, apiId } = parseAccountIdentity(accountId);
+      if (isCash && Number.isFinite(apiId)) params.cashAccountId = apiId;
+      else if (Number.isFinite(apiId)) params.bankAccountId = apiId;
     }
     const res = await api.get('/api/BankAccounts/transactions', { params });
     const rows = Array.isArray(res.data) ? res.data : (res.data?.data ?? []);
     return rows.map((t) => ({
       id: t.id,
       transactionNo: t.transactionNo,
-      accountId: t.cashAccountId ? (100000 + Number(t.cashAccountId)) : t.bankAccountId,
+      accountId: t.cashAccountId ? `cash:${t.cashAccountId}` : (t.bankAccountId ? `bank:${t.bankAccountId}` : null),
       accountKind: t.accountKind || (t.cashAccountId ? 'Cash' : 'Bank'),
       accountNumber: t.accountNumber || '',
       bankName: t.accountName || '',
@@ -496,13 +260,14 @@ export const bankAccountService = {
     const amount = Number(deposit.amount) || 0;
     if (amount <= 0) throw new Error('Deposit amount must be greater than ₹0');
 
-    const numId = Number(deposit.accountId);
-    const isCash = numId >= 100000 || deposit.bankName === 'Cash Account' || deposit.accountKind === 'Cash';
-    const apiId = numId >= 100000 ? numId - 100000 : numId;
+    const parsed = parseAccountIdentity(
+      deposit.accountId,
+      (deposit.bankName === 'Cash Account' || deposit.accountKind === 'Cash') ? 'Cash' : 'Bank'
+    );
 
     const res = await api.post('/api/BankAccounts/deposit', {
-      accountKind: isCash ? 'Cash' : 'Bank',
-      accountId: apiId,
+      accountKind: parsed.kind,
+      accountId: parsed.apiId,
       amount,
       transactionDate: deposit.depositDate || undefined,
       category: deposit.category || 'Direct Deposit',
@@ -520,13 +285,14 @@ export const bankAccountService = {
     const amount = Number(withdrawal.amount) || 0;
     if (amount <= 0) throw new Error('Withdrawal amount must be greater than ₹0');
 
-    const numId = Number(withdrawal.accountId);
-    const isCash = numId >= 100000 || withdrawal.bankName === 'Cash Account' || withdrawal.accountKind === 'Cash';
-    const apiId = numId >= 100000 ? numId - 100000 : numId;
+    const parsed = parseAccountIdentity(
+      withdrawal.accountId,
+      (withdrawal.bankName === 'Cash Account' || withdrawal.accountKind === 'Cash') ? 'Cash' : 'Bank'
+    );
 
     const res = await api.post('/api/BankAccounts/withdraw', {
-      accountKind: isCash ? 'Cash' : 'Bank',
-      accountId: apiId,
+      accountKind: parsed.kind,
+      accountId: parsed.apiId,
       amount,
       transactionDate: withdrawal.withdrawalDate || undefined,
       category: withdrawal.category || 'Cash Withdrawal',
@@ -547,16 +313,14 @@ export const bankAccountService = {
       throw new Error('Source and destination accounts must be different');
     }
 
-    const fromNumId = Number(transfer.fromAccountId);
-    const toNumId = Number(transfer.toAccountId);
-    const fromKind = fromNumId >= 100000 || transfer.fromBankName === 'Cash Account' ? 'Cash' : 'Bank';
-    const toKind = toNumId >= 100000 || transfer.toBankName === 'Cash Account' ? 'Cash' : 'Bank';
+    const fromParsed = parseAccountIdentity(transfer.fromAccountId, transfer.fromBankName === 'Cash Account' ? 'Cash' : 'Bank');
+    const toParsed = parseAccountIdentity(transfer.toAccountId, transfer.toBankName === 'Cash Account' ? 'Cash' : 'Bank');
 
     const res = await api.post('/api/BankAccounts/transfer', {
-      fromKind,
-      fromAccountId: fromNumId >= 100000 ? fromNumId - 100000 : fromNumId,
-      toKind,
-      toAccountId: toNumId >= 100000 ? toNumId - 100000 : toNumId,
+      fromKind: fromParsed.kind,
+      fromAccountId: fromParsed.apiId,
+      toKind: toParsed.kind,
+      toAccountId: toParsed.apiId,
       amount,
       transactionDate: transfer.transferDate || undefined,
       description: transfer.description || 'Internal transfer',
@@ -580,8 +344,7 @@ export const bankAccountService = {
    * Persist bank statement reconciliation snapshot via POST /api/BankAccounts/{id}/reconcile
    */
   async saveReconciliation(recon) {
-    const numId = Number(recon?.accountId ?? recon?.bankAccountId);
-    const apiId = numId >= 100000 ? numId - 100000 : numId;
+    const { apiId } = parseAccountIdentity(recon?.accountId ?? recon?.bankAccountId);
     if (!apiId) throw new Error('A valid bank account ID is required for reconciliation.');
 
     const res = await api.post(`/api/BankAccounts/${encodeURIComponent(apiId)}/reconcile`, {
@@ -597,8 +360,8 @@ export const bankAccountService = {
    * Fetch persisted reconciliation history from GET /api/BankAccounts/reconciliations
    */
   async getReconciliations(accountId = null) {
-    const numId = accountId ? Number(accountId) : null;
-    const apiId = numId && numId >= 100000 ? numId - 100000 : numId;
+    const parsed = accountId ? parseAccountIdentity(accountId) : null;
+    const apiId = parsed?.apiId ?? null;
     const url = apiId && Number.isFinite(apiId)
       ? `/api/BankAccounts/${encodeURIComponent(apiId)}/reconciliations`
       : '/api/BankAccounts/reconciliations';

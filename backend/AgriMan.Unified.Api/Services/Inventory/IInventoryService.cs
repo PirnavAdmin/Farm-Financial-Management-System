@@ -24,6 +24,6 @@ public interface IInventoryService
     Task<ServiceResult<ProductDetailDto>> CreateProductAsync(CreateProductDto dto, int? actorUserId = null, string? actorName = null, string? ipAddress = null);
     Task<ServiceResult<ProductDetailDto>> UpdateProductAsync(int id, UpdateProductDto dto, int? actorUserId = null, string? actorName = null, string? ipAddress = null);
     Task<ServiceResult<ProductDetailDto>> UpdateProductStatusAsync(int id, bool isActive, int? actorUserId = null, string? actorName = null, string? ipAddress = null);
-    Task<ServiceResult<bool>> DeleteProductAsync(int id, int? actorUserId = null, string? actorName = null, string? ipAddress = null);
+    Task<ServiceResult<bool>> DeleteProductAsync(int id, int? actorUserId = null, string? actorName = null, string? ipAddress = null, bool permanent = false);
     Task<string> GenerateNextProductCodeAsync();
 }

@@ -1,59 +1,57 @@
-using System.Text;
+using System.Globalization;
 
 namespace FarmManagementApi.Services.Finance
 {
     /// <summary>
-    /// RFC 4180 CSV escaping with spreadsheet formula-injection (CSV injection) neutralization.
-    /// Neutralizes values starting with =, +, -, @, \t, or \r so Excel / LibreOffice Calc / Google Sheets
-    /// cannot execute injected formulas when users open exported financial CSVs.
+    /// Shared RFC 4180 CSV escaping helper with spreadsheet formula-injection (CSV injection) protection.
+    /// Neutralizes values starting with =, +, -, @, \t, or \r (unless a valid signed numeric value)
+    /// so Excel / LibreOffice Calc / Google Sheets cannot execute injected formulas.
     /// </summary>
     public static class FinanceCsvHelper
     {
         private static readonly char[] FormulaTriggerChars = { '=', '+', '-', '@', '\t', '\r' };
 
-        public static string Escape(string? value)
+        private static string NeutralizeFormula(string value)
         {
-            if (string.IsNullOrEmpty(value))
-                return string.Empty;
+            var trimmedStart = value.TrimStart(' ');
+            var hasTrigger = (trimmedStart.Length > 0 && Array.IndexOf(FormulaTriggerChars, trimmedStart[0]) >= 0)
+                || Array.IndexOf(FormulaTriggerChars, value[0]) >= 0;
 
-            var sanitized = value;
-
-            // Neutralize leading formula trigger characters (including after leading spaces).
-            var trimmedStart = sanitized.TrimStart(' ');
-            if (trimmedStart.Length > 0 && Array.IndexOf(FormulaTriggerChars, trimmedStart[0]) >= 0)
+            if (hasTrigger && !decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out _))
             {
-                sanitized = "'" + sanitized;
-            }
-            else if (Array.IndexOf(FormulaTriggerChars, sanitized[0]) >= 0)
-            {
-                sanitized = "'" + sanitized;
+                return "'" + value;
             }
 
-            if (sanitized.Contains(',') || sanitized.Contains('"') || sanitized.Contains('\n') || sanitized.Contains('\r'))
+            return value;
+        }
+
+        public static string Escape(object? raw)
+        {
+            if (raw == null) return string.Empty;
+            var s = Convert.ToString(raw, CultureInfo.InvariantCulture) ?? string.Empty;
+            if (s.Length == 0) return string.Empty;
+
+            s = NeutralizeFormula(s);
+
+            if (s.Contains(',') || s.Contains('"') || s.Contains('\n') || s.Contains('\r'))
             {
-                return $"\"{sanitized.Replace("\"", "\"\"")}\"";
+                return $"\"{s.Replace("\"", "\"\"")}\"";
             }
 
-            return sanitized;
+            return s;
         }
 
         /// <summary>
         /// Escapes and always quotes a CSV field after neutralizing spreadsheet formula triggers.
         /// </summary>
-        public static string EscapeQuoted(string? value)
+        public static string EscapeQuoted(object? raw)
         {
-            if (string.IsNullOrEmpty(value))
-                return "\"\"";
+            if (raw == null) return "\"\"";
+            var s = Convert.ToString(raw, CultureInfo.InvariantCulture) ?? string.Empty;
+            if (s.Length == 0) return "\"\"";
 
-            var sanitized = value;
-            var trimmedStart = sanitized.TrimStart(' ');
-            if ((trimmedStart.Length > 0 && Array.IndexOf(FormulaTriggerChars, trimmedStart[0]) >= 0)
-                || Array.IndexOf(FormulaTriggerChars, sanitized[0]) >= 0)
-            {
-                sanitized = "'" + sanitized;
-            }
-
-            return $"\"{sanitized.Replace("\"", "\"\"")}\"";
+            s = NeutralizeFormula(s);
+            return $"\"{s.Replace("\"", "\"\"")}\"";
         }
     }
 }

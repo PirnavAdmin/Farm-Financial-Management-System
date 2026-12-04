@@ -106,8 +106,10 @@ builder.Services.AddScoped<FarmManagementApi.Services.IInventoryService, FarmMan
 builder.Services.AddScoped<AgriMan.Unified.Api.Services.Crops.ICropProfitabilityService, AgriMan.Unified.Api.Services.Crops.CropProfitabilityService>();
 builder.Services.AddScoped<FarmManagementApi.Services.IBankAccountService, FarmManagementApi.Services.BankAccountService>();
 builder.Services.AddScoped<FarmManagementApi.Services.IPaymentReceiptService, FarmManagementApi.Services.PaymentReceiptService>();
+builder.Services.AddScoped<FarmManagementApi.Services.IBankAccountService, FarmManagementApi.Services.BankAccountService>();
 builder.Services.AddScoped<FarmManagementApi.Services.Reports.IReportsService, FarmManagementApi.Services.Reports.ReportsService>();
 builder.Services.AddScoped<AgriMan.Unified.Api.Services.Notifications.INotificationsService, AgriMan.Unified.Api.Services.Notifications.NotificationsService>();
+builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, SettingsAuthorizationHandler>();
 builder.Services.AddHttpContextAccessor();
 
 // -----------------------------------------------------------------------------
@@ -150,6 +152,28 @@ builder.Services.AddAuthentication(options =>
         ValidateLifetime = true,
         ClockSkew = TimeSpan.Zero
     };
+});
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("SettingsAuditRead", policy =>
+        policy.Requirements.Add(new SettingsPermissionRequirement("AuditLogs.View", "audit.view")));
+    options.AddPolicy("SettingsCompanyRead", policy =>
+        policy.Requirements.Add(new SettingsPermissionRequirement("Company.Manage", "company.view", "company.manage")));
+    options.AddPolicy("SettingsCompanyWrite", policy =>
+        policy.Requirements.Add(new SettingsPermissionRequirement("Company.Manage", "company.manage")));
+    options.AddPolicy("SettingsRolesRead", policy =>
+        policy.Requirements.Add(new SettingsPermissionRequirement("Roles.Manage", "roles.view", "roles.manage")));
+    options.AddPolicy("SettingsRolesWrite", policy =>
+        policy.Requirements.Add(new SettingsPermissionRequirement("Roles.Manage", "roles.manage")));
+    options.AddPolicy("SettingsUsersRead", policy =>
+        policy.Requirements.Add(new SettingsPermissionRequirement("Users.View", "users.view", "Users.Create", "users.create", "Users.Edit", "users.edit", "Users.Delete", "users.delete")));
+    options.AddPolicy("SettingsUsersCreate", policy =>
+        policy.Requirements.Add(new SettingsPermissionRequirement("Users.Create", "users.create")));
+    options.AddPolicy("SettingsUsersEdit", policy =>
+        policy.Requirements.Add(new SettingsPermissionRequirement("Users.Edit", "users.edit", "users.status", "users.roles")));
+    options.AddPolicy("SettingsUsersDelete", policy =>
+        policy.Requirements.Add(new SettingsPermissionRequirement("Users.Delete", "users.delete")));
 });
 
 // -----------------------------------------------------------------------------
@@ -392,7 +416,7 @@ builder.Services.AddSwaggerGen(c =>
         }
         if (docName == "finance")
         {
-            return name.StartsWith("Bank") || name.StartsWith("Finance") || name.StartsWith("Report");
+            return name.StartsWith("Bank") || name.StartsWith("Cash") || name.StartsWith("Finance") || name.StartsWith("Report");
         }
         if (docName == "machinery")
         {
@@ -499,7 +523,7 @@ builder.Services.AddSwaggerGen(c =>
         if (controllerName.StartsWith("Labour", StringComparison.OrdinalIgnoreCase)) return new[] { "10. Labour - Workers, Attendance & Daily Wages (Module 10)" };
 
         // 11. Finance & Bank Accounts (Module 11)
-        if (controllerName.Equals("BankAccounts", StringComparison.OrdinalIgnoreCase))
+        if (controllerName.Equals("BankAccounts", StringComparison.OrdinalIgnoreCase) || controllerName.Equals("CashAccounts", StringComparison.OrdinalIgnoreCase))
         {
             return new[] { "11. Finance & Bank Accounts (Module 11)" };
         }

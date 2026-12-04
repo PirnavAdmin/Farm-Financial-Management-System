@@ -1,10 +1,11 @@
 ﻿import TableActionMenu from '../../TableActionMenu'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { downloadBlobFile } from '../financeCsvUtils'
+import FinancePageHeader, { DownloadSvgIcon, PlusSvgIcon } from '../FinancePageHeader'
 import {
   createReceipt,
   deleteReceipt,
   cancelReceipt,
-  displayDateToIso,
   exportReceiptsCsv,
   formatCurrency,
   formatDate,
@@ -20,7 +21,6 @@ import {
   listReceiptFarms,
   listReceipts,
   localDate,
-  normalizeReceipt,
   parseDecimal,
   PAYER_TYPES,
   COLLECTION_MODES,
@@ -468,7 +468,7 @@ function ReceiptForm({
     discount: initialData?.discount != null ? String(initialData.discount) : '0',
     otherCharges: initialData?.otherCharges != null ? String(initialData.otherCharges) : '0',
     collectionMode: initialData?.collectionMode || 'Bank Transfer',
-    bankAccount: initialData?.bankAccount || (bankAccounts[0]?.name || 'AGRIMAN Farm Account'),
+    bankAccount: initialData?.bankAccount || (bankAccounts[0]?.name || 'Cash in Hand'),
     transactionRef: initialData?.transactionRef || '',
     chequeNo: initialData?.chequeNo || '',
     chequeDate: initialData?.chequeDate || '',
@@ -479,11 +479,15 @@ function ReceiptForm({
   const [errors, setErrors] = useState({})
   const [customPayerMode, setCustomPayerMode] = useState(false)
   const [customRefMode, setCustomRefMode] = useState(false)
+  const autoNoRef = useRef('')
 
-  // Auto-generate code if adding new
+  // Auto-generate preview code if adding new
   useEffect(() => {
     if (!isEdit && !form.receiptNo) {
-      getNextReceiptNo().then((code) => setForm((prev) => ({ ...prev, receiptNo: code })))
+      getNextReceiptNo().then((code) => {
+        autoNoRef.current = code
+        setForm((prev) => ({ ...prev, receiptNo: code }))
+      })
     }
   }, [isEdit, form.receiptNo])
 
@@ -585,12 +589,17 @@ function ReceiptForm({
       return
     }
 
+    const matchedBankId = bankAccounts.find((b) => b.name === form.bankAccount)?.id
+    const matchedBuyerId = buyers.find((b) => b.name === form.payerName)?.id
+    const matchedSaleId = sales.find((s) => (s.salesNo || `SAL-${s.id}`) === form.refNo)?.id
+
     onSave({
       ...form,
-      bankAccountId: bankAccounts.find((b) => b.name === form.bankAccount)?.id ?? initialData?.bankAccountId ?? null,
-      buyerId: buyers.find((b) => b.name === form.payerName)?.id ?? initialData?.buyerId ?? null,
+      receiptNo: !isEdit && form.receiptNo === autoNoRef.current ? '' : form.receiptNo,
+      bankAccountId: matchedBankId ?? (form.bankAccount === initialData?.bankAccount ? initialData?.bankAccountId ?? null : null),
+      buyerId: matchedBuyerId ?? (form.payerName === initialData?.payerName ? initialData?.buyerId ?? null : null),
       saleId: form.refType === 'Sales Invoice'
-        ? (sales.find((s) => (s.salesNo || `SAL-${s.id}`) === form.refNo)?.id ?? initialData?.saleId ?? null)
+        ? (matchedSaleId ?? (form.refNo === initialData?.refNo ? initialData?.saleId ?? null : null))
         : null,
       finalAmount: calculatedFinal,
     })
@@ -1537,7 +1546,8 @@ function ReportsSection({ filters = {}, onError }) {
   const exportCSV = async () => {
     setExporting(true)
     try {
-      await exportReceiptsCsv({ ...filters, reportType: selectedReport })
+      const blob = await exportReceiptsCsv({ ...filters, reportType: selectedReport })
+      downloadBlobFile(blob, `receipts_${selectedReport}_${localDate()}.csv`)
     } catch (err) {
       onError?.(err?.message || 'Unable to export receipt report CSV from the server.')
     } finally {
@@ -1586,7 +1596,7 @@ function ReportsSection({ filters = {}, onError }) {
           {loadingReport ? (
             <div className="rec-empty-state">Loading report from backend…</div>
           ) : (
-          <table className="rec-table">
+          <table className="rec-table rec-reports-table">
             {report.isGrouped ? (
               <>
                 <thead>
@@ -1722,18 +1732,28 @@ export default function Receipts() {
 
   const [summary, setSummary] = useState({ totalReceipts: 0, totalReceived: 0, pendingReceivables: 0, thisMonthAmount: 0 })
 
+  const [debouncedSearch, setDebouncedSearch] = useState(search)
+  const fetchSeqRef = useRef(0)
+  const [exportingCsv, setExportingCsv] = useState(false)
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search), 300)
+    return () => clearTimeout(timer)
+  }, [search])
+
   const queryFilters = useMemo(() => ({
     status: statusFilter,
-    search,
+    search: debouncedSearch,
     startDate: dateFrom,
     endDate: dateTo,
     purpose: purposeFilter,
     payerType: payerTypeFilter,
     collectionMode: modeFilter,
-  }), [statusFilter, search, dateFrom, dateTo, purposeFilter, payerTypeFilter, modeFilter])
+  }), [statusFilter, debouncedSearch, dateFrom, dateTo, purposeFilter, payerTypeFilter, modeFilter])
 
   // ─── Fetch Receipts & Summary ────────────────────────────────────────────────
   const fetchReceipts = useCallback(async () => {
+    const reqId = ++fetchSeqRef.current
     setLoading(true)
     setLoadError('')
     try {
@@ -1741,6 +1761,7 @@ export default function Receipts() {
         listReceipts(queryFilters),
         getReceiptSummary(queryFilters),
       ])
+      if (reqId !== fetchSeqRef.current) return
       setRecords(data)
       setSummary({
         totalReceipts: Number(summaryData?.totalReceipts ?? 0),
@@ -1749,12 +1770,15 @@ export default function Receipts() {
         thisMonthAmount: Number(summaryData?.thisMonthAmount ?? 0),
       })
     } catch (err) {
+      if (reqId !== fetchSeqRef.current) return
       console.error('[Receipts Fetch] Error:', err)
       setLoadError(err?.message || 'Unable to load receipts from the server. Please check your connection and retry.')
       setRecords([])
       setSummary({ totalReceipts: 0, totalReceived: 0, pendingReceivables: 0, thisMonthAmount: 0 })
     } finally {
-      setLoading(false)
+      if (reqId === fetchSeqRef.current) {
+        setLoading(false)
+      }
     }
   }, [queryFilters])
 
@@ -1840,6 +1864,9 @@ export default function Receipts() {
 
   const totalRecords = sortedRecords.length
   const totalPages = Math.max(1, Math.ceil(totalRecords / PAGE_SIZE))
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages)
+  }, [page, totalPages])
   const paginatedRecords = useMemo(() => {
     const start = (page - 1) * PAGE_SIZE
     return sortedRecords.slice(start, start + PAGE_SIZE)
@@ -1908,10 +1935,14 @@ export default function Receipts() {
   }
 
   const handleExportCSV = async () => {
+    setExportingCsv(true)
     try {
-      await exportReceiptsCsv(queryFilters)
+      const blob = await exportReceiptsCsv(queryFilters)
+      downloadBlobFile(blob, `receipts_export_${localDate()}.csv`)
     } catch (err) {
       showToast(err?.message || 'Unable to export receipts CSV from the server.', 'error')
+    } finally {
+      setExportingCsv(false)
     }
   }
 
@@ -1927,23 +1958,24 @@ export default function Receipts() {
       )}
 
       {/* Page Header */}
-      <div className="rec-page-header">
-        <div>
-          <div className="rec-eyebrow">FINANCE <span>/</span> RECEIPTS</div>
-          <h1 className="rec-page-title">Receipt Management</h1>
-          <p className="rec-page-desc">
-            Record customer collections, sales produce receipts, rental income, and official receipt vouchers.
-          </p>
-        </div>
-        <div className="rec-header-actions">
-          <button type="button" className="rec-btn rec-btn-secondary" onClick={handleExportCSV}>
-            ⬇ Export CSV
-          </button>
-          <button type="button" className="rec-btn rec-btn-primary" onClick={handleAddClick} disabled={busy}>
-            + Record Receipt
-          </button>
-        </div>
-      </div>
+      <FinancePageHeader
+        moduleKey="receipts"
+        breadcrumb="Receipts Management"
+        title="Receipt Management"
+        description="Record customer collections, sales produce receipts, rental income, and official receipt vouchers."
+        actions={
+          <>
+            <button type="button" className="fin-btn-secondary" onClick={handleExportCSV} disabled={exportingCsv}>
+              <DownloadSvgIcon />
+              {exportingCsv ? 'Exporting...' : 'Export CSV'}
+            </button>
+            <button type="button" className="fin-btn-primary" onClick={handleAddClick} disabled={busy}>
+              <PlusSvgIcon />
+              Record Receipt
+            </button>
+          </>
+        }
+      />
 
       {/* Module Tabs Switcher */}
       <div className="rec-module-tabs">

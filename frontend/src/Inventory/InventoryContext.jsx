@@ -1,15 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import {
   ADJUSTMENT_REASONS,
-  INITIAL_PRODUCTS,
-  INITIAL_STOCK_ADJUSTMENT,
-  INITIAL_STOCK_IN,
-  INITIAL_STOCK_LEDGER,
-  INITIAL_STOCK_OUT,
-  INITIAL_STOCK_TRANSFER,
-  INVENTORY_CATEGORIES,
   INVENTORY_LOCATIONS,
-  INVENTORY_UNITS,
   USAGE_PURPOSES,
 } from './inventoryMockData.js'
 import {
@@ -34,23 +26,29 @@ function mapLedgerTypeToUi(rawType = '') {
 }
 
 export function InventoryProvider({ children }) {
-  const [products, setProducts] = useState(INITIAL_PRODUCTS)
-  const [categories, setCategories] = useState(INVENTORY_CATEGORIES)
+  const [products, setProducts] = useState([])
+  const [categories, setCategories] = useState([])
   const [locations, setLocations] = useState(['Main Warehouse', ...INVENTORY_LOCATIONS])
-  const [units, setUnits] = useState(INVENTORY_UNITS)
+  const [units, setUnits] = useState([])
   const [suppliers, setSuppliers] = useState([])
-  const [stockInRecords, setStockInRecords] = useState(INITIAL_STOCK_IN)
-  const [stockOutRecords, setStockOutRecords] = useState(INITIAL_STOCK_OUT)
-  const [stockTransferRecords, setStockTransferRecords] = useState(INITIAL_STOCK_TRANSFER)
-  const [stockAdjustmentRecords, setStockAdjustmentRecords] = useState(INITIAL_STOCK_ADJUSTMENT)
-  const [stockLedgerRecords, setStockLedgerRecords] = useState(INITIAL_STOCK_LEDGER)
-  const [apiLowStock, setApiLowStock] = useState(null)
+  const [stockInRecords, setStockInRecords] = useState([])
+  const [stockOutRecords, setStockOutRecords] = useState([])
+  const [stockTransferRecords, setStockTransferRecords] = useState([])
+  const [stockAdjustmentRecords, setStockAdjustmentRecords] = useState([])
+  const [stockLedgerRecords, setStockLedgerRecords] = useState([])
+  const [apiLowStock, setApiLowStock] = useState([])
   const [prefilledStockInProduct, setPrefilledStockInProduct] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [endpointErrors, setEndpointErrors] = useState({})
 
   const refreshInventoryData = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    setEndpointErrors({})
     try {
       const data = await fetchInventoryWorkspaceApi()
+      setEndpointErrors(data.endpointErrors || {})
 
       // Build per-product primary storage location map from live Inventory directory
       const locByProduct = new Map()
@@ -93,6 +91,7 @@ export function InventoryProvider({ children }) {
           currentStock: Number(p.currentStock ?? 0) || 0,
           reservedStock: Number(p.reservedStock ?? 0) || 0,
           costPrice: Number(p.standardCost ?? p.unitPrice ?? 0) || 0,
+          description: p.description || '',
           storageLocation: locByProduct.get(p.id) || 'Main Warehouse',
           supplier: '',
           status: p.isActive === false ? 'Inactive' : (p.status || 'Active'),
@@ -200,7 +199,9 @@ export function InventoryProvider({ children }) {
         (data.stockLedger || []).map((row) => {
           const prod = productById.get(row.productId)
           const qty = Number(row.quantity) || 0
-          const uiType = mapLedgerTypeToUi(row.transactionType)
+          const uiType = row.referenceType === 'InitialStock'
+            ? 'Opening Stock'
+            : mapLedgerTypeToUi(row.transactionType)
           return {
             id: `LED-${row.id}`,
             date: row.transactionDate?.slice(0, 10) || '',
@@ -213,19 +214,20 @@ export function InventoryProvider({ children }) {
             outwardQty: qty < 0 ? Math.abs(qty) : 0,
             balance: Number(row.balanceAfterTransaction ?? row.balanceAfter ?? 0) || 0,
             unit: row.unit || prod?.unit || '',
-            partyOrLocation: row.storageLocation || row.referenceType || 'Main Warehouse',
-            remarks: row.notes || '',
+            partyOrLocation: row.partyOrReference || row.storageLocation || row.referenceType || 'Main Warehouse',
+            remarks: row.cleanRemarks ?? row.notes ?? '',
           }
         })
       )
 
-      if (Array.isArray(data.lowStock)) {
+      if (!data.endpointErrors?.lowStock && Array.isArray(data.lowStock)) {
         setApiLowStock(
           data.lowStock.map((item) => ({
-            id: item.productId,
+            id: `${item.productId}-${item.storageLocation || item.location || 'Main Warehouse'}`,
             productId: item.productId,
             productCode: item.productCode || '',
             productName: item.productName || '',
+            description: item.description || productById.get(item.productId)?.description || '',
             category: item.categoryName || 'General',
             storageLocation: item.storageLocation || item.location || 'Main Warehouse',
             currentStock: Number(item.currentStock) || 0,
@@ -238,9 +240,11 @@ export function InventoryProvider({ children }) {
             healthPercent: Number(item.healthPercent) || 0,
           }))
         )
+      } else {
+        setApiLowStock([])
       }
     } catch (err) {
-      console.warn('[InventoryContext] Using fallback inventory data:', err?.message || err)
+      setError(err?.friendlyMessage || err?.message || 'Unable to load inventory data from backend.')
     } finally {
       setLoading(false)
     }
@@ -250,36 +254,12 @@ export function InventoryProvider({ children }) {
     refreshInventoryData()
   }, [refreshInventoryData])
 
-  // Low stock products from backend (or derived from live products)
   const lowStockProducts = useMemo(() => {
-    if (Array.isArray(apiLowStock)) {
-      return [...apiLowStock].sort((a, b) => {
-        const weight = { 'Out of Stock': 0, 'Critical Low': 1, 'Low Stock': 2 }
-        return (weight[a.severity] ?? 3) - (weight[b.severity] ?? 3) || a.currentStock - b.currentStock
-      })
-    }
-
-    return products
-      .filter((p) => p.status === 'Active' && Number(p.minimumStockLevel) > 0 && Number(p.currentStock) <= Number(p.minimumStockLevel))
-      .map((p) => {
-        const cur = Number(p.currentStock)
-        const min = Number(p.minimumStockLevel)
-        const deficit = Math.max(0, min - cur)
-        let severity = 'Low Stock'
-        if (cur <= 0) severity = 'Out of Stock'
-        else if (cur <= min * 0.5) severity = 'Critical Low'
-        return {
-          ...p,
-          deficit,
-          severity,
-          healthPercent: min > 0 ? Math.min(100, Math.round((cur / min) * 100)) : 100,
-        }
-      })
-      .sort((a, b) => {
-        const weight = { 'Out of Stock': 0, 'Critical Low': 1, 'Low Stock': 2 }
-        return (weight[a.severity] ?? 3) - (weight[b.severity] ?? 3) || a.currentStock - b.currentStock
-      })
-  }, [apiLowStock, products])
+    const weight = { 'Out of Stock': 0, 'Critical Low': 1, 'Low Stock': 2 }
+    return [...apiLowStock].sort((a, b) =>
+      (weight[a.severity] ?? 3) - (weight[b.severity] ?? 3) || a.currentStock - b.currentStock
+    )
+  }, [apiLowStock])
 
   const recordStockIn = useCallback(async (entry) => {
     const qty = Number(entry.quantity)
@@ -375,6 +355,7 @@ export function InventoryProvider({ children }) {
       storageLocation,
       physicalStock: physical,
       reason: entry.reason || 'Physical Count Discrepancy',
+      approvedBy: entry.approvedBy || undefined,
       adjustmentDate: dateVal,
       remarks: entry.remarks || undefined,
     })
@@ -415,6 +396,8 @@ export function InventoryProvider({ children }) {
     stockLedgerRecords,
     lowStockProducts,
     loading,
+    error,
+    endpointErrors,
     prefilledStockInProduct,
     setPrefilledStockInProduct,
     refreshInventoryData,

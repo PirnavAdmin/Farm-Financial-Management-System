@@ -881,6 +881,8 @@
 
 .exp-col-id { font-weight: 600; color: var(--exp-primary); }
 .exp-col-desc { max-width: 180px; }
+.exp-table th.exp-col-amount,
+.exp-table td.exp-col-amount,
 .exp-col-amount { text-align: right; font-variant-numeric: tabular-nums; }
 .exp-paid { color: var(--exp-success); }
 .exp-pending { color: var(--exp-warning); }

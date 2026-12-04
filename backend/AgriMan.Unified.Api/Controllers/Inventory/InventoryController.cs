@@ -169,8 +169,10 @@ public class InventoryController : ControllerBase
         [FromQuery] DateTime? fromDate,
         [FromQuery] DateTime? toDate,
         [FromQuery] int? productId,
+        [FromQuery] int? categoryId,
         [FromQuery] string? location,
         [FromQuery] int? supplierId,
+        [FromQuery] string? search,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
     {
@@ -196,10 +198,20 @@ public class InventoryController : ControllerBase
             query = query.Where(t => t.TransactionDate <= endOfDay);
         }
         if (productId.HasValue) query = query.Where(t => t.ProductId == productId.Value);
+        if (categoryId.HasValue && categoryId.Value > 0)
+            query = query.Where(t => t.Product != null && t.Product.CategoryId == categoryId.Value);
         if (!string.IsNullOrWhiteSpace(location))
             query = query.Where(t => t.StorageLocation.ToLower() == location.Trim().ToLower());
         if (supplierId.HasValue)
             query = query.Where(t => t.Notes != null && t.Notes.Contains($"SupplierId:{supplierId.Value}"));
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLower();
+            query = query.Where(t =>
+                (t.Product != null && (t.Product.Name.ToLower().Contains(term) || t.Product.Code.ToLower().Contains(term))) ||
+                (t.ReferenceNumber != null && t.ReferenceNumber.ToLower().Contains(term)) ||
+                (t.Notes != null && t.Notes.ToLower().Contains(term)));
+        }
 
         var totalCount = await query.CountAsync();
 
@@ -278,11 +290,15 @@ public class InventoryController : ControllerBase
         {
             return NotFound(new { error = "PRODUCT_NOT_FOUND", message = $"Product with ID {dto.ProductId} was not found." });
         }
+        if (!product.IsActive)
+        {
+            return BadRequest(new { error = "PRODUCT_INACTIVE", message = $"Product '{product.Name}' is inactive and cannot receive stock." });
+        }
 
         var normalizedLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
         var year = DateTime.UtcNow.Year;
         var prefix = $"SIN-{year}-";
-        var unitPrice = dto.UnitPrice > 0 ? dto.UnitPrice : product.StandardCost;
+        var unitPrice = dto.UnitPrice ?? product.StandardCost;
         var metadataParts = new List<string>();
         if (!string.IsNullOrWhiteSpace(dto.ReferenceNumber)) metadataParts.Add($"Ref:{dto.ReferenceNumber.Trim()}");
         if (dto.SupplierId.HasValue) metadataParts.Add($"SupplierId:{dto.SupplierId.Value}");
@@ -373,9 +389,11 @@ public class InventoryController : ControllerBase
         [FromQuery] DateTime? fromDate,
         [FromQuery] DateTime? toDate,
         [FromQuery] int? productId,
+        [FromQuery] int? categoryId,
         [FromQuery] string? location,
         [FromQuery] int? farmId,
         [FromQuery] int? cropId,
+        [FromQuery] string? search,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
     {
@@ -401,12 +419,22 @@ public class InventoryController : ControllerBase
             query = query.Where(t => t.TransactionDate <= endOfDay);
         }
         if (productId.HasValue) query = query.Where(t => t.ProductId == productId.Value);
+        if (categoryId.HasValue && categoryId.Value > 0)
+            query = query.Where(t => t.Product != null && t.Product.CategoryId == categoryId.Value);
         if (!string.IsNullOrWhiteSpace(location))
             query = query.Where(t => t.StorageLocation.ToLower() == location.Trim().ToLower());
         if (farmId.HasValue)
             query = query.Where(t => t.Notes != null && t.Notes.Contains($"FarmId:{farmId.Value}"));
         if (cropId.HasValue)
             query = query.Where(t => t.Notes != null && t.Notes.Contains($"CropId:{cropId.Value}"));
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLower();
+            query = query.Where(t =>
+                (t.Product != null && (t.Product.Name.ToLower().Contains(term) || t.Product.Code.ToLower().Contains(term))) ||
+                (t.ReferenceNumber != null && t.ReferenceNumber.ToLower().Contains(term)) ||
+                (t.Notes != null && t.Notes.ToLower().Contains(term)));
+        }
 
         var totalCount = await query.CountAsync();
 
@@ -580,6 +608,7 @@ public class InventoryController : ControllerBase
         [FromQuery] int? productId,
         [FromQuery] string? fromLocation,
         [FromQuery] string? toLocation,
+        [FromQuery] string? search,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
     {
@@ -613,6 +642,15 @@ public class InventoryController : ControllerBase
             query = query.Where(t =>
                 (t.TransactionType == "TransferIn" && t.StorageLocation.ToLower() == toLocation.Trim().ToLower()) ||
                 (t.TransactionType == "TransferOut" && t.Notes != null && t.Notes.Contains($"To:{toLocation.Trim()}")));
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLower();
+            query = query.Where(t =>
+                (t.Product != null && (t.Product.Name.ToLower().Contains(term) || t.Product.Code.ToLower().Contains(term))) ||
+                t.StorageLocation.ToLower().Contains(term) ||
+                (t.ReferenceNumber != null && t.ReferenceNumber.ToLower().Contains(term)) ||
+                (t.Notes != null && t.Notes.ToLower().Contains(term)));
+        }
 
         var totalCount = await query.CountAsync();
 
@@ -827,7 +865,9 @@ public class InventoryController : ControllerBase
     [ProducesResponseType(typeof(PaginatedStockAdjustmentsResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetStockAdjustmentHistory(
         [FromQuery] int? productId,
+        [FromQuery] int? categoryId,
         [FromQuery] string? location,
+        [FromQuery] string? search,
         [FromQuery] DateTime? fromDate,
         [FromQuery] DateTime? toDate,
         [FromQuery] int page = 1,
@@ -850,10 +890,25 @@ public class InventoryController : ControllerBase
             query = query.Where(sa => sa.ProductId == productId.Value);
         }
 
+        if (categoryId.HasValue && categoryId.Value > 0)
+        {
+            query = query.Where(sa => sa.Product != null && sa.Product.CategoryId == categoryId.Value);
+        }
+
         if (!string.IsNullOrWhiteSpace(location))
         {
             var loc = location.Trim().ToLower();
             query = query.Where(sa => sa.StorageLocation.ToLower().Contains(loc));
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLower();
+            query = query.Where(sa =>
+                sa.AdjustmentNumber.ToLower().Contains(term) ||
+                sa.Reason.ToLower().Contains(term) ||
+                sa.StorageLocation.ToLower().Contains(term) ||
+                (sa.Product != null && (sa.Product.Name.ToLower().Contains(term) || sa.Product.Code.ToLower().Contains(term))));
         }
 
         if (fromDate.HasValue)
@@ -1011,7 +1066,7 @@ public class InventoryController : ControllerBase
                 StorageLocation = normalizedLoc,
                 ReferenceType = "StockAdjustment",
                 ReferenceNumber = adjNumber,
-                Notes = $"Adjustment ({adjustmentType}): Diff {diff:+0.00;-0.00;0.00}. Approved by: {approver}. Reason: {dto.Reason}",
+                Notes = $"Adjustment ({adjustmentType}): Diff {diff:+0.00;-0.00;0.00} | ApprovedBy:{approver} | Reason:{dto.Reason}" + (string.IsNullOrWhiteSpace(dto.Remarks) ? "" : $" | {dto.Remarks.Trim()}"),
                 BalanceAfterTransaction = dto.PhysicalStock
             };
             _context.InventoryTransactions.Add(log);
@@ -1051,25 +1106,15 @@ public class InventoryController : ControllerBase
         });
     }
 
-    /// <summary>
-    /// Upgraded stock ledger endpoint with transactionType filter, keyword search, pagination, and full reference metadata.
-    /// </summary>
-    [HttpGet("ledger")]
-    [ProducesResponseType(typeof(PaginatedStockLedgerResponse), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetLedger(
-        [FromQuery] int? productId,
-        [FromQuery] string? location,
-        [FromQuery] string? transactionType,
-        [FromQuery] string? search,
-        [FromQuery] DateTime? fromDate,
-        [FromQuery] DateTime? toDate,
-        [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 20)
+    private IQueryable<InventoryTransaction> BuildLedgerQuery(
+        int? productId,
+        int? categoryId,
+        string? location,
+        string? transactionType,
+        string? search,
+        DateTime? fromDate,
+        DateTime? toDate)
     {
-        if (page < 1) page = 1;
-        if (pageSize < 1) pageSize = 20;
-        if (pageSize > 100) pageSize = 100;
-
         var query = _context.InventoryTransactions
             .Include(t => t.Product)
                 .ThenInclude(p => p!.Category)
@@ -1081,6 +1126,9 @@ public class InventoryController : ControllerBase
         if (productId.HasValue && productId.Value > 0)
             query = query.Where(t => t.ProductId == productId.Value);
 
+        if (categoryId.HasValue && categoryId.Value > 0)
+            query = query.Where(t => t.Product != null && t.Product.CategoryId == categoryId.Value);
+
         if (!string.IsNullOrWhiteSpace(location))
         {
             var loc = location.Trim().ToLower();
@@ -1090,8 +1138,23 @@ public class InventoryController : ControllerBase
         if (!string.IsNullOrWhiteSpace(transactionType))
         {
             var tt = transactionType.Trim().ToLower();
-            query = query.Where(t => t.TransactionType.ToLower() == tt ||
-                                     t.TransactionType.ToLower().Replace(" ", "") == tt);
+            if (tt == "opening stock" || tt == "opening" || tt == "initialstock")
+            {
+                query = query.Where(t => t.TransactionType == "Opening" || t.ReferenceType == "InitialStock");
+            }
+            else if (tt == "stock transfer" || tt == "stocktransfer" || tt == "transfer")
+            {
+                query = query.Where(t => t.TransactionType == "TransferOut" || t.TransactionType == "TransferIn");
+            }
+            else if (tt == "stock adjustment" || tt == "stockadjustment" || tt == "adjustment")
+            {
+                query = query.Where(t => t.TransactionType == "Adjustment");
+            }
+            else
+            {
+                query = query.Where(t => t.TransactionType.ToLower() == tt ||
+                                         t.TransactionType.ToLower().Replace(" ", "") == tt);
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -1115,21 +1178,80 @@ public class InventoryController : ControllerBase
             query = query.Where(t => t.TransactionDate <= endOfDay);
         }
 
+        return query;
+    }
+
+    /// <summary>
+    /// Upgraded stock ledger endpoint with transactionType filter, keyword search, pagination, and full reference metadata.
+    /// </summary>
+    [HttpGet("ledger")]
+    [ProducesResponseType(typeof(PaginatedStockLedgerResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetLedger(
+        [FromQuery] int? productId,
+        [FromQuery] int? categoryId,
+        [FromQuery] string? location,
+        [FromQuery] string? transactionType,
+        [FromQuery] string? search,
+        [FromQuery] DateTime? fromDate,
+        [FromQuery] DateTime? toDate,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20)
+    {
+        if (page < 1) page = 1;
+        if (pageSize < 1) pageSize = 20;
+        if (pageSize > 100) pageSize = 100;
+
+        var query = BuildLedgerQuery(productId, categoryId, location, transactionType, search, fromDate, toDate);
+
         var totalCount = await query.CountAsync();
 
-        var items = await query
+        var rawItems = await query
             .OrderByDescending(t => t.TransactionDate)
+            .ThenByDescending(t => t.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(t => new StockLedgerItemDto
+            .Select(t => new
+            {
+                t.Id,
+                t.TransactionDate,
+                t.ProductId,
+                ProductCode = t.Product != null ? t.Product.Code : string.Empty,
+                ProductName = t.Product != null ? t.Product.Name : string.Empty,
+                Description = t.Product != null ? t.Product.Description : null,
+                CategoryName = t.Product != null && t.Product.Category != null ? t.Product.Category.Name : "General",
+                Unit = t.Product != null && t.Product.Units != null ? t.Product.Units.ShortCode : "Kg",
+                t.TransactionType,
+                t.Quantity,
+                t.UnitPrice,
+                t.StorageLocation,
+                t.ReferenceType,
+                t.ReferenceNumber,
+                t.BalanceAfterTransaction,
+                t.Notes
+            })
+            .ToListAsync();
+
+        var items = rawItems.Select(t =>
+        {
+            var party = ExtractNoteTag(t.Notes, "Supplier")
+                ?? ExtractNoteTag(t.Notes, "IssuedTo")
+                ?? (t.TransactionType == "TransferOut"
+                    ? $"{t.StorageLocation} -> {ExtractNoteTag(t.Notes, "To") ?? "Destination"}"
+                    : (t.TransactionType == "TransferIn"
+                        ? $"{ExtractNoteTag(t.Notes, "From") ?? "Source"} -> {t.StorageLocation}"
+                        : ExtractNoteTag(t.Notes, "ApprovedBy")))
+                ?? t.StorageLocation;
+
+            return new StockLedgerItemDto
             {
                 Id = t.Id,
                 TransactionDate = t.TransactionDate,
                 ProductId = t.ProductId,
-                ProductCode = t.Product != null ? t.Product.Code : string.Empty,
-                ProductName = t.Product != null ? t.Product.Name : string.Empty,
-                CategoryName = t.Product != null && t.Product.Category != null ? t.Product.Category.Name : "General",
-                Unit = t.Product != null && t.Product.Units != null ? t.Product.Units.ShortCode : "Kg",
+                ProductCode = t.ProductCode,
+                ProductName = t.ProductName,
+                Description = t.Description,
+                CategoryName = t.CategoryName,
+                Unit = t.Unit,
                 TransactionType = t.TransactionType,
                 Quantity = t.Quantity,
                 UnitPrice = t.UnitPrice,
@@ -1137,9 +1259,11 @@ public class InventoryController : ControllerBase
                 ReferenceType = t.ReferenceType,
                 ReferenceNumber = t.ReferenceNumber,
                 BalanceAfterTransaction = t.BalanceAfterTransaction,
+                PartyOrReference = party,
+                CleanRemarks = StripNoteTags(t.Notes),
                 Notes = t.Notes
-            })
-            .ToListAsync();
+            };
+        }).ToList();
 
         return Ok(new PaginatedStockLedgerResponse
         {
@@ -1157,59 +1281,18 @@ public class InventoryController : ControllerBase
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> ExportStockLedgerCsv(
         [FromQuery] int? productId,
+        [FromQuery] int? categoryId,
         [FromQuery] string? location,
         [FromQuery] string? transactionType,
         [FromQuery] string? search,
         [FromQuery] DateTime? fromDate,
         [FromQuery] DateTime? toDate)
     {
-        var query = _context.InventoryTransactions
-            .Include(t => t.Product)
-                .ThenInclude(p => p!.Category)
-            .Include(t => t.Product)
-                .ThenInclude(p => p!.Units)
-            .AsNoTracking()
-            .AsQueryable();
-
-        if (productId.HasValue && productId.Value > 0)
-            query = query.Where(t => t.ProductId == productId.Value);
-
-        if (!string.IsNullOrWhiteSpace(location))
-        {
-            var loc = location.Trim().ToLower();
-            query = query.Where(t => t.StorageLocation.ToLower().Contains(loc));
-        }
-
-        if (!string.IsNullOrWhiteSpace(transactionType))
-        {
-            var tt = transactionType.Trim().ToLower();
-            query = query.Where(t => t.TransactionType.ToLower() == tt ||
-                                     t.TransactionType.ToLower().Replace(" ", "") == tt);
-        }
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.Trim().ToLower();
-            query = query.Where(t =>
-                (t.Product != null && t.Product.Name.ToLower().Contains(term)) ||
-                (t.Product != null && t.Product.Code.ToLower().Contains(term)) ||
-                (t.ReferenceNumber != null && t.ReferenceNumber.ToLower().Contains(term)) ||
-                (t.Notes != null && t.Notes.ToLower().Contains(term)));
-        }
-
-        if (fromDate.HasValue)
-            query = query.Where(t => t.TransactionDate >= fromDate.Value);
-
-        if (toDate.HasValue)
-        {
-            var endOfDay = toDate.Value.TimeOfDay == TimeSpan.Zero
-                ? toDate.Value.Date.AddDays(1).AddTicks(-1)
-                : toDate.Value;
-            query = query.Where(t => t.TransactionDate <= endOfDay);
-        }
+        var query = BuildLedgerQuery(productId, categoryId, location, transactionType, search, fromDate, toDate);
 
         var records = await query
             .OrderByDescending(t => t.TransactionDate)
+            .ThenByDescending(t => t.Id)
             .ToListAsync();
 
         var sb = new System.Text.StringBuilder();
@@ -1272,15 +1355,55 @@ public class InventoryController : ControllerBase
             ProductId = i.ProductId,
             ProductCode = i.Product!.Code,
             ProductName = i.Product.Name,
+            Description = i.Product.Description,
             CategoryName = i.Product.Category?.Name ?? "General",
             StorageLocation = i.StorageLocation,
             CurrentStock = i.CurrentStock,
             ReorderLevel = i.Product.ReorderLevel,
             StandardCost = i.Product.StandardCost,
             Unit = i.Product.Units?.ShortCode ?? "Kg"
-        })
-        .OrderByDescending(x => x.EstimatedReorderCost)
-        .ToList();
+        }).ToList();
+
+        // Also include active products with ReorderLevel > 0 that have zero Inventory rows yet
+        if (string.IsNullOrWhiteSpace(location) || "main warehouse".Contains(location.Trim().ToLower()))
+        {
+            var productsWithInv = await _context.Inventory
+                .Select(i => i.ProductId)
+                .Distinct()
+                .ToListAsync();
+
+            var missingQuery = _context.Products
+                .Include(p => p.Category)
+                .Include(p => p.Units)
+                .Where(p => p.IsActive && p.ReorderLevel > 0 && !productsWithInv.Contains(p.Id))
+                .AsNoTracking()
+                .AsQueryable();
+
+            if (categoryId.HasValue && categoryId.Value > 0)
+            {
+                missingQuery = missingQuery.Where(p => p.CategoryId == categoryId.Value);
+            }
+
+            var uninitializedProducts = await missingQuery.ToListAsync();
+            foreach (var p in uninitializedProducts)
+            {
+                alerts.Add(new LowStockAlertDto
+                {
+                    ProductId = p.Id,
+                    ProductCode = p.Code,
+                    ProductName = p.Name,
+                    Description = p.Description,
+                    CategoryName = p.Category?.Name ?? "General",
+                    StorageLocation = "Main Warehouse",
+                    CurrentStock = 0,
+                    ReorderLevel = p.ReorderLevel,
+                    StandardCost = p.StandardCost,
+                    Unit = p.Units?.ShortCode ?? "Kg"
+                });
+            }
+        }
+
+        alerts = alerts.OrderByDescending(x => x.EstimatedReorderCost).ToList();
 
         return Ok(alerts);
     }
@@ -1473,7 +1596,9 @@ public class InventoryController : ControllerBase
                 trimmed.StartsWith("IssuedTo:", StringComparison.OrdinalIgnoreCase) ||
                 trimmed.StartsWith("Purpose:", StringComparison.OrdinalIgnoreCase) ||
                 trimmed.StartsWith("From:", StringComparison.OrdinalIgnoreCase) ||
-                trimmed.StartsWith("To:", StringComparison.OrdinalIgnoreCase))
+                trimmed.StartsWith("To:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("ApprovedBy:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("Reason:", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }

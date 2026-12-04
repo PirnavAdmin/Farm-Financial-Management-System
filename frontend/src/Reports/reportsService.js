@@ -405,6 +405,7 @@ const DAILY_EXPENSE_AGGREGATE_COLUMNS = [
   { key: 'labourWages', label: 'LABOUR WAGES (₹)', align: 'center', isCurrency: true },
   { key: 'machineryExpenses', label: 'MACHINERY (₹)', align: 'center', isCurrency: true },
   { key: 'inputPurchases', label: 'INPUT PURCHASES (₹)', align: 'center', isCurrency: true },
+  { key: 'loanInterest', label: 'LOAN INTEREST (₹)', align: 'center', isCurrency: true },
   { key: 'totalExpense', label: 'TOTAL EXPENSE (₹)', align: 'center', isCurrency: true, isHighlight: true }
 ];
 
@@ -426,6 +427,7 @@ const PERIOD_EXPENSE_COLUMNS = [
   { key: 'labourCost', label: 'LABOUR WAGES (₹)', align: 'center', isCurrency: true },
   { key: 'machineryCost', label: 'MACHINERY (₹)', align: 'center', isCurrency: true },
   { key: 'overheadCost', label: 'OPERATING (₹)', align: 'center', isCurrency: true },
+  { key: 'loanInterest', label: 'LOAN INTEREST (₹)', align: 'center', isCurrency: true },
   { key: 'totalExpense', label: 'TOTAL EXPENSE (₹)', align: 'center', isCurrency: true, isHighlight: true },
   { key: 'topCategory', label: 'TOP CATEGORY', align: 'left' }
 ];
@@ -481,15 +483,26 @@ function computeSummaryCards(reportId, rows = [], backendSummary = null, rowMode
         ? Number(backendSummary.totalLabourWages)
         : rows.reduce((sum, r) => sum + (Number(r.labourWages) || 0), 0);
       const other = backendSummary
-        ? (Number(backendSummary.totalOperatingExpenses) || 0) + (Number(backendSummary.totalMachineryExpenses) || 0) + (Number(backendSummary.totalInputPurchases) || 0)
-        : rows.reduce((sum, r) => sum + (Number(r.operatingExpenses) || 0) + (Number(r.machineryExpenses) || 0) + (Number(r.inputPurchases) || 0), 0);
+        ? (Number(backendSummary.totalOperatingExpenses) || 0) +
+          (Number(backendSummary.totalMachineryExpenses) || 0) +
+          (Number(backendSummary.totalInputPurchases) || 0) +
+          (Number(backendSummary.totalLoanInterest) || 0)
+        : rows.reduce(
+            (sum, r) =>
+              sum +
+              (Number(r.operatingExpenses) || 0) +
+              (Number(r.machineryExpenses) || 0) +
+              (Number(r.inputPurchases) || 0) +
+              (Number(r.loanInterest) || 0),
+            0
+          );
       const txns = backendSummary?.totalTransactions !== undefined
         ? Number(backendSummary.totalTransactions)
         : rows.reduce((sum, r) => sum + (Number(r.transactionCount) || 1), 0);
       return [
         { label: 'Total Daily Expense', value: formatINR(total), hint: `${txns} transaction(s) across ${rows.length} daily ${rows.length === 1 ? 'summary' : 'summaries'}` },
         { label: 'Labour Wages', value: formatINR(labour), hint: 'Payroll & muster wages' },
-        { label: 'Operating / Inputs / Fleet', value: formatINR(other), hint: 'Expenses, purchases & machinery' },
+        { label: 'Operating / Inputs / Interest', value: formatINR(other), hint: 'Expenses, purchases, fleet & loan interest' },
         { label: 'Transactions Audited', value: formatNumber(txns), hint: `${rows.length} daily summary ${rows.length === 1 ? 'row' : 'rows'} in table` }
       ];
     }
@@ -926,6 +939,7 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
   let isAuthoritativeBackend = false;
   let backendNotice = '';
   let backendSummary = null;
+  let cashFlowMeta = null;
   let effectiveColumns = catalogEntry.columns;
   let rowMode = 'default';
   let applyClientFilters = {
@@ -1050,15 +1064,11 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
         }
       }
     } else if (reportId === 'daily-expense') {
-      const todayIST = getTodayIST();
       const params = { page: 1, pageSize: 500 };
       if (filters.date) {
         params.date = filters.date;
         params.fromDate = `${filters.date}T00:00:00`;
         params.toDate = `${filters.date}T23:59:59`;
-      } else {
-        // All Dates: fetch all eligible expenses through end-of-day today in Asia/Kolkata
-        params.toDate = `${todayIST}T23:59:59`;
       }
       if (!isAllOption(filters.farm)) params.farm = filters.farm;
       if (!isAllOption(filters.category)) params.category = filters.category;
@@ -1069,38 +1079,48 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
         isAuthoritativeBackend = true;
         backendSummary = res.data.summary || null;
 
-        // Check /api/expenses only for itemized vouchers; NEVER let empty /api/expenses overwrite valid report response
+        // Check /api/expenses only when all expenses are operating vouchers (matching ExpensesController query params)
         let itemizedExp = [];
-        try {
-          const expParams = { pageSize: 200 };
-          if (filters.date) {
-            expParams.fromDate = `${filters.date}T00:00:00`;
-            expParams.toDate = `${filters.date}T23:59:59`;
-          } else {
-            expParams.toDate = `${todayIST}T23:59:59`;
+        const hasNonOperating =
+          Number(backendSummary?.totalLabourWages || 0) > 0 ||
+          Number(backendSummary?.totalMachineryExpenses || 0) > 0 ||
+          Number(backendSummary?.totalInputPurchases || 0) > 0 ||
+          Number(backendSummary?.totalLoanInterest || 0) > 0;
+
+        if (!hasNonOperating) {
+          try {
+            const expParams = { pageSize: 200 };
+            if (filters.date) {
+              expParams.startDate = `${filters.date}T00:00:00`;
+              expParams.endDate = `${filters.date}T23:59:59`;
+            }
+            if (!isAllOption(filters.farm)) expParams.farm = filters.farm;
+            if (!isAllOption(filters.category)) expParams.expenseCategory = filters.category;
+            if (!isAllOption(filters.paymentMode)) expParams.paymentMode = filters.paymentMode;
+
+            const expRes = await api.get('/api/expenses', { params: expParams, signal });
+            const expList = Array.isArray(expRes.data) ? expRes.data : (expRes.data?.data || expRes.data?.items || []);
+            if (expList.length > 0) {
+              itemizedExp = expList.map((item, idx) => ({
+                id: `exp-${item.id || idx + 1}`,
+                rawDate: (item.expenseDate || item.date || item.Date || '').slice(0, 10),
+                date: formatDate(item.expenseDate || item.date || item.Date),
+                voucherNo: item.expenseNo || item.voucherNo || `EXP-${item.id}`,
+                farm: item.farmName || item.farm || '—',
+                crop: item.cropName || item.crop || '—',
+                category: item.expenseCategory || item.categoryName || item.category || 'General',
+                payee: item.supplier || item.vendorName || item.payee || 'Vendor',
+                amount: Number(item.amount || item.Amount) || 0,
+                paymentMode: item.paymentMode || item.PaymentMode || 'Cash',
+                status: item.status || 'Paid'
+              }));
+            }
+          } catch {
+            // Preserve report aggregate response if itemized lookup fails
           }
-          const expRes = await api.get('/api/expenses', { params: expParams, signal });
-          const expList = Array.isArray(expRes.data) ? expRes.data : (expRes.data?.data || expRes.data?.items || []);
-          if (expList.length > 0) {
-            itemizedExp = expList.map((item, idx) => ({
-              id: `exp-${item.id || idx + 1}`,
-              rawDate: (item.expenseDate || item.date || item.Date || '').slice(0, 10),
-              date: formatDate(item.expenseDate || item.date || item.Date),
-              voucherNo: item.expenseNo || item.voucherNo || `EXP-${item.id}`,
-              farm: item.farmName || item.farm || '—',
-              crop: item.cropName || item.crop || '—',
-              category: item.expenseCategory || item.categoryName || item.category || 'General',
-              payee: item.supplier || item.vendorName || item.payee || 'Vendor',
-              amount: Number(item.amount || item.Amount) || 0,
-              paymentMode: item.paymentMode || item.PaymentMode || 'Cash',
-              status: item.status || 'Paid'
-            }));
-          }
-        } catch {
-          // Preserve report aggregate response if itemized lookup fails
         }
 
-        if (itemizedExp.length > 0 && Number(backendSummary?.totalLabourWages || 0) === 0 && Number(backendSummary?.totalMachineryExpenses || 0) === 0 && Number(backendSummary?.totalInputPurchases || 0) === 0) {
+        if (itemizedExp.length > 0 && !hasNonOperating) {
           rowMode = 'itemized';
           rawRows = itemizedExp;
           applyClientFilters = {
@@ -1127,6 +1147,7 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
             labourWages: Number(item.labourWages) || 0,
             machineryExpenses: Number(item.machineryExpenses) || 0,
             inputPurchases: Number(item.inputPurchases) || 0,
+            loanInterest: Number(item.loanInterest) || 0,
             totalExpense: Number(item.totalExpense) || 0
           }));
         }
@@ -1156,21 +1177,10 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
         }));
       }
     } else if (reportId === 'monthly-expense') {
-      const todayIST = getTodayIST();
-      const currentYear = todayIST.slice(0, 4);
-      const currentMonth = Number(todayIST.slice(5, 7));
       const params = { page: 1, pageSize: 500 };
       const monthNum = parseMonthNumber(filters.month);
       if (monthNum) params.month = monthNum;
       applyYearOrFyParams(params, filters.year, false);
-      if (!monthNum && (!params.year || String(params.year) === currentYear)) {
-        if (params.year) params.fromDate = `${params.year}-01-01T00:00:00`;
-        params.toDate = `${todayIST}T23:59:59`;
-      } else if (monthNum && String(params.year) === currentYear && monthNum === currentMonth) {
-        const mm = String(monthNum).padStart(2, '0');
-        params.fromDate = `${currentYear}-${mm}-01T00:00:00`;
-        params.toDate = `${todayIST}T23:59:59`;
-      }
       if (!isAllOption(filters.farm)) params.farm = filters.farm;
 
       const res = await api.get('/api/Reports/financial/monthly-expense', { params, signal });
@@ -1179,7 +1189,7 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
         backendSummary = res.data.summary || null;
         effectiveColumns = PERIOD_EXPENSE_COLUMNS;
         let monthRows = res.data.rows || [];
-        if (monthNum && !params.year) {
+        if (monthNum && !params.year && !params.fromDate) {
           monthRows = monthRows.filter((item) => Number(item.month) === monthNum);
           backendSummary = null;
         }
@@ -1191,6 +1201,7 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
           labourCost: Number(item.labourWages) || 0,
           machineryCost: Number(item.machineryExpenses) || 0,
           overheadCost: Number(item.operatingExpenses) || 0,
+          loanInterest: Number(item.loanInterest) || 0,
           totalExpense: Number(item.totalExpense) || 0,
           topCategory: item.topCategory || '—'
         }));
@@ -1218,13 +1229,8 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
         }));
       }
     } else if (reportId === 'annual-expense') {
-      const todayIST = getTodayIST();
       const params = { page: 1, pageSize: 500 };
       applyYearOrFyParams(params, filters.financialYear, false);
-      if (!params.toDate && (!params.year || String(params.year) === todayIST.slice(0, 4))) {
-        if (params.year) params.fromDate = `${params.year}-01-01T00:00:00`;
-        params.toDate = `${todayIST}T23:59:59`;
-      }
       if (!isAllOption(filters.farm)) params.farm = filters.farm;
 
       const res = await api.get('/api/Reports/financial/annual-expense', { params, signal });
@@ -1240,6 +1246,7 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
           labourCost: Number(item.labourWages) || 0,
           machineryCost: Number(item.machineryExpenses) || 0,
           overheadCost: Number(item.operatingExpenses) || 0,
+          loanInterest: Number(item.loanInterest) || 0,
           totalExpense: Number(item.totalExpense) || 0,
           topCategory: item.topCategory || '—'
         }));
@@ -1288,11 +1295,43 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
       if (data) {
         isAuthoritativeBackend = true;
         backendSummary = data;
+        cashFlowMeta = {
+          monthlyCashFlow: Array.isArray(data.monthlyCashFlow || data.MonthlyCashFlow)
+            ? (data.monthlyCashFlow || data.MonthlyCashFlow).map((m) => ({
+                monthLabel: m.monthLabel || m.MonthLabel || `${m.month}/${m.year}`,
+                inflow: Number(m.inflow ?? m.Inflow) || 0,
+                outflow: Number(m.outflow ?? m.Outflow) || 0,
+                netCashFlow: Number(m.netCashFlow ?? m.NetCashFlow) || 0
+              }))
+            : [],
+          byPaymentMode: Array.isArray(data.byPaymentMode || data.ByPaymentMode)
+            ? (data.byPaymentMode || data.ByPaymentMode).map((m) => ({
+                paymentMode: m.paymentMode || m.PaymentMode || 'Other',
+                inflow: Number(m.inflow ?? m.Inflow) || 0,
+                outflow: Number(m.outflow ?? m.Outflow) || 0,
+                netFlow: Number(m.netFlow ?? m.NetFlow) || 0
+              }))
+            : [],
+          inflowSources: [
+            { label: 'Sales Collections', amount: Number(data.salesCollectionsInflow ?? data.SalesCollectionsInflow) || 0 },
+            { label: 'Finance Receipts', amount: Number(data.financeReceiptsInflow ?? data.FinanceReceiptsInflow) || 0 },
+            { label: 'Farm Income Payments', amount: Number(data.incomePaymentsInflow ?? data.IncomePaymentsInflow) || 0 },
+            { label: 'Loan Disbursements', amount: Number(data.loanDisbursementsInflow ?? data.LoanDisbursementsInflow) || 0 }
+          ].filter((s) => s.amount > 0),
+          outflowSources: [
+            { label: 'Finance Payments', amount: Number(data.financePaymentsOutflow ?? data.FinancePaymentsOutflow) || 0 },
+            { label: 'Expense Payments', amount: Number(data.expensePaymentsOutflow ?? data.ExpensePaymentsOutflow) || 0 },
+            { label: 'Supplier Payments', amount: Number(data.supplierPaymentsOutflow ?? data.SupplierPaymentsOutflow) || 0 },
+            { label: 'Purchase Payments', amount: Number(data.purchasePaymentsOutflow ?? data.PurchasePaymentsOutflow) || 0 },
+            { label: 'Labour Wages', amount: Number(data.labourPaymentsOutflow ?? data.LabourPaymentsOutflow) || 0 },
+            { label: 'Loan Repayments', amount: Number(data.loanPaymentsOutflow ?? data.LoanPaymentsOutflow) || 0 }
+          ].filter((s) => s.amount > 0)
+        };
         const receipts = data.recentReceipts || data.RecentReceipts || [];
         const payments = data.recentPayments || data.RecentPayments || [];
         const combined = [
           ...receipts.map((r, i) => ({
-            id: `r-${r.id || r.Id || i}`,
+            id: `r-${r.source || r.Source || 'rec'}-${r.id ?? r.Id ?? i}-${i}`,
             rawDate: String(r.date || r.Date || ''),
             date: formatDate(r.date || r.Date),
             refNo: r.voucherNo || r.VoucherNo || r.receiptNo || r.ReceiptNo || `REC-${r.id || i + 1}`,
@@ -1303,7 +1342,7 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
             balance: 0
           })),
           ...payments.map((p, i) => ({
-            id: `p-${p.id || p.Id || i}`,
+            id: `p-${p.source || p.Source || 'pay'}-${p.id ?? p.Id ?? i}-${i}`,
             rawDate: String(p.date || p.Date || ''),
             date: formatDate(p.date || p.Date),
             refNo: p.voucherNo || p.VoucherNo || p.paymentNo || p.PaymentNo || `PAY-${p.id || i + 1}`,
@@ -2127,7 +2166,8 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
     pageSize,
     totalPages,
     isAuthoritativeBackend,
-    backendNotice
+    backendNotice,
+    cashFlowMeta
   };
 }
 

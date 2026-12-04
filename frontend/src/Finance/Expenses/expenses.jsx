@@ -1,11 +1,11 @@
 import TableActionMenu from '../../TableActionMenu'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import FinancePageHeader, { DownloadSvgIcon, PlusSvgIcon } from '../FinancePageHeader'
 import {
   buildExpensePayload,
   computeSummaryCards,
   createExpense,
   deleteExpense,
-  displayDateToIso,
   exportExpenseReportCsv,
   formatCurrency,
   formatDate,
@@ -527,10 +527,15 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
   const amountPaid = parseDecimal(values.amountPaid)
   const pendingBalance = Math.max(0, Math.round((finalAmount - amountPaid) * 100) / 100)
 
+  const submittingRef = useRef(false)
+
   function validate() {
     const e = {}
     if (!values.expenseDate) e.expenseDate = 'Date required'
     if (!values.expenseCategory) e.expenseCategory = 'Category required'
+    if (!values.farmer?.trim()) e.farmer = 'Farmer required'
+    if (!values.farm?.trim()) e.farm = 'Farm required'
+    if (!values.crop?.trim()) e.crop = 'Crop required'
     if (!values.description.trim()) e.description = 'Description required'
     if (finalAmount <= 0) e.amount = 'Amount must be greater than 0'
     if (!values.status) e.status = 'Status required'
@@ -540,7 +545,9 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
 
   async function handleSubmit(e) {
     e.preventDefault()
+    if (submittingRef.current || busy) return
     if (!validate()) return
+    submittingRef.current = true
     try {
       const payload = buildExpensePayload(
         { ...values, amount: finalAmount },
@@ -549,6 +556,8 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
       await onSave(payload, initialValues?.id)
     } catch (err) {
       setErrors({ _form: err.friendlyMessage || err.message })
+    } finally {
+      submittingRef.current = false
     }
   }
 
@@ -615,38 +624,41 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
             <h3 className="exp-form-section-title">B. Agricultural Information</h3>
             <div className="exp-form-grid">
               <label className="exp-form-label">
-                Farmer
-                <select className="exp-input" value={values.farmer} onChange={set('farmer')}>
+                Farmer <span className="exp-required">*</span>
+                <select className="exp-input" value={values.farmer} onChange={set('farmer')} required>
                   <option value="">— Select Farmer —</option>
                   {farmerNames.map((n) => <option key={n} value={n}>{n}</option>)}
                   {values.farmer && !farmerNames.includes(values.farmer) && (
                     <option value={values.farmer}>{values.farmer}</option>
                   )}
                 </select>
+                {errors.farmer && <span className="exp-field-error">{errors.farmer}</span>}
               </label>
               <label className="exp-form-label">
-                Farm
-                <select className="exp-input" value={values.farm} onChange={set('farm')}>
+                Farm <span className="exp-required">*</span>
+                <select className="exp-input" value={values.farm} onChange={set('farm')} required>
                   <option value="">— Select Farm —</option>
                   {farmNames.map((n) => <option key={n} value={n}>{n}</option>)}
                   {values.farm && !farmNames.includes(values.farm) && (
                     <option value={values.farm}>{values.farm}</option>
                   )}
                 </select>
+                {errors.farm && <span className="exp-field-error">{errors.farm}</span>}
               </label>
               <label className="exp-form-label">
                 Field / Parcel
                 <input className="exp-input" type="text" value={values.fieldParcel} onChange={set('fieldParcel')} placeholder="e.g. North Block, Plot A" />
               </label>
               <label className="exp-form-label">
-                Crop
-                <select className="exp-input" value={values.crop} onChange={set('crop')}>
+                Crop <span className="exp-required">*</span>
+                <select className="exp-input" value={values.crop} onChange={set('crop')} required>
                   <option value="">— Select Crop —</option>
                   {cropNames.map((n) => <option key={n} value={n}>{n}</option>)}
                   {values.crop && !cropNames.includes(values.crop) && (
                     <option value={values.crop}>{values.crop}</option>
                   )}
                 </select>
+                {errors.crop && <span className="exp-field-error">{errors.crop}</span>}
               </label>
               <label className="exp-form-label">
                 Season
@@ -1048,6 +1060,9 @@ export default function Expenses() {
   // Notifications
   const [toast, setToast] = useState({ msg: '', type: 'success' })
   const toastTimer = useRef(null)
+  const loadSeqRef = useRef(0)
+
+  useEffect(() => () => clearTimeout(toastTimer.current), [])
 
   function showToast(msg, type = 'success') {
     clearTimeout(toastTimer.current)
@@ -1074,6 +1089,7 @@ export default function Expenses() {
 
   // ── Load expenses ────────────────────────────────────────────────────────
   const loadExpenses = useCallback(async () => {
+    const reqId = ++loadSeqRef.current
     setLoading(true)
     setLoadError('')
     try {
@@ -1090,14 +1106,17 @@ export default function Expenses() {
       const today = new Date()
       const firstOfMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`
 
-      const [listData, allMetrics, paidList, monthList, pendingList] = await Promise.all([
+      const [listData, allMetrics, paidList, monthList, pendingList, partialList, overdueList] = await Promise.all([
         listExpenses(params),
         getExpenseSummary({}).catch(() => null),
         listExpenses({ status: 'Paid', pageSize: 1 }).catch(() => null),
         listExpenses({ startDate: firstOfMonth, pageSize: 1 }).catch(() => null),
         listExpenses({ status: 'Pending', pageSize: 1 }).catch(() => null),
+        listExpenses({ status: 'Partially Paid', pageSize: 1 }).catch(() => null),
+        listExpenses({ status: 'Overdue', pageSize: 1 }).catch(() => null),
       ])
 
+      if (reqId !== loadSeqRef.current) return
       const rawRows = Array.isArray(listData?.data) ? listData.data : (Array.isArray(listData) ? listData : [])
       const normalized = rawRows.map((r) => { try { return normalizeExpense(r) } catch { return null } }).filter(Boolean)
 
@@ -1105,13 +1124,16 @@ export default function Expenses() {
       setTotalCount(Number(listData?.totalRecords ?? listData?.totalCount ?? normalized.length) || 0)
       setTotalPages(Number(listData?.totalPages ?? listData?.pageCount) || Math.max(1, Math.ceil(normalized.length / PAGE_SIZE)))
 
-      const cards = computeSummaryCards(allMetrics || listData, paidList, monthList, pendingList)
+      const cards = computeSummaryCards(allMetrics || listData, paidList, monthList, pendingList, partialList, overdueList)
       setSummary(cards)
     } catch (err) {
+      if (reqId !== loadSeqRef.current) return
       setLoadError(err.friendlyMessage || err.message || 'Unable to load expenses from the API.')
       setRecords([])
     } finally {
-      setLoading(false)
+      if (reqId === loadSeqRef.current) {
+        setLoading(false)
+      }
     }
   }, [page, search, dateFrom, dateTo, categoryFilter, supplierFilter, farmFilter, cropFilter, statusFilter])
 
@@ -1129,18 +1151,20 @@ export default function Expenses() {
     try {
       setBusy(true)
       const full = await getExpenseById(record.id)
+      const firstItem = Array.isArray(full.items) && full.items.length > 0 ? full.items[0] : null
+      const restoredMode = full.calcMode || (firstItem && Number(firstItem.quantity) > 0 && Number(firstItem.unitPrice) > 0 ? 'rate' : 'direct')
       setEditRecord({
         ...full,
         expenseDate: full.expenseDate || localDate(),
-        calcMode: 'direct',
+        calcMode: restoredMode,
         directAmount: String(full.amount || ''),
-        quantity: '',
-        unit: 'kg',
-        rate: '',
-        discount: '0',
-        taxPercent: '0',
-        otherCharges: '0',
-        amountPaid: String(full.amountPaid || '0'),
+        quantity: firstItem && restoredMode === 'rate' ? String(firstItem.quantity || '') : '',
+        unit: firstItem?.unit || 'kg',
+        rate: firstItem && restoredMode === 'rate' ? String(firstItem.unitPrice || '') : '',
+        discount: String(full.discount ?? '0'),
+        taxPercent: String(full.taxPercent ?? '0'),
+        otherCharges: String(full.otherCharges ?? '0'),
+        amountPaid: full.amountPaid != null ? String(full.amountPaid) : '0',
       })
       setScreen('edit')
     } catch (err) {
@@ -1175,7 +1199,7 @@ export default function Expenses() {
       }
       setScreen('list')
       setEditRecord(null)
-      await loadExpenses()
+      await loadExpenses().catch(() => {})
     } catch (err) {
       throw err // re-throw so ExpenseForm can show field-level error
     } finally {
@@ -1269,19 +1293,24 @@ export default function Expenses() {
       )}
 
       {/* Page Header */}
-      <div className="exp-page-header">
-        <div>
-          <div className="exp-eyebrow">FINANCE <span>/</span> EXPENSES</div>
-          <h1 className="exp-page-title">Expense Management</h1>
-          <p className="exp-page-desc">Track seed, fertilizer, labour, machinery, and all farm operational costs.</p>
-        </div>
-        <div className="exp-header-actions">
-          <button type="button" className="exp-btn exp-btn-secondary" onClick={handleExportRegistryCSV}>⬇ Export CSV</button>
-          <button type="button" className="exp-btn exp-btn-primary" onClick={handleAddClick} disabled={busy}>
-            + Add Expense
-          </button>
-        </div>
-      </div>
+      <FinancePageHeader
+        moduleKey="expenses"
+        breadcrumb="Expense Management"
+        title="Expense Management"
+        description="Track seed, fertilizer, labour, machinery, and all farm operational costs."
+        actions={
+          <>
+            <button type="button" className="fin-btn-secondary" onClick={handleExportRegistryCSV}>
+              <DownloadSvgIcon />
+              Export CSV
+            </button>
+            <button type="button" className="fin-btn-primary" onClick={handleAddClick} disabled={busy}>
+              <PlusSvgIcon />
+              Add Expense
+            </button>
+          </>
+        }
+      />
 
       {/* Module Tab Switcher */}
       <div className="exp-module-tabs">

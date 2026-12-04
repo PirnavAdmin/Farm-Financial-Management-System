@@ -692,9 +692,22 @@ textarea.pay-input {
   white-space: nowrap;
 }
 
+.pay-table th.pay-col-amount,
+.pay-table td.pay-col-amount,
 .pay-col-amount {
   text-align: right;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pay-reports-table th,
+.pay-reports-table td {
+  padding: 13px 18px;
+}
+
+.pay-reports-table th:last-child,
+.pay-reports-table td:last-child {
+  min-width: 110px;
 }
 
 .pay-amount-text {
@@ -1454,7 +1467,17 @@ textarea.pay-input {
   font-weight: 500;
   cursor: pointer;
   text-align: left;
+  width: 100%;
   transition: all 0.12s;
+}
+.pay-report-nav-item > span:first-child {
+  width: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+  line-height: 1;
 }
 .pay-report-nav-item:hover {
   background: var(--pay-primary-bg);

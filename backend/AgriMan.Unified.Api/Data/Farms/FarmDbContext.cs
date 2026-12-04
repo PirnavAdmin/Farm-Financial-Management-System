@@ -1128,6 +1128,7 @@ CREATE TABLE IF NOT EXISTS `bank_account_transactions` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 ";
                 await context.Database.ExecuteSqlRawAsync(sql);
+                await EnsureBankAccountsSchemaAsync(context);
 
                 // Ensure missing columns on pre-existing tables before seeding via EF Core
                 try
@@ -1221,12 +1222,41 @@ CREATE TABLE IF NOT EXISTS `bank_account_transactions` (
                 // Seed default Bank Accounts if empty
                 if (!await context.BankAccounts.AnyAsync())
                 {
-                    context.BankAccounts.AddRange(
+                    var seededBanks = new[]
+                    {
                         new BankAccount { BankName = "HDFC Bank", AccountName = "AGRIMAN Farm Account", AccountNumber = "50200084821", Ifsc = "HDFC0001042", Branch = "Vijayawada", AccountType = "Current", OpeningBalance = 200000, CurrentBalance = 682450, Status = "Active" },
-                        new BankAccount { BankName = "State Bank of India", AccountName = "Kisan Credit Account", AccountNumber = "31980029141", Ifsc = "SBIN0004128", Branch = "Guntur", AccountType = "Current", OpeningBalance = 150000, CurrentBalance = 312000, Status = "Active" },
-                        new BankAccount { BankName = "Cash Account", AccountName = "Farm Cash", AccountNumber = "CASH-001", Ifsc = "", Branch = "Main Farm Office", AccountType = "Cash", OpeningBalance = 25000, CurrentBalance = 38500, Status = "Active" }
-                    );
+                        new BankAccount { BankName = "State Bank of India", AccountName = "Kisan Credit Account", AccountNumber = "31980029141", Ifsc = "SBIN0004128", Branch = "Guntur", AccountType = "Current", OpeningBalance = 150000, CurrentBalance = 312000, Status = "Active" }
+                    };
+                    context.BankAccounts.AddRange(seededBanks);
                     await context.SaveChangesAsync();
+
+                    if (!await context.BankAccountTransactions.AnyAsync(t => t.AccountKind == "Bank"))
+                    {
+                        foreach (var b in seededBanks.Where(x => x.OpeningBalance > 0m))
+                        {
+                            context.BankAccountTransactions.Add(new BankAccountTransaction
+                            {
+                                TransactionNo = $"BNK-OB-{b.Id:D3}",
+                                AccountKind = "Bank",
+                                BankAccountId = b.Id,
+                                AccountName = $"{b.BankName} - {b.AccountName}",
+                                AccountNumber = b.AccountNumber,
+                                TransactionDate = b.OpeningBalanceDate ?? b.CreatedAt,
+                                TransactionType = "Opening Balance",
+                                Category = "Bank Account",
+                                Mode = "Opening",
+                                Description = $"Opening balance for {b.BankName} - {b.AccountName}",
+                                Credit = b.OpeningBalance,
+                                Debit = 0m,
+                                RunningBalance = b.OpeningBalance,
+                                Status = "Completed",
+                                Reconciled = true,
+                                ReconciledDate = DateTime.UtcNow,
+                                CreatedAt = DateTime.UtcNow
+                            });
+                        }
+                        await context.SaveChangesAsync();
+                    }
                 }
 
                 // Seed default Crop Varieties if empty
@@ -1893,6 +1923,11 @@ CREATE TABLE IF NOT EXISTS `stock_adjustments` (
                     if (!await ColumnExistsAsync(context, "stock_adjustments", "ApprovedBy"))
                     {
                         await context.Database.ExecuteSqlRawAsync("ALTER TABLE `stock_adjustments` ADD COLUMN `ApprovedBy` VARCHAR(100) NULL AFTER `AdjustmentType`");
+                    }
+
+                    if (!await ColumnExistsAsync(context, "products", "Description"))
+                    {
+                        await context.Database.ExecuteSqlRawAsync("ALTER TABLE `products` ADD COLUMN `Description` VARCHAR(500) NULL AFTER `StandardCost`");
                     }
 
                     await context.Database.ExecuteSqlRawAsync("ALTER TABLE `products` MODIFY COLUMN `ReorderLevel` DECIMAL(18,2) NOT NULL DEFAULT 0");

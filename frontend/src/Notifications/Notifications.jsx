@@ -1,18 +1,40 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInventoryContext } from '../Inventory/InventoryContext';
 import {
+  clearAllNotificationsApi,
   fetchNotificationsFeedMeta,
   fetchProjectNotifications,
   formatReadableDate,
+  getDeletedNotificationIds,
   getReadNotificationIds,
   markAllNotificationsReadApi,
   markNotificationReadApi,
+  saveDeletedNotificationIds,
   saveReadNotificationIds,
   NOTIF_UPDATED_EVENT
 } from './notificationFeed';
 import './notifications.css';
 
-export default function Notifications({ onNavigate }) {
+function toLocalDateKey(dateObj) {
+  if (!(dateObj instanceof Date) || Number.isNaN(dateObj.getTime())) return '';
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getNotificationDateKey(notif) {
+  if (!notif) return '';
+  const rawDate = String(notif.date || '').trim();
+  const isoDateMatch = rawDate.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (isoDateMatch) return isoDateMatch[1];
+
+  const fallbackRaw = notif.createdAt || notif.eventTimestamp || notif.timestamp;
+  if (!fallbackRaw) return '';
+  return toLocalDateKey(new Date(fallbackRaw));
+}
+
+export default function Notifications() {
   const inventoryCtx = useInventoryContext();
   const contextLowStock = inventoryCtx?.lowStockProducts || [];
 
@@ -26,21 +48,26 @@ export default function Notifications({ onNavigate }) {
   const filterDropdownRef = useRef(null);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All'); // All | Read | Unread
+  const [dateFilter, setDateFilter] = useState('all'); // all | today | yesterday | custom
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 8;
 
   const loadNotifications = useCallback(async (opts) => {
     const silent = Boolean(opts && typeof opts === 'object' && 'silent' in opts && opts.silent);
     if (!silent) setLoading(true);
+    const deletedIds = getDeletedNotificationIds();
     try {
       const meta = await fetchNotificationsFeedMeta({ includeCleared: true });
-      setNotifications(meta.items);
-      setReadIds(new Set(meta.items.filter((n) => n.isRead).map((n) => n.id)));
+      const visibleItems = meta.items.filter((item) => !deletedIds.has(item.id));
+      setNotifications(visibleItems);
+      setReadIds(new Set(visibleItems.filter((n) => n.isRead).map((n) => n.id)));
     } catch (err) {
       console.warn('[Notifications] Backend feed fallback:', err?.message || err);
       try {
         const items = await fetchProjectNotifications(contextLowStock);
-        setNotifications(items);
+        setNotifications(items.filter((item) => !deletedIds.has(item.id)));
       } catch (fallbackErr) {
         console.error('[Notifications] Failed loading project notifications:', fallbackErr);
       }
@@ -126,11 +153,32 @@ export default function Notifications({ onNavigate }) {
 
   const filteredNotifications = useMemo(() => {
     const q = query.trim().toLowerCase();
+    let todayKey = '';
+    let yesterdayKey = '';
+    if (dateFilter === 'today') {
+      todayKey = toLocalDateKey(new Date());
+    } else if (dateFilter === 'yesterday') {
+      const yd = new Date();
+      yd.setDate(yd.getDate() - 1);
+      yesterdayKey = toLocalDateKey(yd);
+    }
+
     return notifications.filter((n) => {
       const isRead = readIds.has(n.id);
       if (categoryTab !== 'All' && n.category !== categoryTab) return false;
       if (statusFilter === 'Unread' && isRead) return false;
       if (statusFilter === 'Read' && !isRead) return false;
+
+      if (dateFilter === 'today') {
+        if (getNotificationDateKey(n) !== todayKey) return false;
+      } else if (dateFilter === 'yesterday') {
+        if (getNotificationDateKey(n) !== yesterdayKey) return false;
+      } else if (dateFilter === 'custom' && (fromDate || toDate)) {
+        const itemKey = getNotificationDateKey(n);
+        if (!itemKey) return false;
+        if (fromDate && itemKey < fromDate) return false;
+        if (toDate && itemKey > toDate) return false;
+      }
 
       if (q) {
         const hay = `${n.title} ${n.message} ${n.typeLabel} ${n.sourceModule}`.toLowerCase();
@@ -138,11 +186,11 @@ export default function Notifications({ onNavigate }) {
       }
       return true;
     });
-  }, [notifications, readIds, categoryTab, statusFilter, query]);
+  }, [notifications, readIds, categoryTab, statusFilter, dateFilter, fromDate, toDate, query]);
 
   useEffect(() => {
     setPage(1);
-  }, [categoryTab, statusFilter, query]);
+  }, [categoryTab, statusFilter, dateFilter, fromDate, toDate, query]);
 
   const totalPages = Math.max(1, Math.ceil(filteredNotifications.length / pageSize));
   const currentPage = Math.min(page, totalPages);
@@ -179,12 +227,23 @@ export default function Notifications({ onNavigate }) {
     }
   };
 
-  const handleOpenModule = (notif) => {
-    if (!readIds.has(notif.id)) {
-      toggleRead(notif.id);
-    }
-    if (onNavigate && notif.targetNav) {
-      onNavigate(notif.targetNav);
+  const handleDelete = async (id) => {
+    const deleted = getDeletedNotificationIds();
+    deleted.add(id);
+    saveDeletedNotificationIds(deleted);
+
+    const nextRead = new Set(readIds);
+    nextRead.add(id);
+    const remainingUnread = notifications.filter((n) => n.id !== id && !nextRead.has(n.id)).length;
+
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+    setReadIds(nextRead);
+    saveReadNotificationIds(nextRead, { unreadCount: remainingUnread });
+
+    try {
+      await clearAllNotificationsApi([id]);
+    } catch (err) {
+      console.warn('[Notifications] Failed persisting delete:', err?.message || err);
     }
   };
 
@@ -255,6 +314,52 @@ export default function Notifications({ onNavigate }) {
           </div>
 
           <div className="ntf-filters-right">
+            <select
+              className="ntf-select"
+              value={dateFilter}
+              onChange={(e) => {
+                const val = e.target.value;
+                setDateFilter(val);
+                if (val !== 'custom') {
+                  setFromDate('');
+                  setToDate('');
+                }
+              }}
+              aria-label="Filter notifications by date"
+            >
+              <option value="all">All Dates</option>
+              <option value="today">Today</option>
+              <option value="yesterday">Yesterday</option>
+              <option value="custom">Custom Date</option>
+            </select>
+
+            {dateFilter === 'custom' && (
+              <div className="ntf-date-range">
+                <label className="ntf-date-field">
+                  <span>From</span>
+                  <input
+                    type="date"
+                    className="ntf-date-input"
+                    value={fromDate}
+                    max={toDate || undefined}
+                    onChange={(e) => setFromDate(e.target.value)}
+                    aria-label="From date"
+                  />
+                </label>
+                <label className="ntf-date-field">
+                  <span>To</span>
+                  <input
+                    type="date"
+                    className="ntf-date-input"
+                    value={toDate}
+                    min={fromDate || undefined}
+                    onChange={(e) => setToDate(e.target.value)}
+                    aria-label="To date"
+                  />
+                </label>
+              </div>
+            )}
+
             <select
               className="ntf-select"
               value={statusFilter}
@@ -340,13 +445,16 @@ export default function Notifications({ onNavigate }) {
             <span style={{ fontSize: '26px' }}>🔔</span>
             <strong>No notifications found</strong>
             <p>All alerts matching this filter are cleared or none match your search.</p>
-            {(categoryTab !== 'All' || statusFilter !== 'All' || query) && (
+            {(categoryTab !== 'All' || statusFilter !== 'All' || dateFilter !== 'all' || fromDate || toDate || query) && (
               <button
                 type="button"
                 className="ntf-btn-secondary"
                 onClick={() => {
                   setCategoryTab('All');
                   setStatusFilter('All');
+                  setDateFilter('all');
+                  setFromDate('');
+                  setToDate('');
                   setQuery('');
                 }}
               >
@@ -382,17 +490,19 @@ export default function Notifications({ onNavigate }) {
                   <div className="ntf-item-actions">
                     <button
                       type="button"
-                      className="ntf-action-link"
-                      onClick={() => handleOpenModule(item)}
-                    >
-                      Open {item.targetNav} →
-                    </button>
-                    <button
-                      type="button"
                       className="ntf-read-toggle"
                       onClick={() => toggleRead(item.id)}
                     >
-                      {isRead ? 'Mark Unread' : 'Mark Read'}
+                      {isRead ? 'Mark as Unread' : 'Mark as Read'}
+                    </button>
+                    <button
+                      type="button"
+                      className="ntf-delete-btn"
+                      onClick={() => handleDelete(item.id)}
+                      title="Delete notification"
+                      aria-label="Delete notification"
+                    >
+                      Delete
                     </button>
                   </div>
                 </article>

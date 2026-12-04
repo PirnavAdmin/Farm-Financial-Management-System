@@ -1154,6 +1154,150 @@
   }
 }
 
+/* ── 11b. Cash Flow Analytics Dashboard ───────────────────────────────────── */
+.rpt-cashflow-dashboard {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.rpt-cf-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 16px 18px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rpt-cf-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rpt-cf-card-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #1e3325;
+}
+
+.rpt-cf-card-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.rpt-cf-chart-wrap {
+  width: 100%;
+  min-height: 250px;
+}
+
+.rpt-cf-empty {
+  padding: 28px 12px;
+  text-align: center;
+  color: #64748b;
+  font-size: 13px;
+  background: #f8fafc;
+  border-radius: 8px;
+}
+
+.rpt-cf-mode-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rpt-cf-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #f1f5f9;
+  background: #f8fafc;
+  border-radius: 8px;
+  flex-wrap: wrap;
+}
+
+.rpt-cf-mode-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+.rpt-cf-mode-metrics {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rpt-cf-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.rpt-cf-pill.in {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.rpt-cf-pill.out {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.rpt-cf-pill.net.pos {
+  background: #ccfbf1;
+  color: #115e59;
+}
+
+.rpt-cf-pill.net.neg {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.rpt-cf-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.rpt-cf-source-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+.rpt-cf-source-chip.in {
+  background: #f0fdf4;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+
+.rpt-cf-source-chip.out {
+  background: #fff7ed;
+  color: #9a3412;
+  border: 1px solid #fed7aa;
+}
+
+@media (max-width: 960px) {
+  .rpt-cashflow-dashboard {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ── 12. Screen View vs Print View Toggling ────────────────────────────────── */
 .rpt-screen-view {
   display: block;

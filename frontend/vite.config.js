@@ -1,3 +1,5 @@
+import http from 'node:http'
+import https from 'node:https'
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
@@ -9,6 +11,10 @@ const DEFAULT_API_BASE_URL = 'https://travel-daringly-tapering.ngrok-free.dev'
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, rootDir, '')
   const backendTarget = (env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL).trim().replace(/\/+$/, '')
+  const isHttpsTarget = backendTarget.startsWith('https://')
+  const proxyAgent = isHttpsTarget
+    ? new https.Agent({ keepAlive: true, maxSockets: 6 })
+    : new http.Agent({ keepAlive: true, maxSockets: 6 })
 
   return {
     plugins: [react()],
@@ -19,6 +25,9 @@ export default defineConfig(({ mode }) => {
           target: backendTarget,
           changeOrigin: true,
           secure: false,
+          agent: proxyAgent,
+          proxyTimeout: 20000,
+          timeout: 20000,
           headers: {
             'ngrok-skip-browser-warning': 'true'
           }
