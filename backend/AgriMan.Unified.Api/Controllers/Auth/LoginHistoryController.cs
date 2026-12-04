@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AgriMan.Api.Controllers
 {
     [ApiController]
-    [Authorize]
+    [Authorize(Policy = "SettingsAuditRead")]
     [Route("api/login-history")]
     [Route("api/v1/login-history")]
     [Produces("application/json")]

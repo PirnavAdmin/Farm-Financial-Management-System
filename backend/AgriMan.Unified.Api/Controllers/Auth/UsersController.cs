@@ -169,9 +169,9 @@ namespace AgriMan.Api.Controllers
             if (dto == null) return BadRequest(new { message = "User data is required." });
             if (string.IsNullOrWhiteSpace(dto.Name)) return BadRequest(new { message = "Name is required." });
             if (string.IsNullOrWhiteSpace(dto.Email)) return BadRequest(new { message = "Email is required." });
-            if (string.IsNullOrWhiteSpace(dto.Password) || dto.Password.Length < 6)
+            if (string.IsNullOrWhiteSpace(dto.Password) || dto.Password.Length < 8)
             {
-                return BadRequest(new { message = "Password is required and must be at least 6 characters long." });
+                return BadRequest(new { message = "Password is required and must be at least 8 characters long." });
             }
 
             var cleanEmail = dto.Email.Trim().ToLower();
