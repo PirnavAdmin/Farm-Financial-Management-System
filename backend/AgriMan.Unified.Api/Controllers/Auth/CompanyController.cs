@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AgriMan.Api.Controllers
 {
     [ApiController]
-    [Authorize]
+    [Authorize(Policy = "SettingsCompanyRead")]
     [Route("api/company")]
     [Route("api/v1/company")]
     [Produces("application/json")]
@@ -31,39 +31,19 @@ namespace AgriMan.Api.Controllers
         [ProducesResponseType(typeof(CompanySettingResponseDto), StatusCodes.Status200OK)]
         public async Task<IActionResult> GetSettings()
         {
-            var settings = await _context.CompanySettings.FirstOrDefaultAsync();
-            if (settings == null)
-            {
-                settings = new CompanySetting
-                {
-                    CompanyName = "AGRIMAN Farms Pvt Ltd",
-                    BusinessType = "Agriculture",
-                    Email = "contact@agriman.in",
-                    Phone = "+91 98765 00000",
-                    Address = "Plot 42, Green Agro Tech Park, Farm City",
-                    Village = "Serilingampally",
-                    City = "Hyderabad",
-                    State = "Telangana",
-                    Country = "India",
-                    PostalCode = "500081",
-                    TaxNumber = "GSTIN36AABCA1234F1Z5",
-                    FinancialYear = "2026-2027",
-                    Currency = "INR",
-                    Timezone = "Asia/Kolkata",
-                    Website = "https://agriman.in",
-                    UpdatedAt = DateTime.UtcNow
-                };
-                _context.CompanySettings.Add(settings);
-                await _context.SaveChangesAsync();
-            }
+            var settings = await _context.CompanySettings
+                .AsNoTracking()
+                .OrderBy(c => c.Id)
+                .FirstOrDefaultAsync();
 
-            return Ok(MapResponse(settings));
+            return Ok(MapResponse(settings ?? CreateDefaultSettingsTemplate()));
         }
 
         /// <summary>
         /// Update organization profile and company settings
         /// </summary>
         [HttpPut]
+        [Authorize(Policy = "SettingsCompanyWrite")]
         [ProducesResponseType(typeof(CompanySettingResponseDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> UpdateSettings([FromBody] UpdateCompanySettingDto dto)
@@ -105,6 +85,27 @@ namespace AgriMan.Api.Controllers
 
             return Ok(MapResponse(settings));
         }
+
+        private static CompanySetting CreateDefaultSettingsTemplate() => new()
+        {
+            Id = 0,
+            CompanyName = "AGRIMAN Farms Pvt Ltd",
+            BusinessType = "Agriculture",
+            Email = "contact@agriman.in",
+            Phone = "+91 98765 00000",
+            Address = "Plot 42, Green Agro Tech Park, Farm City",
+            Village = "Serilingampally",
+            City = "Hyderabad",
+            State = "Telangana",
+            Country = "India",
+            PostalCode = "500081",
+            TaxNumber = "GSTIN36AABCA1234F1Z5",
+            FinancialYear = "2026-2027",
+            Currency = "INR",
+            Timezone = "Asia/Kolkata",
+            Website = "https://agriman.in",
+            UpdatedAt = DateTime.UtcNow
+        };
 
         private static CompanySettingResponseDto MapResponse(CompanySetting s) => new()
         {

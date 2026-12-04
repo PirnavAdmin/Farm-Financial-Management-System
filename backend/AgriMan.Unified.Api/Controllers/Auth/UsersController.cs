@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AgriMan.Api.Controllers
 {
     [ApiController]
-    [Authorize]
+    [Authorize(Policy = "SettingsUsersRead")]
     [Route("api/[controller]")]
     [Route("api/v1/[controller]")]
     [Produces("application/json")]
@@ -73,7 +73,10 @@ namespace AgriMan.Api.Controllers
 
             var query = _context.Users
                 .AsNoTracking()
-                .Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
+                .Include(u => u.UserRoles)
+                    .ThenInclude(ur => ur.Role)
+                        .ThenInclude(r => r.RolePermissions)
+                            .ThenInclude(rp => rp.Permission)
                 .Include(u => u.UserPermissions).ThenInclude(up => up.Permission)
                 .AsQueryable();
 
@@ -158,6 +161,7 @@ namespace AgriMan.Api.Controllers
         /// Create a new user (supports RoleId or Role/Roles names and direct Permissions)
         /// </summary>
         [HttpPost]
+        [Authorize(Policy = "SettingsUsersCreate")]
         [ProducesResponseType(typeof(UserListItemDto), StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> CreateUser([FromBody] CreateUserDto dto)
@@ -165,6 +169,10 @@ namespace AgriMan.Api.Controllers
             if (dto == null) return BadRequest(new { message = "User data is required." });
             if (string.IsNullOrWhiteSpace(dto.Name)) return BadRequest(new { message = "Name is required." });
             if (string.IsNullOrWhiteSpace(dto.Email)) return BadRequest(new { message = "Email is required." });
+            if (string.IsNullOrWhiteSpace(dto.Password) || dto.Password.Length < 6)
+            {
+                return BadRequest(new { message = "Password is required and must be at least 6 characters long." });
+            }
 
             var cleanEmail = dto.Email.Trim().ToLower();
             if (await _context.Users.IgnoreQueryFilters().AnyAsync(u => u.Email.ToLower() == cleanEmail))
@@ -172,36 +180,69 @@ namespace AgriMan.Api.Controllers
                 return BadRequest(new { message = $"Email '{dto.Email}' is already registered." });
             }
 
+            var rolesRequested = (dto.RoleId.HasValue && dto.RoleId.Value > 0) ||
+                                 !string.IsNullOrWhiteSpace(dto.Role) ||
+                                 (dto.Roles != null && dto.Roles.Count > 0);
+            var (resolvedRoles, unknownRoles) = await ResolveRolesAsync(dto.RoleId, dto.Role, dto.Roles);
+            if (dto.RoleId.HasValue && dto.RoleId.Value <= 0 && !rolesRequested)
+            {
+                return BadRequest(new { error = "INVALID_ROLES", message = "A valid positive RoleId is required." });
+            }
+            if (rolesRequested && (unknownRoles.Count > 0 || resolvedRoles.Count == 0))
+            {
+                var detail = unknownRoles.Count > 0 ? string.Join(", ", unknownRoles) : "requested role";
+                return BadRequest(new { error = "INVALID_ROLES", message = $"Invalid role(s): {detail}." });
+            }
+            if (!rolesRequested)
+            {
+                var defaultRole = await _context.Roles.AsNoTracking()
+                    .FirstOrDefaultAsync(r => r.Name == "Viewer")
+                    ?? await _context.Roles.AsNoTracking().FirstOrDefaultAsync(r => r.Name == "Field Staff");
+                if (defaultRole != null) resolvedRoles.Add(defaultRole);
+            }
+
+            var (resolvedPermissions, unknownPermissions) = await SettingsControllerHelper.ResolveStrictPermissionsAsync(
+                _context, null, dto.Permissions);
+            if (unknownPermissions.Count > 0)
+            {
+                return BadRequest(new
+                {
+                    error = "UNKNOWN_PERMISSIONS",
+                    message = $"Unknown permission(s): {string.Join(", ", unknownPermissions)}. Permissions must exist in the system catalog."
+                });
+            }
+
             var userCode = await GenerateUniqueUserCodeAsync();
-            var password = !string.IsNullOrWhiteSpace(dto.Password) ? dto.Password : "Password123!";
 
-            var user = new User
+            var user = await SettingsControllerHelper.ExecuteInTransactionAsync(_context, async () =>
             {
-                UserCode = userCode,
-                Name = dto.Name.Trim(),
-                Email = dto.Email.Trim(),
-                MobileNumber = string.IsNullOrWhiteSpace(dto.MobileNumber) ? null : dto.MobileNumber.Trim(),
-                PasswordHash = _passwordHasher.HashPassword(password),
-                IsActive = dto.IsActive ?? true,
-                CreatedAt = DateTime.UtcNow
-            };
+                var newUser = new User
+                {
+                    UserCode = userCode,
+                    Name = dto.Name.Trim(),
+                    Email = dto.Email.Trim(),
+                    MobileNumber = string.IsNullOrWhiteSpace(dto.MobileNumber) ? null : dto.MobileNumber.Trim(),
+                    PasswordHash = _passwordHasher.HashPassword(dto.Password),
+                    IsActive = dto.IsActive ?? true,
+                    CreatedAt = DateTime.UtcNow
+                };
 
-            _context.Users.Add(user);
-            await _context.SaveChangesAsync();
+                _context.Users.Add(newUser);
+                await _context.SaveChangesAsync();
 
-            var resolvedRoles = await ResolveRolesAsync(dto.RoleId, dto.Role, dto.Roles);
-            foreach (var role in resolvedRoles)
-            {
-                _context.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = role.Id });
-            }
+                foreach (var role in resolvedRoles)
+                {
+                    _context.UserRoles.Add(new UserRole { UserId = newUser.Id, RoleId = role.Id });
+                }
 
-            var resolvedPermissions = await ResolvePermissionsAsync(null, dto.Permissions);
-            foreach (var perm in resolvedPermissions)
-            {
-                _context.UserPermissions.Add(new UserPermission { UserId = user.Id, PermissionId = perm.Id });
-            }
+                foreach (var perm in resolvedPermissions)
+                {
+                    _context.UserPermissions.Add(new UserPermission { UserId = newUser.Id, PermissionId = perm.Id });
+                }
 
-            await _context.SaveChangesAsync();
+                await _context.SaveChangesAsync();
+                return newUser;
+            });
 
             var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
             var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
@@ -209,7 +250,10 @@ namespace AgriMan.Api.Controllers
 
             var created = await _context.Users
                 .AsNoTracking()
-                .Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
+                .Include(u => u.UserRoles)
+                    .ThenInclude(ur => ur.Role)
+                        .ThenInclude(r => r.RolePermissions)
+                            .ThenInclude(rp => rp.Permission)
                 .Include(u => u.UserPermissions).ThenInclude(up => up.Permission)
                 .FirstAsync(u => u.Id == user.Id);
 
@@ -220,6 +264,7 @@ namespace AgriMan.Api.Controllers
         /// Update an existing user (supports RoleId, Role/Roles names, IsActive, and Permissions)
         /// </summary>
         [HttpPut("{id:int}")]
+        [Authorize(Policy = "SettingsUsersEdit")]
         [ProducesResponseType(typeof(UserListItemDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -227,14 +272,8 @@ namespace AgriMan.Api.Controllers
         {
             if (dto == null) return BadRequest(new { message = "Update data is required." });
 
-            var user = await _context.Users
-                .Include(u => u.UserRoles)
-                .Include(u => u.UserPermissions)
-                .FirstOrDefaultAsync(u => u.Id == id);
-
-            if (user == null) return NotFound(new { message = $"User with ID {id} not found." });
-
-            if (!string.IsNullOrWhiteSpace(dto.Name)) user.Name = dto.Name.Trim();
+            var exists = await _context.Users.AsNoTracking().AnyAsync(u => u.Id == id);
+            if (!exists) return NotFound(new { message = $"User with ID {id} not found." });
 
             if (!string.IsNullOrWhiteSpace(dto.Email))
             {
@@ -244,17 +283,51 @@ namespace AgriMan.Api.Controllers
                 {
                     return BadRequest(new { message = $"Email '{dto.Email}' is already in use by another user." });
                 }
-                user.Email = dto.Email.Trim();
             }
 
-            if (dto.MobileNumber != null) user.MobileNumber = string.IsNullOrWhiteSpace(dto.MobileNumber) ? null : dto.MobileNumber.Trim();
-            if (dto.IsActive.HasValue) user.IsActive = dto.IsActive.Value;
-            user.UpdatedAt = DateTime.UtcNow;
-
-            if ((dto.RoleId.HasValue && dto.RoleId.Value > 0) || !string.IsNullOrWhiteSpace(dto.Role) || dto.Roles != null)
+            List<Role>? resolvedRoles = null;
+            var roleUpdateRequested = dto.RoleId.HasValue || !string.IsNullOrWhiteSpace(dto.Role) || dto.Roles != null;
+            if (roleUpdateRequested)
             {
-                var resolvedRoles = await ResolveRolesAsync(dto.RoleId, dto.Role, dto.Roles);
-                if (resolvedRoles.Count > 0)
+                var (rolesMatched, unknownRoles) = await ResolveRolesAsync(dto.RoleId, dto.Role, dto.Roles);
+                if (unknownRoles.Count > 0 || rolesMatched.Count == 0)
+                {
+                    var detail = unknownRoles.Count > 0 ? string.Join(", ", unknownRoles) : "no valid roles matched";
+                    return BadRequest(new { error = "INVALID_ROLES", message = $"Invalid role selection: {detail}." });
+                }
+                resolvedRoles = rolesMatched;
+            }
+
+            List<Permission>? resolvedPerms = null;
+            if (dto.Permissions != null)
+            {
+                var (permsMatched, unknownPermissions) = await SettingsControllerHelper.ResolveStrictPermissionsAsync(
+                    _context, null, dto.Permissions);
+                if (unknownPermissions.Count > 0)
+                {
+                    return BadRequest(new
+                    {
+                        error = "UNKNOWN_PERMISSIONS",
+                        message = $"Unknown permission(s): {string.Join(", ", unknownPermissions)}. Permissions must exist in the system catalog."
+                    });
+                }
+                resolvedPerms = permsMatched;
+            }
+
+            var updatedUser = await SettingsControllerHelper.ExecuteInTransactionAsync(_context, async () =>
+            {
+                var user = await _context.Users
+                    .Include(u => u.UserRoles)
+                    .Include(u => u.UserPermissions)
+                    .FirstAsync(u => u.Id == id);
+
+                if (!string.IsNullOrWhiteSpace(dto.Name)) user.Name = dto.Name.Trim();
+                if (!string.IsNullOrWhiteSpace(dto.Email)) user.Email = dto.Email.Trim();
+                if (dto.MobileNumber != null) user.MobileNumber = string.IsNullOrWhiteSpace(dto.MobileNumber) ? null : dto.MobileNumber.Trim();
+                if (dto.IsActive.HasValue) user.IsActive = dto.IsActive.Value;
+                user.UpdatedAt = DateTime.UtcNow;
+
+                if (resolvedRoles != null)
                 {
                     _context.UserRoles.RemoveRange(user.UserRoles.ToList());
                     foreach (var role in resolvedRoles)
@@ -262,29 +335,32 @@ namespace AgriMan.Api.Controllers
                         _context.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = role.Id });
                     }
                 }
-            }
 
-            if (dto.Permissions != null)
-            {
-                var resolvedPerms = await ResolvePermissionsAsync(null, dto.Permissions);
-                _context.UserPermissions.RemoveRange(user.UserPermissions.ToList());
-                foreach (var perm in resolvedPerms)
+                if (resolvedPerms != null)
                 {
-                    _context.UserPermissions.Add(new UserPermission { UserId = user.Id, PermissionId = perm.Id });
+                    _context.UserPermissions.RemoveRange(user.UserPermissions.ToList());
+                    foreach (var perm in resolvedPerms)
+                    {
+                        _context.UserPermissions.Add(new UserPermission { UserId = user.Id, PermissionId = perm.Id });
+                    }
                 }
-            }
 
-            await _context.SaveChangesAsync();
+                await _context.SaveChangesAsync();
+                return user;
+            });
 
             var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
             var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
-            await _auditService.LogActionAsync(actorId, actorName, "UPDATE", "User", user.Id.ToString(), $"Updated user {user.Name} ({user.Email}).", ip);
+            await _auditService.LogActionAsync(actorId, actorName, "UPDATE", "User", updatedUser.Id.ToString(), $"Updated user {updatedUser.Name} ({updatedUser.Email}).", ip);
 
             var updated = await _context.Users
                 .AsNoTracking()
-                .Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
+                .Include(u => u.UserRoles)
+                    .ThenInclude(ur => ur.Role)
+                        .ThenInclude(r => r.RolePermissions)
+                            .ThenInclude(rp => rp.Permission)
                 .Include(u => u.UserPermissions).ThenInclude(up => up.Permission)
-                .FirstAsync(u => u.Id == user.Id);
+                .FirstAsync(u => u.Id == updatedUser.Id);
 
             return Ok(MapToUserListItem(updated));
         }
@@ -293,6 +369,7 @@ namespace AgriMan.Api.Controllers
         /// Activate or deactivate a user account
         /// </summary>
         [HttpPatch("{id:int}/status")]
+        [Authorize(Policy = "SettingsUsersEdit")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> UpdateUserStatus(int id, [FromBody] UpdateUserStatusDto dto)
@@ -332,6 +409,7 @@ namespace AgriMan.Api.Controllers
         /// Delete user (soft delete)
         /// </summary>
         [HttpDelete("{id:int}")]
+        [Authorize(Policy = "SettingsUsersDelete")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> DeleteUser(int id)
@@ -400,7 +478,9 @@ namespace AgriMan.Api.Controllers
         /// Save / replace direct access permissions for a user (by PermissionIds or Permission names)
         /// </summary>
         [HttpPut("{id:int}/permissions")]
+        [Authorize(Policy = "SettingsUsersEdit")]
         [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> UpdateUserPermissions(int id, [FromBody] AssignUserPermissionsDto dto)
         {
@@ -410,7 +490,17 @@ namespace AgriMan.Api.Controllers
 
             if (user == null) return NotFound(new { message = $"User with ID {id} not found." });
 
-            var resolvedPerms = await ResolvePermissionsAsync(dto?.PermissionIds, dto?.Permissions);
+            var (resolvedPerms, unknownPermissions) = await SettingsControllerHelper.ResolveStrictPermissionsAsync(
+                _context, dto?.PermissionIds, dto?.Permissions);
+            if (unknownPermissions.Count > 0)
+            {
+                return BadRequest(new
+                {
+                    error = "UNKNOWN_PERMISSIONS",
+                    message = $"Unknown permission(s): {string.Join(", ", unknownPermissions)}. Permissions must exist in the system catalog."
+                });
+            }
+
             _context.UserPermissions.RemoveRange(user.UserPermissions.ToList());
             foreach (var perm in resolvedPerms)
             {
@@ -437,6 +527,7 @@ namespace AgriMan.Api.Controllers
         /// Assign roles to a user (by RoleIds or Role names)
         /// </summary>
         [HttpPut("{id:int}/roles")]
+        [Authorize(Policy = "SettingsUsersEdit")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> AssignUserRoles(int id, [FromBody] AssignUserRolesDto dto)
@@ -540,11 +631,13 @@ namespace AgriMan.Api.Controllers
         /// Upload or update a user's profile photo (accepts multipart/form-data file or JSON base64 data URI)
         /// </summary>
         [HttpPost("{id:int}/photo")]
+        [Authorize(Policy = "SettingsUsersEdit")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> UploadUserPhoto(int id)
         {
+            const int MaxPhotoBytes = 5 * 1024 * 1024;
             var user = await _context.Users.FindAsync(id);
             if (user == null) return NotFound(new { message = $"User with ID {id} not found." });
 
@@ -553,26 +646,43 @@ namespace AgriMan.Api.Controllers
             if (Request.HasFormContentType && Request.Form.Files.Count > 0)
             {
                 var file = Request.Form.Files[0];
-                if (file.Length == 0 || file.Length > 5 * 1024 * 1024)
+                if (file.Length == 0 || file.Length > MaxPhotoBytes)
                 {
                     return BadRequest(new { message = "Photo file must be non-empty and under 5 MB." });
                 }
 
                 using var ms = new MemoryStream();
                 await file.CopyToAsync(ms);
-                var base64 = Convert.ToBase64String(ms.ToArray());
-                var contentType = string.IsNullOrWhiteSpace(file.ContentType) ? "image/png" : file.ContentType;
-                photoData = $"data:{contentType};base64,{base64}";
+                var bytes = ms.ToArray();
+                if (!TryValidateImageBytes(bytes, file.ContentType, out var normalizedMime, out var validationError))
+                {
+                    return BadRequest(new { message = validationError });
+                }
+                photoData = $"data:{normalizedMime};base64,{Convert.ToBase64String(bytes)}";
             }
             else
             {
-                var body = await Request.ReadFromJsonAsync<UploadUserPhotoDto>();
-                photoData = !string.IsNullOrWhiteSpace(body?.ProfilePhoto) ? body.ProfilePhoto : body?.Base64Image;
-            }
+                UploadUserPhotoDto? body = null;
+                try
+                {
+                    body = await Request.ReadFromJsonAsync<UploadUserPhotoDto>();
+                }
+                catch
+                {
+                    return BadRequest(new { message = "Invalid JSON photo payload." });
+                }
 
-            if (string.IsNullOrWhiteSpace(photoData))
-            {
-                return BadRequest(new { message = "Please upload an image file or provide a base64 profilePhoto value." });
+                var rawPhoto = !string.IsNullOrWhiteSpace(body?.ProfilePhoto) ? body.ProfilePhoto : body?.Base64Image;
+                if (string.IsNullOrWhiteSpace(rawPhoto))
+                {
+                    return BadRequest(new { message = "Please upload an image file or provide a base64 profilePhoto value." });
+                }
+
+                if (!TryValidateBase64Photo(rawPhoto.Trim(), MaxPhotoBytes, out var normalizedPhotoData, out var validationError))
+                {
+                    return BadRequest(new { message = validationError });
+                }
+                photoData = normalizedPhotoData;
             }
 
             user.ProfilePhoto = photoData;
@@ -590,6 +700,7 @@ namespace AgriMan.Api.Controllers
         /// Remove a user's profile photo
         /// </summary>
         [HttpDelete("{id:int}/photo")]
+        [Authorize(Policy = "SettingsUsersEdit")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> DeleteUserPhoto(int id)
@@ -618,15 +729,21 @@ namespace AgriMan.Api.Controllers
 
             var directPerms = u.UserPermissions
                 .Where(up => up.Permission != null)
-                .Select(up => up.Permission.Name);
+                .Select(up => up.Permission.Name)
+                .Distinct()
+                .OrderBy(p => p)
+                .ToList();
 
             var rolePerms = u.UserRoles
                 .Where(ur => ur.Role?.RolePermissions != null)
                 .SelectMany(ur => ur.Role.RolePermissions)
                 .Where(rp => rp.Permission != null)
-                .Select(rp => rp.Permission.Name);
+                .Select(rp => rp.Permission.Name)
+                .Distinct()
+                .OrderBy(p => p)
+                .ToList();
 
-            var permissions = directPerms.Concat(rolePerms).Distinct().OrderBy(p => p).ToList();
+            var effectivePermissions = directPerms.Concat(rolePerms).Distinct().OrderBy(p => p).ToList();
 
             return new UserListItemDto
             {
@@ -637,7 +754,10 @@ namespace AgriMan.Api.Controllers
                 MobileNumber = u.MobileNumber,
                 Role = roles.FirstOrDefault() ?? "User",
                 Roles = roles,
-                Permissions = permissions,
+                Permissions = directPerms,
+                DirectPermissions = directPerms,
+                RolePermissions = rolePerms,
+                EffectivePermissions = effectivePermissions,
                 IsActive = u.IsActive,
                 Status = u.IsActive ? "Active" : "Inactive",
                 LastLoginAt = u.LastLoginAt,
@@ -650,14 +770,24 @@ namespace AgriMan.Api.Controllers
             };
         }
 
-        private async Task<List<Role>> ResolveRolesAsync(int? roleId, string? roleName, List<string>? roleNames)
+        private async Task<(List<Role> Roles, List<string> Unknown)> ResolveRolesAsync(int? roleId, string? roleName, List<string>? roleNames)
         {
+            var allRoles = await _context.Roles.AsNoTracking().ToListAsync();
             var resolved = new List<Role>();
+            var unknown = new List<string>();
 
-            if (roleId.HasValue && roleId.Value > 0)
+            if (roleId.HasValue)
             {
-                var byId = await _context.Roles.FindAsync(roleId.Value);
-                if (byId != null) resolved.Add(byId);
+                if (roleId.Value <= 0)
+                {
+                    unknown.Add($"Id:{roleId.Value}");
+                }
+                else
+                {
+                    var byId = allRoles.FirstOrDefault(r => r.Id == roleId.Value);
+                    if (byId != null) resolved.Add(byId);
+                    else unknown.Add($"Id:{roleId.Value}");
+                }
             }
 
             var requestedNames = new List<string>();
@@ -667,43 +797,123 @@ namespace AgriMan.Api.Controllers
                 requestedNames.AddRange(roleNames.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r.Trim()));
             }
 
-            if (requestedNames.Count > 0)
+            foreach (var name in requestedNames.Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                var lowerNames = requestedNames.Select(n => n.ToLower()).Distinct().ToList();
-                var matched = await _context.Roles.Where(r => lowerNames.Contains(r.Name.ToLower())).ToListAsync();
-                resolved.AddRange(matched);
+                var matched = allRoles.FirstOrDefault(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                if (matched != null) resolved.Add(matched);
+                else unknown.Add(name);
             }
 
-            return resolved.GroupBy(r => r.Id).Select(g => g.First()).ToList();
+            return (resolved.GroupBy(r => r.Id).Select(g => g.First()).ToList(), unknown);
         }
 
-        private async Task<List<Permission>> ResolvePermissionsAsync(List<int>? permissionIds, List<string>? permissionNames)
+        private static bool TryValidateBase64Photo(string rawPhoto, int maxBytes, out string normalizedDataUri, out string error)
         {
-            var resolved = new List<Permission>();
+            normalizedDataUri = string.Empty;
+            error = string.Empty;
 
-            if (permissionIds != null && permissionIds.Count > 0)
+            string? declaredMime = null;
+            var base64Payload = rawPhoto;
+
+            if (rawPhoto.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
             {
-                resolved.AddRange(await _context.Permissions.Where(p => permissionIds.Contains(p.Id)).ToListAsync());
+                var commaIndex = rawPhoto.IndexOf(',');
+                if (commaIndex <= 5)
+                {
+                    error = "Invalid image data URI format.";
+                    return false;
+                }
+                var header = rawPhoto.Substring(5, commaIndex - 5);
+                if (!header.EndsWith(";base64", StringComparison.OrdinalIgnoreCase))
+                {
+                    error = "Profile photo data URI must be base64 encoded.";
+                    return false;
+                }
+                declaredMime = header.Substring(0, header.Length - ";base64".Length).Trim();
+                base64Payload = rawPhoto.Substring(commaIndex + 1).Trim();
             }
 
-            if (permissionNames != null && permissionNames.Count > 0)
+            // Fast upper-bound length check before allocating decode buffer
+            if (base64Payload.Length == 0 || (base64Payload.Length * 3L) / 4L > maxBytes + 4)
             {
-                var lowerNames = permissionNames
-                    .Where(n => !string.IsNullOrWhiteSpace(n))
-                    .Select(n => n.Trim().ToLower())
-                    .Distinct()
-                    .ToList();
+                error = "Photo payload must be non-empty and under 5 MB.";
+                return false;
+            }
 
-                if (lowerNames.Count > 0)
+            byte[] bytes;
+            try
+            {
+                bytes = Convert.FromBase64String(base64Payload);
+            }
+            catch (FormatException)
+            {
+                error = "Invalid base64 image payload.";
+                return false;
+            }
+
+            if (bytes.Length == 0 || bytes.Length > maxBytes)
+            {
+                error = "Decoded photo size must be non-empty and under 5 MB.";
+                return false;
+            }
+
+            if (!TryValidateImageBytes(bytes, declaredMime, out var detectedMime, out error))
+            {
+                return false;
+            }
+
+            normalizedDataUri = $"data:{detectedMime};base64,{Convert.ToBase64String(bytes)}";
+            return true;
+        }
+
+        private static bool TryValidateImageBytes(byte[] bytes, string? declaredMime, out string detectedMime, out string error)
+        {
+            detectedMime = string.Empty;
+            error = string.Empty;
+
+            // Detect real image signature from magic bytes
+            if (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)
+            {
+                detectedMime = "image/jpeg";
+            }
+            else if (bytes.Length >= 8 &&
+                     bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47 &&
+                     bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A)
+            {
+                detectedMime = "image/png";
+            }
+            else if (bytes.Length >= 6 &&
+                     bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x38 &&
+                     (bytes[4] == 0x37 || bytes[4] == 0x39) && bytes[5] == 0x61)
+            {
+                detectedMime = "image/gif";
+            }
+            else if (bytes.Length >= 12 &&
+                     bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46 &&
+                     bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50)
+            {
+                detectedMime = "image/webp";
+            }
+            else
+            {
+                error = "Unsupported or invalid image file. Only JPEG, PNG, GIF, and WEBP images are allowed.";
+                return false;
+            }
+
+            if (!string.IsNullOrWhiteSpace(declaredMime))
+            {
+                var cleanDeclared = declaredMime.Trim().ToLowerInvariant();
+                if (cleanDeclared == "image/jpg") cleanDeclared = "image/jpeg";
+                var allowed = cleanDeclared == "image/jpeg" || cleanDeclared == "image/png" ||
+                              cleanDeclared == "image/gif" || cleanDeclared == "image/webp";
+                if (!allowed)
                 {
-                    var matched = await _context.Permissions
-                        .Where(p => lowerNames.Contains(p.Name.ToLower()) || lowerNames.Contains(p.Module.ToLower()))
-                        .ToListAsync();
-                    resolved.AddRange(matched);
+                    error = $"Unsupported image MIME type '{declaredMime}'. Allowed: image/jpeg, image/png, image/gif, image/webp.";
+                    return false;
                 }
             }
 
-            return resolved.GroupBy(p => p.Id).Select(g => g.First()).ToList();
+            return true;
         }
 
         private async Task<string> GenerateUniqueUserCodeAsync()

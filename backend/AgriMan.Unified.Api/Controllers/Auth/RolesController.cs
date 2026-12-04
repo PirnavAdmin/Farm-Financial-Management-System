@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AgriMan.Api.Controllers
 {
     [ApiController]
-    [Authorize]
+    [Authorize(Policy = "SettingsRolesRead")]
     [Route("api/[controller]")]
     [Route("api/v1/[controller]")]
     [Produces("application/json")]
@@ -83,6 +83,7 @@ namespace AgriMan.Api.Controllers
         /// Create a new role (with optional initial permissions)
         /// </summary>
         [HttpPost]
+        [Authorize(Policy = "SettingsRolesWrite")]
         [ProducesResponseType(typeof(RoleResponseDto), StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> CreateRole([FromBody] CreateRoleDto dto)
@@ -98,26 +99,42 @@ namespace AgriMan.Api.Controllers
                 return BadRequest(new { message = $"Role '{dto.Name}' already exists." });
             }
 
-            var role = new Role
-            {
-                Name = dto.Name.Trim(),
-                Description = dto.Description?.Trim(),
-                IsActive = dto.IsActive,
-                CreatedAt = DateTime.UtcNow
-            };
+            var (permissions, unknownPermissions) = await SettingsControllerHelper.ResolveStrictPermissionsAsync(
+                _context, dto.PermissionIds, dto.Permissions);
 
-            _context.Roles.Add(role);
-            await _context.SaveChangesAsync();
-
-            var permissions = await ResolvePermissionsAsync(dto.PermissionIds, dto.Permissions);
-            foreach (var perm in permissions)
+            if (unknownPermissions.Count > 0)
             {
-                _context.RolePermissions.Add(new RolePermission { RoleId = role.Id, PermissionId = perm.Id });
+                return BadRequest(new
+                {
+                    error = "UNKNOWN_PERMISSIONS",
+                    message = $"Unknown permission(s): {string.Join(", ", unknownPermissions)}. Permissions must exist in the system catalog."
+                });
             }
-            if (permissions.Count > 0)
+
+            var role = await SettingsControllerHelper.ExecuteInTransactionAsync(_context, async () =>
             {
+                var newRole = new Role
+                {
+                    Name = dto.Name.Trim(),
+                    Description = dto.Description?.Trim(),
+                    IsActive = dto.IsActive,
+                    CreatedAt = DateTime.UtcNow
+                };
+
+                _context.Roles.Add(newRole);
                 await _context.SaveChangesAsync();
-            }
+
+                foreach (var perm in permissions)
+                {
+                    _context.RolePermissions.Add(new RolePermission { RoleId = newRole.Id, PermissionId = perm.Id });
+                }
+                if (permissions.Count > 0)
+                {
+                    await _context.SaveChangesAsync();
+                }
+
+                return newRole;
+            });
 
             var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
             var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
@@ -139,6 +156,7 @@ namespace AgriMan.Api.Controllers
         /// Update an existing role's name, description, and optionally its permissions
         /// </summary>
         [HttpPut("{id:int}")]
+        [Authorize(Policy = "SettingsRolesWrite")]
         [ProducesResponseType(typeof(RoleResponseDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -149,12 +167,8 @@ namespace AgriMan.Api.Controllers
                 return BadRequest(ModelState);
             }
 
-            var role = await _context.Roles
-                .Include(r => r.UserRoles)
-                .Include(r => r.RolePermissions)
-                .FirstOrDefaultAsync(r => r.Id == id);
-
-            if (role == null) return NotFound(new { message = $"Role with ID {id} was not found." });
+            var roleExists = await _context.Roles.AsNoTracking().AnyAsync(r => r.Id == id);
+            if (!roleExists) return NotFound(new { message = $"Role with ID {id} was not found." });
 
             if (!string.IsNullOrWhiteSpace(dto.Name))
             {
@@ -163,30 +177,47 @@ namespace AgriMan.Api.Controllers
                 {
                     return BadRequest(new { message = $"Another role named '{dto.Name}' already exists." });
                 }
-                role.Name = dto.Name.Trim();
             }
 
-            if (dto.Description != null)
-            {
-                role.Description = dto.Description.Trim();
-            }
-
-            if (dto.IsActive.HasValue)
-            {
-                role.IsActive = dto.IsActive.Value;
-            }
-
+            List<Permission>? resolvedPerms = null;
             if (dto.PermissionIds != null || dto.Permissions != null)
             {
-                var resolvedPerms = await ResolvePermissionsAsync(dto.PermissionIds, dto.Permissions);
-                _context.RolePermissions.RemoveRange(role.RolePermissions.ToList());
-                foreach (var perm in resolvedPerms)
+                var (perms, unknownPermissions) = await SettingsControllerHelper.ResolveStrictPermissionsAsync(
+                    _context, dto.PermissionIds, dto.Permissions);
+                if (unknownPermissions.Count > 0)
                 {
-                    _context.RolePermissions.Add(new RolePermission { RoleId = role.Id, PermissionId = perm.Id });
+                    return BadRequest(new
+                    {
+                        error = "UNKNOWN_PERMISSIONS",
+                        message = $"Unknown permission(s): {string.Join(", ", unknownPermissions)}. Permissions must exist in the system catalog."
+                    });
                 }
+                resolvedPerms = perms;
             }
 
-            await _context.SaveChangesAsync();
+            var role = await SettingsControllerHelper.ExecuteInTransactionAsync(_context, async () =>
+            {
+                var tracked = await _context.Roles
+                    .Include(r => r.UserRoles)
+                    .Include(r => r.RolePermissions)
+                    .FirstAsync(r => r.Id == id);
+
+                if (!string.IsNullOrWhiteSpace(dto.Name)) tracked.Name = dto.Name.Trim();
+                if (dto.Description != null) tracked.Description = dto.Description.Trim();
+                if (dto.IsActive.HasValue) tracked.IsActive = dto.IsActive.Value;
+
+                if (resolvedPerms != null)
+                {
+                    _context.RolePermissions.RemoveRange(tracked.RolePermissions.ToList());
+                    foreach (var perm in resolvedPerms)
+                    {
+                        _context.RolePermissions.Add(new RolePermission { RoleId = tracked.Id, PermissionId = perm.Id });
+                    }
+                }
+
+                await _context.SaveChangesAsync();
+                return tracked;
+            });
 
             var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
             var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
@@ -214,6 +245,7 @@ namespace AgriMan.Api.Controllers
         /// Delete a role (blocked if users are currently assigned to it)
         /// </summary>
         [HttpDelete("{id:int}")]
+        [Authorize(Policy = "SettingsRolesWrite")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -245,101 +277,60 @@ namespace AgriMan.Api.Controllers
         /// Assign or replace permissions for a role (by PermissionIds or Permission names)
         /// </summary>
         [HttpPut("{id:int}/permissions")]
+        [Authorize(Policy = "SettingsRolesWrite")]
         [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> AssignRolePermissions(int id, [FromBody] AssignRolePermissionsDto dto)
         {
-            var role = await _context.Roles
-                .Include(r => r.RolePermissions)
-                .FirstOrDefaultAsync(r => r.Id == id);
+            var roleExists = await _context.Roles.AsNoTracking().AnyAsync(r => r.Id == id);
+            if (!roleExists) return NotFound(new { message = $"Role with ID {id} was not found." });
 
-            if (role == null) return NotFound(new { message = $"Role with ID {id} was not found." });
+            var (resolvedPerms, unknownPermissions) = await SettingsControllerHelper.ResolveStrictPermissionsAsync(
+                _context, dto?.PermissionIds, dto?.Permissions);
 
-            var resolvedPerms = await ResolvePermissionsAsync(dto?.PermissionIds, dto?.Permissions);
-            _context.RolePermissions.RemoveRange(role.RolePermissions.ToList());
-            foreach (var perm in resolvedPerms)
+            if (unknownPermissions.Count > 0)
             {
-                _context.RolePermissions.Add(new RolePermission { RoleId = role.Id, PermissionId = perm.Id });
+                return BadRequest(new
+                {
+                    error = "UNKNOWN_PERMISSIONS",
+                    message = $"Unknown permission(s): {string.Join(", ", unknownPermissions)}. Permissions must exist in the system catalog."
+                });
             }
 
-            await _context.SaveChangesAsync();
+            var roleName = await SettingsControllerHelper.ExecuteInTransactionAsync(_context, async () =>
+            {
+                var role = await _context.Roles
+                    .Include(r => r.RolePermissions)
+                    .FirstAsync(r => r.Id == id);
+
+                _context.RolePermissions.RemoveRange(role.RolePermissions.ToList());
+                foreach (var perm in resolvedPerms)
+                {
+                    _context.RolePermissions.Add(new RolePermission { RoleId = role.Id, PermissionId = perm.Id });
+                }
+
+                await _context.SaveChangesAsync();
+                return role.Name;
+            });
 
             var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
             var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
-            await _auditService.LogActionAsync(actorId, actorName, "ASSIGN_PERMISSIONS", "Role", role.Id.ToString(), $"Assigned {resolvedPerms.Count} permissions to role '{role.Name}'.", ip);
+            await _auditService.LogActionAsync(actorId, actorName, "ASSIGN_PERMISSIONS", "Role", id.ToString(), $"Assigned {resolvedPerms.Count} permissions to role '{roleName}'.", ip);
 
             return Ok(new
             {
                 success = true,
-                roleId = role.Id,
-                roleName = role.Name,
+                roleId = id,
+                roleName,
                 permissions = resolvedPerms.Select(p => p.Name).OrderBy(p => p).ToList(),
                 message = "Permissions updated for role successfully."
             });
         }
-
-        private async Task<List<Permission>> ResolvePermissionsAsync(List<int>? permissionIds, List<string>? permissionNames)
-        {
-            var resolved = new List<Permission>();
-
-            if (permissionIds != null && permissionIds.Count > 0)
-            {
-                resolved.AddRange(await _context.Permissions.Where(p => permissionIds.Contains(p.Id)).ToListAsync());
-            }
-
-            if (permissionNames != null && permissionNames.Count > 0)
-            {
-                var cleanedNames = permissionNames
-                    .Where(n => !string.IsNullOrWhiteSpace(n))
-                    .Select(n => n.Trim())
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-
-                if (cleanedNames.Any(n => n.Equals("All", StringComparison.OrdinalIgnoreCase) ||
-                                          n.Equals("All modules", StringComparison.OrdinalIgnoreCase)))
-                {
-                    resolved.AddRange(await _context.Permissions.ToListAsync());
-                    return resolved.GroupBy(p => p.Id).Select(g => g.First()).ToList();
-                }
-
-                var lowerNames = cleanedNames.Select(n => n.ToLower()).ToList();
-                if (lowerNames.Count > 0)
-                {
-                    var allPerms = await _context.Permissions.ToListAsync();
-                    foreach (var rawName in cleanedNames)
-                    {
-                        var lower = rawName.ToLower();
-                        var matched = allPerms
-                            .Where(p => p.Name.ToLower() == lower || p.Module.ToLower() == lower)
-                            .ToList();
-
-                        if (matched.Count > 0)
-                        {
-                            resolved.AddRange(matched);
-                        }
-                        else
-                        {
-                            var createdPerm = new Permission
-                            {
-                                Name = rawName,
-                                Module = rawName,
-                                Description = $"Access permission for {rawName}"
-                            };
-                            _context.Permissions.Add(createdPerm);
-                            await _context.SaveChangesAsync();
-                            allPerms.Add(createdPerm);
-                            resolved.Add(createdPerm);
-                        }
-                    }
-                }
-            }
-
-            return resolved.GroupBy(p => p.Id).Select(g => g.First()).ToList();
-        }
     }
 
     [ApiController]
-    [Authorize]
+    [Authorize(Policy = "SettingsRolesRead")]
     [Route("api/[controller]")]
     [Route("api/v1/[controller]")]
     [Produces("application/json")]
@@ -394,6 +385,7 @@ namespace AgriMan.Api.Controllers
         /// Create a new custom permission
         /// </summary>
         [HttpPost]
+        [Authorize(Policy = "SettingsRolesWrite")]
         [ProducesResponseType(typeof(PermissionResponseDto), StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> CreatePermission([FromBody] CreatePermissionDto dto)

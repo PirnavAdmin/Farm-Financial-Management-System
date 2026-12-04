@@ -101,19 +101,57 @@ namespace AgriMan.Api.Data
                     }
                 }
 
+                // Seed default permissions for standard non-admin roles if they currently have none
+                var defaultRolePerms = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["Manager"] = new[] { "Dashboard.View", "Farmers.Manage", "Farms.Manage", "Crops.Manage", "Agriculture.View", "Finance.View", "Income.Manage", "Expenses.Manage", "Purchases.Manage", "Inventory.Manage", "Sales.Manage", "Reports.View" },
+                    ["Accountant"] = new[] { "Dashboard.View", "Finance.View", "Income.Manage", "Expenses.Manage", "Purchases.Manage", "Sales.Manage", "Reports.View" },
+                    ["Agronomist"] = new[] { "Dashboard.View", "Farms.Manage", "Crops.Manage", "Agriculture.View", "Inventory.Manage", "Reports.View" },
+                    ["Field Supervisor"] = new[] { "Dashboard.View", "Farms.Manage", "Crops.Manage", "Agriculture.View", "Inventory.Manage" },
+                    ["Technician"] = new[] { "Dashboard.View", "Inventory.Manage", "agriculture.view" },
+                    ["Farmer"] = new[] { "Dashboard.View", "Crops.Manage", "Agriculture.View" },
+                    ["Field Staff"] = new[] { "Dashboard.View", "Agriculture.View", "inventory.view" },
+                    ["Viewer"] = new[] { "Dashboard.View", "Reports.View" }
+                };
+
+                var permLookup = await context.Permissions.AsNoTracking().ToListAsync();
+                foreach (var kvp in defaultRolePerms)
+                {
+                    var targetRole = await context.Roles.FirstOrDefaultAsync(r => r.Name == kvp.Key);
+                    if (targetRole == null) continue;
+                    var hasAny = await context.RolePermissions.AnyAsync(rp => rp.RoleId == targetRole.Id);
+                    if (hasAny) continue;
+
+                    var matchedIds = permLookup
+                        .Where(p => kvp.Value.Any(v => v.Equals(p.Name, StringComparison.OrdinalIgnoreCase)))
+                        .Select(p => p.Id)
+                        .Distinct()
+                        .ToList();
+
+                    if (matchedIds.Count > 0)
+                    {
+                        await context.RolePermissions.AddRangeAsync(matchedIds.Select(pid => new RolePermission { RoleId = targetRole.Id, PermissionId = pid }));
+                        await context.SaveChangesAsync();
+                    }
+                }
+
                 // Ensure default Company Settings row exists
                 if (!await context.CompanySettings.AnyAsync())
                 {
                     context.CompanySettings.Add(new CompanySetting
                     {
                         CompanyName = "AGRIMAN Farms Pvt Ltd",
+                        BusinessType = "Agriculture",
                         Email = "contact@agriman.in",
                         Phone = "+91 98765 00000",
                         Address = "Plot 42, Green Agro Tech Park, Farm City",
+                        Village = "Serilingampally",
                         City = "Hyderabad",
+                        State = "Telangana",
                         Country = "India",
                         PostalCode = "500081",
                         TaxNumber = "GSTIN36AABCA1234F1Z5",
+                        FinancialYear = "2026-2027",
                         Currency = "INR",
                         Timezone = "Asia/Kolkata",
                         Website = "https://agriman.in",

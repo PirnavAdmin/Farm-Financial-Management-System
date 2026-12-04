@@ -22,6 +22,9 @@ namespace AgriMan.Api.DTOs
         public string PrimaryRole => Role;
         public List<string> Roles { get; set; } = new();
         public List<string> Permissions { get; set; } = new();
+        public List<string> DirectPermissions { get; set; } = new();
+        public List<string> RolePermissions { get; set; } = new();
+        public List<string> EffectivePermissions { get; set; } = new();
         public bool IsActive { get; set; } = true;
         public string Status { get; set; } = "Active";
         public DateTime? LastLoginAt { get; set; }
@@ -64,7 +67,9 @@ namespace AgriMan.Api.DTOs
 
         public bool? IsActive { get; set; }
 
-        public string Password { get; set; } = "Password123!";
+        [Required(ErrorMessage = "Password is required.")]
+        [MinLength(6, ErrorMessage = "Password must be at least 6 characters long.")]
+        public string Password { get; set; } = string.Empty;
     }
 
     public class UpdateUserDto
