@@ -189,18 +189,73 @@ export async function fetchProjectNotifications(contextLowStock = [], options = 
   return buildClientFallbackNotifications(contextLowStock);
 }
 
-function normalizeBackendNotificationItem(item) {
-  const eventTs =
-    Number(item?.eventTimestamp) ||
-    Number(item?.timestamp) ||
+function getLocalTodayDateKey(nowMs = Date.now()) {
+  const d = new Date(nowMs);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function isUtcMidnightTimestamp(ts) {
+  const num = Number(ts);
+  if (!num || Number.isNaN(num)) return true;
+  const d = new Date(num);
+  if (Number.isNaN(d.getTime())) return true;
+  return (
+    d.getUTCHours() === 0 &&
+    d.getUTCMinutes() === 0 &&
+    d.getUTCSeconds() === 0 &&
+    d.getUTCMilliseconds() === 0
+  );
+}
+
+function normalizeNotificationTiming(item, storedTimes, now, markDirty) {
+  const todayKey = getLocalTodayDateKey(now);
+  const rawDateStr = String(item?.date || '').trim();
+  const dateMatch = rawDateStr.match(/^(\d{4}-\d{2}-\d{2})/);
+  const isUpcomingDate = Boolean(dateMatch && dateMatch[1] > todayKey);
+  const effectiveDate = !dateMatch || isUpcomingDate ? todayKey : dateMatch[1];
+
+  const explicitCreatedTs =
     extractTimeFromRaw(item?.createdAt) ||
-    toTimestamp(item?.date) ||
-    Date.now();
+    extractTimeFromRaw(item?.updatedAt);
+  const rawEventTs = Number(item?.eventTimestamp) || 0;
+  const rawTs = Number(item?.timestamp) || 0;
+
+  let eventTs = 0;
+  if (explicitCreatedTs > 0 && explicitCreatedTs <= now && !isUtcMidnightTimestamp(explicitCreatedTs)) {
+    eventTs = explicitCreatedTs;
+  } else if (!isUpcomingDate && rawEventTs > 0 && rawEventTs <= now && !isUtcMidnightTimestamp(rawEventTs)) {
+    eventTs = rawEventTs;
+  } else if (!isUpcomingDate && rawTs > 0 && rawTs <= now && !isUtcMidnightTimestamp(rawTs)) {
+    eventTs = rawTs;
+  } else {
+    const cached = Number(storedTimes[item?.id]) || 0;
+    if (cached > 0 && cached <= now && !isUtcMidnightTimestamp(cached)) {
+      eventTs = cached;
+    } else {
+      eventTs = now;
+      if (item?.id) {
+        storedTimes[item.id] = eventTs;
+        markDirty();
+      }
+    }
+  }
+
   return {
     ...item,
+    date: effectiveDate,
     eventTimestamp: eventTs,
-    timestamp: Number(item?.timestamp) || eventTs,
-    timeText: item?.timeText || formatTimeDisplay(eventTs),
+    timestamp: toTimestamp(effectiveDate) || eventTs,
+    timeText: formatTimeDisplay(eventTs)
+  };
+}
+
+function normalizeBackendNotificationItem(item, storedTimes, now, markDirty) {
+  const timed = normalizeNotificationTiming(item, storedTimes, now, markDirty);
+  return {
+    ...timed,
     isRead: Boolean(item?.isRead),
     isCleared: Boolean(item?.isCleared)
   };
@@ -222,9 +277,15 @@ export async function fetchNotificationsFeedMeta({
 
   const response = await api.get('/api/Notifications', { params });
   const data = response.data || {};
+  const storedTimes = getStoredTimestamps();
+  let timesDirty = false;
+  const now = Date.now();
   const items = Array.isArray(data.items)
-    ? data.items.map(normalizeBackendNotificationItem)
+    ? data.items.map((item) => normalizeBackendNotificationItem(item, storedTimes, now, () => { timesDirty = true; }))
     : [];
+  if (timesDirty) {
+    saveStoredTimestamps(storedTimes);
+  }
 
   if (includeCleared) {
     const readSet = new Set(items.filter((i) => i.isRead).map((i) => i.id));
@@ -320,28 +381,7 @@ export async function buildClientFallbackNotifications(contextLowStock = []) {
   const pushNotif = (item) => {
     if (!item || seenKeys.has(item.id)) return;
     seenKeys.add(item.id);
-
-    const explicitTs =
-      extractTimeFromRaw(item.createdAt) ||
-      extractTimeFromRaw(item.updatedAt) ||
-      extractTimeFromRaw(item.date);
-
-    let eventTs = explicitTs;
-    if (!eventTs) {
-      if (storedTimes[item.id]) {
-        eventTs = storedTimes[item.id];
-      } else {
-        eventTs = now;
-        storedTimes[item.id] = eventTs;
-        timesDirty = true;
-      }
-    }
-
-    collected.push({
-      ...item,
-      eventTimestamp: eventTs,
-      timeText: formatTimeDisplay(eventTs)
-    });
+    collected.push(normalizeNotificationTiming(item, storedTimes, now, () => { timesDirty = true; }));
   };
 
   // 1. Upcoming Payments
