@@ -53,5 +53,25 @@ END;");
             migrationBuilder.Sql("CALL `__agriman_ef_ddl`();");
             migrationBuilder.Sql("DROP PROCEDURE IF EXISTS `__agriman_ef_ddl`;");
         }
+
+        public static void DropIndexIfExists(
+            MigrationBuilder migrationBuilder,
+            string table,
+            string indexName)
+        {
+            migrationBuilder.Sql("DROP PROCEDURE IF EXISTS `__agriman_ef_ddl`;");
+            migrationBuilder.Sql($@"
+CREATE PROCEDURE `__agriman_ef_ddl`()
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.STATISTICS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{table}' AND INDEX_NAME = '{indexName}'
+    ) THEN
+        DROP INDEX `{indexName}` ON `{table}`;
+    END IF;
+END;");
+            migrationBuilder.Sql("CALL `__agriman_ef_ddl`();");
+            migrationBuilder.Sql("DROP PROCEDURE IF EXISTS `__agriman_ef_ddl`;");
+        }
     }
 }

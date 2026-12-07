@@ -37,6 +37,43 @@ public class ExpensesController : ControllerBase
         _bankAccountService = bankAccountService;
     }
 
+    private static readonly HashSet<string> AllowedStatuses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Pending",
+        "Overdue",
+        "Partially Paid",
+        "Partial",
+        "Paid",
+        "Cancelled"
+    };
+
+    private static string Clamp(string? value, int maxLength)
+    {
+        if (string.IsNullOrEmpty(value)) return string.Empty;
+        var trimmed = value.Trim();
+        return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
+    }
+
+    private static decimal SumActivePayments(IEnumerable<ExpensePayment> payments) =>
+        Math.Round(
+            payments
+                .Where(p => !string.Equals(p.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
+                         && !string.Equals(p.Status, "Failed", StringComparison.OrdinalIgnoreCase))
+                .Sum(p => p.Amount),
+            2,
+            MidpointRounding.AwayFromZero);
+
+    private static string? ValidateLinkedAccountPair(int? bankAccountId, int? cashAccountId)
+    {
+        if (bankAccountId.HasValue && cashAccountId.HasValue)
+            return "Specify either BankAccountId or CashAccountId, not both.";
+        if (bankAccountId.HasValue && bankAccountId.Value <= 0)
+            return "BankAccountId must be greater than zero.";
+        if (cashAccountId.HasValue && cashAccountId.Value <= 0)
+            return "CashAccountId must be greater than zero.";
+        return null;
+    }
+
     private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
 
     private IQueryable<ExpenseTransaction> ApplyBaseScope(IQueryable<ExpenseTransaction> query, FinanceCallerScope scope)
@@ -51,19 +88,47 @@ public class ExpensesController : ControllerBase
             var tenantId = scope.TenantId;
             query = query.Where(t => t.TenantId == tenantId);
         }
+        else
+        {
+            query = query.Where(t => t.TenantId == null);
+        }
 
         if (scope.RequiresOwnerFilter)
         {
             var uid = scope.UserId;
             var fid = scope.FarmerId;
-            var userNameLower = scope.UserName?.ToLower();
             query = query.Where(t =>
                 (uid.HasValue && t.OwnerUserId == uid.Value) ||
-                (fid.HasValue && t.FarmerId == fid.Value) ||
-                (!string.IsNullOrEmpty(userNameLower) && t.Farmer.ToLower() == userNameLower));
+                (fid.HasValue && t.FarmerId == fid.Value));
         }
 
         return query;
+    }
+
+    private async Task<ExpenseTransaction?> LoadExpenseForUpdateAsync(int id)
+    {
+        ExpenseTransaction? entity;
+        if (_context.Database.IsRelational())
+        {
+            var rows = await _context.ExpenseTransactions
+                .FromSqlInterpolated($"SELECT * FROM `expense_transactions` WHERE `id` = {id} FOR UPDATE")
+                .ToListAsync();
+            entity = rows.FirstOrDefault();
+            if (entity != null)
+            {
+                await _context.Entry(entity).Collection(e => e.Items).LoadAsync();
+                await _context.Entry(entity).Collection(e => e.Payments).LoadAsync();
+            }
+        }
+        else
+        {
+            entity = await _context.ExpenseTransactions
+                .Include(e => e.Items)
+                .Include(e => e.Payments)
+                .FirstOrDefaultAsync(e => e.Id == id);
+        }
+
+        return entity != null && !entity.IsDeleted ? entity : null;
     }
 
     private static IQueryable<ExpenseTransaction> ApplyFilters(
@@ -165,7 +230,9 @@ public class ExpensesController : ControllerBase
         var query = ApplyFilters(baseQuery, parameters);
 
         var matchingCount = await query.CountAsync();
-        var totalAmount = await query.SumAsync(t => (decimal?)t.Amount) ?? 0m;
+        var totalAmount = await query
+            .Where(t => t.Status.ToLower() != "cancelled")
+            .SumAsync(t => (decimal?)t.Amount) ?? 0m;
 
         // Sorting
         query = parameters.SortBy?.ToLower() switch
@@ -179,9 +246,9 @@ public class ExpensesController : ControllerBase
                                            : query.OrderBy(t => t.ExpenseDate).ThenBy(t => t.Id)
         };
 
-        // Pagination
+        // Pagination (cap pageSize to prevent unbounded memory DoS)
         var page = parameters.Page > 0 ? parameters.Page : 1;
-        var pageSize = parameters.PageSize > 0 ? parameters.PageSize : 10;
+        var pageSize = parameters.PageSize > 0 ? Math.Min(parameters.PageSize, 500) : 10;
         var totalPages = (int)Math.Ceiling((double)matchingCount / pageSize);
 
         var rawItems = await query
@@ -192,9 +259,10 @@ public class ExpensesController : ControllerBase
 
         var items = rawItems.Select(t =>
         {
-            var paid = Math.Round(t.Payments.Sum(p => p.Amount), 2, MidpointRounding.AwayFromZero);
+            var isCancelled = string.Equals(t.Status, "Cancelled", StringComparison.OrdinalIgnoreCase);
+            var paid = isCancelled ? 0m : SumActivePayments(t.Payments);
             var clampedPaid = Math.Min(t.Amount, Math.Max(0m, paid));
-            var pending = Math.Max(0m, Math.Round(t.Amount - clampedPaid, 2, MidpointRounding.AwayFromZero));
+            var pending = isCancelled ? 0m : Math.Max(0m, Math.Round(t.Amount - clampedPaid, 2, MidpointRounding.AwayFromZero));
 
             return new ExpenseListItemResponse
             {
@@ -211,10 +279,10 @@ public class ExpensesController : ControllerBase
                 Amount = t.Amount,
                 AmountPaid = clampedPaid,
                 PendingAmount = pending,
-                FormattedAmount = string.Format(IndianCulture, "₹{0:N0}", t.Amount),
+                FormattedAmount = string.Format(IndianCulture, "₹{0:N2}", t.Amount),
                 PaymentMode = t.PaymentMode,
-                ReferenceNo = t.ReferenceNo ?? "—",
-                Remarks = t.Remarks ?? "—",
+                ReferenceNo = t.ReferenceNo,
+                Remarks = t.Remarks,
                 Status = t.Status
             };
         }).ToList();
@@ -232,7 +300,7 @@ public class ExpensesController : ControllerBase
                 RowsOnPage = items.Count,
                 MatchingFilters = matchingCount,
                 TotalAmount = totalAmount,
-                FormattedTotalAmount = string.Format(IndianCulture, "₹{0:N0}", totalAmount)
+                FormattedTotalAmount = string.Format(IndianCulture, "₹{0:N2}", totalAmount)
             }
         };
 
@@ -240,14 +308,15 @@ public class ExpensesController : ControllerBase
     }
 
     /// <summary>
-    /// Get workspace summary metric cards (Total Records, Rows on Page, Matching Filters, Total Expense).
+    /// Get workspace summary metric cards (excludes Cancelled expenses from TotalAmount).
     /// </summary>
     [HttpGet("summary")]
     [ProducesResponseType(typeof(ExpenseSummaryMetricsDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<ExpenseSummaryMetricsDto>> GetSummary()
     {
         var scope = GetScope();
-        var baseQuery = ApplyBaseScope(_context.ExpenseTransactions.AsNoTracking(), scope);
+        var baseQuery = ApplyBaseScope(_context.ExpenseTransactions.AsNoTracking(), scope)
+            .Where(t => t.Status.ToLower() != "cancelled");
         var count = await baseQuery.CountAsync();
         var totalAmount = await baseQuery.SumAsync(t => (decimal?)t.Amount) ?? 0m;
 
@@ -257,7 +326,7 @@ public class ExpensesController : ControllerBase
             RowsOnPage = count,
             MatchingFilters = count,
             TotalAmount = totalAmount,
-            FormattedTotalAmount = string.Format(IndianCulture, "₹{0:N0}", totalAmount)
+            FormattedTotalAmount = string.Format(IndianCulture, "₹{0:N2}", totalAmount)
         });
     }
 
@@ -355,13 +424,24 @@ public class ExpensesController : ControllerBase
         }
 
         var normalizedStatus = (status ?? "Paid").Trim();
-        bool isPendingOrCancelled = normalizedStatus.Equals("Pending", StringComparison.OrdinalIgnoreCase)
+        if (!AllowedStatuses.Contains(normalizedStatus))
+        {
+            return (false, $"Invalid expense status '{normalizedStatus}'. Allowed values: Pending, Overdue, Partially Paid, Paid, Cancelled.", 0m, 0m);
+        }
+
+        if (amountPaid.HasValue && amountPaid.Value < 0m)
+        {
+            return (false, "Amount paid cannot be negative.", 0m, 0m);
+        }
+
+        bool isUnpaidStatus = normalizedStatus.Equals("Pending", StringComparison.OrdinalIgnoreCase)
+            || normalizedStatus.Equals("Overdue", StringComparison.OrdinalIgnoreCase)
             || normalizedStatus.Equals("Cancelled", StringComparison.OrdinalIgnoreCase);
         bool isPartial = normalizedStatus.Equals("Partially Paid", StringComparison.OrdinalIgnoreCase)
             || normalizedStatus.Equals("Partial", StringComparison.OrdinalIgnoreCase);
 
         decimal paymentAmount;
-        if (isPendingOrCancelled)
+        if (isUnpaidStatus)
         {
             if (amountPaid.HasValue && amountPaid.Value > 0m)
             {
@@ -379,12 +459,12 @@ public class ExpensesController : ControllerBase
         }
         else
         {
-            // Paid (or equivalent settled status)
+            // Paid
             if (amountPaid.HasValue)
             {
-                if (amountPaid.Value < 0m || amountPaid.Value > roundedAmount)
+                if (amountPaid.Value > roundedAmount)
                 {
-                    return (false, "Amount paid must be between 0 and total expense amount.", 0m, 0m);
+                    return (false, "Amount paid cannot exceed total expense amount.", 0m, 0m);
                 }
                 var roundedPaid = Math.Round(amountPaid.Value, 2, MidpointRounding.AwayFromZero);
                 if (roundedPaid < roundedAmount)
@@ -462,6 +542,7 @@ public class ExpensesController : ControllerBase
     /// <summary>
     /// Add a new Expense record (matches "Add Expenses record" modal UI).
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff,Farmer")]
     [HttpPost]
     [ProducesResponseType(typeof(ExpenseDetailResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -471,6 +552,12 @@ public class ExpensesController : ControllerBase
         if (!ModelState.IsValid)
         {
             return BadRequest(ModelState);
+        }
+
+        var accErr = ValidateLinkedAccountPair(request.BankAccountId, request.CashAccountId);
+        if (accErr != null)
+        {
+            return BadRequest(new { message = accErr });
         }
 
         var transactionDate = request.ExpenseDate ?? DateTime.UtcNow;
@@ -483,14 +570,15 @@ public class ExpensesController : ControllerBase
         }
 
         var scope = GetScope();
+        var resolvedFarmerId = scope.RequiresOwnerFilter ? scope.FarmerId : (request.FarmerId ?? scope.FarmerId);
         var autoGeneratedNo = string.IsNullOrWhiteSpace(request.ExpenseNo);
         var explicitExpenseNo = request.ExpenseNo?.Trim();
 
-        return await EfTransactionHelper.ExecuteWithRetryAsync<ExpenseDetailResponse>(
+        ExpenseTransaction? createdEntity = null;
+        var persistResult = await EfTransactionHelper.ExecuteWithRetryAsync<ExpenseDetailResponse>(
             _context,
             async _ =>
             {
-                // Auto-generate ExpenseNo atomically inside transaction with retry on unique constraint
                 string expenseNo;
                 if (autoGeneratedNo)
                 {
@@ -498,7 +586,7 @@ public class ExpensesController : ControllerBase
                 }
                 else
                 {
-                    expenseNo = explicitExpenseNo!;
+                    expenseNo = Clamp(explicitExpenseNo, 50);
                     var exists = await _context.ExpenseTransactions.AnyAsync(e => e.ExpenseNo.ToLower() == expenseNo.ToLower());
                     if (exists)
                     {
@@ -506,7 +594,6 @@ public class ExpensesController : ControllerBase
                     }
                 }
 
-                // Resolve CategoryId if omitted, or verify it exists if provided
                 int? categoryId = request.CategoryId;
                 if (categoryId.HasValue)
                 {
@@ -531,26 +618,28 @@ public class ExpensesController : ControllerBase
                 {
                     ExpenseNo = expenseNo,
                     ExpenseDate = transactionDate,
-                    Farmer = request.Farmer.Trim(),
-                    FarmerId = request.FarmerId ?? scope.FarmerId,
+                    Farmer = Clamp(request.Farmer, 100),
+                    FarmerId = resolvedFarmerId,
+                    BankAccountId = request.BankAccountId,
+                    CashAccountId = request.CashAccountId,
                     OwnerUserId = scope.UserId,
                     TenantId = scope.TenantId,
-                    Farm = request.Farm.Trim(),
-                    Crop = request.Crop.Trim(),
+                    Farm = Clamp(request.Farm, 100),
+                    Crop = Clamp(request.Crop, 100),
                     CategoryId = categoryId,
-                    ExpenseCategory = request.ExpenseCategory.Trim(),
-                    Supplier = request.Supplier.Trim(),
-                    Description = request.Description.Trim(),
+                    ExpenseCategory = Clamp(request.ExpenseCategory, 100),
+                    Supplier = Clamp(request.Supplier, 150),
+                    Description = Clamp(request.Description, 500),
                     Amount = roundedAmount,
-                    PaymentMode = string.IsNullOrWhiteSpace(request.PaymentMode) ? "Cash" : request.PaymentMode.Trim(),
-                    ReferenceNo = string.IsNullOrWhiteSpace(request.ReferenceNo) ? null : request.ReferenceNo.Trim(),
-                    Remarks = string.IsNullOrWhiteSpace(request.Remarks) ? null : request.Remarks.Trim(),
+                    PaymentMode = string.IsNullOrWhiteSpace(request.PaymentMode) ? "Cash" : Clamp(request.PaymentMode, 50),
+                    ReferenceNo = string.IsNullOrWhiteSpace(request.ReferenceNo) ? null : Clamp(request.ReferenceNo, 100),
+                    Remarks = string.IsNullOrWhiteSpace(request.Remarks) ? null : Clamp(request.Remarks, 500),
                     Status = normalizedStatus,
                     IsDeleted = false,
+                    RowVersion = 1,
                     CreatedAt = DateTime.UtcNow
                 };
 
-                // Add line items if provided, or create single item matching description
                 if (request.Items != null && request.Items.Count > 0)
                 {
                     foreach (var item in request.Items)
@@ -558,12 +647,12 @@ public class ExpensesController : ControllerBase
                         var lineTotal = item.TotalAmount > 0 ? item.TotalAmount : Math.Round(item.Quantity * item.UnitPrice, 2, MidpointRounding.AwayFromZero);
                         entity.Items.Add(new ExpenseItem
                         {
-                            ItemName = item.ItemName.Trim(),
+                            ItemName = Clamp(item.ItemName, 150),
                             Quantity = item.Quantity,
-                            Unit = string.IsNullOrWhiteSpace(item.Unit) ? "unit" : item.Unit.Trim(),
+                            Unit = string.IsNullOrWhiteSpace(item.Unit) ? "unit" : Clamp(item.Unit, 20),
                             UnitPrice = Math.Round(item.UnitPrice, 2, MidpointRounding.AwayFromZero),
                             TotalAmount = Math.Round(lineTotal, 2, MidpointRounding.AwayFromZero),
-                            Remarks = item.Remarks,
+                            Remarks = string.IsNullOrWhiteSpace(item.Remarks) ? null : Clamp(item.Remarks, 255),
                             CreatedAt = DateTime.UtcNow
                         });
                     }
@@ -572,17 +661,16 @@ public class ExpensesController : ControllerBase
                 {
                     entity.Items.Add(new ExpenseItem
                     {
-                        ItemName = entity.Description,
+                        ItemName = Clamp(entity.Description, 150),
                         Quantity = 1,
                         Unit = "unit",
                         UnitPrice = entity.Amount,
                         TotalAmount = entity.Amount,
-                        Remarks = entity.ExpenseCategory,
+                        Remarks = Clamp(entity.ExpenseCategory, 255),
                         CreatedAt = DateTime.UtcNow
                     });
                 }
 
-                // Add ledger payment entry only when payment was actually settled
                 if (paymentAmount > 0m)
                 {
                     entity.Payments.Add(new ExpensePayment
@@ -590,57 +678,78 @@ public class ExpensesController : ControllerBase
                         PaymentDate = transactionDate,
                         PaymentMode = entity.PaymentMode,
                         Amount = paymentAmount,
-                        BankOrCash = entity.PaymentMode.Equals("Cash", StringComparison.OrdinalIgnoreCase) ? "Cash in Hand" : $"{entity.PaymentMode} Account",
+                        BankOrCash = Clamp(entity.PaymentMode.Equals("Cash", StringComparison.OrdinalIgnoreCase) ? "Cash in Hand" : $"{entity.PaymentMode} Account", 100),
                         ReferenceNo = entity.ReferenceNo,
                         Status = "Completed",
-                        Remarks = $"Disbursement for {entity.ExpenseNo} - {entity.Description}",
+                        Remarks = Clamp($"Disbursement for {entity.ExpenseNo} - {entity.Description}", 500),
                         CreatedAt = DateTime.UtcNow
                     });
                 }
 
                 _context.ExpenseTransactions.Add(entity);
                 await _context.SaveChangesAsync();
+                createdEntity = entity;
 
-                // Synchronize with Bank / Cash Account AFTER SaveChangesAsync so duplicate-key retries never double-debit
-                if (paymentAmount > 0m && _bankAccountService != null && (request.BankAccountId.HasValue || request.CashAccountId.HasValue))
-                {
-                    var kind = request.CashAccountId.HasValue ? "Cash" : "Bank";
-                    var accountId = request.CashAccountId ?? request.BankAccountId!.Value;
-                    var (_, _, statusCode, error) = await _bankAccountService.RecordMovementAsync(
-                        kind,
-                        accountId,
-                        isWithdrawal: true,
-                        new CreateBankTransactionDto
-                        {
-                            TransactionDate = transactionDate,
-                            Amount = paymentAmount,
-                            TransactionType = "Expense Disbursement",
-                            Category = entity.ExpenseCategory,
-                            Mode = entity.PaymentMode,
-                            Description = $"Expense {entity.ExpenseNo}: {entity.Description}",
-                            LinkedRef = entity.ExpenseNo,
-                            IdempotencyKey = $"EXP-CREATE-{entity.Id}",
-                            Remarks = entity.Remarks
-                        });
-
-                    if (error != null)
-                    {
-                        return (false, StatusCode(statusCode, new { message = error }));
-                    }
-                }
-
-                _logger.LogInformation("Created new Expense {ExpenseNo} of amount {Amount} for {Farmer}", entity.ExpenseNo, entity.Amount, entity.Farmer);
-
-                var response = MapToDetailResponse(entity);
-                return (true, CreatedAtAction(nameof(GetById), new { id = entity.Id }, response));
+                return (true, CreatedAtAction(nameof(GetById), new { id = entity.Id }, MapToDetailResponse(entity)));
             },
             maxAttempts: autoGeneratedNo ? 5 : 1,
             onConflictExhausted: () => Conflict(new { message = "Duplicate expense voucher number conflict. Please retry." }));
+
+        if (createdEntity == null)
+        {
+            return persistResult;
+        }
+
+        // Sync with Bank / Cash Account AFTER ExpenseDbContext commits so retries never double-debit.
+        // If Bank/Cash movement fails (e.g. insufficient funds), compensate by rolling back the created expense.
+        if (paymentAmount > 0m && _bankAccountService != null && (createdEntity.BankAccountId.HasValue || createdEntity.CashAccountId.HasValue))
+        {
+            var kind = createdEntity.CashAccountId.HasValue ? "Cash" : "Bank";
+            var accountId = createdEntity.CashAccountId ?? createdEntity.BankAccountId!.Value;
+            var (_, _, statusCode, error) = await _bankAccountService.RecordMovementAsync(
+                kind,
+                accountId,
+                isWithdrawal: true,
+                new CreateBankTransactionDto
+                {
+                    TransactionDate = transactionDate,
+                    Amount = paymentAmount,
+                    TransactionType = "Expense Disbursement",
+                    Category = createdEntity.ExpenseCategory,
+                    Mode = createdEntity.PaymentMode,
+                    Description = Clamp($"Expense {createdEntity.ExpenseNo}: {createdEntity.Description}", 300),
+                    LinkedRef = createdEntity.ExpenseNo,
+                    IdempotencyKey = Clamp($"EXP-CREATE-{createdEntity.ExpenseNo}", 120),
+                    Remarks = createdEntity.Remarks
+                });
+
+            if (error != null)
+            {
+                await EfTransactionHelper.ExecuteAsync(_context, async () =>
+                {
+                    var toRevert = await _context.ExpenseTransactions
+                        .Include(e => e.Items)
+                        .Include(e => e.Payments)
+                        .FirstOrDefaultAsync(e => e.Id == createdEntity.Id);
+                    if (toRevert != null)
+                    {
+                        _context.ExpenseTransactions.Remove(toRevert);
+                        await _context.SaveChangesAsync();
+                    }
+                    return (true, true);
+                });
+                return StatusCode(statusCode, new { message = error });
+            }
+        }
+
+        _logger.LogInformation("Created new Expense {ExpenseNo} of amount {Amount} for {Farmer}", createdEntity.ExpenseNo, createdEntity.Amount, createdEntity.Farmer);
+        return persistResult;
     }
 
     /// <summary>
-    /// Update an existing Expense record.
+    /// Update an existing Expense record with optimistic concurrency, row locking, and Bank/Cash delta sync.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
     [HttpPut("{id:int}")]
     [ProducesResponseType(typeof(ExpenseDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -652,6 +761,12 @@ public class ExpensesController : ControllerBase
             return BadRequest(ModelState);
         }
 
+        var accErr = ValidateLinkedAccountPair(request.BankAccountId, request.CashAccountId);
+        if (accErr != null)
+        {
+            return BadRequest(new { message = accErr });
+        }
+
         var normalizedStatus = string.IsNullOrWhiteSpace(request.Status) ? "Paid" : request.Status.Trim();
         var (isValid, errorMsg, roundedAmount, paymentAmount) = ValidateExpenseBusinessRules(
             request.ExpenseDate, request.Amount, request.AmountPaid, normalizedStatus, request.Items);
@@ -661,189 +776,312 @@ public class ExpensesController : ControllerBase
         }
 
         var scope = GetScope();
+        decimal previousPaid = 0m;
+        int? previousBankAccountId = null;
+        int? previousCashAccountId = null;
+        int? newBankAccountId = null;
+        int? newCashAccountId = null;
+        ExpenseTransaction? updatedEntity = null;
 
-        return await EfTransactionHelper.ExecuteAsync<ExpenseDetailResponse>(_context, async () =>
-        {
-            var entity = await ApplyBaseScope(_context.ExpenseTransactions, scope)
-                .Include(e => e.Items)
-                .Include(e => e.Payments)
-                .FirstOrDefaultAsync(e => e.Id == id);
-
-            if (entity == null)
+        var updateResult = await EfTransactionHelper.ExecuteWithRetryAsync<ExpenseDetailResponse>(
+            _context,
+            async _ =>
             {
-                return (false, NotFound(new { message = $"Expense record with ID {id} was not found." }));
-            }
-
-            // Check uniqueness if expenseNo changed
-            if (!entity.ExpenseNo.Equals(request.ExpenseNo.Trim(), StringComparison.OrdinalIgnoreCase))
-            {
-                var duplicate = await _context.ExpenseTransactions.AnyAsync(e => e.Id != id && e.ExpenseNo.ToLower() == request.ExpenseNo.Trim().ToLower());
-                if (duplicate)
+                var entity = await LoadExpenseForUpdateAsync(id);
+                if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId))
                 {
-                    return (false, Conflict(new { message = $"Voucher number '{request.ExpenseNo}' is already used by another record." }));
+                    return (false, NotFound(new { message = $"Expense record with ID {id} was not found." }));
                 }
-            }
 
-            int? categoryId = request.CategoryId;
-            if (categoryId.HasValue)
-            {
-                var catExists = await _context.ExpenseCategories.AnyAsync(c => c.Id == categoryId.Value);
-                if (!catExists)
+                var trimmedNo = Clamp(request.ExpenseNo, 50);
+                if (!entity.ExpenseNo.Equals(trimmedNo, StringComparison.OrdinalIgnoreCase))
                 {
-                    return (false, BadRequest(new { message = $"Expense category ID {categoryId.Value} does not exist." }));
-                }
-            }
-            else if (!string.IsNullOrWhiteSpace(request.ExpenseCategory))
-            {
-                var matchedCat = await _context.ExpenseCategories
-                    .FirstOrDefaultAsync(c => c.Name.ToLower() == request.ExpenseCategory.Trim().ToLower() ||
-                                              c.Code.ToLower() == request.ExpenseCategory.Trim().ToLower());
-                if (matchedCat != null)
-                {
-                    categoryId = matchedCat.Id;
-                }
-            }
-
-            var previousPaid = Math.Round(entity.Payments.Sum(p => p.Amount), 2, MidpointRounding.AwayFromZero);
-
-            entity.ExpenseNo = request.ExpenseNo.Trim();
-            entity.ExpenseDate = request.ExpenseDate;
-            entity.Farmer = request.Farmer.Trim();
-            if (request.FarmerId.HasValue) entity.FarmerId = request.FarmerId;
-            entity.Farm = request.Farm.Trim();
-            entity.Crop = request.Crop.Trim();
-            entity.ExpenseCategory = request.ExpenseCategory.Trim();
-            entity.CategoryId = categoryId;
-            entity.Supplier = request.Supplier.Trim();
-            entity.Description = request.Description.Trim();
-            entity.Amount = roundedAmount;
-            entity.PaymentMode = request.PaymentMode.Trim();
-            entity.ReferenceNo = string.IsNullOrWhiteSpace(request.ReferenceNo) ? null : request.ReferenceNo.Trim();
-            entity.Remarks = string.IsNullOrWhiteSpace(request.Remarks) ? null : request.Remarks.Trim();
-            entity.Status = normalizedStatus;
-            entity.UpdatedAt = DateTime.UtcNow;
-
-            // Update line items
-            if (request.Items != null && request.Items.Count > 0)
-            {
-                _context.ExpenseItems.RemoveRange(entity.Items);
-                foreach (var item in request.Items)
-                {
-                    var lineTotal = item.TotalAmount > 0 ? item.TotalAmount : Math.Round(item.Quantity * item.UnitPrice, 2, MidpointRounding.AwayFromZero);
-                    entity.Items.Add(new ExpenseItem
+                    var duplicate = await _context.ExpenseTransactions.AnyAsync(e => e.Id != id && e.ExpenseNo.ToLower() == trimmedNo.ToLower());
+                    if (duplicate)
                     {
-                        ItemName = item.ItemName.Trim(),
-                        Quantity = item.Quantity,
-                        Unit = string.IsNullOrWhiteSpace(item.Unit) ? "unit" : item.Unit.Trim(),
-                        UnitPrice = Math.Round(item.UnitPrice, 2, MidpointRounding.AwayFromZero),
-                        TotalAmount = Math.Round(lineTotal, 2, MidpointRounding.AwayFromZero),
-                        Remarks = item.Remarks,
-                        CreatedAt = DateTime.UtcNow
-                    });
+                        return (false, Conflict(new { message = $"Voucher number '{trimmedNo}' is already used by another record." }));
+                    }
                 }
-            }
-            else if (entity.Items.Count == 1)
-            {
-                var defaultItem = entity.Items.First();
-                defaultItem.ItemName = entity.Description;
-                defaultItem.Quantity = 1m;
-                defaultItem.Unit = string.IsNullOrWhiteSpace(defaultItem.Unit) ? "unit" : defaultItem.Unit;
-                defaultItem.UnitPrice = entity.Amount;
-                defaultItem.TotalAmount = entity.Amount;
-                defaultItem.Remarks = entity.ExpenseCategory;
-            }
 
-            // Synchronize ledger payment entry with status and amount
-            var existingPayment = entity.Payments.OrderBy(p => p.Id).FirstOrDefault();
-            if (paymentAmount > 0m)
-            {
-                if (existingPayment != null)
+                int? categoryId = request.CategoryId;
+                if (categoryId.HasValue)
                 {
-                    existingPayment.PaymentDate = entity.ExpenseDate;
-                    existingPayment.PaymentMode = entity.PaymentMode;
-                    existingPayment.Amount = paymentAmount;
-                    existingPayment.BankOrCash = entity.PaymentMode.Equals("Cash", StringComparison.OrdinalIgnoreCase) ? "Cash in Hand" : $"{entity.PaymentMode} Account";
-                    existingPayment.ReferenceNo = entity.ReferenceNo;
-                    existingPayment.Status = "Completed";
-                    existingPayment.Remarks = $"Disbursement for {entity.ExpenseNo} - {entity.Description}";
+                    var catExists = await _context.ExpenseCategories.AnyAsync(c => c.Id == categoryId.Value);
+                    if (!catExists)
+                    {
+                        return (false, BadRequest(new { message = $"Expense category ID {categoryId.Value} does not exist." }));
+                    }
+                }
+                else if (!string.IsNullOrWhiteSpace(request.ExpenseCategory))
+                {
+                    var matchedCat = await _context.ExpenseCategories
+                        .FirstOrDefaultAsync(c => c.Name.ToLower() == request.ExpenseCategory.Trim().ToLower() ||
+                                                  c.Code.ToLower() == request.ExpenseCategory.Trim().ToLower());
+                    if (matchedCat != null)
+                    {
+                        categoryId = matchedCat.Id;
+                    }
+                }
+
+                previousPaid = string.Equals(entity.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
+                    ? 0m
+                    : SumActivePayments(entity.Payments);
+                previousBankAccountId = entity.BankAccountId;
+                previousCashAccountId = entity.CashAccountId;
+
+                // Preserve previously linked account if caller omitted both account IDs on update
+                if (request.BankAccountId.HasValue || request.CashAccountId.HasValue)
+                {
+                    newBankAccountId = request.BankAccountId;
+                    newCashAccountId = request.CashAccountId;
                 }
                 else
                 {
-                    entity.Payments.Add(new ExpensePayment
+                    newBankAccountId = entity.BankAccountId;
+                    newCashAccountId = entity.CashAccountId;
+                }
+
+                entity.ExpenseNo = trimmedNo;
+                entity.ExpenseDate = request.ExpenseDate;
+                entity.Farmer = Clamp(request.Farmer, 100);
+                if (!scope.RequiresOwnerFilter && request.FarmerId.HasValue)
+                    entity.FarmerId = request.FarmerId;
+                entity.BankAccountId = newBankAccountId;
+                entity.CashAccountId = newCashAccountId;
+                entity.Farm = Clamp(request.Farm, 100);
+                entity.Crop = Clamp(request.Crop, 100);
+                entity.ExpenseCategory = Clamp(request.ExpenseCategory, 100);
+                entity.CategoryId = categoryId;
+                entity.Supplier = Clamp(request.Supplier, 150);
+                entity.Description = Clamp(request.Description, 500);
+                entity.Amount = roundedAmount;
+                entity.PaymentMode = Clamp(request.PaymentMode, 50);
+                entity.ReferenceNo = string.IsNullOrWhiteSpace(request.ReferenceNo) ? null : Clamp(request.ReferenceNo, 100);
+                entity.Remarks = string.IsNullOrWhiteSpace(request.Remarks) ? null : Clamp(request.Remarks, 500);
+                entity.Status = normalizedStatus;
+                entity.RowVersion++;
+                entity.UpdatedAt = DateTime.UtcNow;
+
+                // Synchronize line items cleanly (including when replacing multi-item expenses with direct amount)
+                if (request.Items != null && request.Items.Count > 0)
+                {
+                    _context.ExpenseItems.RemoveRange(entity.Items);
+                    entity.Items.Clear();
+                    foreach (var item in request.Items)
                     {
-                        PaymentDate = entity.ExpenseDate,
-                        PaymentMode = entity.PaymentMode,
-                        Amount = paymentAmount,
-                        BankOrCash = entity.PaymentMode.Equals("Cash", StringComparison.OrdinalIgnoreCase) ? "Cash in Hand" : $"{entity.PaymentMode} Account",
-                        ReferenceNo = entity.ReferenceNo,
-                        Status = "Completed",
-                        Remarks = $"Disbursement for {entity.ExpenseNo} - {entity.Description}",
-                        CreatedAt = DateTime.UtcNow
+                        var lineTotal = item.TotalAmount > 0 ? item.TotalAmount : Math.Round(item.Quantity * item.UnitPrice, 2, MidpointRounding.AwayFromZero);
+                        entity.Items.Add(new ExpenseItem
+                        {
+                            ItemName = Clamp(item.ItemName, 150),
+                            Quantity = item.Quantity,
+                            Unit = string.IsNullOrWhiteSpace(item.Unit) ? "unit" : Clamp(item.Unit, 20),
+                            UnitPrice = Math.Round(item.UnitPrice, 2, MidpointRounding.AwayFromZero),
+                            TotalAmount = Math.Round(lineTotal, 2, MidpointRounding.AwayFromZero),
+                            Remarks = string.IsNullOrWhiteSpace(item.Remarks) ? null : Clamp(item.Remarks, 255),
+                            CreatedAt = DateTime.UtcNow
+                        });
+                    }
+                }
+                else
+                {
+                    if (entity.Items.Count > 1)
+                    {
+                        _context.ExpenseItems.RemoveRange(entity.Items);
+                        entity.Items.Clear();
+                    }
+
+                    var defaultItem = entity.Items.FirstOrDefault();
+                    if (defaultItem != null)
+                    {
+                        defaultItem.ItemName = Clamp(entity.Description, 150);
+                        defaultItem.Quantity = 1m;
+                        defaultItem.Unit = string.IsNullOrWhiteSpace(defaultItem.Unit) ? "unit" : defaultItem.Unit;
+                        defaultItem.UnitPrice = entity.Amount;
+                        defaultItem.TotalAmount = entity.Amount;
+                        defaultItem.Remarks = Clamp(entity.ExpenseCategory, 255);
+                    }
+                    else
+                    {
+                        entity.Items.Add(new ExpenseItem
+                        {
+                            ItemName = Clamp(entity.Description, 150),
+                            Quantity = 1m,
+                            Unit = "unit",
+                            UnitPrice = entity.Amount,
+                            TotalAmount = entity.Amount,
+                            Remarks = Clamp(entity.ExpenseCategory, 255),
+                            CreatedAt = DateTime.UtcNow
+                        });
+                    }
+                }
+
+                // Synchronize ledger payments accurately (never leave stale extra partial payment rows)
+                if (paymentAmount > 0m)
+                {
+                    var orderedPayments = entity.Payments.OrderBy(p => p.Id).ToList();
+                    var primaryPayment = orderedPayments.FirstOrDefault();
+                    if (orderedPayments.Count > 1)
+                    {
+                        var extras = orderedPayments.Skip(1).ToList();
+                        _context.ExpensePayments.RemoveRange(extras);
+                        foreach (var extra in extras) entity.Payments.Remove(extra);
+                    }
+
+                    if (primaryPayment != null)
+                    {
+                        primaryPayment.PaymentDate = entity.ExpenseDate;
+                        primaryPayment.PaymentMode = entity.PaymentMode;
+                        primaryPayment.Amount = paymentAmount;
+                        primaryPayment.BankOrCash = Clamp(entity.PaymentMode.Equals("Cash", StringComparison.OrdinalIgnoreCase) ? "Cash in Hand" : $"{entity.PaymentMode} Account", 100);
+                        primaryPayment.ReferenceNo = entity.ReferenceNo;
+                        primaryPayment.Status = "Completed";
+                        primaryPayment.Remarks = Clamp($"Disbursement for {entity.ExpenseNo} - {entity.Description}", 500);
+                    }
+                    else
+                    {
+                        entity.Payments.Add(new ExpensePayment
+                        {
+                            PaymentDate = entity.ExpenseDate,
+                            PaymentMode = entity.PaymentMode,
+                            Amount = paymentAmount,
+                            BankOrCash = Clamp(entity.PaymentMode.Equals("Cash", StringComparison.OrdinalIgnoreCase) ? "Cash in Hand" : $"{entity.PaymentMode} Account", 100),
+                            ReferenceNo = entity.ReferenceNo,
+                            Status = "Completed",
+                            Remarks = Clamp($"Disbursement for {entity.ExpenseNo} - {entity.Description}", 500),
+                            CreatedAt = DateTime.UtcNow
+                        });
+                    }
+                }
+                else if (entity.Payments.Count > 0)
+                {
+                    foreach (var p in entity.Payments)
+                    {
+                        p.Status = "Cancelled";
+                    }
+                }
+
+                await _context.SaveChangesAsync();
+                updatedEntity = entity;
+                return (true, Ok(MapToDetailResponse(entity)));
+            },
+            maxAttempts: 3);
+
+        if (updatedEntity == null || _bankAccountService == null)
+        {
+            return updateResult;
+        }
+
+        // Sync Bank/Cash movements AFTER ExpenseDbContext commit using deterministic versioned idempotency keys
+        var oldKind = previousCashAccountId.HasValue ? "Cash" : (previousBankAccountId.HasValue ? "Bank" : null);
+        var oldAccId = previousCashAccountId ?? previousBankAccountId;
+        var newKind = newCashAccountId.HasValue ? "Cash" : (newBankAccountId.HasValue ? "Bank" : null);
+        var newAccId = newCashAccountId ?? newBankAccountId;
+
+        bool accountChanged = !string.Equals(oldKind, newKind, StringComparison.OrdinalIgnoreCase) || oldAccId != newAccId;
+
+        if (accountChanged)
+        {
+            if (oldKind != null && oldAccId.HasValue && previousPaid > 0m)
+            {
+                await _bankAccountService.RecordMovementAsync(
+                    oldKind,
+                    oldAccId.Value,
+                    isWithdrawal: false,
+                    new CreateBankTransactionDto
+                    {
+                        TransactionDate = updatedEntity.ExpenseDate,
+                        Amount = previousPaid,
+                        TransactionType = "Expense Reversal",
+                        Category = updatedEntity.ExpenseCategory,
+                        Mode = updatedEntity.PaymentMode,
+                        Description = Clamp($"Reversal for Expense {updatedEntity.ExpenseNo} (account changed)", 300),
+                        LinkedRef = updatedEntity.ExpenseNo,
+                        IdempotencyKey = Clamp($"EXP-UPD-REV-{updatedEntity.ExpenseNo}-V{updatedEntity.RowVersion}", 120)
                     });
+            }
+
+            if (newKind != null && newAccId.HasValue && paymentAmount > 0m)
+            {
+                var (_, _, statusCode, error) = await _bankAccountService.RecordMovementAsync(
+                    newKind,
+                    newAccId.Value,
+                    isWithdrawal: true,
+                    new CreateBankTransactionDto
+                    {
+                        TransactionDate = updatedEntity.ExpenseDate,
+                        Amount = paymentAmount,
+                        TransactionType = "Expense Disbursement",
+                        Category = updatedEntity.ExpenseCategory,
+                        Mode = updatedEntity.PaymentMode,
+                        Description = Clamp($"Expense {updatedEntity.ExpenseNo}: {updatedEntity.Description}", 300),
+                        LinkedRef = updatedEntity.ExpenseNo,
+                        IdempotencyKey = Clamp($"EXP-UPD-NEW-{updatedEntity.ExpenseNo}-V{updatedEntity.RowVersion}", 120)
+                    });
+                if (error != null)
+                {
+                    return StatusCode(statusCode, new { message = error });
                 }
             }
-            else if (entity.Payments.Count > 0)
-            {
-                _context.ExpensePayments.RemoveRange(entity.Payments);
-            }
-
-            await _context.SaveChangesAsync();
-
-            // Sync balance delta with linked Bank/Cash account after expense persistence succeeds
+        }
+        else if (newKind != null && newAccId.HasValue)
+        {
             var paymentDelta = Math.Round(paymentAmount - previousPaid, 2, MidpointRounding.AwayFromZero);
-            if (paymentDelta != 0m && _bankAccountService != null && (request.BankAccountId.HasValue || request.CashAccountId.HasValue))
+            if (paymentDelta != 0m)
             {
-                var kind = request.CashAccountId.HasValue ? "Cash" : "Bank";
-                var accountId = request.CashAccountId ?? request.BankAccountId!.Value;
                 var (_, _, statusCode, error) = await _bankAccountService.RecordMovementAsync(
-                    kind,
-                    accountId,
+                    newKind,
+                    newAccId.Value,
                     isWithdrawal: paymentDelta > 0m,
                     new CreateBankTransactionDto
                     {
-                        TransactionDate = entity.ExpenseDate,
+                        TransactionDate = updatedEntity.ExpenseDate,
                         Amount = Math.Abs(paymentDelta),
                         TransactionType = paymentDelta > 0m ? "Expense Disbursement Adjustment" : "Expense Refund Adjustment",
-                        Category = entity.ExpenseCategory,
-                        Mode = entity.PaymentMode,
-                        Description = $"Adjustment for Expense {entity.ExpenseNo}",
-                        LinkedRef = entity.ExpenseNo
+                        Category = updatedEntity.ExpenseCategory,
+                        Mode = updatedEntity.PaymentMode,
+                        Description = Clamp($"Adjustment for Expense {updatedEntity.ExpenseNo}", 300),
+                        LinkedRef = updatedEntity.ExpenseNo,
+                        IdempotencyKey = Clamp($"EXP-UPD-{updatedEntity.ExpenseNo}-V{updatedEntity.RowVersion}", 120)
                     });
-
                 if (error != null)
                 {
-                    return (false, StatusCode(statusCode, new { message = error }));
+                    return StatusCode(statusCode, new { message = error });
                 }
             }
+        }
 
-            return (true, Ok(MapToDetailResponse(entity)));
-        });
+        return updateResult;
     }
 
     /// <summary>
-    /// Soft-delete (cancel &amp; archive) an Expense record while preserving financial audit history.
+    /// Soft-delete (cancel &amp; archive) an Expense record and refund any linked Bank/Cash disbursement.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager")]
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> Delete(int id)
     {
         var scope = GetScope();
+        ExpenseTransaction? deletedEntity = null;
+        decimal amountToRefund = 0m;
 
-        return await EfTransactionHelper.ExecuteActionResultAsync(_context, async () =>
+        var deleteResult = await EfTransactionHelper.ExecuteActionResultAsync(_context, async () =>
         {
-            var entity = await ApplyBaseScope(_context.ExpenseTransactions, scope)
-                .Include(e => e.Items)
-                .Include(e => e.Payments)
-                .FirstOrDefaultAsync(e => e.Id == id);
-            if (entity == null)
+            var entity = await LoadExpenseForUpdateAsync(id);
+            if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId))
             {
                 return (false, NotFound(new { message = $"Expense record with ID {id} was not found." }));
             }
 
+            amountToRefund = string.Equals(entity.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
+                ? 0m
+                : SumActivePayments(entity.Payments);
+
             entity.IsDeleted = true;
             entity.DeletedAt = DateTime.UtcNow;
             entity.Status = "Cancelled";
+            entity.RowVersion++;
             entity.UpdatedAt = DateTime.UtcNow;
 
             foreach (var p in entity.Payments)
@@ -852,9 +1090,34 @@ public class ExpensesController : ControllerBase
             }
 
             await _context.SaveChangesAsync();
+            deletedEntity = entity;
 
             return (true, Ok(new { message = $"Expense record '{entity.ExpenseNo}' archived (soft-deleted) successfully.", deletedId = id }));
         });
+
+        if (deletedEntity != null && amountToRefund > 0m && _bankAccountService != null &&
+            (deletedEntity.BankAccountId.HasValue || deletedEntity.CashAccountId.HasValue))
+        {
+            var kind = deletedEntity.CashAccountId.HasValue ? "Cash" : "Bank";
+            var accountId = deletedEntity.CashAccountId ?? deletedEntity.BankAccountId!.Value;
+            await _bankAccountService.RecordMovementAsync(
+                kind,
+                accountId,
+                isWithdrawal: false,
+                new CreateBankTransactionDto
+                {
+                    TransactionDate = DateTime.UtcNow,
+                    Amount = amountToRefund,
+                    TransactionType = "Expense Reversal",
+                    Category = deletedEntity.ExpenseCategory,
+                    Mode = deletedEntity.PaymentMode,
+                    Description = Clamp($"Reversal for archived Expense {deletedEntity.ExpenseNo}", 300),
+                    LinkedRef = deletedEntity.ExpenseNo,
+                    IdempotencyKey = Clamp($"EXP-DEL-{deletedEntity.ExpenseNo}-V{deletedEntity.RowVersion}", 120)
+                });
+        }
+
+        return deleteResult;
     }
 
     /// <summary>
@@ -878,8 +1141,9 @@ public class ExpensesController : ControllerBase
 
         foreach (var item in list)
         {
-            var paid = Math.Min(item.Amount, Math.Max(0m, Math.Round(item.Payments.Sum(p => p.Amount), 2, MidpointRounding.AwayFromZero)));
-            var pending = Math.Max(0m, Math.Round(item.Amount - paid, 2, MidpointRounding.AwayFromZero));
+            var isCancelled = string.Equals(item.Status, "Cancelled", StringComparison.OrdinalIgnoreCase);
+            var paid = isCancelled ? 0m : Math.Min(item.Amount, Math.Max(0m, SumActivePayments(item.Payments)));
+            var pending = isCancelled ? 0m : Math.Max(0m, Math.Round(item.Amount - paid, 2, MidpointRounding.AwayFromZero));
 
             sb.AppendLine(string.Join(",",
                 FinanceCsvHelper.EscapeQuoted(item.ExpenseDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
@@ -905,8 +1169,9 @@ public class ExpensesController : ControllerBase
 
     private static ExpenseDetailResponse MapToDetailResponse(ExpenseTransaction entity)
     {
-        var paid = Math.Min(entity.Amount, Math.Max(0m, Math.Round(entity.Payments.Sum(p => p.Amount), 2, MidpointRounding.AwayFromZero)));
-        var pending = Math.Max(0m, Math.Round(entity.Amount - paid, 2, MidpointRounding.AwayFromZero));
+        var isCancelled = string.Equals(entity.Status, "Cancelled", StringComparison.OrdinalIgnoreCase);
+        var paid = isCancelled ? 0m : Math.Min(entity.Amount, Math.Max(0m, SumActivePayments(entity.Payments)));
+        var pending = isCancelled ? 0m : Math.Max(0m, Math.Round(entity.Amount - paid, 2, MidpointRounding.AwayFromZero));
 
         return new ExpenseDetailResponse
         {
@@ -918,16 +1183,18 @@ public class ExpensesController : ControllerBase
             Farm = entity.Farm,
             Crop = entity.Crop,
             CategoryId = entity.CategoryId,
+            BankAccountId = entity.BankAccountId,
+            CashAccountId = entity.CashAccountId,
             ExpenseCategory = entity.ExpenseCategory,
             Supplier = entity.Supplier,
             Description = entity.Description,
             Amount = entity.Amount,
             AmountPaid = paid,
             PendingAmount = pending,
-            FormattedAmount = string.Format(IndianCulture, "₹{0:N0}", entity.Amount),
+            FormattedAmount = string.Format(IndianCulture, "₹{0:N2}", entity.Amount),
             PaymentMode = entity.PaymentMode,
-            ReferenceNo = entity.ReferenceNo ?? "—",
-            Remarks = entity.Remarks ?? "—",
+            ReferenceNo = entity.ReferenceNo,
+            Remarks = entity.Remarks,
             Status = entity.Status,
             ReceiptAttachmentUrl = entity.ReceiptAttachmentUrl,
             CreatedAt = entity.CreatedAt,

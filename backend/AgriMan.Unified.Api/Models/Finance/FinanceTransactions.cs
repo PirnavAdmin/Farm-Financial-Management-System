@@ -73,6 +73,8 @@ namespace FarmManagementApi.Models
 
         public int? BankAccountId { get; set; }
 
+        public int? CashAccountId { get; set; }
+
         [MaxLength(150)]
         public string BankAccount { get; set; } = string.Empty;
 
@@ -105,6 +107,13 @@ namespace FarmManagementApi.Models
         public string? CancellationReason { get; set; }
 
         public DateTime? CancelledAt { get; set; }
+
+        public bool IsDeleted { get; set; } = false;
+
+        public DateTime? DeletedAt { get; set; }
+
+        [ConcurrencyCheck]
+        public int RowVersion { get; set; } = 1;
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
@@ -178,6 +187,8 @@ namespace FarmManagementApi.Models
 
         public int? BankAccountId { get; set; }
 
+        public int? CashAccountId { get; set; }
+
         [MaxLength(150)]
         public string BankAccount { get; set; } = string.Empty;
 
@@ -210,6 +221,13 @@ namespace FarmManagementApi.Models
         public string? CancellationReason { get; set; }
 
         public DateTime? CancelledAt { get; set; }
+
+        public bool IsDeleted { get; set; } = false;
+
+        public DateTime? DeletedAt { get; set; }
+
+        [ConcurrencyCheck]
+        public int RowVersion { get; set; } = 1;
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

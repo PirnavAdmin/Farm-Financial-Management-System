@@ -1,6 +1,7 @@
 using AgriMan.Expenses.Api.Data;
 using AgriMan.Expenses.Api.DTOs;
 using AgriMan.Expenses.Api.Models;
+using FarmManagementApi.Services.Finance;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -26,9 +27,8 @@ public class ExpenseCategoriesController : ControllerBase
     }
 
     /// <summary>
-    /// Get all active expense categories with usage counts.
+    /// Get all active expense categories with active (non-deleted) usage counts.
     /// </summary>
-    /// <response code="200">List of expense categories</response>
     [HttpGet]
     [ProducesResponseType(typeof(List<ExpenseCategoryDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<ExpenseCategoryDto>>> GetAll([FromQuery] bool activeOnly = true)
@@ -48,7 +48,7 @@ public class ExpenseCategoriesController : ControllerBase
                 Name = c.Name,
                 Description = c.Description,
                 IsActive = c.IsActive,
-                ExpenseCount = c.Expenses.Count
+                ExpenseCount = c.Expenses.Count(e => !e.IsDeleted)
             })
             .ToListAsync();
 
@@ -58,43 +58,41 @@ public class ExpenseCategoriesController : ControllerBase
     /// <summary>
     /// Get expense category by ID.
     /// </summary>
-    /// <param name="id">Category ID</param>
-    /// <response code="200">Category details</response>
-    /// <response code="404">Category not found</response>
     [HttpGet("{id:int}")]
     [ProducesResponseType(typeof(ExpenseCategoryDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ExpenseCategoryDto>> GetById(int id)
     {
-        var c = await _context.ExpenseCategories
-            .Include(x => x.Expenses)
-            .FirstOrDefaultAsync(x => x.Id == id);
+        var dto = await _context.ExpenseCategories
+            .AsNoTracking()
+            .Where(x => x.Id == id)
+            .Select(c => new ExpenseCategoryDto
+            {
+                Id = c.Id,
+                Code = c.Code,
+                Name = c.Name,
+                Description = c.Description,
+                IsActive = c.IsActive,
+                ExpenseCount = c.Expenses.Count(e => !e.IsDeleted)
+            })
+            .FirstOrDefaultAsync();
 
-        if (c == null)
+        if (dto == null)
         {
             return NotFound(new { message = $"Expense category with ID {id} was not found." });
         }
 
-        return Ok(new ExpenseCategoryDto
-        {
-            Id = c.Id,
-            Code = c.Code,
-            Name = c.Name,
-            Description = c.Description,
-            IsActive = c.IsActive,
-            ExpenseCount = c.Expenses.Count
-        });
+        return Ok(dto);
     }
 
     /// <summary>
     /// Create a new expense category.
     /// </summary>
-    /// <param name="request">Category creation payload</param>
-    /// <response code="201">Category created</response>
-    /// <response code="400">Duplicate code or validation error</response>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
     [HttpPost]
     [ProducesResponseType(typeof(ExpenseCategoryDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ExpenseCategoryDto>> Create([FromBody] ExpenseCategoryCreateRequest request)
     {
         if (!ModelState.IsValid)
@@ -104,103 +102,142 @@ public class ExpenseCategoriesController : ControllerBase
 
         var codeUpper = request.Code.Trim().ToUpperInvariant();
         var trimmedName = request.Name.Trim();
-        var exists = await _context.ExpenseCategories.AnyAsync(c =>
-            c.Code.ToUpper() == codeUpper || c.Name.ToLower() == trimmedName.ToLower());
-        if (exists)
-        {
-            return BadRequest(new { message = $"Category code '{request.Code}' or name '{trimmedName}' already exists." });
-        }
 
-        var entity = new ExpenseCategory
-        {
-            Code = codeUpper,
-            Name = trimmedName,
-            Description = request.Description?.Trim(),
-            IsActive = request.IsActive,
-            CreatedAt = DateTime.UtcNow
-        };
+        return await EfTransactionHelper.ExecuteWithRetryAsync<ExpenseCategoryDto>(
+            _context,
+            async _ =>
+            {
+                var exists = await _context.ExpenseCategories.AnyAsync(c =>
+                    c.Code.ToUpper() == codeUpper || c.Name.ToLower() == trimmedName.ToLower());
+                if (exists)
+                {
+                    return (false, Conflict(new { message = $"Category code '{request.Code}' or name '{trimmedName}' already exists." }));
+                }
 
-        _context.ExpenseCategories.Add(entity);
-        await _context.SaveChangesAsync();
+                var entity = new ExpenseCategory
+                {
+                    Code = codeUpper,
+                    Name = trimmedName,
+                    Description = request.Description?.Trim(),
+                    IsActive = request.IsActive,
+                    CreatedAt = DateTime.UtcNow
+                };
 
-        return CreatedAtAction(nameof(GetById), new { id = entity.Id }, new ExpenseCategoryDto
-        {
-            Id = entity.Id,
-            Code = entity.Code,
-            Name = entity.Name,
-            Description = entity.Description,
-            IsActive = entity.IsActive,
-            ExpenseCount = 0
-        });
+                _context.ExpenseCategories.Add(entity);
+                await _context.SaveChangesAsync();
+
+                return (true, CreatedAtAction(nameof(GetById), new { id = entity.Id }, new ExpenseCategoryDto
+                {
+                    Id = entity.Id,
+                    Code = entity.Code,
+                    Name = entity.Name,
+                    Description = entity.Description,
+                    IsActive = entity.IsActive,
+                    ExpenseCount = 0
+                }));
+            },
+            maxAttempts: 1,
+            onConflictExhausted: () => Conflict(new { message = $"Category code '{request.Code}' or name '{trimmedName}' already exists." }));
     }
 
     /// <summary>
-    /// Update an existing expense category.
+    /// Update an existing expense category and synchronize denormalized category names on expenses.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
     [HttpPut("{id:int}")]
     [ProducesResponseType(typeof(ExpenseCategoryDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ExpenseCategoryDto>> Update(int id, [FromBody] ExpenseCategoryUpdateRequest request)
     {
-        var entity = await _context.ExpenseCategories.FindAsync(id);
-        if (entity == null)
-        {
-            return NotFound(new { message = $"Expense category with ID {id} was not found." });
-        }
-
-        var trimmedName = request.Name.Trim();
+        var trimmedName = request.Name?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(trimmedName))
         {
             return BadRequest(new { message = "Category name is required." });
         }
 
-        var duplicateName = await _context.ExpenseCategories.AnyAsync(c => c.Id != id && c.Name.ToLower() == trimmedName.ToLower());
-        if (duplicateName)
+        return await EfTransactionHelper.ExecuteAsync<ExpenseCategoryDto>(_context, async () =>
         {
-            return BadRequest(new { message = $"Category name '{trimmedName}' already exists." });
-        }
+            var entity = await _context.ExpenseCategories.FindAsync(id);
+            if (entity == null)
+            {
+                return (false, NotFound(new { message = $"Expense category with ID {id} was not found." }));
+            }
 
-        entity.Name = trimmedName;
-        entity.Description = request.Description?.Trim();
-        entity.IsActive = request.IsActive;
+            var duplicateName = await _context.ExpenseCategories.AnyAsync(c => c.Id != id && c.Name.ToLower() == trimmedName.ToLower());
+            if (duplicateName)
+            {
+                return (false, Conflict(new { message = $"Category name '{trimmedName}' already exists." }));
+            }
 
-        await _context.SaveChangesAsync();
+            var oldName = entity.Name;
+            entity.Name = trimmedName;
+            entity.Description = request.Description?.Trim();
+            entity.IsActive = request.IsActive;
 
-        return Ok(new ExpenseCategoryDto
-        {
-            Id = entity.Id,
-            Code = entity.Code,
-            Name = entity.Name,
-            Description = entity.Description,
-            IsActive = entity.IsActive,
-            ExpenseCount = await _context.ExpenseTransactions.CountAsync(t => t.CategoryId == id)
+            if (!string.Equals(oldName, trimmedName, StringComparison.Ordinal))
+            {
+                var linkedExpenses = await _context.ExpenseTransactions
+                    .Where(t => t.CategoryId == id || t.ExpenseCategory.ToLower() == oldName.ToLower())
+                    .ToListAsync();
+                foreach (var exp in linkedExpenses)
+                {
+                    exp.ExpenseCategory = trimmedName;
+                    exp.CategoryId = id;
+                }
+            }
+
+            await _context.SaveChangesAsync();
+
+            var activeCount = await _context.ExpenseTransactions.CountAsync(t => t.CategoryId == id && !t.IsDeleted);
+            return (true, Ok(new ExpenseCategoryDto
+            {
+                Id = entity.Id,
+                Code = entity.Code,
+                Name = entity.Name,
+                Description = entity.Description,
+                IsActive = entity.IsActive,
+                ExpenseCount = activeCount
+            }));
         });
     }
 
     /// <summary>
-    /// Delete an expense category.
+    /// Delete an expense category (blocks deletion if any active expenses reference it).
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager")]
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> Delete(int id)
     {
-        var entity = await _context.ExpenseCategories.FindAsync(id);
-        if (entity == null)
+        return await EfTransactionHelper.ExecuteActionResultAsync(_context, async () =>
         {
-            return NotFound(new { message = $"Expense category with ID {id} was not found." });
-        }
+            var entity = await _context.ExpenseCategories.FindAsync(id);
+            if (entity == null)
+            {
+                return (false, NotFound(new { message = $"Expense category with ID {id} was not found." }));
+            }
 
-        var inUse = await _context.ExpenseTransactions.AnyAsync(t =>
-            t.CategoryId == id || t.ExpenseCategory.ToLower() == entity.Name.ToLower());
-        if (inUse)
-        {
-            return BadRequest(new { message = $"Cannot delete category '{entity.Name}' because existing expenses reference it." });
-        }
+            var inUse = await _context.ExpenseTransactions.AnyAsync(t =>
+                !t.IsDeleted && (t.CategoryId == id || t.ExpenseCategory.ToLower() == entity.Name.ToLower()));
+            if (inUse)
+            {
+                return (false, BadRequest(new { message = $"Cannot delete category '{entity.Name}' because active expenses reference it." }));
+            }
 
-        _context.ExpenseCategories.Remove(entity);
-        await _context.SaveChangesAsync();
+            // Clear CategoryId on soft-deleted expenses before removal (also backed by ON DELETE SET NULL)
+            var softDeletedLinked = await _context.ExpenseTransactions
+                .Where(t => t.IsDeleted && t.CategoryId == id)
+                .ToListAsync();
+            foreach (var sd in softDeletedLinked)
+            {
+                sd.CategoryId = null;
+            }
 
-        return Ok(new { message = $"Category '{entity.Name}' deleted successfully." });
+            _context.ExpenseCategories.Remove(entity);
+            await _context.SaveChangesAsync();
+
+            return (true, Ok(new { message = $"Category '{entity.Name}' deleted successfully." }));
+        });
     }
 }

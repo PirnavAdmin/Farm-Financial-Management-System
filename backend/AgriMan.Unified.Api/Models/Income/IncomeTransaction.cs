@@ -1,4 +1,6 @@
-﻿namespace FarmManagementApi.Models
+﻿using System.ComponentModel.DataAnnotations;
+
+namespace FarmManagementApi.Models
 {
     public class IncomeTransaction
     {
@@ -13,10 +15,16 @@
         public int? FarmerId { get; set; }
         public Farmer? Farmer { get; set; }
 
+        public int? BankAccountId { get; set; }
+        public int? CashAccountId { get; set; }
+
         public int? OwnerUserId { get; set; }
         public string? TenantId { get; set; }
         public bool IsDeleted { get; set; } = false;
         public DateTime? DeletedAt { get; set; }
+
+        [ConcurrencyCheck]
+        public int RowVersion { get; set; } = 1;
 
         public string Farm { get; set; } = string.Empty;
         public string? Crop { get; set; }

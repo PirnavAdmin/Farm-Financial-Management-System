@@ -121,6 +121,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Record a new outgoing payment. Completed payments automatically debit the linked bank/cash account.
         /// </summary>
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPost]
         [ProducesResponseType(typeof(FinancePaymentResponseDto), StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -140,6 +141,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Update an existing payment record and synchronize bank balance deltas.
         /// </summary>
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPut("{id:int}")]
         [ProducesResponseType(typeof(FinancePaymentResponseDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -330,6 +332,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Record a new incoming receipt. Completed receipts automatically credit the linked bank/cash account.
         /// </summary>
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPost]
         [ProducesResponseType(typeof(FinanceReceiptResponseDto), StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -349,6 +352,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Update an existing receipt record and synchronize bank balance deltas.
         /// </summary>
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPut("{id:int}")]
         [ProducesResponseType(typeof(FinanceReceiptResponseDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]

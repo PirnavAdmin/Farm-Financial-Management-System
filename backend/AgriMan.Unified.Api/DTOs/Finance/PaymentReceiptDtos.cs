@@ -120,14 +120,20 @@ namespace FarmManagementApi.DTOs
         public decimal? OriginalAmount { get; set; }
         public decimal? OutstandingAmount { get; set; }
 
+        [Range(0.01, 999999999999.99, ErrorMessage = "Amount must be between 0.01 and 999,999,999,999.99.")]
         public decimal Amount { get; set; }
+
+        [Range(0, 999999999999.99, ErrorMessage = "Additional charges cannot be negative or exceed limit.")]
         public decimal AdditionalCharges { get; set; } = 0;
+
+        [Range(0, 999999999999.99, ErrorMessage = "Discount cannot be negative or exceed limit.")]
         public decimal Discount { get; set; } = 0;
 
         [MaxLength(50)]
         public string? PaymentMode { get; set; }
 
         public int? BankAccountId { get; set; }
+        public int? CashAccountId { get; set; }
 
         [MaxLength(150)]
         public string? BankAccount { get; set; }
@@ -187,6 +193,7 @@ namespace FarmManagementApi.DTOs
         public decimal TotalAmount { get; set; }
         public string PaymentMode { get; set; } = string.Empty;
         public int? BankAccountId { get; set; }
+        public int? CashAccountId { get; set; }
         public string BankAccount { get; set; } = string.Empty;
         public string TransactionRef { get; set; } = string.Empty;
         public string? ReferenceNo { get; set; }
@@ -301,8 +308,13 @@ namespace FarmManagementApi.DTOs
         public decimal? OriginalAmount { get; set; }
         public decimal? OutstandingAmount { get; set; }
 
+        [Range(0.01, 999999999999.99, ErrorMessage = "Amount must be between 0.01 and 999,999,999,999.99.")]
         public decimal Amount { get; set; }
+
+        [Range(0, 999999999999.99, ErrorMessage = "Discount cannot be negative or exceed limit.")]
         public decimal Discount { get; set; } = 0;
+
+        [Range(0, 999999999999.99, ErrorMessage = "Other charges cannot be negative or exceed limit.")]
         public decimal OtherCharges { get; set; } = 0;
 
         [MaxLength(50)]
@@ -312,6 +324,7 @@ namespace FarmManagementApi.DTOs
         public string? PaymentMode { get; set; }
 
         public int? BankAccountId { get; set; }
+        public int? CashAccountId { get; set; }
 
         [MaxLength(150)]
         public string? BankAccount { get; set; }
@@ -368,6 +381,7 @@ namespace FarmManagementApi.DTOs
         public string CollectionMode { get; set; } = string.Empty;
         public string PaymentMode { get; set; } = string.Empty;
         public int? BankAccountId { get; set; }
+        public int? CashAccountId { get; set; }
         public string BankAccount { get; set; } = string.Empty;
         public string TransactionRef { get; set; } = string.Empty;
         public string ChequeNo { get; set; } = string.Empty;

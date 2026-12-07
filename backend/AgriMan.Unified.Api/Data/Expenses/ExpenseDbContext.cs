@@ -65,6 +65,7 @@ public class ExpenseDbContext : DbContext
             entity.Property(e => e.ReceiptAttachmentUrl).HasMaxLength(500);
             entity.Property(e => e.TenantId).HasMaxLength(64);
             entity.Property(e => e.IsDeleted).HasDefaultValue(false);
+            entity.Property(e => e.RowVersion).IsConcurrencyToken().HasDefaultValue(1);
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
             entity.HasOne(e => e.Category)
@@ -247,10 +248,13 @@ public class ExpenseDbContext : DbContext
                 var expCols = new (string Col, string Sql)[]
                 {
                     ("farmer_id", "ALTER TABLE `expense_transactions` ADD COLUMN `farmer_id` INT NULL"),
+                    ("bank_account_id", "ALTER TABLE `expense_transactions` ADD COLUMN `bank_account_id` INT NULL"),
+                    ("cash_account_id", "ALTER TABLE `expense_transactions` ADD COLUMN `cash_account_id` INT NULL"),
                     ("owner_user_id", "ALTER TABLE `expense_transactions` ADD COLUMN `owner_user_id` INT NULL"),
                     ("tenant_id", "ALTER TABLE `expense_transactions` ADD COLUMN `tenant_id` VARCHAR(64) NULL"),
                     ("is_deleted", "ALTER TABLE `expense_transactions` ADD COLUMN `is_deleted` TINYINT(1) NOT NULL DEFAULT 0"),
-                    ("deleted_at", "ALTER TABLE `expense_transactions` ADD COLUMN `deleted_at` DATETIME NULL")
+                    ("deleted_at", "ALTER TABLE `expense_transactions` ADD COLUMN `deleted_at` DATETIME NULL"),
+                    ("row_version", "ALTER TABLE `expense_transactions` ADD COLUMN `row_version` INT NOT NULL DEFAULT 1")
                 };
 
                 foreach (var (col, sql) in expCols)

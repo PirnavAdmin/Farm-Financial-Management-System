@@ -84,6 +84,10 @@ namespace FarmManagementApi.Models
         [ConcurrencyCheck]
         public int RowVersion { get; set; } = 1;
 
+        public bool IsDeleted { get; set; } = false;
+
+        public DateTime? DeletedAt { get; set; }
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         public DateTime? UpdatedAt { get; set; }

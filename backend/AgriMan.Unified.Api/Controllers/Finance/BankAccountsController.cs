@@ -4,6 +4,7 @@ using FarmManagementApi.Models;
 using FarmManagementApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace FarmManagementApi.Controllers
 {
@@ -77,6 +78,7 @@ namespace FarmManagementApi.Controllers
             return Ok(account);
         }
 
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPost]
         [ProducesResponseType(typeof(BankAccount), StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -89,6 +91,7 @@ namespace FarmManagementApi.Controllers
             return CreatedAtAction(nameof(GetBankAccount), new { id = data!.Id }, data);
         }
 
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPut("{id:int}")]
         [ProducesResponseType(typeof(BankAccount), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -102,6 +105,7 @@ namespace FarmManagementApi.Controllers
             return Ok(data);
         }
 
+        [Authorize(Roles = "Administrator,Admin,Manager")]
         [HttpDelete("{id:int}")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -163,6 +167,7 @@ namespace FarmManagementApi.Controllers
             return Ok(data);
         }
 
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPost("deposit")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -189,6 +194,7 @@ namespace FarmManagementApi.Controllers
             return Ok(new { message = "Transaction recorded successfully.", balance, transaction = tx });
         }
 
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPost("{id:int}/deposit")]
         [ProducesResponseType(typeof(BankAccountTransaction), StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -202,6 +208,7 @@ namespace FarmManagementApi.Controllers
             return StatusCode(StatusCodes.Status201Created, tx);
         }
 
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPost("withdraw")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -228,6 +235,7 @@ namespace FarmManagementApi.Controllers
             return Ok(new { message = "Transaction recorded successfully.", balance, transaction = tx });
         }
 
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPost("{id:int}/withdraw")]
         [ProducesResponseType(typeof(BankAccountTransaction), StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -241,6 +249,7 @@ namespace FarmManagementApi.Controllers
             return StatusCode(StatusCodes.Status201Created, tx);
         }
 
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPost("transfer")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -277,6 +286,7 @@ namespace FarmManagementApi.Controllers
             });
         }
 
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPost("transfers")]
         [ProducesResponseType(StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -293,7 +303,7 @@ namespace FarmManagementApi.Controllers
                 message = "Transfer completed successfully.",
                 referenceNo = debitTx?.ReferenceNo ?? transferRef,
                 transferRef,
-                amount = dto.Amount,
+                amount = Math.Round(dto.Amount, 2, MidpointRounding.AwayFromZero),
                 fromAccountNewBalance = fromBal,
                 toAccountNewBalance = toBal,
                 debitTransaction = debitTx,
@@ -305,13 +315,14 @@ namespace FarmManagementApi.Controllers
         // D. BANK RECONCILIATION
         // =====================================================================
 
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPatch("transactions/{txId:int}/reconcile")]
         [ProducesResponseType(typeof(BankAccountTransaction), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> ToggleReconcile(
             int txId,
             [FromQuery] bool? reconciled,
-            [FromBody] ReconcileTransactionDto? dto = null,
+            [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ReconcileTransactionDto? dto = null,
             CancellationToken ct = default)
         {
             var desired = reconciled ?? dto?.Reconciled;
@@ -321,6 +332,7 @@ namespace FarmManagementApi.Controllers
             return Ok(tx);
         }
 
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPost("{id:int}/reconcile")]
         [ProducesResponseType(typeof(BankReconciliationDto), StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]

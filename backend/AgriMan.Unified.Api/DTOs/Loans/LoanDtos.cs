@@ -33,10 +33,13 @@ namespace FarmManagementApi.DTOs
         [Range(0, 100)]
         public decimal InterestRate { get; set; }
 
+        [MaxLength(20)]
         public string InterestType { get; set; } = "Fixed"; // Fixed, Floating
 
+        [Range(1, 600, ErrorMessage = "TenureMonths must be between 1 and 600 months.")]
         public int TenureMonths { get; set; } = 12;
 
+        [MaxLength(30)]
         public string RepaymentFrequency { get; set; } = "Monthly"; // Monthly, Quarterly, Half-Yearly, Yearly
 
         public decimal? Emi { get; set; }
@@ -45,10 +48,13 @@ namespace FarmManagementApi.DTOs
 
         public DateTime? EndDate { get; set; }
 
+        [Range(0, 1000000000)]
         public decimal ProcessingFees { get; set; } = 0;
 
+        [MaxLength(30)]
         public string Status { get; set; } = "Active";
 
+        [MaxLength(500)]
         public string? Remarks { get; set; }
 
         public int? FarmerId { get; set; }
@@ -86,10 +92,13 @@ namespace FarmManagementApi.DTOs
         [Range(0, 100)]
         public decimal InterestRate { get; set; }
 
+        [MaxLength(20)]
         public string InterestType { get; set; } = "Fixed";
 
+        [Range(1, 600, ErrorMessage = "TenureMonths must be between 1 and 600 months.")]
         public int TenureMonths { get; set; } = 12;
 
+        [MaxLength(30)]
         public string RepaymentFrequency { get; set; } = "Monthly";
 
         public decimal? Emi { get; set; }
@@ -98,10 +107,13 @@ namespace FarmManagementApi.DTOs
 
         public DateTime? EndDate { get; set; }
 
+        [Range(0, 1000000000)]
         public decimal ProcessingFees { get; set; } = 0;
 
+        [MaxLength(30)]
         public string Status { get; set; } = "Active";
 
+        [MaxLength(500)]
         public string? Remarks { get; set; }
     }
 
@@ -204,6 +216,7 @@ namespace FarmManagementApi.DTOs
     {
         public IFormFile? File { get; set; }
 
+        [MaxLength(100)]
         public string? DocumentType { get; set; }
     }
 }

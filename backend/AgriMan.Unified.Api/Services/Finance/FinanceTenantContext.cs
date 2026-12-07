@@ -33,6 +33,11 @@ namespace FarmManagementApi.Services.Finance
                 if (!string.Equals(recordTenantId, TenantId, StringComparison.OrdinalIgnoreCase))
                     return false;
             }
+            else if (!string.IsNullOrWhiteSpace(recordTenantId))
+            {
+                // A caller with no TenantId claim must never bypass an explicit tenant boundary.
+                return false;
+            }
 
             if (IsOrgPrivileged)
                 return true;
@@ -41,11 +46,6 @@ namespace FarmManagementApi.Services.Finance
                 return true;
 
             if (FarmerId.HasValue && recordFarmerId.HasValue && recordFarmerId.Value == FarmerId.Value)
-                return true;
-
-            if (!string.IsNullOrWhiteSpace(UserName) &&
-                !string.IsNullOrWhiteSpace(recordFarmerName) &&
-                string.Equals(recordFarmerName.Trim(), UserName.Trim(), StringComparison.OrdinalIgnoreCase))
                 return true;
 
             return false;

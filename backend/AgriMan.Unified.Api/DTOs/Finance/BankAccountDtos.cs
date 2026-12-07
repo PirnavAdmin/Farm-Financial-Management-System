@@ -6,6 +6,8 @@ namespace FarmManagementApi.DTOs
     {
         public int? Id { get; set; }
         public int? FarmerId { get; set; }
+
+        [MaxLength(150)]
         public string? AccountHolderName { get; set; }
 
         [Required(ErrorMessage = "Bank name is required.")]
@@ -46,33 +48,69 @@ namespace FarmManagementApi.DTOs
 
     public class CreateBankTransactionDto
     {
+        [MaxLength(60)]
         public string? TransactionType { get; set; }
+
+        [MaxLength(60)]
         public string? Type { get; set; }
+
         public DateTime? TransactionDate { get; set; }
         public DateTime? Date { get; set; }
+
+        [Range(0.01, 999999999999.99, ErrorMessage = "Amount must be greater than zero.")]
         public decimal Amount { get; set; }
+
+        [MaxLength(60)]
         public string? Mode { get; set; }
+
+        [MaxLength(100)]
         public string? Category { get; set; }
+
+        [MaxLength(100)]
         public string? ReferenceNo { get; set; }
+
+        [MaxLength(300)]
         public string? Description { get; set; }
+
+        [MaxLength(500)]
         public string? Remarks { get; set; }
+
+        [MaxLength(100)]
         public string? LinkedRef { get; set; }
+
+        [MaxLength(120)]
         public string? IdempotencyKey { get; set; }
     }
 
     public class CreateBankTransferDto
     {
+        [MaxLength(20)]
         public string? FromKind { get; set; }
+
         public int FromAccountId { get; set; }
+
+        [MaxLength(20)]
         public string? ToKind { get; set; }
+
         public int ToAccountId { get; set; }
+
         public DateTime? TransferDate { get; set; }
         public DateTime? TransactionDate { get; set; }
         public DateTime? Date { get; set; }
+
+        [Range(0.01, 999999999999.99, ErrorMessage = "Transfer amount must be greater than zero.")]
         public decimal Amount { get; set; }
+
+        [MaxLength(100)]
         public string? ReferenceNo { get; set; }
+
+        [MaxLength(300)]
         public string? Description { get; set; }
+
+        [MaxLength(500)]
         public string? Remarks { get; set; }
+
+        [MaxLength(110)]
         public string? IdempotencyKey { get; set; }
     }
 
@@ -86,6 +124,8 @@ namespace FarmManagementApi.DTOs
         public DateTime? StatementDate { get; set; }
         public decimal StatementOpeningBalance { get; set; }
         public decimal StatementClosingBalance { get; set; }
+
+        [MaxLength(500)]
         public string? Notes { get; set; }
     }
 

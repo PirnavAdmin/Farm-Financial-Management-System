@@ -295,6 +295,7 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.Remarks).HasMaxLength(500);
                 entity.Property(e => e.TenantId).HasMaxLength(64);
                 entity.Property(e => e.IsDeleted).HasDefaultValue(false);
+                entity.Property(e => e.RowVersion).IsConcurrencyToken().HasDefaultValue(1);
                 entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
                 entity.HasOne(t => t.Category)
@@ -689,6 +690,7 @@ namespace FarmManagementApi.Data
                 entity.HasIndex(e => e.BankLender);
                 entity.Property(e => e.RowVersion).IsConcurrencyToken().HasDefaultValue(1);
                 entity.Property(e => e.TenantId).HasMaxLength(64);
+                entity.Property(e => e.IsDeleted).HasDefaultValue(false);
 
                 entity.HasMany(l => l.Disbursements)
                       .WithOne(d => d.Loan)
@@ -832,7 +834,7 @@ namespace FarmManagementApi.Data
                 entity.HasIndex(e => e.BankAccountId);
                 entity.HasIndex(e => e.CashAccountId);
                 entity.HasIndex(e => e.ReferenceNo);
-                entity.HasIndex(e => e.IdempotencyKey);
+                entity.HasIndex(e => e.IdempotencyKey).IsUnique();
                 entity.Property(e => e.Credit).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.Debit).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.RunningBalance).HasColumnType("decimal(18,2)");
@@ -872,6 +874,8 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.AdditionalCharges).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.Discount).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.TotalAmount).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.IsDeleted).HasDefaultValue(false);
+                entity.Property(e => e.RowVersion).IsConcurrencyToken().HasDefaultValue(1);
             });
 
             modelBuilder.Entity<FinanceReceipt>(entity =>
@@ -888,6 +892,8 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.Discount).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.OtherCharges).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.FinalAmount).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.IsDeleted).HasDefaultValue(false);
+                entity.Property(e => e.RowVersion).IsConcurrencyToken().HasDefaultValue(1);
             });
 
             // ==========================================
@@ -939,6 +945,11 @@ CREATE TABLE IF NOT EXISTS `loans` (
     `ClosureCertificateUrl` VARCHAR(500) NULL,
     `ClosureRemarks` VARCHAR(500) NULL,
     `FarmerId` INT NULL,
+    `OwnerUserId` INT NULL,
+    `TenantId` VARCHAR(64) NULL,
+    `RowVersion` INT NOT NULL DEFAULT 1,
+    `IsDeleted` TINYINT(1) NOT NULL DEFAULT 0,
+    `DeletedAt` DATETIME NULL,
     `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `UpdatedAt` DATETIME NULL,
     PRIMARY KEY (`Id`),
@@ -1128,23 +1139,42 @@ CREATE TABLE IF NOT EXISTS `bank_account_transactions` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 ";
                 await context.Database.ExecuteSqlRawAsync(sql);
-                await EnsureBankAccountsSchemaAsync(context);
 
-                // Ensure missing columns on pre-existing tables before seeding via EF Core
+                // Ensure missing columns on pre-existing tables independently so one failure cannot skip later columns
+                var upgradeColumns = new (string Table, string Col, string AlterSql)[]
+                {
+                    ("income_categories", "Code", "ALTER TABLE `income_categories` ADD COLUMN `Code` VARCHAR(50) NULL AFTER `Id`"),
+                    ("income_categories", "Source", "ALTER TABLE `income_categories` ADD COLUMN `Source` VARCHAR(150) NULL AFTER `Name`"),
+                    ("income_categories", "Status", "ALTER TABLE `income_categories` ADD COLUMN `Status` VARCHAR(30) NOT NULL DEFAULT 'Active' AFTER `IsActive`"),
+                    ("income_categories", "CreatedAt", "ALTER TABLE `income_categories` ADD COLUMN `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP"),
+                    ("income_transactions", "BankAccountId", "ALTER TABLE `income_transactions` ADD COLUMN `BankAccountId` INT NULL"),
+                    ("income_transactions", "CashAccountId", "ALTER TABLE `income_transactions` ADD COLUMN `CashAccountId` INT NULL"),
+                    ("income_transactions", "OwnerUserId", "ALTER TABLE `income_transactions` ADD COLUMN `OwnerUserId` INT NULL"),
+                    ("income_transactions", "TenantId", "ALTER TABLE `income_transactions` ADD COLUMN `TenantId` VARCHAR(64) NULL"),
+                    ("income_transactions", "IsDeleted", "ALTER TABLE `income_transactions` ADD COLUMN `IsDeleted` TINYINT(1) NOT NULL DEFAULT 0"),
+                    ("income_transactions", "DeletedAt", "ALTER TABLE `income_transactions` ADD COLUMN `DeletedAt` DATETIME NULL"),
+                    ("income_transactions", "RowVersion", "ALTER TABLE `income_transactions` ADD COLUMN `RowVersion` INT NOT NULL DEFAULT 1"),
+                    ("loans", "OwnerUserId", "ALTER TABLE `loans` ADD COLUMN `OwnerUserId` INT NULL"),
+                    ("loans", "TenantId", "ALTER TABLE `loans` ADD COLUMN `TenantId` VARCHAR(64) NULL"),
+                    ("loans", "RowVersion", "ALTER TABLE `loans` ADD COLUMN `RowVersion` INT NOT NULL DEFAULT 1"),
+                    ("loans", "IsDeleted", "ALTER TABLE `loans` ADD COLUMN `IsDeleted` TINYINT(1) NOT NULL DEFAULT 0"),
+                    ("loans", "DeletedAt", "ALTER TABLE `loans` ADD COLUMN `DeletedAt` DATETIME NULL")
+                };
+
+                foreach (var (table, col, alterSql) in upgradeColumns)
+                {
+                    try
+                    {
+                        await EnsureColumnExistsAsync(context, table, col, alterSql);
+                    }
+                    catch (Exception colEx)
+                    {
+                        Console.WriteLine($"[Schema Upgrade Note] {table}.{col}: {colEx.Message}");
+                    }
+                }
+
                 try
                 {
-                    await EnsureColumnExistsAsync(context, "income_categories", "Code", "ALTER TABLE `income_categories` ADD COLUMN `Code` VARCHAR(50) NULL AFTER `Id`");
-                    await EnsureColumnExistsAsync(context, "income_categories", "Source", "ALTER TABLE `income_categories` ADD COLUMN `Source` VARCHAR(150) NULL AFTER `Name`");
-                    await EnsureColumnExistsAsync(context, "income_categories", "Status", "ALTER TABLE `income_categories` ADD COLUMN `Status` VARCHAR(30) NOT NULL DEFAULT 'Active' AFTER `IsActive`");
-                    await EnsureColumnExistsAsync(context, "income_categories", "CreatedAt", "ALTER TABLE `income_categories` ADD COLUMN `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP");
-                    await EnsureColumnExistsAsync(context, "income_transactions", "OwnerUserId", "ALTER TABLE `income_transactions` ADD COLUMN `OwnerUserId` INT NULL");
-                    await EnsureColumnExistsAsync(context, "income_transactions", "TenantId", "ALTER TABLE `income_transactions` ADD COLUMN `TenantId` VARCHAR(64) NULL");
-                    await EnsureColumnExistsAsync(context, "income_transactions", "IsDeleted", "ALTER TABLE `income_transactions` ADD COLUMN `IsDeleted` TINYINT(1) NOT NULL DEFAULT 0");
-                    await EnsureColumnExistsAsync(context, "income_transactions", "DeletedAt", "ALTER TABLE `income_transactions` ADD COLUMN `DeletedAt` DATETIME NULL");
-                    await EnsureColumnExistsAsync(context, "loans", "OwnerUserId", "ALTER TABLE `loans` ADD COLUMN `OwnerUserId` INT NULL");
-                    await EnsureColumnExistsAsync(context, "loans", "TenantId", "ALTER TABLE `loans` ADD COLUMN `TenantId` VARCHAR(64) NULL");
-                    await EnsureColumnExistsAsync(context, "loans", "RowVersion", "ALTER TABLE `loans` ADD COLUMN `RowVersion` INT NOT NULL DEFAULT 1");
-                    await EnsureBankAccountsSchemaAsync(context);
                     if (await ColumnExistsAsync(context, "income_categories", "CategoryName"))
                     {
                         await context.Database.ExecuteSqlRawAsync("ALTER TABLE `income_categories` MODIFY COLUMN `CategoryName` VARCHAR(100) NULL");
@@ -1153,7 +1183,10 @@ CREATE TABLE IF NOT EXISTS `bank_account_transactions` (
                     await context.Database.ExecuteSqlRawAsync("UPDATE `income_categories` SET `Code` = CONCAT('INC-CAT-', `Id`) WHERE `Code` IS NULL OR `Code` = ''");
                     await context.Database.ExecuteSqlRawAsync("UPDATE `income_categories` SET `Status` = 'Active' WHERE `Status` IS NULL OR `Status` = ''");
                 }
-                catch { }
+                catch (Exception catEx)
+                {
+                    Console.WriteLine($"[IncomeCategory Backfill Note]: {catEx.Message}");
+                }
 
                 // Ensure all 7 specification income categories exist
                 var specIncomeCategories = new (string Code, string Name, string Source, string Desc)[]
@@ -1410,6 +1443,7 @@ CREATE TABLE IF NOT EXISTS `finance_receipts` (
                     ("Discount", "ALTER TABLE `finance_payments` ADD COLUMN `Discount` DECIMAL(18,2) NOT NULL DEFAULT 0.00"),
                     ("TotalAmount", "ALTER TABLE `finance_payments` ADD COLUMN `TotalAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00"),
                     ("BankAccountId", "ALTER TABLE `finance_payments` ADD COLUMN `BankAccountId` INT NULL"),
+                    ("CashAccountId", "ALTER TABLE `finance_payments` ADD COLUMN `CashAccountId` INT NULL"),
                     ("ChequeNo", "ALTER TABLE `finance_payments` ADD COLUMN `ChequeNo` VARCHAR(100) NULL"),
                     ("ChequeDate", "ALTER TABLE `finance_payments` ADD COLUMN `ChequeDate` DATETIME NULL"),
                     ("SupplierId", "ALTER TABLE `finance_payments` ADD COLUMN `SupplierId` BIGINT NULL"),
@@ -1420,6 +1454,9 @@ CREATE TABLE IF NOT EXISTS `finance_receipts` (
                     ("Status", "ALTER TABLE `finance_payments` ADD COLUMN `Status` VARCHAR(30) NOT NULL DEFAULT 'Completed'"),
                     ("CancellationReason", "ALTER TABLE `finance_payments` ADD COLUMN `CancellationReason` VARCHAR(300) NULL"),
                     ("CancelledAt", "ALTER TABLE `finance_payments` ADD COLUMN `CancelledAt` DATETIME NULL"),
+                    ("IsDeleted", "ALTER TABLE `finance_payments` ADD COLUMN `IsDeleted` TINYINT(1) NOT NULL DEFAULT 0"),
+                    ("DeletedAt", "ALTER TABLE `finance_payments` ADD COLUMN `DeletedAt` DATETIME NULL"),
+                    ("RowVersion", "ALTER TABLE `finance_payments` ADD COLUMN `RowVersion` INT NOT NULL DEFAULT 1"),
                     ("UpdatedAt", "ALTER TABLE `finance_payments` ADD COLUMN `UpdatedAt` DATETIME NULL")
                 };
 
@@ -1444,6 +1481,7 @@ CREATE TABLE IF NOT EXISTS `finance_receipts` (
                     ("OtherCharges", "ALTER TABLE `finance_receipts` ADD COLUMN `OtherCharges` DECIMAL(18,2) NOT NULL DEFAULT 0.00"),
                     ("FinalAmount", "ALTER TABLE `finance_receipts` ADD COLUMN `FinalAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00"),
                     ("BankAccountId", "ALTER TABLE `finance_receipts` ADD COLUMN `BankAccountId` INT NULL"),
+                    ("CashAccountId", "ALTER TABLE `finance_receipts` ADD COLUMN `CashAccountId` INT NULL"),
                     ("TransactionRef", "ALTER TABLE `finance_receipts` ADD COLUMN `TransactionRef` VARCHAR(100) NULL"),
                     ("ChequeNo", "ALTER TABLE `finance_receipts` ADD COLUMN `ChequeNo` VARCHAR(100) NULL"),
                     ("ChequeDate", "ALTER TABLE `finance_receipts` ADD COLUMN `ChequeDate` DATETIME NULL"),
@@ -1455,6 +1493,9 @@ CREATE TABLE IF NOT EXISTS `finance_receipts` (
                     ("Status", "ALTER TABLE `finance_receipts` ADD COLUMN `Status` VARCHAR(30) NOT NULL DEFAULT 'Completed'"),
                     ("CancellationReason", "ALTER TABLE `finance_receipts` ADD COLUMN `CancellationReason` VARCHAR(300) NULL"),
                     ("CancelledAt", "ALTER TABLE `finance_receipts` ADD COLUMN `CancelledAt` DATETIME NULL"),
+                    ("IsDeleted", "ALTER TABLE `finance_receipts` ADD COLUMN `IsDeleted` TINYINT(1) NOT NULL DEFAULT 0"),
+                    ("DeletedAt", "ALTER TABLE `finance_receipts` ADD COLUMN `DeletedAt` DATETIME NULL"),
+                    ("RowVersion", "ALTER TABLE `finance_receipts` ADD COLUMN `RowVersion` INT NOT NULL DEFAULT 1"),
                     ("UpdatedAt", "ALTER TABLE `finance_receipts` ADD COLUMN `UpdatedAt` DATETIME NULL")
                 };
 
@@ -2120,6 +2161,14 @@ CREATE TABLE IF NOT EXISTS `bank_reconciliations` (
                 if (idxRows.FirstOrDefault() == 0)
                 {
                     await context.Database.ExecuteSqlRawAsync("ALTER TABLE `bank_accounts` ADD UNIQUE KEY `UX_bank_accounts_AccountNumber` (`AccountNumber`)");
+                }
+
+                var idemIdxRows = await context.Database
+                    .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'bank_account_transactions' AND COLUMN_NAME = 'IdempotencyKey' AND NON_UNIQUE = 0")
+                    .ToListAsync();
+                if (idemIdxRows.FirstOrDefault() == 0)
+                {
+                    await context.Database.ExecuteSqlRawAsync("ALTER TABLE `bank_account_transactions` ADD UNIQUE KEY `UX_bank_account_transactions_IdempotencyKey` (`IdempotencyKey`)");
                 }
             }
             catch (Exception ex)

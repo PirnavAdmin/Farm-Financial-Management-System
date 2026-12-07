@@ -220,6 +220,8 @@ public class ExpenseListItemResponse
 public class ExpenseDetailResponse : ExpenseListItemResponse
 {
     public int? CategoryId { get; set; }
+    public int? BankAccountId { get; set; }
+    public int? CashAccountId { get; set; }
     public string? ReceiptAttachmentUrl { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }

@@ -52,11 +52,16 @@ namespace FarmManagementApi.Services
 
         private IQueryable<FinancePayment> ApplyPaymentScope(IQueryable<FinancePayment> query, FinanceCallerScope scope)
         {
+            query = query.Where(p => !p.IsDeleted);
             if (!scope.IsAuthenticated) return query;
             if (!string.IsNullOrWhiteSpace(scope.TenantId))
             {
                 var tid = scope.TenantId;
                 query = query.Where(p => p.TenantId == tid);
+            }
+            else
+            {
+                query = query.Where(p => p.TenantId == null);
             }
             if (scope.RequiresOwnerFilter)
             {
@@ -71,11 +76,16 @@ namespace FarmManagementApi.Services
 
         private IQueryable<FinanceReceipt> ApplyReceiptScope(IQueryable<FinanceReceipt> query, FinanceCallerScope scope)
         {
+            query = query.Where(r => !r.IsDeleted);
             if (!scope.IsAuthenticated) return query;
             if (!string.IsNullOrWhiteSpace(scope.TenantId))
             {
                 var tid = scope.TenantId;
                 query = query.Where(r => r.TenantId == tid);
+            }
+            else
+            {
+                query = query.Where(r => r.TenantId == null);
             }
             if (scope.RequiresOwnerFilter)
             {
@@ -86,6 +96,80 @@ namespace FarmManagementApi.Services
                     (fid.HasValue && r.FarmerId == fid.Value));
             }
             return query;
+        }
+
+        private IQueryable<BankAccount> ApplyBankAccountScope(IQueryable<BankAccount> query, FinanceCallerScope scope)
+        {
+            if (!scope.IsAuthenticated) return query;
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                var tid = scope.TenantId;
+                query = query.Where(b => b.TenantId == tid);
+            }
+            else
+            {
+                query = query.Where(b => b.TenantId == null);
+            }
+            if (scope.RequiresOwnerFilter)
+            {
+                var uid = scope.UserId;
+                var fid = scope.FarmerId;
+                query = query.Where(b =>
+                    (uid.HasValue && b.OwnerUserId == uid.Value) ||
+                    (fid.HasValue && b.FarmerId == fid.Value));
+            }
+            return query;
+        }
+
+        private IQueryable<CashAccount> ApplyCashAccountScope(IQueryable<CashAccount> query, FinanceCallerScope scope)
+        {
+            if (!scope.IsAuthenticated) return query;
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                var tid = scope.TenantId;
+                query = query.Where(c => c.TenantId == tid);
+            }
+            else
+            {
+                query = query.Where(c => c.TenantId == null);
+            }
+            if (scope.RequiresOwnerFilter)
+            {
+                var uid = scope.UserId;
+                var fid = scope.FarmerId;
+                query = query.Where(c =>
+                    (uid.HasValue && c.OwnerUserId == uid.Value) ||
+                    (fid.HasValue && c.FarmerId == fid.Value));
+            }
+            return query;
+        }
+
+        private async Task<FinancePayment?> LoadPaymentForUpdateAsync(int id)
+        {
+            if (_context.Database.IsRelational())
+            {
+                // Top-level FOR UPDATE (never compose .FirstOrDefaultAsync() on FromSqlInterpolated)
+                return (await _context.FinancePayments
+                    .FromSqlInterpolated($"SELECT * FROM `finance_payments` WHERE `Id` = {id} FOR UPDATE")
+                    .ToListAsync())
+                    .FirstOrDefault(p => !p.IsDeleted);
+            }
+
+            return await _context.FinancePayments.FirstOrDefaultAsync(p => p.Id == id && !p.IsDeleted);
+        }
+
+        private async Task<FinanceReceipt?> LoadReceiptForUpdateAsync(int id)
+        {
+            if (_context.Database.IsRelational())
+            {
+                // Top-level FOR UPDATE (never compose .FirstOrDefaultAsync() on FromSqlInterpolated)
+                return (await _context.FinanceReceipts
+                    .FromSqlInterpolated($"SELECT * FROM `finance_receipts` WHERE `Id` = {id} FOR UPDATE")
+                    .ToListAsync())
+                    .FirstOrDefault(r => !r.IsDeleted);
+            }
+
+            return await _context.FinanceReceipts.FirstOrDefaultAsync(r => r.Id == id && !r.IsDeleted);
         }
 
         // ══════════════════════════════════════════════════════════════════════
@@ -100,9 +184,10 @@ namespace FarmManagementApi.Services
 
             if (parameters.Page.HasValue && parameters.PageSize.HasValue && parameters.Page > 0 && parameters.PageSize > 0)
             {
+                var boundedPageSize = Math.Min(parameters.PageSize.Value, 500);
                 query = query
-                    .Skip((parameters.Page.Value - 1) * parameters.PageSize.Value)
-                    .Take(parameters.PageSize.Value);
+                    .Skip((parameters.Page.Value - 1) * boundedPageSize)
+                    .Take(boundedPageSize);
             }
 
             var items = await query.ToListAsync();
@@ -117,21 +202,33 @@ namespace FarmManagementApi.Services
             return entity == null ? null : MapPayment(entity);
         }
 
-        public async Task<string> GetNextPaymentNoAsync()
+        public Task<string> GetNextPaymentNoAsync() => GetNextPaymentNoInternalAsync(forUpdate: false);
+
+        private async Task<string> GetNextPaymentNoInternalAsync(bool forUpdate)
         {
             var year = DateTime.UtcNow.Year;
             var prefix = $"PAY-{year}-";
-            var existingNos = await _context.FinancePayments
-                .AsNoTracking()
-                .Where(p => p.PaymentNo.StartsWith(prefix))
-                .Select(p => p.PaymentNo)
-                .ToListAsync();
+            List<string> existingNos;
+            if (forUpdate && _context.Database.IsRelational())
+            {
+                var pattern = $"{prefix}%";
+                existingNos = await _context.Database
+                    .SqlQuery<string>($"SELECT `PaymentNo` AS `Value` FROM `finance_payments` WHERE `PaymentNo` LIKE {pattern} FOR UPDATE")
+                    .ToListAsync();
+            }
+            else
+            {
+                existingNos = await _context.FinancePayments
+                    .AsNoTracking()
+                    .Where(p => p.PaymentNo.StartsWith(prefix))
+                    .Select(p => p.PaymentNo)
+                    .ToListAsync();
+            }
 
             var maxSeq = 0;
             foreach (var no in existingNos)
             {
-                var suffix = no.Substring(prefix.Length);
-                if (int.TryParse(suffix, out var seq) && seq > maxSeq)
+                if (no.Length > prefix.Length && int.TryParse(no.Substring(prefix.Length), out var seq) && seq > maxSeq)
                     maxSeq = seq;
             }
 
@@ -192,7 +289,6 @@ namespace FarmManagementApi.Services
                     case "Failed":
                         summary.FailedCount += row.Count;
                         summary.TotalRecords += row.Count;
-                        summary.TotalPayments += net;
                         break;
                     case "Cancelled":
                         summary.CancelledCount += row.Count;
@@ -232,7 +328,9 @@ namespace FarmManagementApi.Services
         {
             var key = (reportType ?? "summary").Trim().ToLowerInvariant();
             var baseQuery = BuildPaymentQuery(parameters);
-            var activeQuery = baseQuery.Where(p => p.Status == null || (p.Status.ToLower() != "cancelled" && p.Status.ToLower() != "canceled"));
+            var activeQuery = baseQuery.Where(p =>
+                p.Status == null ||
+                (p.Status.ToLower() != "cancelled" && p.Status.ToLower() != "canceled" && p.Status.ToLower() != "failed"));
 
             var response = new AnalyticsReportResponseDto<FinancePaymentResponseDto>
             {
@@ -301,7 +399,10 @@ namespace FarmManagementApi.Services
                     response.IsGrouped = false;
                     response.Items = cheques;
                     response.TotalCount = cheques.Count;
-                    response.GrandTotal = Math.Round(cheques.Sum(x => x.TotalAmount), 2);
+                    response.GrandTotal = Math.Round(cheques
+                        .Where(x => !string.Equals(x.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
+                                 && !string.Equals(x.Status, "Failed", StringComparison.OrdinalIgnoreCase))
+                        .Sum(x => x.TotalAmount), 2);
                     break;
                 }
                 case "top-disbursements":
@@ -322,20 +423,18 @@ namespace FarmManagementApi.Services
                 }
                 default:
                 {
-                    var allMapped = (await baseQuery
+                    var activeMapped = (await activeQuery
                         .OrderByDescending(p => p.Date)
                         .ThenByDescending(p => p.Id)
                         .ToListAsync())
                         .Select(MapPayment)
                         .ToList();
-                    var activeCount = await activeQuery.CountAsync();
-                    var activeTotal = await activeQuery.SumAsync(p => (decimal?)(p.TotalAmount > 0m ? p.TotalAmount : (p.Amount + p.AdditionalCharges - p.Discount))) ?? 0m;
                     response.ReportType = "summary";
                     response.ReportTitle = "Payment Summary";
                     response.IsGrouped = false;
-                    response.Items = allMapped;
-                    response.TotalCount = activeCount;
-                    response.GrandTotal = Math.Round(activeTotal, 2);
+                    response.Items = activeMapped;
+                    response.TotalCount = activeMapped.Count;
+                    response.GrandTotal = Math.Round(activeMapped.Sum(x => x.TotalAmount), 2);
                     break;
                 }
             }
@@ -357,7 +456,9 @@ namespace FarmManagementApi.Services
                 return BuildPaymentsItemCsv(report.Items);
             }
 
-            var items = await GetPaymentsAsync(parameters);
+            // Export full filtered dataset regardless of UI pagination parameters
+            var query = ApplyPaymentSorting(BuildPaymentQuery(parameters), parameters.SortBy, parameters.SortDescending);
+            var items = (await query.ToListAsync()).Select(MapPayment).ToList();
             return BuildPaymentsItemCsv(items);
         }
 
@@ -432,6 +533,9 @@ namespace FarmManagementApi.Services
             var discount = Math.Max(0m, Math.Round(dto.Discount, 2));
             var totalAmount = ComputePaymentTotal(amount, additionalCharges, discount);
 
+            if (status == "Completed" && totalAmount <= 0m)
+                return FinanceServiceResult<FinancePaymentResponseDto>.Fail("Completed payment net total must be greater than zero.", 400);
+
             var purpose = FirstNonEmpty(dto.Purpose, dto.PaymentType, "Supplier Payment");
             var payeeName = FirstNonEmpty(dto.PayeeName, dto.Party, string.Empty);
             var paymentMode = FirstNonEmpty(dto.PaymentMode, "Bank Transfer");
@@ -444,15 +548,17 @@ namespace FarmManagementApi.Services
             var attemptedNo = dto.PaymentNo?.Trim() ?? string.Empty;
 
             FinanceServiceResult<FinancePaymentResponseDto>? finalResult = null;
+            FinancePayment? committedSnapshot = null;
 
             for (var attempt = 1; attempt <= maxAttempts; attempt++)
             {
                 try
                 {
+                    committedSnapshot = null;
                     finalResult = await ExecuteInTransactionAsync(async () =>
                     {
                         var paymentNo = autoGeneratedNo
-                            ? await GetNextPaymentNoAsync()
+                            ? await GetNextPaymentNoInternalAsync(forUpdate: true)
                             : dto.PaymentNo!.Trim();
                         attemptedNo = paymentNo;
 
@@ -460,10 +566,14 @@ namespace FarmManagementApi.Services
                             .AsNoTracking()
                             .AnyAsync(p => p.PaymentNo.ToLower() == paymentNo.ToLower());
                         if (duplicateExists)
+                        {
+                            if (autoGeneratedNo)
+                                throw new DbUpdateException("Duplicate entry for generated payment voucher number.");
                             return FinanceServiceResult<FinancePaymentResponseDto>.Fail($"Payment voucher number '{paymentNo}' already exists.", 409);
+                        }
 
                         var (bankAccount, cashAccount, resolveErr) = await ResolveLinkedAccountStrictAsync(
-                            dto.BankAccountId, dto.BankAccount, paymentMode, requireResolved: status == "Completed", scope);
+                            dto.BankAccountId, dto.CashAccountId, dto.BankAccount, paymentMode, requireResolved: status == "Completed", scope);
                         if (resolveErr != null)
                             return FinanceServiceResult<FinancePaymentResponseDto>.Fail(resolveErr, 400);
 
@@ -473,9 +583,14 @@ namespace FarmManagementApi.Services
                                 ? cashAccount.AccountName
                                 : (!string.IsNullOrWhiteSpace(dto.BankAccount) ? dto.BankAccount.Trim() : "Main Operational Account"));
 
+                        var txDate = dto.PaymentDate ?? dto.Date ?? DateTime.UtcNow;
+
                         if (status == "Completed")
                         {
-                            var balErr = await AdjustLinkedAccountBalanceStrictAsync(bankAccount, cashAccount, -totalAmount, requireActiveAccount: true);
+                            var balErr = await AdjustLinkedAccountBalanceStrictAsync(
+                                bankAccount, cashAccount, -totalAmount, requireActiveAccount: true,
+                                voucherNo: paymentNo, partyName: payeeName, transactionType: "Payment Disbursement",
+                                category: purpose, mode: paymentMode, txnDate: txDate);
                             if (balErr != null)
                                 return FinanceServiceResult<FinancePaymentResponseDto>.Fail(balErr, 400);
                         }
@@ -483,7 +598,7 @@ namespace FarmManagementApi.Services
                         var entity = new FinancePayment
                         {
                             PaymentNo = paymentNo,
-                            Date = dto.PaymentDate ?? dto.Date ?? DateTime.UtcNow,
+                            Date = txDate,
                             Party = payeeName,
                             PaymentType = FirstNonEmpty(dto.PaymentType, purpose),
                             Purpose = purpose,
@@ -506,6 +621,7 @@ namespace FarmManagementApi.Services
                             TotalAmount = totalAmount,
                             PaymentMode = paymentMode,
                             BankAccountId = bankAccount?.Id,
+                            CashAccountId = cashAccount?.Id,
                             BankAccount = bankAccountName,
                             ReferenceNo = string.IsNullOrWhiteSpace(txnRef) ? null : txnRef,
                             ChequeNo = dto.ChequeNo?.Trim(),
@@ -518,14 +634,17 @@ namespace FarmManagementApi.Services
                             Remarks = dto.Remarks?.Trim(),
                             Status = status,
                             CancelledAt = status == "Cancelled" ? DateTime.UtcNow : null,
+                            IsDeleted = false,
+                            RowVersion = 1,
                             CreatedAt = DateTime.UtcNow
                         };
 
                         _context.FinancePayments.Add(entity);
                         await _context.SaveChangesAsync();
 
-                        await SyncLinkedPaymentEntitiesAsync(entity, isCompleted: status == "Completed", isDeleted: false);
+                        await SyncLinkedSupplierPaymentInTransactionAsync(entity, isCompleted: status == "Completed", isDeleted: false);
 
+                        committedSnapshot = entity;
                         return FinanceServiceResult<FinancePaymentResponseDto>.Ok(MapPayment(entity), 201);
                     });
 
@@ -549,8 +668,10 @@ namespace FarmManagementApi.Services
             if (finalResult == null)
                 return FinanceServiceResult<FinancePaymentResponseDto>.Fail("Unable to create payment due to a concurrent voucher number conflict.", 409);
 
-            if (finalResult.Success && finalResult.Data != null)
+            if (finalResult.Success && finalResult.Data != null && committedSnapshot != null)
             {
+                await SyncLinkedExpensePostCommitAsync(committedSnapshot, isCompleted: status == "Completed", isDeleted: false, scope);
+
                 var created = finalResult.Data;
                 await TryAuditAsync(actor, "CREATE", "FinancePayment", created.PaymentNo,
                     $"Payee={created.Party}; Purpose={created.Purpose}; TotalAmount={created.TotalAmount:0.00}; Mode={created.PaymentMode}; Status={created.Status}",
@@ -572,138 +693,219 @@ namespace FarmManagementApi.Services
 
             var scope = GetScope(actor);
             var attemptedNo = dto.PaymentNo?.Trim();
-            FinanceServiceResult<FinancePaymentResponseDto> result;
+            const int maxAttempts = 5;
+            FinanceServiceResult<FinancePaymentResponseDto>? result = null;
+            FinancePayment? committedSnapshot = null;
+            string? oldExpenseRef = null;
+            string? oldPaymentNoForExpense = null;
+            string? oldRefTypeForExpense = null;
+            string newStatusCaptured = string.Empty;
 
-            try
+            for (var attempt = 1; attempt <= maxAttempts; attempt++)
             {
-                result = await ExecuteInTransactionAsync(async () =>
+                try
                 {
-                    var entity = await ApplyPaymentScope(_context.FinancePayments, scope)
-                        .FirstOrDefaultAsync(p => p.Id == id);
-                    if (entity == null)
-                        return FinanceServiceResult<FinancePaymentResponseDto>.Fail($"Payment with ID {id} was not found.", 404);
+                    committedSnapshot = null;
+                    oldExpenseRef = null;
+                    oldPaymentNoForExpense = null;
+                    oldRefTypeForExpense = null;
 
-                    var newStatus = NormalizeStatus(dto.Status ?? entity.Status);
-                    if (!AllowedStatuses.Contains(newStatus))
-                        return FinanceServiceResult<FinancePaymentResponseDto>.Fail($"Invalid payment status '{dto.Status}'.", 400);
-
-                    if (!string.IsNullOrWhiteSpace(dto.PaymentNo) &&
-                        !string.Equals(dto.PaymentNo.Trim(), entity.PaymentNo, StringComparison.OrdinalIgnoreCase))
+                    result = await ExecuteInTransactionAsync(async () =>
                     {
-                        var nextNo = dto.PaymentNo.Trim();
-                        attemptedNo = nextNo;
-                        var dup = await _context.FinancePayments.AsNoTracking()
-                            .AnyAsync(p => p.Id != id && p.PaymentNo.ToLower() == nextNo.ToLower());
-                        if (dup)
-                            return FinanceServiceResult<FinancePaymentResponseDto>.Fail($"Payment voucher number '{nextNo}' already exists.", 409);
-                        entity.PaymentNo = nextNo;
-                    }
+                        var entity = await LoadPaymentForUpdateAsync(id);
+                        if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId))
+                            return FinanceServiceResult<FinancePaymentResponseDto>.Fail($"Payment with ID {id} was not found.", 404);
 
-                    var oldStatus = NormalizeStatus(entity.Status);
-                    var oldTotal = GetEffectivePaymentTotal(entity);
-                    var (oldBank, oldCash, _) = oldStatus == "Completed"
-                        ? await ResolveLinkedAccountStrictAsync(entity.BankAccountId, entity.BankAccount, entity.PaymentMode, requireResolved: false, scope)
-                        : (null, null, null);
+                        var oldStatus = NormalizeStatus(entity.Status);
+                        var newStatus = NormalizeStatus(dto.Status ?? entity.Status);
+                        if (!AllowedStatuses.Contains(newStatus))
+                            return FinanceServiceResult<FinancePaymentResponseDto>.Fail($"Invalid payment status '{dto.Status}'.", 400);
 
-                    var amount = Math.Round(dto.Amount, 2);
-                    var additionalCharges = Math.Max(0m, Math.Round(dto.AdditionalCharges, 2));
-                    var discount = Math.Max(0m, Math.Round(dto.Discount, 2));
-                    var newTotal = ComputePaymentTotal(amount, additionalCharges, discount);
-
-                    var purpose = FirstNonEmpty(dto.Purpose, dto.PaymentType, entity.Purpose);
-                    var payeeName = FirstNonEmpty(dto.PayeeName, dto.Party, entity.Party);
-                    var paymentMode = FirstNonEmpty(dto.PaymentMode, entity.PaymentMode);
-                    var refNo = FirstNonEmpty(dto.RefNo, dto.ReferenceTransaction, string.Empty);
-                    var txnRef = FirstNonEmpty(dto.TransactionRef, dto.ReferenceNo, string.Empty);
-
-                    var (newBank, newCash, resolveErr) = await ResolveLinkedAccountStrictAsync(
-                        dto.BankAccountId, dto.BankAccount ?? entity.BankAccount, paymentMode, requireResolved: newStatus == "Completed", scope);
-                    if (resolveErr != null)
-                        return FinanceServiceResult<FinancePaymentResponseDto>.Fail(resolveErr, 400);
-
-                    // Apply balance delta safely BEFORE committing
-                    if (oldStatus == "Completed" && newStatus == "Completed" &&
-                        oldBank != null && newBank != null && oldBank.Id == newBank.Id)
-                    {
-                        var err = await AdjustLinkedAccountBalanceStrictAsync(oldBank, null, Math.Round(oldTotal - newTotal, 2), requireActiveAccount: true);
-                        if (err != null) return FinanceServiceResult<FinancePaymentResponseDto>.Fail(err, 400);
-                    }
-                    else if (oldStatus == "Completed" && newStatus == "Completed" &&
-                             oldCash != null && newCash != null && oldCash.Id == newCash.Id)
-                    {
-                        var err = await AdjustLinkedAccountBalanceStrictAsync(null, oldCash, Math.Round(oldTotal - newTotal, 2), requireActiveAccount: true);
-                        if (err != null) return FinanceServiceResult<FinancePaymentResponseDto>.Fail(err, 400);
-                    }
-                    else
-                    {
-                        if (oldStatus == "Completed" && (oldBank != null || oldCash != null))
+                        // Defense-in-depth: block non-privileged users from approving/cancelling via PUT
+                        if (scope.IsAuthenticated && scope.RequiresOwnerFilter && oldStatus != newStatus &&
+                            (newStatus == "Completed" || newStatus == "Cancelled"))
                         {
-                            var revErr = await AdjustLinkedAccountBalanceStrictAsync(oldBank, oldCash, oldTotal, requireActiveAccount: false);
-                            if (revErr != null) return FinanceServiceResult<FinancePaymentResponseDto>.Fail(revErr, 400);
+                            return FinanceServiceResult<FinancePaymentResponseDto>.Fail("You do not have permission to change payment status to Completed or Cancelled.", 403);
                         }
-                        if (newStatus == "Completed")
+
+                        var oldPaymentNo = entity.PaymentNo;
+                        var oldSupplierId = entity.SupplierId;
+                        oldExpenseRef = entity.ReferenceTransaction;
+                        oldPaymentNoForExpense = entity.PaymentNo;
+                        oldRefTypeForExpense = entity.RefType;
+
+                        if (!string.IsNullOrWhiteSpace(dto.PaymentNo) &&
+                            !string.Equals(dto.PaymentNo.Trim(), entity.PaymentNo, StringComparison.OrdinalIgnoreCase))
                         {
-                            var debErr = await AdjustLinkedAccountBalanceStrictAsync(newBank, newCash, -newTotal, requireActiveAccount: true);
-                            if (debErr != null) return FinanceServiceResult<FinancePaymentResponseDto>.Fail(debErr, 400);
+                            var nextNo = dto.PaymentNo.Trim();
+                            attemptedNo = nextNo;
+                            var dup = await _context.FinancePayments.AsNoTracking()
+                                .AnyAsync(p => p.Id != id && p.PaymentNo.ToLower() == nextNo.ToLower());
+                            if (dup)
+                                return FinanceServiceResult<FinancePaymentResponseDto>.Fail($"Payment voucher number '{nextNo}' already exists.", 409);
+                            entity.PaymentNo = nextNo;
                         }
-                    }
 
-                    var bankAccountName = newBank != null
-                        ? newBank.AccountName
-                        : (newCash != null
-                            ? newCash.AccountName
-                            : (!string.IsNullOrWhiteSpace(dto.BankAccount) ? dto.BankAccount.Trim() : entity.BankAccount));
+                        var oldTotal = GetEffectivePaymentTotal(entity);
+                        var (oldBank, oldCash, _) = oldStatus == "Completed"
+                            ? await ResolveLinkedAccountStrictAsync(entity.BankAccountId, entity.CashAccountId, entity.BankAccount, entity.PaymentMode, requireResolved: false, scope)
+                            : (null, null, null);
 
-                    entity.Date = dto.PaymentDate ?? dto.Date ?? entity.Date;
-                    entity.Party = payeeName;
-                    entity.PaymentType = FirstNonEmpty(dto.PaymentType, purpose);
-                    entity.Purpose = purpose;
-                    entity.Category = FirstNonEmpty(dto.Category, purpose);
-                    entity.PayeeType = FirstNonEmpty(dto.PayeeType, entity.PayeeType);
-                    entity.ContactInfo = dto.ContactInfo?.Trim();
-                    entity.Farm = dto.Farm?.Trim();
-                    entity.FieldParcel = dto.FieldParcel?.Trim();
-                    entity.Crop = dto.Crop?.Trim();
-                    entity.Season = dto.Season?.Trim();
-                    entity.RefType = FirstNonEmpty(dto.RefType, entity.RefType);
-                    entity.ReferenceTransaction = string.IsNullOrWhiteSpace(refNo) ? null : refNo;
-                    entity.OriginalAmount = dto.OriginalAmount.HasValue && dto.OriginalAmount.Value > 0
-                        ? Math.Round(dto.OriginalAmount.Value, 2)
-                        : amount;
-                    entity.OutstandingAmount = Math.Max(0m, Math.Round(dto.OutstandingAmount ?? entity.OutstandingAmount, 2));
-                    entity.Amount = amount;
-                    entity.AdditionalCharges = additionalCharges;
-                    entity.Discount = discount;
-                    entity.TotalAmount = newTotal;
-                    entity.PaymentMode = paymentMode;
-                    entity.BankAccountId = newBank?.Id;
-                    entity.BankAccount = bankAccountName;
-                    entity.ReferenceNo = string.IsNullOrWhiteSpace(txnRef) ? null : txnRef;
-                    entity.ChequeNo = dto.ChequeNo?.Trim();
-                    entity.ChequeDate = dto.ChequeDate;
-                    entity.SupplierId = dto.SupplierId;
-                    entity.LabourId = dto.LabourId;
-                    entity.Remarks = dto.Remarks?.Trim();
-                    entity.Status = newStatus;
-                    entity.CancelledAt = newStatus == "Cancelled" ? (entity.CancelledAt ?? DateTime.UtcNow) : null;
-                    if (newStatus != "Cancelled") entity.CancellationReason = null;
-                    entity.UpdatedAt = DateTime.UtcNow;
+                        var amount = Math.Round(dto.Amount, 2);
+                        var additionalCharges = Math.Max(0m, Math.Round(dto.AdditionalCharges, 2));
+                        var discount = Math.Max(0m, Math.Round(dto.Discount, 2));
+                        var newTotal = ComputePaymentTotal(amount, additionalCharges, discount);
 
-                    await _context.SaveChangesAsync();
+                        if (newStatus == "Completed" && newTotal <= 0m)
+                            return FinanceServiceResult<FinancePaymentResponseDto>.Fail("Completed payment net total must be greater than zero.", 400);
 
-                    await SyncLinkedPaymentEntitiesAsync(entity, isCompleted: newStatus == "Completed", isDeleted: false);
+                        var purpose = FirstNonEmpty(dto.Purpose, dto.PaymentType, entity.Purpose);
+                        var payeeName = FirstNonEmpty(dto.PayeeName, dto.Party, entity.Party);
+                        var paymentMode = FirstNonEmpty(dto.PaymentMode, entity.PaymentMode);
+                        var refNo = FirstNonEmpty(dto.RefNo, dto.ReferenceTransaction, string.Empty);
+                        var txnRef = FirstNonEmpty(dto.TransactionRef, dto.ReferenceNo, string.Empty);
+                        var txDate = dto.PaymentDate ?? dto.Date ?? entity.Date;
 
-                    return FinanceServiceResult<FinancePaymentResponseDto>.Ok(MapPayment(entity));
-                });
+                        var targetBankId = dto.BankAccountId ?? (dto.CashAccountId.HasValue ? null : (dto.BankAccount == null ? entity.BankAccountId : null));
+                        var targetCashId = dto.CashAccountId ?? (dto.BankAccountId.HasValue ? null : (dto.BankAccount == null ? entity.CashAccountId : null));
+
+                        var (newBank, newCash, resolveErr) = await ResolveLinkedAccountStrictAsync(
+                            targetBankId, targetCashId, dto.BankAccount ?? entity.BankAccount, paymentMode, requireResolved: newStatus == "Completed", scope);
+                        if (resolveErr != null)
+                            return FinanceServiceResult<FinancePaymentResponseDto>.Fail(resolveErr, 400);
+
+                        // Apply balance delta safely BEFORE committing
+                        if (oldStatus == "Completed" && newStatus == "Completed" &&
+                            oldBank != null && newBank != null && oldBank.Id == newBank.Id)
+                        {
+                            var delta = Math.Round(oldTotal - newTotal, 2);
+                            var err = await AdjustLinkedAccountBalanceStrictAsync(
+                                oldBank, null, delta, requireActiveAccount: true,
+                                voucherNo: entity.PaymentNo, partyName: payeeName,
+                                transactionType: delta >= 0m ? "Payment Adjustment Credit" : "Payment Adjustment Debit",
+                                category: purpose, mode: paymentMode, txnDate: txDate);
+                            if (err != null) return FinanceServiceResult<FinancePaymentResponseDto>.Fail(err, 400);
+                        }
+                        else if (oldStatus == "Completed" && newStatus == "Completed" &&
+                                 oldCash != null && newCash != null && oldCash.Id == newCash.Id)
+                        {
+                            var delta = Math.Round(oldTotal - newTotal, 2);
+                            var err = await AdjustLinkedAccountBalanceStrictAsync(
+                                null, oldCash, delta, requireActiveAccount: true,
+                                voucherNo: entity.PaymentNo, partyName: payeeName,
+                                transactionType: delta >= 0m ? "Payment Adjustment Credit" : "Payment Adjustment Debit",
+                                category: purpose, mode: paymentMode, txnDate: txDate);
+                            if (err != null) return FinanceServiceResult<FinancePaymentResponseDto>.Fail(err, 400);
+                        }
+                        else
+                        {
+                            if (oldStatus == "Completed" && (oldBank != null || oldCash != null))
+                            {
+                                var revErr = await AdjustLinkedAccountBalanceStrictAsync(
+                                    oldBank, oldCash, oldTotal, requireActiveAccount: false,
+                                    voucherNo: oldPaymentNo, partyName: entity.Party,
+                                    transactionType: "Payment Reversal",
+                                    category: entity.Purpose, mode: entity.PaymentMode, txnDate: DateTime.UtcNow);
+                                if (revErr != null) return FinanceServiceResult<FinancePaymentResponseDto>.Fail(revErr, 400);
+                            }
+                            if (newStatus == "Completed")
+                            {
+                                var debErr = await AdjustLinkedAccountBalanceStrictAsync(
+                                    newBank, newCash, -newTotal, requireActiveAccount: true,
+                                    voucherNo: entity.PaymentNo, partyName: payeeName,
+                                    transactionType: "Payment Disbursement",
+                                    category: purpose, mode: paymentMode, txnDate: txDate);
+                                if (debErr != null) return FinanceServiceResult<FinancePaymentResponseDto>.Fail(debErr, 400);
+                            }
+                        }
+
+                        var bankAccountName = newBank != null
+                            ? newBank.AccountName
+                            : (newCash != null
+                                ? newCash.AccountName
+                                : (!string.IsNullOrWhiteSpace(dto.BankAccount) ? dto.BankAccount.Trim() : entity.BankAccount));
+
+                        entity.Date = txDate;
+                        entity.Party = payeeName;
+                        entity.PaymentType = FirstNonEmpty(dto.PaymentType, purpose);
+                        entity.Purpose = purpose;
+                        entity.Category = FirstNonEmpty(dto.Category, purpose);
+                        entity.PayeeType = FirstNonEmpty(dto.PayeeType, entity.PayeeType);
+                        entity.ContactInfo = dto.ContactInfo?.Trim();
+                        entity.Farm = dto.Farm?.Trim();
+                        entity.FieldParcel = dto.FieldParcel?.Trim();
+                        entity.Crop = dto.Crop?.Trim();
+                        entity.Season = dto.Season?.Trim();
+                        entity.RefType = FirstNonEmpty(dto.RefType, entity.RefType);
+                        entity.ReferenceTransaction = string.IsNullOrWhiteSpace(refNo) ? null : refNo;
+                        entity.OriginalAmount = dto.OriginalAmount.HasValue && dto.OriginalAmount.Value > 0
+                            ? Math.Round(dto.OriginalAmount.Value, 2)
+                            : amount;
+                        entity.OutstandingAmount = Math.Max(0m, Math.Round(dto.OutstandingAmount ?? entity.OutstandingAmount, 2));
+                        entity.Amount = amount;
+                        entity.AdditionalCharges = additionalCharges;
+                        entity.Discount = discount;
+                        entity.TotalAmount = newTotal;
+                        entity.PaymentMode = paymentMode;
+                        entity.BankAccountId = newBank?.Id;
+                        entity.CashAccountId = newCash?.Id;
+                        entity.BankAccount = bankAccountName;
+                        entity.ReferenceNo = string.IsNullOrWhiteSpace(txnRef) ? null : txnRef;
+                        entity.ChequeNo = dto.ChequeNo?.Trim();
+                        entity.ChequeDate = dto.ChequeDate;
+                        entity.SupplierId = dto.SupplierId;
+                        entity.LabourId = dto.LabourId;
+                        entity.Remarks = dto.Remarks?.Trim();
+                        entity.Status = newStatus;
+                        entity.CancelledAt = newStatus == "Cancelled" ? (entity.CancelledAt ?? DateTime.UtcNow) : null;
+                        if (newStatus != "Cancelled") entity.CancellationReason = null;
+                        entity.RowVersion++;
+                        entity.UpdatedAt = DateTime.UtcNow;
+
+                        await _context.SaveChangesAsync();
+
+                        // If supplier or payment code changed, reverse the orphaned supplier link first
+                        if (oldSupplierId.HasValue && oldSupplierId.Value > 0 &&
+                            (oldSupplierId != entity.SupplierId || !string.Equals(oldPaymentNo, entity.PaymentNo, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            await ReverseLinkedSupplierPaymentInTransactionAsync(oldSupplierId.Value, oldPaymentNo);
+                        }
+
+                        await SyncLinkedSupplierPaymentInTransactionAsync(entity, isCompleted: newStatus == "Completed", isDeleted: false);
+
+                        newStatusCaptured = newStatus;
+                        committedSnapshot = entity;
+                        return FinanceServiceResult<FinancePaymentResponseDto>.Ok(MapPayment(entity));
+                    });
+
+                    break;
+                }
+                catch (DbUpdateConcurrencyException) when (attempt < maxAttempts)
+                {
+                    _context.ChangeTracker.Clear();
+                    continue;
+                }
+                catch (DbUpdateException ex) when (IsDuplicateKeyException(ex))
+                {
+                    _context.ChangeTracker.Clear();
+                    return FinanceServiceResult<FinancePaymentResponseDto>.Fail($"Payment voucher number '{attemptedNo}' already exists.", 409);
+                }
             }
-            catch (DbUpdateException ex) when (IsDuplicateKeyException(ex))
-            {
-                _context.ChangeTracker.Clear();
-                return FinanceServiceResult<FinancePaymentResponseDto>.Fail($"Payment voucher number '{attemptedNo}' already exists.", 409);
-            }
 
-            if (result.Success && result.Data != null)
+            if (result == null)
+                return FinanceServiceResult<FinancePaymentResponseDto>.Fail("Unable to update payment due to a concurrent modification.", 409);
+
+            if (result.Success && result.Data != null && committedSnapshot != null)
             {
+                if (!string.IsNullOrWhiteSpace(oldExpenseRef) &&
+                    (!string.Equals(oldExpenseRef, committedSnapshot.ReferenceTransaction, StringComparison.OrdinalIgnoreCase) ||
+                     !string.Equals(oldPaymentNoForExpense, committedSnapshot.PaymentNo, StringComparison.OrdinalIgnoreCase)))
+                {
+                    await ReverseLinkedExpensePostCommitAsync(oldExpenseRef, oldRefTypeForExpense, oldPaymentNoForExpense!, scope);
+                }
+
+                await SyncLinkedExpensePostCommitAsync(committedSnapshot, isCompleted: newStatusCaptured == "Completed", isDeleted: false, scope);
+
                 var updated = result.Data;
                 await TryAuditAsync(actor, "UPDATE", "FinancePayment", updated.PaymentNo,
                     $"Payee={updated.Party}; TotalAmount={updated.TotalAmount:0.00}; Status={updated.Status}",
@@ -725,62 +927,92 @@ namespace FarmManagementApi.Services
 
             var scope = GetScope(actor);
             var oldStatusCaptured = string.Empty;
+            const int maxAttempts = 5;
+            FinanceServiceResult<FinancePaymentResponseDto>? result = null;
+            FinancePayment? committedSnapshot = null;
 
-            var result = await ExecuteInTransactionAsync(async () =>
+            for (var attempt = 1; attempt <= maxAttempts; attempt++)
             {
-                var entity = await ApplyPaymentScope(_context.FinancePayments, scope)
-                    .FirstOrDefaultAsync(p => p.Id == id);
-                if (entity == null)
-                    return FinanceServiceResult<FinancePaymentResponseDto>.Fail($"Payment with ID {id} was not found.", 404);
-
-                var oldStatus = NormalizeStatus(entity.Status);
-                oldStatusCaptured = oldStatus;
-                var effectiveTotal = GetEffectivePaymentTotal(entity);
-
-                if (oldStatus != newStatus)
+                try
                 {
-                    var delta = 0m;
-                    if (oldStatus == "Completed") delta += effectiveTotal;
-                    if (newStatus == "Completed") delta -= effectiveTotal;
-
-                    if (delta != 0m)
+                    committedSnapshot = null;
+                    result = await ExecuteInTransactionAsync(async () =>
                     {
-                        var (bank, cash, resolveErr) = await ResolveLinkedAccountStrictAsync(
-                            entity.BankAccountId, entity.BankAccount, entity.PaymentMode, requireResolved: newStatus == "Completed", scope);
-                        if (resolveErr != null)
-                            return FinanceServiceResult<FinancePaymentResponseDto>.Fail(resolveErr, 400);
+                        var entity = await LoadPaymentForUpdateAsync(id);
+                        if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId))
+                            return FinanceServiceResult<FinancePaymentResponseDto>.Fail($"Payment with ID {id} was not found.", 404);
 
-                        if (bank != null || cash != null)
+                        var oldStatus = NormalizeStatus(entity.Status);
+                        oldStatusCaptured = oldStatus;
+                        var effectiveTotal = GetEffectivePaymentTotal(entity);
+
+                        if (newStatus == "Completed" && effectiveTotal <= 0m)
+                            return FinanceServiceResult<FinancePaymentResponseDto>.Fail("Completed payment net total must be greater than zero.", 400);
+
+                        if (oldStatus != newStatus)
                         {
-                            var balErr = await AdjustLinkedAccountBalanceStrictAsync(bank, cash, delta, requireActiveAccount: newStatus == "Completed");
-                            if (balErr != null)
-                                return FinanceServiceResult<FinancePaymentResponseDto>.Fail(balErr, 400);
+                            var delta = 0m;
+                            if (oldStatus == "Completed") delta += effectiveTotal;
+                            if (newStatus == "Completed") delta -= effectiveTotal;
+
+                            if (delta != 0m)
+                            {
+                                var (bank, cash, resolveErr) = await ResolveLinkedAccountStrictAsync(
+                                    entity.BankAccountId, entity.CashAccountId, entity.BankAccount, entity.PaymentMode, requireResolved: newStatus == "Completed", scope);
+                                if (resolveErr != null)
+                                    return FinanceServiceResult<FinancePaymentResponseDto>.Fail(resolveErr, 400);
+
+                                if (bank != null || cash != null)
+                                {
+                                    var balErr = await AdjustLinkedAccountBalanceStrictAsync(
+                                        bank, cash, delta, requireActiveAccount: newStatus == "Completed",
+                                        voucherNo: entity.PaymentNo, partyName: entity.Party,
+                                        transactionType: delta >= 0m ? "Payment Reversal" : "Payment Disbursement",
+                                        category: entity.Purpose, mode: entity.PaymentMode, txnDate: DateTime.UtcNow);
+                                    if (balErr != null)
+                                        return FinanceServiceResult<FinancePaymentResponseDto>.Fail(balErr, 400);
+                                }
+                            }
                         }
-                    }
-                }
 
-                entity.Status = newStatus;
-                if (newStatus == "Cancelled")
+                        entity.Status = newStatus;
+                        if (newStatus == "Cancelled")
+                        {
+                            entity.CancellationReason = string.IsNullOrWhiteSpace(dto.Reason) ? "Payment cancelled" : dto.Reason.Trim();
+                            entity.CancelledAt = oldStatus == "Cancelled" ? (entity.CancelledAt ?? DateTime.UtcNow) : DateTime.UtcNow;
+                        }
+                        else
+                        {
+                            entity.CancellationReason = null;
+                            entity.CancelledAt = null;
+                        }
+                        entity.RowVersion++;
+                        entity.UpdatedAt = DateTime.UtcNow;
+
+                        await _context.SaveChangesAsync();
+
+                        await SyncLinkedSupplierPaymentInTransactionAsync(entity, isCompleted: newStatus == "Completed", isDeleted: false);
+
+                        committedSnapshot = entity;
+                        return FinanceServiceResult<FinancePaymentResponseDto>.Ok(MapPayment(entity));
+                    });
+
+                    break;
+                }
+                catch (DbUpdateConcurrencyException) when (attempt < maxAttempts)
                 {
-                    entity.CancellationReason = string.IsNullOrWhiteSpace(dto.Reason) ? "Payment cancelled" : dto.Reason.Trim();
-                    entity.CancelledAt = oldStatus == "Cancelled" ? (entity.CancelledAt ?? DateTime.UtcNow) : DateTime.UtcNow;
+                    _context.ChangeTracker.Clear();
+                    continue;
                 }
-                else
-                {
-                    entity.CancellationReason = null;
-                    entity.CancelledAt = null;
-                }
-                entity.UpdatedAt = DateTime.UtcNow;
+            }
 
-                await _context.SaveChangesAsync();
+            if (result == null)
+                return FinanceServiceResult<FinancePaymentResponseDto>.Fail("Unable to update payment status due to a concurrent modification.", 409);
 
-                await SyncLinkedPaymentEntitiesAsync(entity, isCompleted: newStatus == "Completed", isDeleted: false);
-
-                return FinanceServiceResult<FinancePaymentResponseDto>.Ok(MapPayment(entity));
-            });
-
-            if (result.Success && result.Data != null)
+            if (result.Success && result.Data != null && committedSnapshot != null)
             {
+                await SyncLinkedExpensePostCommitAsync(committedSnapshot, isCompleted: newStatus == "Completed", isDeleted: false, scope);
+
                 await TryAuditAsync(actor, "STATUS_CHANGE", "FinancePayment", result.Data.PaymentNo,
                     $"OldStatus={oldStatusCaptured}; NewStatus={newStatus}; Reason={dto.Reason}",
                     ipAddress);
@@ -811,42 +1043,75 @@ namespace FarmManagementApi.Services
             var scope = GetScope(actor);
             var paymentNo = string.Empty;
             var total = 0m;
+            const int maxAttempts = 5;
+            FinanceServiceResult<bool>? result = null;
+            FinancePayment? deletedSnapshot = null;
 
-            var result = await ExecuteInTransactionAsync(async () =>
+            for (var attempt = 1; attempt <= maxAttempts; attempt++)
             {
-                var entity = await ApplyPaymentScope(_context.FinancePayments, scope)
-                    .FirstOrDefaultAsync(p => p.Id == id);
-                if (entity == null)
-                    return FinanceServiceResult<bool>.Fail($"Payment with ID {id} was not found.", 404);
-
-                paymentNo = entity.PaymentNo;
-                total = GetEffectivePaymentTotal(entity);
-                var wasCompleted = NormalizeStatus(entity.Status) == "Completed";
-
-                if (wasCompleted)
+                try
                 {
-                    var (bank, cash, _) = await ResolveLinkedAccountStrictAsync(
-                        entity.BankAccountId, entity.BankAccount, entity.PaymentMode, requireResolved: false, scope);
-                    if (bank != null || cash != null)
+                    deletedSnapshot = null;
+                    result = await ExecuteInTransactionAsync(async () =>
                     {
-                        var balErr = await AdjustLinkedAccountBalanceStrictAsync(bank, cash, total, requireActiveAccount: false);
-                        if (balErr != null)
-                            return FinanceServiceResult<bool>.Fail(balErr, 400);
-                    }
+                        var entity = await LoadPaymentForUpdateAsync(id);
+                        if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId))
+                            return FinanceServiceResult<bool>.Fail($"Payment with ID {id} was not found.", 404);
+
+                        paymentNo = entity.PaymentNo;
+                        total = GetEffectivePaymentTotal(entity);
+                        var wasCompleted = NormalizeStatus(entity.Status) == "Completed";
+
+                        if (wasCompleted)
+                        {
+                            var (bank, cash, _) = await ResolveLinkedAccountStrictAsync(
+                                entity.BankAccountId, entity.CashAccountId, entity.BankAccount, entity.PaymentMode, requireResolved: false, scope);
+                            if (bank != null || cash != null)
+                            {
+                                var balErr = await AdjustLinkedAccountBalanceStrictAsync(
+                                    bank, cash, total, requireActiveAccount: false,
+                                    voucherNo: entity.PaymentNo, partyName: entity.Party,
+                                    transactionType: "Payment Reversal",
+                                    category: entity.Purpose, mode: entity.PaymentMode, txnDate: DateTime.UtcNow);
+                                if (balErr != null)
+                                    return FinanceServiceResult<bool>.Fail(balErr, 400);
+                            }
+                        }
+
+                        await SyncLinkedSupplierPaymentInTransactionAsync(entity, isCompleted: false, isDeleted: true);
+
+                        // Soft-delete financial voucher to preserve immutable audit history
+                        entity.IsDeleted = true;
+                        entity.DeletedAt = DateTime.UtcNow;
+                        entity.Status = "Cancelled";
+                        entity.CancellationReason ??= "Deleted by user";
+                        entity.CancelledAt ??= DateTime.UtcNow;
+                        entity.RowVersion++;
+                        entity.UpdatedAt = DateTime.UtcNow;
+                        await _context.SaveChangesAsync();
+
+                        deletedSnapshot = entity;
+                        return FinanceServiceResult<bool>.Ok(true);
+                    });
+
+                    break;
                 }
+                catch (DbUpdateConcurrencyException) when (attempt < maxAttempts)
+                {
+                    _context.ChangeTracker.Clear();
+                    continue;
+                }
+            }
 
-                await SyncLinkedPaymentEntitiesAsync(entity, isCompleted: false, isDeleted: true);
+            if (result == null)
+                return FinanceServiceResult<bool>.Fail("Unable to delete payment due to a concurrent modification.", 409);
 
-                _context.FinancePayments.Remove(entity);
-                await _context.SaveChangesAsync();
-
-                return FinanceServiceResult<bool>.Ok(true);
-            });
-
-            if (result.Success)
+            if (result.Success && deletedSnapshot != null)
             {
+                await SyncLinkedExpensePostCommitAsync(deletedSnapshot, isCompleted: false, isDeleted: true, scope);
+
                 await TryAuditAsync(actor, "DELETE", "FinancePayment", paymentNo,
-                    $"Deleted payment {paymentNo} (TotalAmount={total:0.00})",
+                    $"Soft-deleted payment {paymentNo} (TotalAmount={total:0.00})",
                     ipAddress);
             }
 
@@ -865,9 +1130,10 @@ namespace FarmManagementApi.Services
 
             if (parameters.Page.HasValue && parameters.PageSize.HasValue && parameters.Page > 0 && parameters.PageSize > 0)
             {
+                var boundedPageSize = Math.Min(parameters.PageSize.Value, 500);
                 query = query
-                    .Skip((parameters.Page.Value - 1) * parameters.PageSize.Value)
-                    .Take(parameters.PageSize.Value);
+                    .Skip((parameters.Page.Value - 1) * boundedPageSize)
+                    .Take(boundedPageSize);
             }
 
             var items = await query.ToListAsync();
@@ -882,21 +1148,33 @@ namespace FarmManagementApi.Services
             return entity == null ? null : MapReceipt(entity);
         }
 
-        public async Task<string> GetNextReceiptNoAsync()
+        public Task<string> GetNextReceiptNoAsync() => GetNextReceiptNoInternalAsync(forUpdate: false);
+
+        private async Task<string> GetNextReceiptNoInternalAsync(bool forUpdate)
         {
             var year = DateTime.UtcNow.Year;
             var prefix = $"REC-{year}-";
-            var existingNos = await _context.FinanceReceipts
-                .AsNoTracking()
-                .Where(r => r.ReceiptNo.StartsWith(prefix))
-                .Select(r => r.ReceiptNo)
-                .ToListAsync();
+            List<string> existingNos;
+            if (forUpdate && _context.Database.IsRelational())
+            {
+                var pattern = $"{prefix}%";
+                existingNos = await _context.Database
+                    .SqlQuery<string>($"SELECT `ReceiptNo` AS `Value` FROM `finance_receipts` WHERE `ReceiptNo` LIKE {pattern} FOR UPDATE")
+                    .ToListAsync();
+            }
+            else
+            {
+                existingNos = await _context.FinanceReceipts
+                    .AsNoTracking()
+                    .Where(r => r.ReceiptNo.StartsWith(prefix))
+                    .Select(r => r.ReceiptNo)
+                    .ToListAsync();
+            }
 
             var maxSeq = 0;
             foreach (var no in existingNos)
             {
-                var suffix = no.Substring(prefix.Length);
-                if (int.TryParse(suffix, out var seq) && seq > maxSeq)
+                if (no.Length > prefix.Length && int.TryParse(no.Substring(prefix.Length), out var seq) && seq > maxSeq)
                     maxSeq = seq;
             }
 
@@ -992,7 +1270,9 @@ namespace FarmManagementApi.Services
         {
             var key = (reportType ?? "summary").Trim().ToLowerInvariant();
             var baseQuery = BuildReceiptQuery(parameters);
-            var activeQuery = baseQuery.Where(r => r.Status == null || (r.Status.ToLower() != "cancelled" && r.Status.ToLower() != "canceled"));
+            var activeQuery = baseQuery.Where(r =>
+                r.Status == null ||
+                (r.Status.ToLower() != "cancelled" && r.Status.ToLower() != "canceled" && r.Status.ToLower() != "failed"));
 
             var response = new AnalyticsReportResponseDto<FinanceReceiptResponseDto>
             {
@@ -1061,7 +1341,10 @@ namespace FarmManagementApi.Services
                     response.IsGrouped = false;
                     response.Items = cheques;
                     response.TotalCount = cheques.Count;
-                    response.GrandTotal = Math.Round(cheques.Sum(x => x.FinalAmount), 2);
+                    response.GrandTotal = Math.Round(cheques
+                        .Where(x => !string.Equals(x.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
+                                 && !string.Equals(x.Status, "Failed", StringComparison.OrdinalIgnoreCase))
+                        .Sum(x => x.FinalAmount), 2);
                     break;
                 }
                 case "top-collections":
@@ -1082,20 +1365,18 @@ namespace FarmManagementApi.Services
                 }
                 default:
                 {
-                    var allMapped = (await baseQuery
+                    var activeMapped = (await activeQuery
                         .OrderByDescending(r => r.Date)
                         .ThenByDescending(r => r.Id)
                         .ToListAsync())
                         .Select(MapReceipt)
                         .ToList();
-                    var activeCount = await activeQuery.CountAsync();
-                    var activeTotal = await activeQuery.SumAsync(r => (decimal?)(r.FinalAmount > 0m ? r.FinalAmount : (r.Amount - r.Discount + r.OtherCharges))) ?? 0m;
                     response.ReportType = "summary";
                     response.ReportTitle = "Receipt Summary";
                     response.IsGrouped = false;
-                    response.Items = allMapped;
-                    response.TotalCount = activeCount;
-                    response.GrandTotal = Math.Round(activeTotal, 2);
+                    response.Items = activeMapped;
+                    response.TotalCount = activeMapped.Count;
+                    response.GrandTotal = Math.Round(activeMapped.Sum(x => x.FinalAmount), 2);
                     break;
                 }
             }
@@ -1117,7 +1398,9 @@ namespace FarmManagementApi.Services
                 return BuildReceiptsItemCsv(report.Items);
             }
 
-            var items = await GetReceiptsAsync(parameters);
+            // Export full filtered dataset regardless of UI pagination parameters
+            var query = ApplyReceiptSorting(BuildReceiptQuery(parameters), parameters.SortBy, parameters.SortDescending);
+            var items = (await query.ToListAsync()).Select(MapReceipt).ToList();
             return BuildReceiptsItemCsv(items);
         }
 
@@ -1175,6 +1458,9 @@ namespace FarmManagementApi.Services
             var otherCharges = Math.Max(0m, Math.Round(dto.OtherCharges, 2));
             var finalAmount = ComputeReceiptTotal(amount, discount, otherCharges);
 
+            if (status == "Completed" && finalAmount <= 0m)
+                return FinanceServiceResult<FinanceReceiptResponseDto>.Fail("Completed receipt final amount must be greater than zero.", 400);
+
             var purpose = FirstNonEmpty(dto.Purpose, "Crop Sales");
             var payerName = FirstNonEmpty(dto.PayerName, dto.From, string.Empty);
             var mode = FirstNonEmpty(dto.CollectionMode, dto.PaymentMode, "Bank Transfer");
@@ -1186,15 +1472,17 @@ namespace FarmManagementApi.Services
             var attemptedNo = dto.ReceiptNo?.Trim() ?? string.Empty;
 
             FinanceServiceResult<FinanceReceiptResponseDto>? finalResult = null;
+            FinanceReceipt? committedSnapshot = null;
 
             for (var attempt = 1; attempt <= maxAttempts; attempt++)
             {
                 try
                 {
+                    committedSnapshot = null;
                     finalResult = await ExecuteInTransactionAsync(async () =>
                     {
                         var receiptNo = autoGeneratedNo
-                            ? await GetNextReceiptNoAsync()
+                            ? await GetNextReceiptNoInternalAsync(forUpdate: true)
                             : dto.ReceiptNo!.Trim();
                         attemptedNo = receiptNo;
 
@@ -1202,10 +1490,14 @@ namespace FarmManagementApi.Services
                             .AsNoTracking()
                             .AnyAsync(r => r.ReceiptNo.ToLower() == receiptNo.ToLower());
                         if (duplicateExists)
+                        {
+                            if (autoGeneratedNo)
+                                throw new DbUpdateException("Duplicate entry for generated receipt voucher number.");
                             return FinanceServiceResult<FinanceReceiptResponseDto>.Fail($"Receipt voucher number '{receiptNo}' already exists.", 409);
+                        }
 
                         var (bankAccount, cashAccount, resolveErr) = await ResolveLinkedAccountStrictAsync(
-                            dto.BankAccountId, dto.BankAccount, mode, requireResolved: status == "Completed", scope);
+                            dto.BankAccountId, dto.CashAccountId, dto.BankAccount, mode, requireResolved: status == "Completed", scope);
                         if (resolveErr != null)
                             return FinanceServiceResult<FinanceReceiptResponseDto>.Fail(resolveErr, 400);
 
@@ -1215,9 +1507,14 @@ namespace FarmManagementApi.Services
                                 ? cashAccount.AccountName
                                 : (!string.IsNullOrWhiteSpace(dto.BankAccount) ? dto.BankAccount.Trim() : "Main Farm Account"));
 
+                        var txDate = dto.ReceiptDate ?? dto.Date ?? DateTime.UtcNow;
+
                         if (status == "Completed")
                         {
-                            var balErr = await AdjustLinkedAccountBalanceStrictAsync(bankAccount, cashAccount, finalAmount, requireActiveAccount: true);
+                            var balErr = await AdjustLinkedAccountBalanceStrictAsync(
+                                bankAccount, cashAccount, finalAmount, requireActiveAccount: true,
+                                voucherNo: receiptNo, partyName: payerName, transactionType: "Receipt Collection",
+                                category: purpose, mode: mode, txnDate: txDate);
                             if (balErr != null)
                                 return FinanceServiceResult<FinanceReceiptResponseDto>.Fail(balErr, 400);
                         }
@@ -1225,7 +1522,7 @@ namespace FarmManagementApi.Services
                         var entity = new FinanceReceipt
                         {
                             ReceiptNo = receiptNo,
-                            Date = dto.ReceiptDate ?? dto.Date ?? DateTime.UtcNow,
+                            Date = txDate,
                             From = payerName,
                             Purpose = purpose,
                             Category = FirstNonEmpty(dto.Category, purpose),
@@ -1247,6 +1544,7 @@ namespace FarmManagementApi.Services
                             FinalAmount = finalAmount,
                             PaymentMode = mode,
                             BankAccountId = bankAccount?.Id,
+                            CashAccountId = cashAccount?.Id,
                             BankAccount = bankAccountName,
                             TransactionRef = dto.TransactionRef?.Trim(),
                             ChequeNo = dto.ChequeNo?.Trim(),
@@ -1259,14 +1557,17 @@ namespace FarmManagementApi.Services
                             Remarks = dto.Remarks?.Trim(),
                             Status = status,
                             CancelledAt = status == "Cancelled" ? DateTime.UtcNow : null,
+                            IsDeleted = false,
+                            RowVersion = 1,
                             CreatedAt = DateTime.UtcNow
                         };
 
                         _context.FinanceReceipts.Add(entity);
                         await _context.SaveChangesAsync();
 
-                        await SyncLinkedReceiptEntitiesAsync(entity, isCompleted: status == "Completed", isDeleted: false);
+                        await SyncLinkedIncomeInTransactionAsync(entity, isCompleted: status == "Completed", isDeleted: false, scope);
 
+                        committedSnapshot = entity;
                         return FinanceServiceResult<FinanceReceiptResponseDto>.Ok(MapReceipt(entity), 201);
                     });
 
@@ -1290,8 +1591,10 @@ namespace FarmManagementApi.Services
             if (finalResult == null)
                 return FinanceServiceResult<FinanceReceiptResponseDto>.Fail("Unable to create receipt due to a concurrent voucher number conflict.", 409);
 
-            if (finalResult.Success && finalResult.Data != null)
+            if (finalResult.Success && finalResult.Data != null && committedSnapshot != null)
             {
+                await SyncLinkedSalePostCommitAsync(committedSnapshot, isCompleted: status == "Completed", isDeleted: false);
+
                 var created = finalResult.Data;
                 await TryAuditAsync(actor, "CREATE", "FinanceReceipt", created.ReceiptNo,
                     $"Payer={created.From}; Purpose={created.Purpose}; FinalAmount={created.FinalAmount:0.00}; Mode={created.PaymentMode}; Status={created.Status}",
@@ -1313,135 +1616,224 @@ namespace FarmManagementApi.Services
 
             var scope = GetScope(actor);
             var attemptedNo = dto.ReceiptNo?.Trim();
-            FinanceServiceResult<FinanceReceiptResponseDto> result;
+            const int maxAttempts = 5;
+            FinanceServiceResult<FinanceReceiptResponseDto>? result = null;
+            FinanceReceipt? committedSnapshot = null;
+            int? oldSaleIdForSync = null;
+            string? oldSaleRefForSync = null;
+            string? oldRefTypeForSync = null;
+            string? oldReceiptNoForSync = null;
+            string newStatusCaptured = string.Empty;
 
-            try
+            for (var attempt = 1; attempt <= maxAttempts; attempt++)
             {
-                result = await ExecuteInTransactionAsync(async () =>
+                try
                 {
-                    var entity = await ApplyReceiptScope(_context.FinanceReceipts, scope)
-                        .FirstOrDefaultAsync(r => r.Id == id);
-                    if (entity == null)
-                        return FinanceServiceResult<FinanceReceiptResponseDto>.Fail($"Receipt with ID {id} was not found.", 404);
+                    committedSnapshot = null;
+                    oldSaleIdForSync = null;
+                    oldSaleRefForSync = null;
+                    oldRefTypeForSync = null;
+                    oldReceiptNoForSync = null;
 
-                    var newStatus = NormalizeStatus(dto.Status ?? entity.Status);
-                    if (!AllowedStatuses.Contains(newStatus))
-                        return FinanceServiceResult<FinanceReceiptResponseDto>.Fail($"Invalid receipt status '{dto.Status}'.", 400);
-
-                    if (!string.IsNullOrWhiteSpace(dto.ReceiptNo) &&
-                        !string.Equals(dto.ReceiptNo.Trim(), entity.ReceiptNo, StringComparison.OrdinalIgnoreCase))
+                    result = await ExecuteInTransactionAsync(async () =>
                     {
-                        var nextNo = dto.ReceiptNo.Trim();
-                        attemptedNo = nextNo;
-                        var dup = await _context.FinanceReceipts.AsNoTracking()
-                            .AnyAsync(r => r.Id != id && r.ReceiptNo.ToLower() == nextNo.ToLower());
-                        if (dup)
-                            return FinanceServiceResult<FinanceReceiptResponseDto>.Fail($"Receipt voucher number '{nextNo}' already exists.", 409);
-                        entity.ReceiptNo = nextNo;
-                    }
+                        var entity = await LoadReceiptForUpdateAsync(id);
+                        if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId))
+                            return FinanceServiceResult<FinanceReceiptResponseDto>.Fail($"Receipt with ID {id} was not found.", 404);
 
-                    var oldStatus = NormalizeStatus(entity.Status);
-                    var oldFinal = GetEffectiveReceiptTotal(entity);
-                    var (oldBank, oldCash, _) = oldStatus == "Completed"
-                        ? await ResolveLinkedAccountStrictAsync(entity.BankAccountId, entity.BankAccount, entity.PaymentMode, requireResolved: false, scope)
-                        : (null, null, null);
+                        var oldStatus = NormalizeStatus(entity.Status);
+                        var newStatus = NormalizeStatus(dto.Status ?? entity.Status);
+                        if (!AllowedStatuses.Contains(newStatus))
+                            return FinanceServiceResult<FinanceReceiptResponseDto>.Fail($"Invalid receipt status '{dto.Status}'.", 400);
 
-                    var amount = Math.Round(dto.Amount, 2);
-                    var discount = Math.Max(0m, Math.Round(dto.Discount, 2));
-                    var otherCharges = Math.Max(0m, Math.Round(dto.OtherCharges, 2));
-                    var newFinal = ComputeReceiptTotal(amount, discount, otherCharges);
-
-                    var purpose = FirstNonEmpty(dto.Purpose, entity.Purpose);
-                    var payerName = FirstNonEmpty(dto.PayerName, dto.From, entity.From);
-                    var mode = FirstNonEmpty(dto.CollectionMode, dto.PaymentMode, entity.PaymentMode);
-                    var refNo = FirstNonEmpty(dto.RefNo, dto.Reference, string.Empty);
-
-                    var (newBank, newCash, resolveErr) = await ResolveLinkedAccountStrictAsync(
-                        dto.BankAccountId, dto.BankAccount ?? entity.BankAccount, mode, requireResolved: newStatus == "Completed", scope);
-                    if (resolveErr != null)
-                        return FinanceServiceResult<FinanceReceiptResponseDto>.Fail(resolveErr, 400);
-
-                    if (oldStatus == "Completed" && newStatus == "Completed" &&
-                        oldBank != null && newBank != null && oldBank.Id == newBank.Id)
-                    {
-                        var err = await AdjustLinkedAccountBalanceStrictAsync(oldBank, null, Math.Round(newFinal - oldFinal, 2), requireActiveAccount: true);
-                        if (err != null) return FinanceServiceResult<FinanceReceiptResponseDto>.Fail(err, 400);
-                    }
-                    else if (oldStatus == "Completed" && newStatus == "Completed" &&
-                             oldCash != null && newCash != null && oldCash.Id == newCash.Id)
-                    {
-                        var err = await AdjustLinkedAccountBalanceStrictAsync(null, oldCash, Math.Round(newFinal - oldFinal, 2), requireActiveAccount: true);
-                        if (err != null) return FinanceServiceResult<FinanceReceiptResponseDto>.Fail(err, 400);
-                    }
-                    else
-                    {
-                        if (oldStatus == "Completed" && (oldBank != null || oldCash != null))
+                        // Defense-in-depth: block non-privileged users from approving/cancelling via PUT
+                        if (scope.IsAuthenticated && scope.RequiresOwnerFilter && oldStatus != newStatus &&
+                            (newStatus == "Completed" || newStatus == "Cancelled"))
                         {
-                            var revErr = await AdjustLinkedAccountBalanceStrictAsync(oldBank, oldCash, -oldFinal, requireActiveAccount: false);
-                            if (revErr != null) return FinanceServiceResult<FinanceReceiptResponseDto>.Fail(revErr, 400);
+                            return FinanceServiceResult<FinanceReceiptResponseDto>.Fail("You do not have permission to change receipt status to Completed or Cancelled.", 403);
                         }
-                        if (newStatus == "Completed")
+
+                        var oldReceiptNo = entity.ReceiptNo;
+                        var oldReference = entity.Reference;
+                        var oldRefType = entity.RefType;
+                        oldSaleIdForSync = entity.SaleId;
+                        oldSaleRefForSync = entity.Reference;
+                        oldRefTypeForSync = entity.RefType;
+                        oldReceiptNoForSync = entity.ReceiptNo;
+
+                        if (!string.IsNullOrWhiteSpace(dto.ReceiptNo) &&
+                            !string.Equals(dto.ReceiptNo.Trim(), entity.ReceiptNo, StringComparison.OrdinalIgnoreCase))
                         {
-                            var credErr = await AdjustLinkedAccountBalanceStrictAsync(newBank, newCash, newFinal, requireActiveAccount: true);
-                            if (credErr != null) return FinanceServiceResult<FinanceReceiptResponseDto>.Fail(credErr, 400);
+                            var nextNo = dto.ReceiptNo.Trim();
+                            attemptedNo = nextNo;
+                            var dup = await _context.FinanceReceipts.AsNoTracking()
+                                .AnyAsync(r => r.Id != id && r.ReceiptNo.ToLower() == nextNo.ToLower());
+                            if (dup)
+                                return FinanceServiceResult<FinanceReceiptResponseDto>.Fail($"Receipt voucher number '{nextNo}' already exists.", 409);
+                            entity.ReceiptNo = nextNo;
                         }
-                    }
 
-                    var bankAccountName = newBank != null
-                        ? newBank.AccountName
-                        : (newCash != null
-                            ? newCash.AccountName
-                            : (!string.IsNullOrWhiteSpace(dto.BankAccount) ? dto.BankAccount.Trim() : entity.BankAccount));
+                        var oldFinal = GetEffectiveReceiptTotal(entity);
+                        var (oldBank, oldCash, _) = oldStatus == "Completed"
+                            ? await ResolveLinkedAccountStrictAsync(entity.BankAccountId, entity.CashAccountId, entity.BankAccount, entity.PaymentMode, requireResolved: false, scope)
+                            : (null, null, null);
 
-                    entity.Date = dto.ReceiptDate ?? dto.Date ?? entity.Date;
-                    entity.From = payerName;
-                    entity.Purpose = purpose;
-                    entity.Category = FirstNonEmpty(dto.Category, purpose);
-                    entity.PayerType = FirstNonEmpty(dto.PayerType, entity.PayerType);
-                    entity.ContactInfo = dto.ContactInfo?.Trim();
-                    entity.Farm = dto.Farm?.Trim();
-                    entity.FieldParcel = dto.FieldParcel?.Trim();
-                    entity.Crop = dto.Crop?.Trim();
-                    entity.Season = dto.Season?.Trim();
-                    entity.RefType = FirstNonEmpty(dto.RefType, entity.RefType);
-                    entity.Reference = string.IsNullOrWhiteSpace(refNo) ? null : refNo;
-                    entity.OriginalAmount = dto.OriginalAmount.HasValue && dto.OriginalAmount.Value > 0
-                        ? Math.Round(dto.OriginalAmount.Value, 2)
-                        : amount;
-                    entity.OutstandingAmount = Math.Max(0m, Math.Round(dto.OutstandingAmount ?? entity.OutstandingAmount, 2));
-                    entity.Amount = amount;
-                    entity.Discount = discount;
-                    entity.OtherCharges = otherCharges;
-                    entity.FinalAmount = newFinal;
-                    entity.PaymentMode = mode;
-                    entity.BankAccountId = newBank?.Id;
-                    entity.BankAccount = bankAccountName;
-                    entity.TransactionRef = dto.TransactionRef?.Trim();
-                    entity.ChequeNo = dto.ChequeNo?.Trim();
-                    entity.ChequeDate = dto.ChequeDate;
-                    entity.BuyerId = dto.BuyerId;
-                    entity.SaleId = dto.SaleId;
-                    entity.Remarks = dto.Remarks?.Trim();
-                    entity.Status = newStatus;
-                    entity.CancelledAt = newStatus == "Cancelled" ? (entity.CancelledAt ?? DateTime.UtcNow) : null;
-                    if (newStatus != "Cancelled") entity.CancellationReason = null;
-                    entity.UpdatedAt = DateTime.UtcNow;
+                        var amount = Math.Round(dto.Amount, 2);
+                        var discount = Math.Max(0m, Math.Round(dto.Discount, 2));
+                        var otherCharges = Math.Max(0m, Math.Round(dto.OtherCharges, 2));
+                        var newFinal = ComputeReceiptTotal(amount, discount, otherCharges);
 
-                    await _context.SaveChangesAsync();
+                        if (newStatus == "Completed" && newFinal <= 0m)
+                            return FinanceServiceResult<FinanceReceiptResponseDto>.Fail("Completed receipt final amount must be greater than zero.", 400);
 
-                    await SyncLinkedReceiptEntitiesAsync(entity, isCompleted: newStatus == "Completed", isDeleted: false);
+                        var purpose = FirstNonEmpty(dto.Purpose, entity.Purpose);
+                        var payerName = FirstNonEmpty(dto.PayerName, dto.From, entity.From);
+                        var mode = FirstNonEmpty(dto.CollectionMode, dto.PaymentMode, entity.PaymentMode);
+                        var refNo = FirstNonEmpty(dto.RefNo, dto.Reference, string.Empty);
+                        var txDate = dto.ReceiptDate ?? dto.Date ?? entity.Date;
 
-                    return FinanceServiceResult<FinanceReceiptResponseDto>.Ok(MapReceipt(entity));
-                });
+                        var targetBankId = dto.BankAccountId ?? (dto.CashAccountId.HasValue ? null : (dto.BankAccount == null ? entity.BankAccountId : null));
+                        var targetCashId = dto.CashAccountId ?? (dto.BankAccountId.HasValue ? null : (dto.BankAccount == null ? entity.CashAccountId : null));
+
+                        var (newBank, newCash, resolveErr) = await ResolveLinkedAccountStrictAsync(
+                            targetBankId, targetCashId, dto.BankAccount ?? entity.BankAccount, mode, requireResolved: newStatus == "Completed", scope);
+                        if (resolveErr != null)
+                            return FinanceServiceResult<FinanceReceiptResponseDto>.Fail(resolveErr, 400);
+
+                        if (oldStatus == "Completed" && newStatus == "Completed" &&
+                            oldBank != null && newBank != null && oldBank.Id == newBank.Id)
+                        {
+                            var delta = Math.Round(newFinal - oldFinal, 2);
+                            var err = await AdjustLinkedAccountBalanceStrictAsync(
+                                oldBank, null, delta, requireActiveAccount: true,
+                                voucherNo: entity.ReceiptNo, partyName: payerName,
+                                transactionType: delta >= 0m ? "Receipt Adjustment Credit" : "Receipt Adjustment Debit",
+                                category: purpose, mode: mode, txnDate: txDate);
+                            if (err != null) return FinanceServiceResult<FinanceReceiptResponseDto>.Fail(err, 400);
+                        }
+                        else if (oldStatus == "Completed" && newStatus == "Completed" &&
+                                 oldCash != null && newCash != null && oldCash.Id == newCash.Id)
+                        {
+                            var delta = Math.Round(newFinal - oldFinal, 2);
+                            var err = await AdjustLinkedAccountBalanceStrictAsync(
+                                null, oldCash, delta, requireActiveAccount: true,
+                                voucherNo: entity.ReceiptNo, partyName: payerName,
+                                transactionType: delta >= 0m ? "Receipt Adjustment Credit" : "Receipt Adjustment Debit",
+                                category: purpose, mode: mode, txnDate: txDate);
+                            if (err != null) return FinanceServiceResult<FinanceReceiptResponseDto>.Fail(err, 400);
+                        }
+                        else
+                        {
+                            if (oldStatus == "Completed" && (oldBank != null || oldCash != null))
+                            {
+                                var revErr = await AdjustLinkedAccountBalanceStrictAsync(
+                                    oldBank, oldCash, -oldFinal, requireActiveAccount: false,
+                                    voucherNo: oldReceiptNo, partyName: entity.From,
+                                    transactionType: "Receipt Reversal",
+                                    category: entity.Purpose, mode: entity.PaymentMode, txnDate: DateTime.UtcNow);
+                                if (revErr != null) return FinanceServiceResult<FinanceReceiptResponseDto>.Fail(revErr, 400);
+                            }
+                            if (newStatus == "Completed")
+                            {
+                                var credErr = await AdjustLinkedAccountBalanceStrictAsync(
+                                    newBank, newCash, newFinal, requireActiveAccount: true,
+                                    voucherNo: entity.ReceiptNo, partyName: payerName,
+                                    transactionType: "Receipt Collection",
+                                    category: purpose, mode: mode, txnDate: txDate);
+                                if (credErr != null) return FinanceServiceResult<FinanceReceiptResponseDto>.Fail(credErr, 400);
+                            }
+                        }
+
+                        var bankAccountName = newBank != null
+                            ? newBank.AccountName
+                            : (newCash != null
+                                ? newCash.AccountName
+                                : (!string.IsNullOrWhiteSpace(dto.BankAccount) ? dto.BankAccount.Trim() : entity.BankAccount));
+
+                        entity.Date = txDate;
+                        entity.From = payerName;
+                        entity.Purpose = purpose;
+                        entity.Category = FirstNonEmpty(dto.Category, purpose);
+                        entity.PayerType = FirstNonEmpty(dto.PayerType, entity.PayerType);
+                        entity.ContactInfo = dto.ContactInfo?.Trim();
+                        entity.Farm = dto.Farm?.Trim();
+                        entity.FieldParcel = dto.FieldParcel?.Trim();
+                        entity.Crop = dto.Crop?.Trim();
+                        entity.Season = dto.Season?.Trim();
+                        entity.RefType = FirstNonEmpty(dto.RefType, entity.RefType);
+                        entity.Reference = string.IsNullOrWhiteSpace(refNo) ? null : refNo;
+                        entity.OriginalAmount = dto.OriginalAmount.HasValue && dto.OriginalAmount.Value > 0
+                            ? Math.Round(dto.OriginalAmount.Value, 2)
+                            : amount;
+                        entity.OutstandingAmount = Math.Max(0m, Math.Round(dto.OutstandingAmount ?? entity.OutstandingAmount, 2));
+                        entity.Amount = amount;
+                        entity.Discount = discount;
+                        entity.OtherCharges = otherCharges;
+                        entity.FinalAmount = newFinal;
+                        entity.PaymentMode = mode;
+                        entity.BankAccountId = newBank?.Id;
+                        entity.CashAccountId = newCash?.Id;
+                        entity.BankAccount = bankAccountName;
+                        entity.TransactionRef = dto.TransactionRef?.Trim();
+                        entity.ChequeNo = dto.ChequeNo?.Trim();
+                        entity.ChequeDate = dto.ChequeDate;
+                        entity.BuyerId = dto.BuyerId;
+                        entity.SaleId = dto.SaleId;
+                        entity.Remarks = dto.Remarks?.Trim();
+                        entity.Status = newStatus;
+                        entity.CancelledAt = newStatus == "Cancelled" ? (entity.CancelledAt ?? DateTime.UtcNow) : null;
+                        if (newStatus != "Cancelled") entity.CancellationReason = null;
+                        entity.RowVersion++;
+                        entity.UpdatedAt = DateTime.UtcNow;
+
+                        await _context.SaveChangesAsync();
+
+                        // If income reference or receipt number changed, reverse orphaned income payment link first
+                        if (!string.IsNullOrWhiteSpace(oldReference) &&
+                            (!string.Equals(oldReference, entity.Reference, StringComparison.OrdinalIgnoreCase) ||
+                             !string.Equals(oldReceiptNo, entity.ReceiptNo, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            await ReverseLinkedIncomeInTransactionAsync(oldReference, oldRefType, oldReceiptNo, scope);
+                        }
+
+                        await SyncLinkedIncomeInTransactionAsync(entity, isCompleted: newStatus == "Completed", isDeleted: false, scope);
+
+                        newStatusCaptured = newStatus;
+                        committedSnapshot = entity;
+                        return FinanceServiceResult<FinanceReceiptResponseDto>.Ok(MapReceipt(entity));
+                    });
+
+                    break;
+                }
+                catch (DbUpdateConcurrencyException) when (attempt < maxAttempts)
+                {
+                    _context.ChangeTracker.Clear();
+                    continue;
+                }
+                catch (DbUpdateException ex) when (IsDuplicateKeyException(ex))
+                {
+                    _context.ChangeTracker.Clear();
+                    return FinanceServiceResult<FinanceReceiptResponseDto>.Fail($"Receipt voucher number '{attemptedNo}' already exists.", 409);
+                }
             }
-            catch (DbUpdateException ex) when (IsDuplicateKeyException(ex))
-            {
-                _context.ChangeTracker.Clear();
-                return FinanceServiceResult<FinanceReceiptResponseDto>.Fail($"Receipt voucher number '{attemptedNo}' already exists.", 409);
-            }
 
-            if (result.Success && result.Data != null)
+            if (result == null)
+                return FinanceServiceResult<FinanceReceiptResponseDto>.Fail("Unable to update receipt due to a concurrent modification.", 409);
+
+            if (result.Success && result.Data != null && committedSnapshot != null)
             {
+                bool saleLinkChanged =
+                    oldSaleIdForSync != committedSnapshot.SaleId ||
+                    !string.Equals(oldSaleRefForSync, committedSnapshot.Reference, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(oldReceiptNoForSync, committedSnapshot.ReceiptNo, StringComparison.OrdinalIgnoreCase);
+
+                if (saleLinkChanged && (oldSaleIdForSync.HasValue || !string.IsNullOrWhiteSpace(oldSaleRefForSync)))
+                {
+                    await ReverseLinkedSalePostCommitAsync(oldSaleIdForSync, oldSaleRefForSync, oldRefTypeForSync, oldReceiptNoForSync!);
+                }
+
+                await SyncLinkedSalePostCommitAsync(committedSnapshot, isCompleted: newStatusCaptured == "Completed", isDeleted: false);
+
                 var updated = result.Data;
                 await TryAuditAsync(actor, "UPDATE", "FinanceReceipt", updated.ReceiptNo,
                     $"Payer={updated.From}; FinalAmount={updated.FinalAmount:0.00}; Status={updated.Status}",
@@ -1463,62 +1855,92 @@ namespace FarmManagementApi.Services
 
             var scope = GetScope(actor);
             var oldStatusCaptured = string.Empty;
+            const int maxAttempts = 5;
+            FinanceServiceResult<FinanceReceiptResponseDto>? result = null;
+            FinanceReceipt? committedSnapshot = null;
 
-            var result = await ExecuteInTransactionAsync(async () =>
+            for (var attempt = 1; attempt <= maxAttempts; attempt++)
             {
-                var entity = await ApplyReceiptScope(_context.FinanceReceipts, scope)
-                    .FirstOrDefaultAsync(r => r.Id == id);
-                if (entity == null)
-                    return FinanceServiceResult<FinanceReceiptResponseDto>.Fail($"Receipt with ID {id} was not found.", 404);
-
-                var oldStatus = NormalizeStatus(entity.Status);
-                oldStatusCaptured = oldStatus;
-                var effectiveFinal = GetEffectiveReceiptTotal(entity);
-
-                if (oldStatus != newStatus)
+                try
                 {
-                    var delta = 0m;
-                    if (oldStatus == "Completed") delta -= effectiveFinal;
-                    if (newStatus == "Completed") delta += effectiveFinal;
-
-                    if (delta != 0m)
+                    committedSnapshot = null;
+                    result = await ExecuteInTransactionAsync(async () =>
                     {
-                        var (bank, cash, resolveErr) = await ResolveLinkedAccountStrictAsync(
-                            entity.BankAccountId, entity.BankAccount, entity.PaymentMode, requireResolved: newStatus == "Completed", scope);
-                        if (resolveErr != null)
-                            return FinanceServiceResult<FinanceReceiptResponseDto>.Fail(resolveErr, 400);
+                        var entity = await LoadReceiptForUpdateAsync(id);
+                        if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId))
+                            return FinanceServiceResult<FinanceReceiptResponseDto>.Fail($"Receipt with ID {id} was not found.", 404);
 
-                        if (bank != null || cash != null)
+                        var oldStatus = NormalizeStatus(entity.Status);
+                        oldStatusCaptured = oldStatus;
+                        var effectiveFinal = GetEffectiveReceiptTotal(entity);
+
+                        if (newStatus == "Completed" && effectiveFinal <= 0m)
+                            return FinanceServiceResult<FinanceReceiptResponseDto>.Fail("Completed receipt final amount must be greater than zero.", 400);
+
+                        if (oldStatus != newStatus)
                         {
-                            var balErr = await AdjustLinkedAccountBalanceStrictAsync(bank, cash, delta, requireActiveAccount: newStatus == "Completed");
-                            if (balErr != null)
-                                return FinanceServiceResult<FinanceReceiptResponseDto>.Fail(balErr, 400);
+                            var delta = 0m;
+                            if (oldStatus == "Completed") delta -= effectiveFinal;
+                            if (newStatus == "Completed") delta += effectiveFinal;
+
+                            if (delta != 0m)
+                            {
+                                var (bank, cash, resolveErr) = await ResolveLinkedAccountStrictAsync(
+                                    entity.BankAccountId, entity.CashAccountId, entity.BankAccount, entity.PaymentMode, requireResolved: newStatus == "Completed", scope);
+                                if (resolveErr != null)
+                                    return FinanceServiceResult<FinanceReceiptResponseDto>.Fail(resolveErr, 400);
+
+                                if (bank != null || cash != null)
+                                {
+                                    var balErr = await AdjustLinkedAccountBalanceStrictAsync(
+                                        bank, cash, delta, requireActiveAccount: newStatus == "Completed",
+                                        voucherNo: entity.ReceiptNo, partyName: entity.From,
+                                        transactionType: delta >= 0m ? "Receipt Collection" : "Receipt Reversal",
+                                        category: entity.Purpose, mode: entity.PaymentMode, txnDate: DateTime.UtcNow);
+                                    if (balErr != null)
+                                        return FinanceServiceResult<FinanceReceiptResponseDto>.Fail(balErr, 400);
+                                }
+                            }
                         }
-                    }
-                }
 
-                entity.Status = newStatus;
-                if (newStatus == "Cancelled")
+                        entity.Status = newStatus;
+                        if (newStatus == "Cancelled")
+                        {
+                            entity.CancellationReason = string.IsNullOrWhiteSpace(dto.Reason) ? "Receipt cancelled or reversed" : dto.Reason.Trim();
+                            entity.CancelledAt = oldStatus == "Cancelled" ? (entity.CancelledAt ?? DateTime.UtcNow) : DateTime.UtcNow;
+                        }
+                        else
+                        {
+                            entity.CancellationReason = null;
+                            entity.CancelledAt = null;
+                        }
+                        entity.RowVersion++;
+                        entity.UpdatedAt = DateTime.UtcNow;
+
+                        await _context.SaveChangesAsync();
+
+                        await SyncLinkedIncomeInTransactionAsync(entity, isCompleted: newStatus == "Completed", isDeleted: false, scope);
+
+                        committedSnapshot = entity;
+                        return FinanceServiceResult<FinanceReceiptResponseDto>.Ok(MapReceipt(entity));
+                    });
+
+                    break;
+                }
+                catch (DbUpdateConcurrencyException) when (attempt < maxAttempts)
                 {
-                    entity.CancellationReason = string.IsNullOrWhiteSpace(dto.Reason) ? "Receipt cancelled or reversed" : dto.Reason.Trim();
-                    entity.CancelledAt = oldStatus == "Cancelled" ? (entity.CancelledAt ?? DateTime.UtcNow) : DateTime.UtcNow;
+                    _context.ChangeTracker.Clear();
+                    continue;
                 }
-                else
-                {
-                    entity.CancellationReason = null;
-                    entity.CancelledAt = null;
-                }
-                entity.UpdatedAt = DateTime.UtcNow;
+            }
 
-                await _context.SaveChangesAsync();
+            if (result == null)
+                return FinanceServiceResult<FinanceReceiptResponseDto>.Fail("Unable to update receipt status due to a concurrent modification.", 409);
 
-                await SyncLinkedReceiptEntitiesAsync(entity, isCompleted: newStatus == "Completed", isDeleted: false);
-
-                return FinanceServiceResult<FinanceReceiptResponseDto>.Ok(MapReceipt(entity));
-            });
-
-            if (result.Success && result.Data != null)
+            if (result.Success && result.Data != null && committedSnapshot != null)
             {
+                await SyncLinkedSalePostCommitAsync(committedSnapshot, isCompleted: newStatus == "Completed", isDeleted: false);
+
                 await TryAuditAsync(actor, "STATUS_CHANGE", "FinanceReceipt", result.Data.ReceiptNo,
                     $"OldStatus={oldStatusCaptured}; NewStatus={newStatus}; Reason={dto.Reason}",
                     ipAddress);
@@ -1549,42 +1971,75 @@ namespace FarmManagementApi.Services
             var scope = GetScope(actor);
             var receiptNo = string.Empty;
             var finalAmt = 0m;
+            const int maxAttempts = 5;
+            FinanceServiceResult<bool>? result = null;
+            FinanceReceipt? deletedSnapshot = null;
 
-            var result = await ExecuteInTransactionAsync(async () =>
+            for (var attempt = 1; attempt <= maxAttempts; attempt++)
             {
-                var entity = await ApplyReceiptScope(_context.FinanceReceipts, scope)
-                    .FirstOrDefaultAsync(r => r.Id == id);
-                if (entity == null)
-                    return FinanceServiceResult<bool>.Fail($"Receipt with ID {id} was not found.", 404);
-
-                receiptNo = entity.ReceiptNo;
-                finalAmt = GetEffectiveReceiptTotal(entity);
-                var wasCompleted = NormalizeStatus(entity.Status) == "Completed";
-
-                if (wasCompleted)
+                try
                 {
-                    var (bank, cash, _) = await ResolveLinkedAccountStrictAsync(
-                        entity.BankAccountId, entity.BankAccount, entity.PaymentMode, requireResolved: false, scope);
-                    if (bank != null || cash != null)
+                    deletedSnapshot = null;
+                    result = await ExecuteInTransactionAsync(async () =>
                     {
-                        var balErr = await AdjustLinkedAccountBalanceStrictAsync(bank, cash, -finalAmt, requireActiveAccount: false);
-                        if (balErr != null)
-                            return FinanceServiceResult<bool>.Fail(balErr, 400);
-                    }
+                        var entity = await LoadReceiptForUpdateAsync(id);
+                        if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId))
+                            return FinanceServiceResult<bool>.Fail($"Receipt with ID {id} was not found.", 404);
+
+                        receiptNo = entity.ReceiptNo;
+                        finalAmt = GetEffectiveReceiptTotal(entity);
+                        var wasCompleted = NormalizeStatus(entity.Status) == "Completed";
+
+                        if (wasCompleted)
+                        {
+                            var (bank, cash, _) = await ResolveLinkedAccountStrictAsync(
+                                entity.BankAccountId, entity.CashAccountId, entity.BankAccount, entity.PaymentMode, requireResolved: false, scope);
+                            if (bank != null || cash != null)
+                            {
+                                var balErr = await AdjustLinkedAccountBalanceStrictAsync(
+                                    bank, cash, -finalAmt, requireActiveAccount: false,
+                                    voucherNo: entity.ReceiptNo, partyName: entity.From,
+                                    transactionType: "Receipt Reversal",
+                                    category: entity.Purpose, mode: entity.PaymentMode, txnDate: DateTime.UtcNow);
+                                if (balErr != null)
+                                    return FinanceServiceResult<bool>.Fail(balErr, 400);
+                            }
+                        }
+
+                        await SyncLinkedIncomeInTransactionAsync(entity, isCompleted: false, isDeleted: true, scope);
+
+                        // Soft-delete financial voucher to preserve immutable audit history
+                        entity.IsDeleted = true;
+                        entity.DeletedAt = DateTime.UtcNow;
+                        entity.Status = "Cancelled";
+                        entity.CancellationReason ??= "Deleted by user";
+                        entity.CancelledAt ??= DateTime.UtcNow;
+                        entity.RowVersion++;
+                        entity.UpdatedAt = DateTime.UtcNow;
+                        await _context.SaveChangesAsync();
+
+                        deletedSnapshot = entity;
+                        return FinanceServiceResult<bool>.Ok(true);
+                    });
+
+                    break;
                 }
+                catch (DbUpdateConcurrencyException) when (attempt < maxAttempts)
+                {
+                    _context.ChangeTracker.Clear();
+                    continue;
+                }
+            }
 
-                await SyncLinkedReceiptEntitiesAsync(entity, isCompleted: false, isDeleted: true);
+            if (result == null)
+                return FinanceServiceResult<bool>.Fail("Unable to delete receipt due to a concurrent modification.", 409);
 
-                _context.FinanceReceipts.Remove(entity);
-                await _context.SaveChangesAsync();
-
-                return FinanceServiceResult<bool>.Ok(true);
-            });
-
-            if (result.Success)
+            if (result.Success && deletedSnapshot != null)
             {
+                await SyncLinkedSalePostCommitAsync(deletedSnapshot, isCompleted: false, isDeleted: true);
+
                 await TryAuditAsync(actor, "DELETE", "FinanceReceipt", receiptNo,
-                    $"Deleted receipt {receiptNo} (FinalAmount={finalAmt:0.00})",
+                    $"Soft-deleted receipt {receiptNo} (FinalAmount={finalAmt:0.00})",
                     ipAddress);
             }
 
@@ -1595,11 +2050,48 @@ namespace FarmManagementApi.Services
         // LINKED ENTITY SYNCHRONIZATION (SUPPLIERS / EXPENSES / SALES / INCOMES)
         // ══════════════════════════════════════════════════════════════════════
 
-        private async Task SyncLinkedPaymentEntitiesAsync(FinancePayment payment, bool isCompleted, bool isDeleted)
+        private async Task ReconcileSupplierTransactionsFifoAsync(long supplierId)
+        {
+            var totalPaidForSupplier = await _context.SupplierPayments
+                .Where(sp => sp.SupplierId == supplierId)
+                .SumAsync(sp => (decimal?)sp.AmountPaid) ?? 0m;
+
+            var supplierTxns = await _context.SupplierTransactions
+                .Where(st => st.SupplierId == supplierId)
+                .OrderBy(st => st.TransactionDate)
+                .ThenBy(st => st.Id)
+                .ToListAsync();
+
+            var remaining = totalPaidForSupplier;
+            foreach (var st in supplierTxns)
+            {
+                var alloc = Math.Min(st.Amount, Math.Max(0m, remaining));
+                st.PaidAmount = Math.Round(alloc, 2, MidpointRounding.AwayFromZero);
+                st.BalanceAmount = Math.Round(Math.Max(0m, st.Amount - st.PaidAmount), 2, MidpointRounding.AwayFromZero);
+                st.PaymentStatus = st.BalanceAmount <= 0m ? "Paid" : (st.PaidAmount > 0m ? "Partially Paid" : "Pending");
+                remaining = Math.Max(0m, remaining - alloc);
+            }
+
+            await _context.SaveChangesAsync();
+        }
+
+        private async Task ReverseLinkedSupplierPaymentInTransactionAsync(long oldSupplierId, string oldPaymentNo)
+        {
+            var existingSp = await _context.SupplierPayments
+                .FirstOrDefaultAsync(sp => sp.SupplierId == oldSupplierId && sp.PaymentCode == oldPaymentNo);
+            if (existingSp != null)
+            {
+                _context.SupplierPayments.Remove(existingSp);
+                await _context.SaveChangesAsync();
+                await ReconcileSupplierTransactionsFifoAsync(oldSupplierId);
+            }
+        }
+
+        private async Task SyncLinkedSupplierPaymentInTransactionAsync(FinancePayment payment, bool isCompleted, bool isDeleted)
         {
             var amount = GetEffectivePaymentTotal(payment);
 
-            // 1. Sync SupplierPayment & open SupplierTransactions when SupplierId is linked
+            // Sync SupplierPayment & open SupplierTransactions inside the same FarmDbContext transaction
             if (payment.SupplierId.HasValue && payment.SupplierId.Value > 0)
             {
                 var supplier = await _context.Suppliers.FirstOrDefaultAsync(s => s.Id == payment.SupplierId.Value);
@@ -1628,6 +2120,8 @@ namespace FarmManagementApi.Services
                         }
                         else
                         {
+                            existingSp.SupplierId = supplier.Id;
+                            existingSp.SupplierName = string.IsNullOrWhiteSpace(supplier.SupplierName) ? payment.Party : supplier.SupplierName;
                             existingSp.PaymentDate = payment.Date;
                             existingSp.AmountPaid = amount;
                             existingSp.PaymentMode = payment.PaymentMode;
@@ -1642,224 +2136,341 @@ namespace FarmManagementApi.Services
                     }
 
                     await _context.SaveChangesAsync();
-
-                    // Reconcile supplier's open purchase transactions FIFO against total supplier payments
-                    var totalPaidForSupplier = await _context.SupplierPayments
-                        .Where(sp => sp.SupplierId == supplier.Id)
-                        .SumAsync(sp => (decimal?)sp.AmountPaid) ?? 0m;
-
-                    var supplierTxns = await _context.SupplierTransactions
-                        .Where(st => st.SupplierId == supplier.Id)
-                        .OrderBy(st => st.TransactionDate)
-                        .ThenBy(st => st.Id)
-                        .ToListAsync();
-
-                    var remaining = totalPaidForSupplier;
-                    foreach (var st in supplierTxns)
-                    {
-                        var alloc = Math.Min(st.Amount, Math.Max(0m, remaining));
-                        st.PaidAmount = Math.Round(alloc, 2, MidpointRounding.AwayFromZero);
-                        st.BalanceAmount = Math.Round(Math.Max(0m, st.Amount - st.PaidAmount), 2, MidpointRounding.AwayFromZero);
-                        st.PaymentStatus = st.BalanceAmount <= 0m ? "Paid" : (st.PaidAmount > 0m ? "Partially Paid" : "Pending");
-                        remaining = Math.Max(0m, remaining - alloc);
-                    }
-
-                    await _context.SaveChangesAsync();
-                }
-            }
-
-            // 2. Sync linked ExpenseTransaction when RefType is Expense and ReferenceTransaction is set
-            if (_expenseContext != null &&
-                !string.IsNullOrWhiteSpace(payment.ReferenceTransaction) &&
-                (string.Equals(payment.RefType, "Expense", StringComparison.OrdinalIgnoreCase) ||
-                 payment.ReferenceTransaction.StartsWith("EXP-", StringComparison.OrdinalIgnoreCase)))
-            {
-                var refNoLower = payment.ReferenceTransaction.Trim().ToLower();
-                var expense = await _expenseContext.ExpenseTransactions
-                    .Include(e => e.Payments)
-                    .FirstOrDefaultAsync(e => !e.IsDeleted && e.ExpenseNo.ToLower() == refNoLower);
-
-                if (expense != null)
-                {
-                    var linkedExpPayment = expense.Payments.FirstOrDefault(p =>
-                        string.Equals(p.ReferenceNo, payment.PaymentNo, StringComparison.OrdinalIgnoreCase));
-
-                    if (isCompleted && !isDeleted)
-                    {
-                        if (linkedExpPayment == null)
-                        {
-                            expense.Payments.Add(new ExpensePayment
-                            {
-                                PaymentDate = payment.Date,
-                                PaymentMode = payment.PaymentMode,
-                                Amount = amount,
-                                BankOrCash = payment.BankAccount,
-                                ReferenceNo = payment.PaymentNo,
-                                Status = "Completed",
-                                Remarks = $"Linked finance payment {payment.PaymentNo}",
-                                CreatedAt = DateTime.UtcNow
-                            });
-                        }
-                        else
-                        {
-                            linkedExpPayment.PaymentDate = payment.Date;
-                            linkedExpPayment.PaymentMode = payment.PaymentMode;
-                            linkedExpPayment.Amount = amount;
-                            linkedExpPayment.BankOrCash = payment.BankAccount;
-                            linkedExpPayment.Status = "Completed";
-                        }
-                    }
-                    else if (linkedExpPayment != null)
-                    {
-                        _expenseContext.ExpensePayments.Remove(linkedExpPayment);
-                    }
-
-                    await _expenseContext.SaveChangesAsync();
-
-                    var totalExpPaid = await _expenseContext.ExpensePayments
-                        .Where(p => p.ExpenseId == expense.Id && p.Status != "Cancelled")
-                        .SumAsync(p => (decimal?)p.Amount) ?? 0m;
-
-                    expense.Status = totalExpPaid >= expense.Amount
-                        ? "Paid"
-                        : (totalExpPaid > 0m ? "Partially Paid" : "Pending");
-                    expense.UpdatedAt = DateTime.UtcNow;
-                    await _expenseContext.SaveChangesAsync();
+                    await ReconcileSupplierTransactionsFifoAsync(supplier.Id);
                 }
             }
         }
 
-        private async Task SyncLinkedReceiptEntitiesAsync(FinanceReceipt receipt, bool isCompleted, bool isDeleted)
+        private async Task ReverseLinkedExpensePostCommitAsync(string oldExpenseRef, string? oldRefType, string oldPaymentNo, FinanceCallerScope scope)
         {
+            if (_expenseContext == null || string.IsNullOrWhiteSpace(oldExpenseRef))
+                return;
+
+            if (!(string.Equals(oldRefType, "Expense", StringComparison.OrdinalIgnoreCase) ||
+                  oldExpenseRef.StartsWith("EXP-", StringComparison.OrdinalIgnoreCase)))
+                return;
+
+            var refNoLower = oldExpenseRef.Trim().ToLower();
+            var expense = await _expenseContext.ExpenseTransactions
+                .Include(e => e.Payments)
+                .FirstOrDefaultAsync(e => !e.IsDeleted && e.ExpenseNo.ToLower() == refNoLower);
+
+            if (expense == null || !scope.CanAccessRecord(expense.OwnerUserId, expense.FarmerId, expense.TenantId))
+                return;
+
+            var linkedExpPayment = expense.Payments.FirstOrDefault(p =>
+                string.Equals(p.ReferenceNo, oldPaymentNo, StringComparison.OrdinalIgnoreCase));
+            if (linkedExpPayment == null)
+                return;
+
+            _expenseContext.ExpensePayments.Remove(linkedExpPayment);
+            await _expenseContext.SaveChangesAsync();
+
+            var totalExpPaid = await _expenseContext.ExpensePayments
+                .Where(p => p.ExpenseId == expense.Id && p.Status != "Cancelled" && p.Status != "Failed")
+                .SumAsync(p => (decimal?)p.Amount) ?? 0m;
+
+            expense.Status = totalExpPaid >= expense.Amount
+                ? "Paid"
+                : (totalExpPaid > 0m ? "Partially Paid" : "Pending");
+            expense.RowVersion++;
+            expense.UpdatedAt = DateTime.UtcNow;
+            await _expenseContext.SaveChangesAsync();
+        }
+
+        private async Task SyncLinkedExpensePostCommitAsync(FinancePayment payment, bool isCompleted, bool isDeleted, FinanceCallerScope scope)
+        {
+            // Runs AFTER FarmDbContext commits so a FarmDbContext rollback/retry never orphans ExpenseDbContext writes
+            if (_expenseContext == null ||
+                string.IsNullOrWhiteSpace(payment.ReferenceTransaction) ||
+                !(string.Equals(payment.RefType, "Expense", StringComparison.OrdinalIgnoreCase) ||
+                  payment.ReferenceTransaction.StartsWith("EXP-", StringComparison.OrdinalIgnoreCase)))
+                return;
+
+            var amount = GetEffectivePaymentTotal(payment);
+            var refNoLower = payment.ReferenceTransaction.Trim().ToLower();
+            var expense = await _expenseContext.ExpenseTransactions
+                .Include(e => e.Payments)
+                .FirstOrDefaultAsync(e => !e.IsDeleted && e.ExpenseNo.ToLower() == refNoLower);
+
+            if (expense == null)
+                return;
+
+            // Enforce strict cross-module tenant/owner isolation before mutating ExpenseTransaction
+            if (!scope.CanAccessRecord(expense.OwnerUserId, expense.FarmerId, expense.TenantId))
+            {
+                _logger.LogWarning("Blocked cross-tenant expense sync from payment {PaymentNo} to expense {ExpenseNo}", payment.PaymentNo, expense.ExpenseNo);
+                return;
+            }
+
+            var linkedExpPayment = expense.Payments.FirstOrDefault(p =>
+                string.Equals(p.ReferenceNo, payment.PaymentNo, StringComparison.OrdinalIgnoreCase));
+
+            if (isCompleted && !isDeleted)
+            {
+                if (linkedExpPayment == null)
+                {
+                    expense.Payments.Add(new ExpensePayment
+                    {
+                        PaymentDate = payment.Date,
+                        PaymentMode = payment.PaymentMode,
+                        Amount = amount,
+                        BankOrCash = payment.BankAccount,
+                        ReferenceNo = payment.PaymentNo,
+                        Status = "Completed",
+                        Remarks = $"Linked finance payment {payment.PaymentNo}",
+                        CreatedAt = DateTime.UtcNow
+                    });
+                }
+                else
+                {
+                    linkedExpPayment.PaymentDate = payment.Date;
+                    linkedExpPayment.PaymentMode = payment.PaymentMode;
+                    linkedExpPayment.Amount = amount;
+                    linkedExpPayment.BankOrCash = payment.BankAccount;
+                    linkedExpPayment.Status = "Completed";
+                }
+            }
+            else if (linkedExpPayment != null)
+            {
+                _expenseContext.ExpensePayments.Remove(linkedExpPayment);
+            }
+
+            await _expenseContext.SaveChangesAsync();
+
+            var totalExpPaid = await _expenseContext.ExpensePayments
+                .Where(p => p.ExpenseId == expense.Id && p.Status != "Cancelled" && p.Status != "Failed")
+                .SumAsync(p => (decimal?)p.Amount) ?? 0m;
+
+            expense.Status = totalExpPaid >= expense.Amount
+                ? "Paid"
+                : (totalExpPaid > 0m ? "Partially Paid" : "Pending");
+            expense.RowVersion++;
+            expense.UpdatedAt = DateTime.UtcNow;
+            await _expenseContext.SaveChangesAsync();
+        }
+
+        private async Task ReverseLinkedIncomeInTransactionAsync(string oldReference, string? oldRefType, string oldReceiptNo, FinanceCallerScope scope)
+        {
+            if (string.IsNullOrWhiteSpace(oldReference))
+                return;
+
+            if (!((oldRefType != null && oldRefType.Contains("Income", StringComparison.OrdinalIgnoreCase)) ||
+                  oldReference.StartsWith("INC-", StringComparison.OrdinalIgnoreCase)))
+                return;
+
+            var incNoLower = oldReference.Trim().ToLower();
+            var income = await _context.IncomeTransactions
+                .Include(i => i.Payments)
+                .FirstOrDefaultAsync(i => !i.IsDeleted && i.IncomeNo.ToLower() == incNoLower);
+
+            if (income == null || !scope.CanAccessRecord(income.OwnerUserId, income.FarmerId, income.TenantId))
+                return;
+
+            var linkedIncPay = income.Payments.FirstOrDefault(p =>
+                string.Equals(p.ReferenceNumber, oldReceiptNo, StringComparison.OrdinalIgnoreCase));
+            if (linkedIncPay == null)
+                return;
+
+            _context.IncomePayments.Remove(linkedIncPay);
+            await _context.SaveChangesAsync();
+
+            var totalIncPaid = await _context.IncomePayments
+                .Where(p => p.TransactionId == income.Id)
+                .SumAsync(p => (decimal?)p.Amount) ?? 0m;
+
+            income.Status = totalIncPaid >= income.NetAmount
+                ? "Completed"
+                : (totalIncPaid > 0m ? "Partially Paid" : "Pending");
+            income.RowVersion++;
+            await _context.SaveChangesAsync();
+        }
+
+        private async Task SyncLinkedIncomeInTransactionAsync(FinanceReceipt receipt, bool isCompleted, bool isDeleted, FinanceCallerScope scope)
+        {
+            // Sync IncomeTransaction inside the same FarmDbContext transaction with tenant/owner verification
+            if (string.IsNullOrWhiteSpace(receipt.Reference) ||
+                !(receipt.RefType.Contains("Income", StringComparison.OrdinalIgnoreCase) ||
+                  receipt.Reference.StartsWith("INC-", StringComparison.OrdinalIgnoreCase)))
+                return;
+
             var amount = GetEffectiveReceiptTotal(receipt);
+            var incNoLower = receipt.Reference.Trim().ToLower();
+            var income = await _context.IncomeTransactions
+                .Include(i => i.Payments)
+                .FirstOrDefaultAsync(i => !i.IsDeleted && i.IncomeNo.ToLower() == incNoLower);
 
-            // 1. Sync linked Sale & SalesPayments (and Buyer receivables via Sale.Payments)
-            if (_salesContext != null &&
-                (receipt.SaleId.HasValue ||
-                 (!string.IsNullOrWhiteSpace(receipt.Reference) &&
-                  (receipt.RefType.Contains("Sale", StringComparison.OrdinalIgnoreCase) ||
-                   receipt.Reference.StartsWith("SAL-", StringComparison.OrdinalIgnoreCase)))))
+            if (income == null)
+                return;
+
+            if (!scope.CanAccessRecord(income.OwnerUserId, income.FarmerId, income.TenantId))
             {
-                Sale? sale = null;
-                if (receipt.SaleId.HasValue && receipt.SaleId.Value > 0)
-                {
-                    sale = await _salesContext.Sales
-                        .Include(s => s.Payments)
-                        .FirstOrDefaultAsync(s => s.Id == receipt.SaleId.Value);
-                }
-                else if (!string.IsNullOrWhiteSpace(receipt.Reference))
-                {
-                    var salesNoLower = receipt.Reference.Trim().ToLower();
-                    sale = await _salesContext.Sales
-                        .Include(s => s.Payments)
-                        .FirstOrDefaultAsync(s => s.SalesNo.ToLower() == salesNoLower);
-                }
-
-                if (sale != null)
-                {
-                    var linkedSalePay = sale.Payments.FirstOrDefault(sp =>
-                        string.Equals(sp.PaymentNo, receipt.ReceiptNo, StringComparison.OrdinalIgnoreCase));
-
-                    if (isCompleted && !isDeleted)
-                    {
-                        if (linkedSalePay == null)
-                        {
-                            sale.Payments.Add(new SalesPayment
-                            {
-                                PaymentNo = receipt.ReceiptNo,
-                                PaymentDate = receipt.Date,
-                                SaleId = sale.Id,
-                                BuyerId = receipt.BuyerId ?? sale.BuyerId,
-                                Buyer = sale.Buyer,
-                                SalesNo = sale.SalesNo,
-                                PaymentAmount = amount,
-                                PaymentMode = receipt.PaymentMode,
-                                ReferenceNo = receipt.TransactionRef ?? receipt.ReceiptNo,
-                                Remarks = $"Linked finance receipt {receipt.ReceiptNo}",
-                                CreatedAt = DateTime.UtcNow
-                            });
-                        }
-                        else
-                        {
-                            linkedSalePay.PaymentDate = receipt.Date;
-                            linkedSalePay.PaymentAmount = amount;
-                            linkedSalePay.PaymentMode = receipt.PaymentMode;
-                            linkedSalePay.ReferenceNo = receipt.TransactionRef ?? receipt.ReceiptNo;
-                            linkedSalePay.UpdatedAt = DateTime.UtcNow;
-                        }
-                    }
-                    else if (linkedSalePay != null)
-                    {
-                        _salesContext.SalesPayments.Remove(linkedSalePay);
-                    }
-
-                    await _salesContext.SaveChangesAsync();
-
-                    var totalSalePaid = await _salesContext.SalesPayments
-                        .Where(sp => sp.SaleId == sale.Id)
-                        .SumAsync(sp => (decimal?)sp.PaymentAmount) ?? 0m;
-
-                    sale.PaymentStatus = totalSalePaid >= sale.NetAmount
-                        ? "Paid"
-                        : (totalSalePaid > 0m ? "Partially Paid" : "Pending");
-                    sale.UpdatedAt = DateTime.UtcNow;
-                    await _salesContext.SaveChangesAsync();
-                }
+                _logger.LogWarning("Blocked cross-tenant income sync from receipt {ReceiptNo} to income {IncomeNo}", receipt.ReceiptNo, income.IncomeNo);
+                return;
             }
 
-            // 2. Sync linked IncomeTransaction when RefType is Income and Reference matches an IncomeNo
-            if (!string.IsNullOrWhiteSpace(receipt.Reference) &&
-                (receipt.RefType.Contains("Income", StringComparison.OrdinalIgnoreCase) ||
-                 receipt.Reference.StartsWith("INC-", StringComparison.OrdinalIgnoreCase)))
+            var linkedIncPay = income.Payments.FirstOrDefault(p =>
+                string.Equals(p.ReferenceNumber, receipt.ReceiptNo, StringComparison.OrdinalIgnoreCase));
+
+            if (isCompleted && !isDeleted)
             {
-                var incNoLower = receipt.Reference.Trim().ToLower();
-                var income = await _context.IncomeTransactions
-                    .Include(i => i.Payments)
-                    .FirstOrDefaultAsync(i => !i.IsDeleted && i.IncomeNo.ToLower() == incNoLower);
-
-                if (income != null)
+                if (linkedIncPay == null)
                 {
-                    var linkedIncPay = income.Payments.FirstOrDefault(p =>
-                        string.Equals(p.ReferenceNumber, receipt.ReceiptNo, StringComparison.OrdinalIgnoreCase));
-
-                    if (isCompleted && !isDeleted)
+                    income.Payments.Add(new IncomePayment
                     {
-                        if (linkedIncPay == null)
-                        {
-                            income.Payments.Add(new IncomePayment
-                            {
-                                Amount = amount,
-                                PaymentMode = receipt.PaymentMode,
-                                BankOrCash = receipt.BankAccount,
-                                ReferenceNumber = receipt.ReceiptNo,
-                                PaymentDate = receipt.Date
-                            });
-                        }
-                        else
-                        {
-                            linkedIncPay.Amount = amount;
-                            linkedIncPay.PaymentMode = receipt.PaymentMode;
-                            linkedIncPay.BankOrCash = receipt.BankAccount;
-                            linkedIncPay.PaymentDate = receipt.Date;
-                        }
-                    }
-                    else if (linkedIncPay != null)
-                    {
-                        _context.IncomePayments.Remove(linkedIncPay);
-                    }
-
-                    await _context.SaveChangesAsync();
-
-                    var totalIncPaid = await _context.IncomePayments
-                        .Where(p => p.TransactionId == income.Id)
-                        .SumAsync(p => (decimal?)p.Amount) ?? 0m;
-
-                    income.Status = totalIncPaid >= income.NetAmount
-                        ? "Completed"
-                        : (totalIncPaid > 0m ? "Partially Paid" : "Pending");
-                    await _context.SaveChangesAsync();
+                        Amount = amount,
+                        PaymentMode = receipt.PaymentMode,
+                        BankOrCash = receipt.BankAccount,
+                        ReferenceNumber = receipt.ReceiptNo,
+                        PaymentDate = receipt.Date
+                    });
+                }
+                else
+                {
+                    linkedIncPay.Amount = amount;
+                    linkedIncPay.PaymentMode = receipt.PaymentMode;
+                    linkedIncPay.BankOrCash = receipt.BankAccount;
+                    linkedIncPay.PaymentDate = receipt.Date;
                 }
             }
+            else if (linkedIncPay != null)
+            {
+                _context.IncomePayments.Remove(linkedIncPay);
+            }
+
+            await _context.SaveChangesAsync();
+
+            var totalIncPaid = await _context.IncomePayments
+                .Where(p => p.TransactionId == income.Id)
+                .SumAsync(p => (decimal?)p.Amount) ?? 0m;
+
+            income.Status = totalIncPaid >= income.NetAmount
+                ? "Completed"
+                : (totalIncPaid > 0m ? "Partially Paid" : "Pending");
+            income.RowVersion++;
+            await _context.SaveChangesAsync();
+        }
+
+        private async Task ReverseLinkedSalePostCommitAsync(int? oldSaleId, string? oldReference, string? oldRefType, string oldReceiptNo)
+        {
+            if (_salesContext == null)
+                return;
+
+            Sale? sale = null;
+            if (oldSaleId.HasValue && oldSaleId.Value > 0)
+            {
+                sale = await _salesContext.Sales
+                    .Include(s => s.Payments)
+                    .FirstOrDefaultAsync(s => s.Id == oldSaleId.Value);
+            }
+            else if (!string.IsNullOrWhiteSpace(oldReference) &&
+                     ((oldRefType != null && oldRefType.Contains("Sale", StringComparison.OrdinalIgnoreCase)) ||
+                      oldReference.StartsWith("SAL-", StringComparison.OrdinalIgnoreCase)))
+            {
+                var salesNoLower = oldReference.Trim().ToLower();
+                sale = await _salesContext.Sales
+                    .Include(s => s.Payments)
+                    .FirstOrDefaultAsync(s => s.SalesNo.ToLower() == salesNoLower);
+            }
+
+            if (sale == null)
+                return;
+
+            var linkedSalePay = sale.Payments.FirstOrDefault(sp =>
+                string.Equals(sp.PaymentNo, oldReceiptNo, StringComparison.OrdinalIgnoreCase));
+            if (linkedSalePay == null)
+                return;
+
+            _salesContext.SalesPayments.Remove(linkedSalePay);
+            await _salesContext.SaveChangesAsync();
+
+            var totalSalePaid = await _salesContext.SalesPayments
+                .Where(sp => sp.SaleId == sale.Id)
+                .SumAsync(sp => (decimal?)sp.PaymentAmount) ?? 0m;
+
+            sale.PaymentStatus = totalSalePaid >= sale.NetAmount
+                ? "Paid"
+                : (totalSalePaid > 0m ? "Partially Paid" : "Pending");
+            sale.UpdatedAt = DateTime.UtcNow;
+            await _salesContext.SaveChangesAsync();
+        }
+
+        private async Task SyncLinkedSalePostCommitAsync(FinanceReceipt receipt, bool isCompleted, bool isDeleted)
+        {
+            // Runs AFTER FarmDbContext commits so a FarmDbContext rollback/retry never orphans SalesDbContext writes
+            if (_salesContext == null ||
+                !(receipt.SaleId.HasValue ||
+                  (!string.IsNullOrWhiteSpace(receipt.Reference) &&
+                   (receipt.RefType.Contains("Sale", StringComparison.OrdinalIgnoreCase) ||
+                    receipt.Reference.StartsWith("SAL-", StringComparison.OrdinalIgnoreCase)))))
+                return;
+
+            var amount = GetEffectiveReceiptTotal(receipt);
+            Sale? sale = null;
+            if (receipt.SaleId.HasValue && receipt.SaleId.Value > 0)
+            {
+                sale = await _salesContext.Sales
+                    .Include(s => s.Payments)
+                    .FirstOrDefaultAsync(s => s.Id == receipt.SaleId.Value);
+            }
+            else if (!string.IsNullOrWhiteSpace(receipt.Reference))
+            {
+                var salesNoLower = receipt.Reference.Trim().ToLower();
+                sale = await _salesContext.Sales
+                    .Include(s => s.Payments)
+                    .FirstOrDefaultAsync(s => s.SalesNo.ToLower() == salesNoLower);
+            }
+
+            if (sale == null)
+                return;
+
+            var linkedSalePay = sale.Payments.FirstOrDefault(sp =>
+                string.Equals(sp.PaymentNo, receipt.ReceiptNo, StringComparison.OrdinalIgnoreCase));
+
+            if (isCompleted && !isDeleted)
+            {
+                if (linkedSalePay == null)
+                {
+                    sale.Payments.Add(new SalesPayment
+                    {
+                        PaymentNo = receipt.ReceiptNo,
+                        PaymentDate = receipt.Date,
+                        SaleId = sale.Id,
+                        BuyerId = receipt.BuyerId ?? sale.BuyerId,
+                        Buyer = sale.Buyer,
+                        SalesNo = sale.SalesNo,
+                        PaymentAmount = amount,
+                        PaymentMode = receipt.PaymentMode,
+                        ReferenceNo = receipt.TransactionRef ?? receipt.ReceiptNo,
+                        Remarks = $"Linked finance receipt {receipt.ReceiptNo}",
+                        CreatedAt = DateTime.UtcNow
+                    });
+                }
+                else
+                {
+                    linkedSalePay.PaymentDate = receipt.Date;
+                    linkedSalePay.PaymentAmount = amount;
+                    linkedSalePay.PaymentMode = receipt.PaymentMode;
+                    linkedSalePay.ReferenceNo = receipt.TransactionRef ?? receipt.ReceiptNo;
+                    linkedSalePay.UpdatedAt = DateTime.UtcNow;
+                }
+            }
+            else if (linkedSalePay != null)
+            {
+                _salesContext.SalesPayments.Remove(linkedSalePay);
+            }
+
+            await _salesContext.SaveChangesAsync();
+
+            var totalSalePaid = await _salesContext.SalesPayments
+                .Where(sp => sp.SaleId == sale.Id)
+                .SumAsync(sp => (decimal?)sp.PaymentAmount) ?? 0m;
+
+            sale.PaymentStatus = totalSalePaid >= sale.NetAmount
+                ? "Paid"
+                : (totalSalePaid > 0m ? "Partially Paid" : "Pending");
+            sale.UpdatedAt = DateTime.UtcNow;
+            await _salesContext.SaveChangesAsync();
         }
 
         // ══════════════════════════════════════════════════════════════════════
@@ -2111,7 +2722,7 @@ namespace FarmManagementApi.Services
                     var result = await operation();
                     if (!result.Success)
                     {
-                        await transaction.RollbackAsync();
+                        try { await transaction.RollbackAsync(); } catch { }
                         return result;
                     }
 
@@ -2120,7 +2731,7 @@ namespace FarmManagementApi.Services
                 }
                 catch
                 {
-                    await transaction.RollbackAsync();
+                    try { await transaction.RollbackAsync(); } catch { }
                     throw;
                 }
             });
@@ -2135,19 +2746,39 @@ namespace FarmManagementApi.Services
                 || string.Equals($"{bank.BankName} - {bank.AccountName}", trimmed, StringComparison.OrdinalIgnoreCase);
         }
 
+        private static bool CashMatchesName(CashAccount cash, string accountName)
+        {
+            var trimmed = accountName.Trim();
+            return string.Equals(cash.AccountName, trimmed, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(cash.AccountCode, trimmed, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string Clamp(string? value, int maxLength)
+        {
+            if (string.IsNullOrEmpty(value)) return string.Empty;
+            var trimmed = value.Trim();
+            return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
+        }
+
         private async Task<(BankAccount? Bank, CashAccount? Cash, string? Error)> ResolveLinkedAccountStrictAsync(
             int? bankAccountId,
+            int? cashAccountId,
             string? accountName,
             string? paymentMode,
             bool requireResolved,
             FinanceCallerScope scope)
         {
+            if (bankAccountId.HasValue && bankAccountId.Value > 0 && cashAccountId.HasValue && cashAccountId.Value > 0)
+            {
+                return (null, null, "Specify either BankAccountId or CashAccountId, not both.");
+            }
+
             if (bankAccountId.HasValue && bankAccountId.Value > 0)
             {
-                var byId = await _context.BankAccounts.AsNoTracking()
+                var byId = await ApplyBankAccountScope(_context.BankAccounts.AsNoTracking(), scope)
                     .FirstOrDefaultAsync(b => b.Id == bankAccountId.Value);
 
-                if (byId == null || !scope.CanAccessRecord(byId.OwnerUserId, byId.FarmerId, byId.TenantId))
+                if (byId == null)
                     return (null, null, $"Bank account ID {bankAccountId.Value} was not found.");
 
                 // Guard against stale bankAccountId when caller explicitly supplied a different account name
@@ -2159,36 +2790,47 @@ namespace FarmManagementApi.Services
                 return (byId, null, null);
             }
 
+            if (cashAccountId.HasValue && cashAccountId.Value > 0)
+            {
+                var cashById = await ApplyCashAccountScope(_context.CashAccounts.AsNoTracking(), scope)
+                    .FirstOrDefaultAsync(c => c.Id == cashAccountId.Value);
+
+                if (cashById == null)
+                    return (null, null, $"Cash account ID {cashAccountId.Value} was not found.");
+
+                return (null, cashById, null);
+            }
+
             if (!string.IsNullOrWhiteSpace(accountName))
             {
                 var name = accountName.Trim().ToLower();
-                var bank = await _context.BankAccounts.AsNoTracking()
+                var bank = await ApplyBankAccountScope(_context.BankAccounts.AsNoTracking(), scope)
                     .FirstOrDefaultAsync(b =>
                         b.AccountName.ToLower() == name ||
                         b.BankName.ToLower() == name ||
                         b.AccountNumber.ToLower() == name ||
                         (b.BankName + " - " + b.AccountName).ToLower() == name);
 
-                if (bank != null && scope.CanAccessRecord(bank.OwnerUserId, bank.FarmerId, bank.TenantId))
+                if (bank != null)
                     return (bank, null, null);
 
-                var cash = await _context.CashAccounts.AsNoTracking()
+                var cash = await ApplyCashAccountScope(_context.CashAccounts.AsNoTracking(), scope)
                     .FirstOrDefaultAsync(c =>
                         c.AccountName.ToLower() == name ||
                         c.AccountCode.ToLower() == name);
 
-                if (cash != null && scope.CanAccessRecord(cash.OwnerUserId, cash.FarmerId, cash.TenantId))
+                if (cash != null)
                     return (null, cash, null);
 
-                // If mode is Cash and user passed a generic cash label like "Cash in Hand" / "Cash", fall back to default active cash account
+                // If mode is Cash and user passed a generic cash label like "Cash in Hand" / "Cash", fall back to default active cash account in caller's scope
                 if (string.Equals(paymentMode?.Trim(), "Cash", StringComparison.OrdinalIgnoreCase) &&
                     (name == "cash" || name == "cash in hand" || name == "cash account"))
                 {
-                    var defaultCash = await _context.CashAccounts.AsNoTracking()
+                    var defaultCash = await ApplyCashAccountScope(_context.CashAccounts.AsNoTracking(), scope)
                         .Where(c => c.Status == "Active")
                         .OrderBy(c => c.Id)
                         .FirstOrDefaultAsync();
-                    if (defaultCash != null && scope.CanAccessRecord(defaultCash.OwnerUserId, defaultCash.FarmerId, defaultCash.TenantId))
+                    if (defaultCash != null)
                         return (null, defaultCash, null);
                 }
 
@@ -2200,11 +2842,11 @@ namespace FarmManagementApi.Services
 
             if (string.Equals(paymentMode?.Trim(), "Cash", StringComparison.OrdinalIgnoreCase))
             {
-                var defaultCash = await _context.CashAccounts.AsNoTracking()
+                var defaultCash = await ApplyCashAccountScope(_context.CashAccounts.AsNoTracking(), scope)
                     .Where(c => c.Status == "Active")
                     .OrderBy(c => c.Id)
                     .FirstOrDefaultAsync();
-                if (defaultCash != null && scope.CanAccessRecord(defaultCash.OwnerUserId, defaultCash.FarmerId, defaultCash.TenantId))
+                if (defaultCash != null)
                     return (null, defaultCash, null);
             }
 
@@ -2218,11 +2860,24 @@ namespace FarmManagementApi.Services
             BankAccount? bankAccount,
             CashAccount? cashAccount,
             decimal signedDelta,
-            bool requireActiveAccount)
+            bool requireActiveAccount,
+            string? voucherNo = null,
+            string? partyName = null,
+            string? transactionType = null,
+            string? category = null,
+            string? mode = null,
+            DateTime? txnDate = null)
         {
             if (signedDelta == 0m) return null;
 
             var now = DateTime.UtcNow;
+            var absAmt = Math.Round(Math.Abs(signedDelta), 2, MidpointRounding.AwayFromZero);
+            var safeVoucher = Clamp(voucherNo, 40);
+            var txNo = Clamp($"PR-{(string.IsNullOrEmpty(safeVoucher) ? "TXN" : safeVoucher)}-{Guid.NewGuid():N}", 50);
+            var desc = Clamp(
+                $"{(string.IsNullOrWhiteSpace(transactionType) ? "Finance Voucher" : transactionType.Trim())}: {safeVoucher}" +
+                (string.IsNullOrWhiteSpace(partyName) ? string.Empty : $" ({partyName.Trim()})"),
+                300);
 
             if (bankAccount != null)
             {
@@ -2253,6 +2908,28 @@ namespace FarmManagementApi.Services
                 tracked.CurrentBalance = nextBalance;
                 tracked.RowVersion++;
                 tracked.UpdatedAt = now;
+
+                _context.BankAccountTransactions.Add(new BankAccountTransaction
+                {
+                    TransactionNo = txNo,
+                    AccountKind = "Bank",
+                    BankAccountId = tracked.Id,
+                    AccountName = Clamp(tracked.AccountName, 150),
+                    AccountNumber = Clamp(tracked.AccountNumber, 100),
+                    TransactionDate = txnDate ?? now,
+                    TransactionType = Clamp(string.IsNullOrWhiteSpace(transactionType) ? (signedDelta >= 0m ? "Receipt Collection" : "Payment Disbursement") : transactionType, 60),
+                    Category = Clamp(string.IsNullOrWhiteSpace(category) ? "Finance" : category, 100),
+                    Mode = Clamp(string.IsNullOrWhiteSpace(mode) ? "Bank Transfer" : mode, 60),
+                    Description = desc,
+                    ReferenceNo = string.IsNullOrEmpty(safeVoucher) ? null : Clamp(safeVoucher, 100),
+                    LinkedRef = string.IsNullOrEmpty(safeVoucher) ? null : Clamp(safeVoucher, 100),
+                    Credit = signedDelta > 0m ? absAmt : 0m,
+                    Debit = signedDelta < 0m ? absAmt : 0m,
+                    RunningBalance = nextBalance,
+                    Status = "Completed",
+                    CreatedAt = now
+                });
+
                 await _context.SaveChangesAsync();
                 return null;
             }
@@ -2285,6 +2962,28 @@ namespace FarmManagementApi.Services
                 tracked.CurrentBalance = nextBalance;
                 tracked.RowVersion++;
                 tracked.UpdatedAt = now;
+
+                _context.BankAccountTransactions.Add(new BankAccountTransaction
+                {
+                    TransactionNo = txNo,
+                    AccountKind = "Cash",
+                    CashAccountId = tracked.Id,
+                    AccountName = Clamp(tracked.AccountName, 150),
+                    AccountNumber = Clamp(tracked.AccountCode, 100),
+                    TransactionDate = txnDate ?? now,
+                    TransactionType = Clamp(string.IsNullOrWhiteSpace(transactionType) ? (signedDelta >= 0m ? "Cash In" : "Cash Out") : transactionType, 60),
+                    Category = Clamp(string.IsNullOrWhiteSpace(category) ? "Finance" : category, 100),
+                    Mode = Clamp(string.IsNullOrWhiteSpace(mode) ? "Cash" : mode, 60),
+                    Description = desc,
+                    ReferenceNo = string.IsNullOrEmpty(safeVoucher) ? null : Clamp(safeVoucher, 100),
+                    LinkedRef = string.IsNullOrEmpty(safeVoucher) ? null : Clamp(safeVoucher, 100),
+                    Credit = signedDelta > 0m ? absAmt : 0m,
+                    Debit = signedDelta < 0m ? absAmt : 0m,
+                    RunningBalance = nextBalance,
+                    Status = "Completed",
+                    CreatedAt = now
+                });
+
                 await _context.SaveChangesAsync();
                 return null;
             }
@@ -2366,6 +3065,7 @@ namespace FarmManagementApi.Services
                 TotalAmount = total,
                 PaymentMode = p.PaymentMode,
                 BankAccountId = p.BankAccountId,
+                CashAccountId = p.CashAccountId,
                 BankAccount = p.BankAccount,
                 TransactionRef = p.ReferenceNo ?? string.Empty,
                 ReferenceNo = p.ReferenceNo,
@@ -2417,6 +3117,7 @@ namespace FarmManagementApi.Services
                 CollectionMode = r.PaymentMode,
                 PaymentMode = r.PaymentMode,
                 BankAccountId = r.BankAccountId,
+                CashAccountId = r.CashAccountId,
                 BankAccount = r.BankAccount,
                 TransactionRef = r.TransactionRef ?? string.Empty,
                 ChequeNo = r.ChequeNo ?? string.Empty,

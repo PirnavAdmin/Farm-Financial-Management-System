@@ -82,6 +82,12 @@ public class ExpenseTransaction
     [Column("farmer_id")]
     public int? FarmerId { get; set; }
 
+    [Column("bank_account_id")]
+    public int? BankAccountId { get; set; }
+
+    [Column("cash_account_id")]
+    public int? CashAccountId { get; set; }
+
     [Column("owner_user_id")]
     public int? OwnerUserId { get; set; }
 
@@ -94,6 +100,10 @@ public class ExpenseTransaction
 
     [Column("deleted_at")]
     public DateTime? DeletedAt { get; set; }
+
+    [ConcurrencyCheck]
+    [Column("row_version")]
+    public int RowVersion { get; set; } = 1;
 
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

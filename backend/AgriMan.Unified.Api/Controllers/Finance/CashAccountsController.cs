@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -11,25 +12,53 @@ namespace FarmManagementApi.Controllers
     {
         public int Id { get; set; }
         public int? FarmerId { get; set; }
+
+        [MaxLength(50)]
         public string? AccountCode { get; set; }
+
+        [MaxLength(150)]
         public string AccountName { get; set; } = string.Empty;
+
+        [MaxLength(150)]
         public string? Location { get; set; }
+
+        [MaxLength(150)]
         public string? Custodian { get; set; }
-        public decimal OpeningBalance { get; set; } = 0m;
+
+        public decimal? OpeningBalance { get; set; }
         public decimal? CurrentBalance { get; set; }
+
+        [MaxLength(30)]
         public string? Status { get; set; }
+
+        [MaxLength(500)]
         public string? Remarks { get; set; }
     }
 
     public class CashAdjustmentRequest
     {
-        public string Type { get; set; } = "Cash In"; // Cash In | Cash Out
+        [MaxLength(40)]
+        public string Type { get; set; } = "Cash In"; // Cash In | Deposit | Cash Out | Withdrawal
+
+        [Range(0.01, 999999999999.99, ErrorMessage = "Adjustment amount must be greater than zero.")]
         public decimal Amount { get; set; }
+
         public DateTime? TransactionDate { get; set; }
+
+        [MaxLength(100)]
         public string Category { get; set; } = "Cash Adjustment";
+
+        [MaxLength(300)]
         public string Description { get; set; } = string.Empty;
+
+        [MaxLength(100)]
         public string? ReferenceNo { get; set; }
+
+        [MaxLength(500)]
         public string? Remarks { get; set; }
+
+        [MaxLength(120)]
+        public string? IdempotencyKey { get; set; }
     }
 
     [Authorize]
@@ -47,6 +76,27 @@ namespace FarmManagementApi.Controllers
             "Closed"
         };
 
+        private static readonly HashSet<string> CashInTypes = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Cash In",
+            "Deposit",
+            "Cash Deposit"
+        };
+
+        private static readonly HashSet<string> CashOutTypes = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Cash Out",
+            "Withdrawal",
+            "Cash Withdrawal"
+        };
+
+        private static string Clamp(string? value, int maxLength)
+        {
+            if (string.IsNullOrEmpty(value)) return string.Empty;
+            var trimmed = value.Trim();
+            return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
+        }
+
         public CashAccountsController(FarmDbContext context)
         {
             _context = context;
@@ -63,6 +113,10 @@ namespace FarmManagementApi.Controllers
             {
                 var tenantId = scope.TenantId;
                 query = query.Where(c => c.TenantId == tenantId);
+            }
+            else
+            {
+                query = query.Where(c => c.TenantId == null);
             }
 
             if (scope.RequiresOwnerFilter)
@@ -161,13 +215,15 @@ namespace FarmManagementApi.Controllers
             return Ok(txs);
         }
 
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPost]
         public async Task<ActionResult<CashAccount>> CreateCashAccount([FromBody] CashAccountUpsertRequest account)
         {
             if (account == null || string.IsNullOrWhiteSpace(account.AccountName))
                 return BadRequest(new { message = "Cash account name is required." });
 
-            if (account.OpeningBalance < 0m || (account.CurrentBalance.HasValue && account.CurrentBalance.Value < 0m))
+            if ((account.OpeningBalance.HasValue && account.OpeningBalance.Value < 0m) ||
+                (account.CurrentBalance.HasValue && account.CurrentBalance.Value < 0m))
                 return BadRequest(new { message = "Cash account balances cannot be negative." });
 
             if (!string.IsNullOrWhiteSpace(account.Status) &&
@@ -175,6 +231,7 @@ namespace FarmManagementApi.Controllers
                 return BadRequest(new { message = $"Invalid status '{account.Status}'. Allowed values: Active, Inactive, Closed." });
 
             var scope = GetScope();
+            var resolvedFarmerId = scope.RequiresOwnerFilter ? scope.FarmerId : (account.FarmerId ?? scope.FarmerId);
             var autoGenerateCode = string.IsNullOrWhiteSpace(account.AccountCode);
 
             return await EfTransactionHelper.ExecuteWithRetryAsync<CashAccount>(
@@ -183,7 +240,7 @@ namespace FarmManagementApi.Controllers
                 {
                     var code = autoGenerateCode
                         ? await GenerateNextCashCodeAsync()
-                        : account.AccountCode!.Trim().ToUpperInvariant();
+                        : Clamp(account.AccountCode, 50).ToUpperInvariant();
 
                     var dupCode = await _context.CashAccounts.AnyAsync(c => c.AccountCode.ToLower() == code.ToLower());
                     if (dupCode)
@@ -193,7 +250,7 @@ namespace FarmManagementApi.Controllers
                         return (false, Conflict(new { message = $"Cash account code '{code}' already exists." }));
                     }
 
-                    var opening = Math.Round(account.OpeningBalance, 2, MidpointRounding.AwayFromZero);
+                    var opening = Math.Round(account.OpeningBalance ?? 0m, 2, MidpointRounding.AwayFromZero);
                     // Respect explicit CurrentBalance = 0 when provided; default to opening when null
                     var current = account.CurrentBalance.HasValue
                         ? Math.Round(account.CurrentBalance.Value, 2, MidpointRounding.AwayFromZero)
@@ -201,17 +258,17 @@ namespace FarmManagementApi.Controllers
 
                     var entity = new CashAccount
                     {
-                        FarmerId = account.FarmerId ?? scope.FarmerId,
+                        FarmerId = resolvedFarmerId,
                         OwnerUserId = scope.UserId,
                         TenantId = scope.TenantId,
                         AccountCode = code,
-                        AccountName = account.AccountName.Trim(),
-                        Location = string.IsNullOrWhiteSpace(account.Location) ? "Main Farm Office" : account.Location.Trim(),
-                        Custodian = string.IsNullOrWhiteSpace(account.Custodian) ? null : account.Custodian.Trim(),
+                        AccountName = Clamp(account.AccountName, 150),
+                        Location = string.IsNullOrWhiteSpace(account.Location) ? "Main Farm Office" : Clamp(account.Location, 150),
+                        Custodian = string.IsNullOrWhiteSpace(account.Custodian) ? null : Clamp(account.Custodian, 150),
                         OpeningBalance = opening,
                         CurrentBalance = current,
-                        Status = string.IsNullOrWhiteSpace(account.Status) ? "Active" : account.Status.Trim(),
-                        Remarks = account.Remarks,
+                        Status = string.IsNullOrWhiteSpace(account.Status) ? "Active" : Clamp(account.Status, 30),
+                        Remarks = string.IsNullOrWhiteSpace(account.Remarks) ? null : Clamp(account.Remarks, 500),
                         RowVersion = 1,
                         CreatedAt = DateTime.UtcNow
                     };
@@ -231,7 +288,7 @@ namespace FarmManagementApi.Controllers
                             TransactionDate = DateTime.UtcNow,
                             TransactionType = "Opening Balance",
                             Category = "Cash Account",
-                            Description = $"Opening cash balance for {entity.AccountName}",
+                            Description = Clamp($"Opening cash balance for {entity.AccountName}", 300),
                             Credit = current,
                             Debit = 0m,
                             RunningBalance = current,
@@ -248,6 +305,7 @@ namespace FarmManagementApi.Controllers
                 onConflictExhausted: () => Conflict(new { message = "A cash account with this code already exists." }));
         }
 
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPut("{id:int}")]
         public async Task<IActionResult> UpdateCashAccount(int id, [FromBody] CashAccountUpsertRequest updated)
         {
@@ -260,7 +318,8 @@ namespace FarmManagementApi.Controllers
             if (string.IsNullOrWhiteSpace(updated.AccountName))
                 return BadRequest(new { message = "Cash account name is required." });
 
-            if (updated.OpeningBalance < 0m || (updated.CurrentBalance.HasValue && updated.CurrentBalance.Value < 0m))
+            if ((updated.OpeningBalance.HasValue && updated.OpeningBalance.Value < 0m) ||
+                (updated.CurrentBalance.HasValue && updated.CurrentBalance.Value < 0m))
                 return BadRequest(new { message = "Cash account balances cannot be negative." });
 
             if (!string.IsNullOrWhiteSpace(updated.Status) &&
@@ -279,7 +338,7 @@ namespace FarmManagementApi.Controllers
 
                     var newCode = string.IsNullOrWhiteSpace(updated.AccountCode)
                         ? entity.AccountCode
-                        : updated.AccountCode.Trim().ToUpperInvariant();
+                        : Clamp(updated.AccountCode, 50).ToUpperInvariant();
 
                     if (!newCode.Equals(entity.AccountCode, StringComparison.OrdinalIgnoreCase))
                     {
@@ -289,65 +348,89 @@ namespace FarmManagementApi.Controllers
                         entity.AccountCode = newCode;
                     }
 
-                    var newOpening = Math.Round(updated.OpeningBalance, 2, MidpointRounding.AwayFromZero);
+                    // Preserve existing OpeningBalance when omitted in PUT payload
+                    var newOpening = updated.OpeningBalance.HasValue
+                        ? Math.Round(updated.OpeningBalance.Value, 2, MidpointRounding.AwayFromZero)
+                        : entity.OpeningBalance;
                     var openingDelta = Math.Round(newOpening - entity.OpeningBalance, 2, MidpointRounding.AwayFromZero);
                     var adjustedBalance = Math.Round(entity.CurrentBalance + openingDelta, 2, MidpointRounding.AwayFromZero);
 
                     if (adjustedBalance < 0m)
                         return (false, BadRequest(new { message = "Updating opening balance to this value would result in a negative current balance." }));
 
-                    entity.AccountName = updated.AccountName.Trim();
-                    entity.Location = string.IsNullOrWhiteSpace(updated.Location) ? entity.Location : updated.Location.Trim();
-                    entity.Custodian = string.IsNullOrWhiteSpace(updated.Custodian) ? null : updated.Custodian.Trim();
+                    if (!scope.RequiresOwnerFilter && updated.FarmerId.HasValue)
+                        entity.FarmerId = updated.FarmerId;
+                    entity.AccountName = Clamp(updated.AccountName, 150);
+                    entity.Location = string.IsNullOrWhiteSpace(updated.Location) ? entity.Location : Clamp(updated.Location, 150);
+                    entity.Custodian = string.IsNullOrWhiteSpace(updated.Custodian) ? null : Clamp(updated.Custodian, 150);
                     entity.OpeningBalance = newOpening;
                     // Never blindly overwrite CurrentBalance without a ledger entry; adjust by openingDelta only
                     entity.CurrentBalance = adjustedBalance;
-                    entity.Status = string.IsNullOrWhiteSpace(updated.Status) ? entity.Status : updated.Status.Trim();
-                    entity.Remarks = updated.Remarks;
+                    entity.Status = string.IsNullOrWhiteSpace(updated.Status) ? entity.Status : Clamp(updated.Status, 30);
+                    entity.Remarks = string.IsNullOrWhiteSpace(updated.Remarks) ? null : Clamp(updated.Remarks, 500);
                     entity.RowVersion++;
                     entity.UpdatedAt = DateTime.UtcNow;
 
-                    // Keep Opening Balance ledger transaction in sync
+                    // Keep Opening Balance ledger transaction and subsequent running balances in sync
                     var openingTxn = await _context.BankAccountTransactions
                         .FirstOrDefaultAsync(t => t.CashAccountId == entity.Id && t.TransactionType == "Opening Balance");
 
-                    if (newOpening > 0m)
+                    if (openingDelta != 0m)
                     {
-                        if (openingTxn != null)
+                        if (newOpening > 0m)
                         {
-                            openingTxn.AccountName = entity.AccountName;
-                            openingTxn.AccountNumber = entity.AccountCode;
-                            openingTxn.Description = $"Opening cash balance for {entity.AccountName}";
-                            openingTxn.Credit = newOpening;
-                            openingTxn.Debit = 0m;
-                            openingTxn.RunningBalance = newOpening;
-                            openingTxn.UpdatedAt = DateTime.UtcNow;
-                        }
-                        else if (openingDelta != 0m)
-                        {
-                            _context.BankAccountTransactions.Add(new BankAccountTransaction
+                            if (openingTxn != null)
                             {
-                                TransactionNo = $"CSH-{DateTime.UtcNow:yyyyMMdd}-{entity.Id:D3}-OPN-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}",
-                                AccountKind = "Cash",
-                                CashAccountId = entity.Id,
-                                AccountName = entity.AccountName,
-                                AccountNumber = entity.AccountCode,
-                                TransactionDate = DateTime.UtcNow,
-                                TransactionType = "Opening Balance",
-                                Category = "Cash Account",
-                                Description = $"Opening cash balance for {entity.AccountName}",
-                                Credit = newOpening,
-                                Debit = 0m,
-                                RunningBalance = newOpening,
-                                Status = "Completed",
-                                Reconciled = true,
-                                CreatedAt = DateTime.UtcNow
-                            });
+                                openingTxn.AccountName = entity.AccountName;
+                                openingTxn.AccountNumber = entity.AccountCode;
+                                openingTxn.Description = Clamp($"Opening cash balance for {entity.AccountName}", 300);
+                                openingTxn.Credit = Math.Max(0m, Math.Round(openingTxn.Credit + openingDelta, 2, MidpointRounding.AwayFromZero));
+                                openingTxn.Debit = 0m;
+                                openingTxn.RunningBalance = openingTxn.Credit;
+                                openingTxn.UpdatedAt = DateTime.UtcNow;
+                            }
+                            else
+                            {
+                                _context.BankAccountTransactions.Add(new BankAccountTransaction
+                                {
+                                    TransactionNo = $"CSH-{DateTime.UtcNow:yyyyMMdd}-{entity.Id:D3}-OPN-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}",
+                                    AccountKind = "Cash",
+                                    CashAccountId = entity.Id,
+                                    AccountName = entity.AccountName,
+                                    AccountNumber = entity.AccountCode,
+                                    TransactionDate = DateTime.UtcNow,
+                                    TransactionType = "Opening Balance",
+                                    Category = "Cash Account",
+                                    Description = Clamp($"Opening cash balance for {entity.AccountName}", 300),
+                                    Credit = newOpening,
+                                    Debit = 0m,
+                                    RunningBalance = newOpening,
+                                    Status = "Completed",
+                                    Reconciled = true,
+                                    CreatedAt = DateTime.UtcNow
+                                });
+                            }
+                        }
+                        else if (openingTxn != null)
+                        {
+                            _context.BankAccountTransactions.Remove(openingTxn);
+                        }
+
+                        var subsequentTxns = await _context.BankAccountTransactions
+                            .Where(t => t.CashAccountId == entity.Id && t.TransactionType != "Opening Balance")
+                            .ToListAsync();
+                        foreach (var stx in subsequentTxns)
+                        {
+                            stx.RunningBalance = Math.Round(stx.RunningBalance + openingDelta, 2, MidpointRounding.AwayFromZero);
+                            stx.UpdatedAt = DateTime.UtcNow;
                         }
                     }
                     else if (openingTxn != null)
                     {
-                        _context.BankAccountTransactions.Remove(openingTxn);
+                        openingTxn.AccountName = entity.AccountName;
+                        openingTxn.AccountNumber = entity.AccountCode;
+                        openingTxn.Description = Clamp($"Opening cash balance for {entity.AccountName}", 300);
+                        openingTxn.UpdatedAt = DateTime.UtcNow;
                     }
 
                     await _context.SaveChangesAsync();
@@ -356,12 +439,25 @@ namespace FarmManagementApi.Controllers
                 maxAttempts: 5);
         }
 
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPost("{id:int}/adjust")]
         public async Task<IActionResult> AdjustCashAccount(int id, [FromBody] CashAdjustmentRequest req)
         {
+            if (req == null)
+                return BadRequest(new { message = "Request body is required." });
+
             var amount = Math.Round(req.Amount, 2, MidpointRounding.AwayFromZero);
             if (amount <= 0m)
                 return BadRequest(new { message = "Adjustment amount must be greater than zero." });
+
+            var trimmedType = req.Type?.Trim() ?? string.Empty;
+            bool isCashOut;
+            if (CashOutTypes.Contains(trimmedType))
+                isCashOut = true;
+            else if (CashInTypes.Contains(trimmedType))
+                isCashOut = false;
+            else
+                return BadRequest(new { message = $"Invalid adjustment type '{req.Type}'. Allowed values: Cash In, Deposit, Cash Out, Withdrawal." });
 
             var scope = GetScope();
 
@@ -376,8 +472,24 @@ namespace FarmManagementApi.Controllers
                     if (!string.Equals(entity.Status, "Active", StringComparison.OrdinalIgnoreCase))
                         return (false, BadRequest(new { message = "Cannot adjust balance on an inactive cash account." }));
 
-                    bool isCashOut = string.Equals(req.Type?.Trim(), "Cash Out", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(req.Type?.Trim(), "Withdrawal", StringComparison.OrdinalIgnoreCase);
+                    var idemKey = string.IsNullOrWhiteSpace(req.IdempotencyKey) ? null : Clamp(req.IdempotencyKey, 120);
+                    if (idemKey != null)
+                    {
+                        var dupIdem = await _context.BankAccountTransactions.AsNoTracking()
+                            .AnyAsync(t => t.IdempotencyKey == idemKey);
+                        if (dupIdem)
+                            return (false, Conflict(new { message = $"Duplicate cash adjustment detected (IdempotencyKey: {idemKey})." }));
+                    }
+
+                    var refNo = string.IsNullOrWhiteSpace(req.ReferenceNo) ? null : Clamp(req.ReferenceNo, 100);
+                    if (refNo != null)
+                    {
+                        var refLower = refNo.ToLowerInvariant();
+                        var dupRef = await _context.BankAccountTransactions.AsNoTracking()
+                            .AnyAsync(t => t.CashAccountId == id && t.ReferenceNo != null && t.ReferenceNo.ToLower() == refLower);
+                        if (dupRef)
+                            return (false, Conflict(new { message = $"Duplicate reference '{refNo}' already recorded for this cash account." }));
+                    }
 
                     if (isCashOut && entity.CurrentBalance < amount)
                         return (false, BadRequest(new { message = $"Insufficient balance in '{entity.AccountName}' (available ₹{entity.CurrentBalance:N2})." }));
@@ -400,17 +512,18 @@ namespace FarmManagementApi.Controllers
                         AccountNumber = entity.AccountCode,
                         TransactionDate = txDate,
                         TransactionType = isCashOut ? "Cash Withdrawal" : "Cash Deposit",
-                        Category = string.IsNullOrWhiteSpace(req.Category) ? "Cash Adjustment" : req.Category.Trim(),
+                        Category = string.IsNullOrWhiteSpace(req.Category) ? "Cash Adjustment" : Clamp(req.Category, 100),
                         Description = string.IsNullOrWhiteSpace(req.Description)
-                            ? (isCashOut ? $"Cash out from {entity.AccountName}" : $"Cash added to {entity.AccountName}")
-                            : req.Description.Trim(),
-                        ReferenceNo = req.ReferenceNo?.Trim(),
+                            ? Clamp(isCashOut ? $"Cash out from {entity.AccountName}" : $"Cash added to {entity.AccountName}", 300)
+                            : Clamp(req.Description, 300),
+                        ReferenceNo = refNo ?? txNo,
                         Credit = isCashOut ? 0m : amount,
                         Debit = isCashOut ? amount : 0m,
                         RunningBalance = newBalance,
                         Status = "Completed",
                         Reconciled = false,
-                        Remarks = req.Remarks,
+                        Remarks = string.IsNullOrWhiteSpace(req.Remarks) ? null : Clamp(req.Remarks, 500),
+                        IdempotencyKey = idemKey,
                         CreatedAt = DateTime.UtcNow
                     };
 
@@ -422,6 +535,7 @@ namespace FarmManagementApi.Controllers
                 maxAttempts: 5);
         }
 
+        [Authorize(Roles = "Administrator,Admin,Manager")]
         [HttpDelete("{id:int}")]
         public async Task<IActionResult> DeleteCashAccount(int id)
         {
@@ -441,12 +555,12 @@ namespace FarmManagementApi.Controllers
                 var accNameLower = entity.AccountName.Trim().ToLowerInvariant();
                 var accCodeLower = entity.AccountCode.Trim().ToLowerInvariant();
                 var hasPayments = await _context.FinancePayments.AsNoTracking()
-                    .AnyAsync(p => p.BankAccount.ToLower() == accNameLower || p.BankAccount.ToLower() == accCodeLower);
+                    .AnyAsync(p => !p.IsDeleted && (p.CashAccountId == id || p.BankAccount.ToLower() == accNameLower || p.BankAccount.ToLower() == accCodeLower));
                 if (hasPayments)
                     return (false, Conflict(new { message = "Cannot delete cash account because it is linked to payment records." }));
 
                 var hasReceipts = await _context.FinanceReceipts.AsNoTracking()
-                    .AnyAsync(r => r.BankAccount.ToLower() == accNameLower || r.BankAccount.ToLower() == accCodeLower);
+                    .AnyAsync(r => !r.IsDeleted && (r.CashAccountId == id || r.BankAccount.ToLower() == accNameLower || r.BankAccount.ToLower() == accCodeLower));
                 if (hasReceipts)
                     return (false, Conflict(new { message = "Cannot delete cash account because it is linked to receipt records." }));
 

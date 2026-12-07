@@ -229,7 +229,8 @@ namespace AgriMan.Unified.Api.Migrations.Farms
 
                     b.HasIndex("CashAccountId");
 
-                    b.HasIndex("IdempotencyKey");
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique();
 
                     b.HasIndex("ReferenceNo");
 
@@ -1016,6 +1017,9 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Property<DateTime?>("CancelledAt")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<int?>("CashAccountId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Category")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -1042,6 +1046,9 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Property<DateTime>("Date")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<decimal>("Discount")
                         .HasColumnType("decimal(18,2)");
 
@@ -1055,6 +1062,11 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Property<string>("FieldParcel")
                         .HasMaxLength(120)
                         .HasColumnType("varchar(120)");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(false);
 
                     b.Property<int?>("LabourId")
                         .HasColumnType("int");
@@ -1114,6 +1126,12 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Property<string>("Remarks")
                         .HasMaxLength(500)
                         .HasColumnType("varchar(500)");
+
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
 
                     b.Property<string>("Season")
                         .HasMaxLength(100)
@@ -1180,6 +1198,9 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Property<DateTime?>("CancelledAt")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<int?>("CashAccountId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Category")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -1206,6 +1227,9 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Property<DateTime>("Date")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<decimal>("Discount")
                         .HasColumnType("decimal(18,2)");
 
@@ -1227,6 +1251,11 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("varchar(150)");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(false);
 
                     b.Property<decimal>("OriginalAmount")
                         .HasColumnType("decimal(18,2)");
@@ -1272,6 +1301,12 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Property<string>("Remarks")
                         .HasMaxLength(500)
                         .HasColumnType("varchar(500)");
+
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
 
                     b.Property<int?>("SaleId")
                         .HasColumnType("int");
@@ -1463,10 +1498,16 @@ namespace AgriMan.Unified.Api.Migrations.Farms
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
 
+                    b.Property<int?>("BankAccountId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Buyer")
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("varchar(150)");
+
+                    b.Property<int?>("CashAccountId")
+                        .HasColumnType("int");
 
                     b.Property<int>("CategoryId")
                         .HasColumnType("int");
@@ -1526,6 +1567,12 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Property<string>("Remarks")
                         .HasMaxLength(500)
                         .HasColumnType("varchar(500)");
+
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -2049,6 +2096,9 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<decimal>("DisbursedAmount")
                         .HasColumnType("decimal(18,2)");
 
@@ -2068,6 +2118,11 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(false);
 
                     b.Property<string>("LoanAccountNo")
                         .HasMaxLength(100)
@@ -2563,6 +2618,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("varchar(50)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
 
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()

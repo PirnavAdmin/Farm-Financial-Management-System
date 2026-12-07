@@ -26,6 +26,8 @@
 
         // Payment details
         public string PaymentMode { get; set; } = string.Empty;
+        public int? BankAccountId { get; set; }
+        public int? CashAccountId { get; set; }
         public string? BankOrCash { get; set; }
         public string? ReferenceNumber { get; set; }
         public string Status { get; set; } = string.Empty;

@@ -40,6 +40,47 @@ namespace FarmManagementApi.Services.Finance
             => ExecuteCoreAsync(context, operation);
 
         /// <summary>
+        /// Generic transactional retry helper for service-layer methods (e.g., returning ServiceResult&lt;T&gt;)
+        /// that retries on DbUpdateConcurrencyException or duplicate-key DbUpdateException.
+        /// </summary>
+        public static async Task<TResult> ExecuteWithRetryAsync<TResult>(
+            DbContext context,
+            Func<int, Task<(bool Commit, TResult Result)>> operation,
+            Func<string, TResult> onConflictExhausted,
+            int maxAttempts = 5)
+        {
+            for (int attempt = 1; attempt <= maxAttempts; attempt++)
+            {
+                try
+                {
+                    return await ExecuteCoreAsync(context, () => operation(attempt));
+                }
+                catch (DbUpdateConcurrencyException) when (attempt < maxAttempts)
+                {
+                    context.ChangeTracker.Clear();
+                    await Task.Delay(attempt * 15);
+                }
+                catch (DbUpdateException ex) when (IsDuplicateKeyException(ex) && attempt < maxAttempts)
+                {
+                    context.ChangeTracker.Clear();
+                    await Task.Delay(attempt * 15);
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    context.ChangeTracker.Clear();
+                    return onConflictExhausted("The record was modified concurrently. Please retry.");
+                }
+                catch (DbUpdateException ex) when (IsDuplicateKeyException(ex))
+                {
+                    context.ChangeTracker.Clear();
+                    return onConflictExhausted("A concurrent duplicate key conflict occurred. Please retry.");
+                }
+            }
+
+            return onConflictExhausted("Unable to complete operation due to a concurrent conflict. Please retry.");
+        }
+
+        /// <summary>
         /// Executes a transactional operation with automatic retries on DbUpdateConcurrencyException
         /// or duplicate-key DbUpdateException (e.g., concurrent voucher/sequence generation).
         /// </summary>
@@ -150,7 +191,7 @@ namespace FarmManagementApi.Services.Finance
                 }
                 catch
                 {
-                    await dbTx.RollbackAsync();
+                    try { await dbTx.RollbackAsync(); } catch { /* preserve original exception */ }
                     throw;
                 }
             });

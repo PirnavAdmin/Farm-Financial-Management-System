@@ -365,6 +365,14 @@ namespace AgriMan.Unified.Api.Migrations.Expenses
                         .HasColumnType("decimal(18,2)")
                         .HasColumnName("amount");
 
+                    b.Property<int?>("BankAccountId")
+                        .HasColumnType("int")
+                        .HasColumnName("bank_account_id");
+
+                    b.Property<int?>("CashAccountId")
+                        .HasColumnType("int")
+                        .HasColumnName("cash_account_id");
+
                     b.Property<int?>("CategoryId")
                         .HasColumnType("int")
                         .HasColumnName("category_id");
@@ -456,6 +464,13 @@ namespace AgriMan.Unified.Api.Migrations.Expenses
                         .HasColumnType("varchar(500)")
                         .HasColumnName("remarks");
 
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1)
+                        .HasColumnName("row_version");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -522,6 +537,7 @@ namespace AgriMan.Unified.Api.Migrations.Expenses
                             PaymentMode = "Bank",
                             ReferenceNo = "UTR-09133",
                             Remarks = "Season initial fertilizer application",
+                            RowVersion = 1,
                             Status = "Paid",
                             Supplier = "GreenGrow Supplies"
                         },
@@ -541,6 +557,7 @@ namespace AgriMan.Unified.Api.Migrations.Expenses
                             IsDeleted = false,
                             PaymentMode = "Cash",
                             Remarks = "Field work weeding stage 1",
+                            RowVersion = 1,
                             Status = "Paid",
                             Supplier = "Village Labour Group"
                         });

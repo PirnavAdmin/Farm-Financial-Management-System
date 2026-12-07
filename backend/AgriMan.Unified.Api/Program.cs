@@ -106,7 +106,6 @@ builder.Services.AddScoped<FarmManagementApi.Services.IInventoryService, FarmMan
 builder.Services.AddScoped<AgriMan.Unified.Api.Services.Crops.ICropProfitabilityService, AgriMan.Unified.Api.Services.Crops.CropProfitabilityService>();
 builder.Services.AddScoped<FarmManagementApi.Services.IBankAccountService, FarmManagementApi.Services.BankAccountService>();
 builder.Services.AddScoped<FarmManagementApi.Services.IPaymentReceiptService, FarmManagementApi.Services.PaymentReceiptService>();
-builder.Services.AddScoped<FarmManagementApi.Services.IBankAccountService, FarmManagementApi.Services.BankAccountService>();
 builder.Services.AddScoped<FarmManagementApi.Services.Reports.IReportsService, FarmManagementApi.Services.Reports.ReportsService>();
 builder.Services.AddScoped<AgriMan.Unified.Api.Services.Notifications.INotificationsService, AgriMan.Unified.Api.Services.Notifications.NotificationsService>();
 builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, SettingsAuthorizationHandler>();
@@ -749,7 +748,9 @@ app.UseExceptionHandler(errorApp =>
         {
             status = 500,
             title = "Internal Server Error",
-            message = ex?.Message ?? "An unexpected server error occurred."
+            message = app.Environment.IsDevelopment()
+                ? (ex?.Message ?? "An unexpected server error occurred.")
+                : "An unexpected server error occurred."
         };
         await context.Response.WriteAsJsonAsync(response);
     });
@@ -765,6 +766,23 @@ app.Use(async (context, next) =>
         context.Response.Headers["Cache-Control"] = "no-cache, no-store, must-revalidate";
         context.Response.Headers["Pragma"] = "no-cache";
         context.Response.Headers["Expires"] = "0";
+    }
+    await next();
+});
+
+// Block unauthenticated direct static access to sensitive uploaded loan documents
+// (must be downloaded via authenticated GET /api/Loan/{loanId}/documents/{docId}/download)
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/uploads/loans", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsJsonAsync(new
+        {
+            message = "Direct static access to loan documents is prohibited. Use the authenticated download endpoint."
+        });
+        return;
     }
     await next();
 });
