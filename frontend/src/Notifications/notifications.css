@@ -522,6 +522,12 @@
   color: #64748b;
 }
 
+.ntf-item-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .ntf-item-actions {
   display: flex;
   align-items: center;
@@ -609,6 +615,17 @@
   padding: 40px 20px;
   text-align: center;
   color: #64748b;
+}
+
+.ntf-empty-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  color: #64748b;
+  display: inline-grid;
+  place-items: center;
+  margin-bottom: 4px;
 }
 
 .ntf-empty strong {

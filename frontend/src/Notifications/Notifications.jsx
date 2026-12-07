@@ -1,4 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bell,
+  Calendar,
+  CalendarClock,
+  CircleAlert,
+  CircleCheckBig,
+  ClipboardList,
+  Clock,
+  CreditCard,
+  IndianRupee,
+  Landmark,
+  Package,
+  Receipt,
+  ShieldAlert,
+  Sprout,
+  TrendingDown,
+  TrendingUp,
+  TriangleAlert
+} from 'lucide-react';
 import { useInventoryContext } from '../Inventory/InventoryContext';
 import {
   clearAllNotificationsApi,
@@ -32,6 +51,54 @@ function getNotificationDateKey(notif) {
   const fallbackRaw = notif.createdAt || notif.eventTimestamp || notif.timestamp;
   if (!fallbackRaw) return '';
   return toLocalDateKey(new Date(fallbackRaw));
+}
+
+function NotificationTypeIcon({ item }) {
+  const type = String(item?.typeLabel || '').toLowerCase();
+  const category = String(item?.category || '').toLowerCase();
+  const source = String(item?.sourceModule || '').toLowerCase();
+  const props = { size: 18, strokeWidth: 1.9, 'aria-hidden': true };
+
+  if (type.includes('security') || source.includes('audit')) {
+    return <ShieldAlert {...props} />;
+  }
+  if (category.includes('low stock') || source.includes('stock') || type.includes('stock')) {
+    return item?.severity === 'critical' ? <TriangleAlert {...props} /> : <Package {...props} />;
+  }
+  if (type.includes('overdue') || type.includes('failed')) {
+    return <CircleAlert {...props} />;
+  }
+  if (type.includes('upcoming')) {
+    return <CalendarClock {...props} />;
+  }
+  if (type.includes('collection') || type.includes('completed')) {
+    return <CircleCheckBig {...props} />;
+  }
+  if (type.includes('receivable') || type.includes('due') || source.includes('receivable')) {
+    return <IndianRupee {...props} />;
+  }
+  if (type.includes('loan') || source.includes('loan')) {
+    return <Landmark {...props} />;
+  }
+  if (type.includes('income')) {
+    return <TrendingUp {...props} />;
+  }
+  if (type.includes('expense')) {
+    return <TrendingDown {...props} />;
+  }
+  if (type.includes('receipt') || source.includes('receipt')) {
+    return <Receipt {...props} />;
+  }
+  if (category.includes('upcoming & payments') || source.includes('payment')) {
+    return <CreditCard {...props} />;
+  }
+  if (type.includes('activity') || source.includes('activities')) {
+    return <ClipboardList {...props} />;
+  }
+  if (category.includes('crops') || source.includes('crop') || source.includes('season')) {
+    return <Sprout {...props} />;
+  }
+  return <Bell {...props} />;
 }
 
 export default function Notifications() {
@@ -260,7 +327,7 @@ export default function Notifications() {
             <span className="ntf-unread-pill">{unreadCount} Unread</span>
           </div>
           <p className="ntf-subtitle">
-            Live project notifications generated from upcoming payments, customer receivables, low stock inventory, and crop schedules.
+            Real-time alerts for upcoming payments, customer receivables, low stock levels, crop schedules, and loan activity.
           </p>
         </div>
 
@@ -442,7 +509,9 @@ export default function Notifications() {
           </div>
         ) : pageRows.length === 0 ? (
           <div className="ntf-empty">
-            <span style={{ fontSize: '26px' }}>🔔</span>
+            <span className="ntf-empty-icon" aria-hidden="true">
+              <Bell size={22} strokeWidth={1.8} />
+            </span>
             <strong>No notifications found</strong>
             <p>All alerts matching this filter are cleared or none match your search.</p>
             {(categoryTab !== 'All' || statusFilter !== 'All' || dateFilter !== 'all' || fromDate || toDate || query) && (
@@ -470,7 +539,7 @@ export default function Notifications() {
                 <article key={item.id} className={`ntf-item ${isRead ? 'read' : 'unread'}`}>
                   <div className="ntf-item-left">
                     <span className={`ntf-item-icon ${item.severity}`} aria-hidden="true">
-                      {item.icon}
+                      <NotificationTypeIcon item={item} />
                     </span>
                     <div className="ntf-item-body">
                       <div className="ntf-item-top">
@@ -481,8 +550,16 @@ export default function Notifications() {
                       </div>
                       <p className="ntf-item-msg">{item.message}</p>
                       <div className="ntf-item-meta">
-                        <span>📅 {formatReadableDate(item.date)}</span>
-                        {item.timeText && <span>🕒 {item.timeText}</span>}
+                        <span>
+                          <Calendar size={12} strokeWidth={2} aria-hidden="true" />
+                          {formatReadableDate(item.date)}
+                        </span>
+                        {item.timeText && (
+                          <span>
+                            <Clock size={12} strokeWidth={2} aria-hidden="true" />
+                            {item.timeText}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
