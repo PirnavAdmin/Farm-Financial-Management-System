@@ -11,7 +11,6 @@ import ExpenseCategories from './Masters/Expense Categories/expense categories.j
 import IncomeCategories from './Masters/Income Categories/income categories.jsx'
 import Suppliers from './Masters/Suppliers/index.jsx'
 import Machinery from './Masters/Machinery/index.jsx'
-import MachineryUsagePage from './Agriculture/Machinery Usage/index.jsx'
 import Products from './Masters/Products/index.jsx'
 import { authRequest } from './auth.js'
 
@@ -623,11 +622,6 @@ function App() {
             <Crops initialTab="activities" onNavigate={selectItem} />
             <footer className="page-footer">© 2026 Agriman <span>Built for the people who grow our future.</span></footer>
           </section>
-        ) : active === 'Machinery Usage' ? (
-          <section className="page-content mu-page-content">
-            <MachineryUsagePage />
-            <footer className="page-footer">© 2026 Agriman <span>Built for the people who grow our future.</span></footer>
-          </section>
         ) : (
           <section className="page-content">
             {active === 'Income' ? (
@@ -682,7 +676,7 @@ function App() {
             <Farms />
           ) : active === 'Suppliers' ? (
             <Suppliers onNavigate={selectItem} />
-          ) : active === 'Machinery and Equipments' || active === 'Machinery & Equipments' || active === 'Agriculture Machinery' || active === 'Machinery' || active === 'Machinery & Equipment' ? (
+          ) : active === 'Machinery and Equipments' || active === 'Machinery & Equipments' || active === 'Agriculture Machinery' || active === 'Machinery' || active === 'Machinery & Equipment' || active === 'Machinery Usage' ? (
             <Machinery onNavigate={selectItem} />
           ) : active === 'Notifications' ? (
               <Notifications onNavigate={selectItem} />
