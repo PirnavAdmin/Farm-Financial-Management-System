@@ -219,28 +219,49 @@ namespace AgriMan.Api.Data
 
         public static async Task EnsureAuthSettingsSchemaAsync(ApplicationDbContext context)
         {
-            var statements = new[]
+            var columnChecks = new (string Table, string Column, string AlterSql)[]
             {
-                "ALTER TABLE `roles` ADD COLUMN `IsActive` TINYINT(1) NOT NULL DEFAULT 1",
-                "ALTER TABLE `company_settings` ADD COLUMN `BusinessType` VARCHAR(100) NULL DEFAULT 'Agriculture'",
-                "ALTER TABLE `company_settings` ADD COLUMN `Village` VARCHAR(100) NULL",
-                "ALTER TABLE `company_settings` ADD COLUMN `State` VARCHAR(100) NULL",
-                "ALTER TABLE `company_settings` ADD COLUMN `FinancialYear` VARCHAR(20) NOT NULL DEFAULT '2026-2027'",
-                "ALTER TABLE `company_settings` ADD COLUMN `SingletonKey` INT NOT NULL DEFAULT 1",
-                "DELETE c1 FROM `company_settings` c1 INNER JOIN `company_settings` c2 ON c1.Id > c2.Id",
-                "ALTER TABLE `company_settings` ADD UNIQUE INDEX `IX_company_settings_SingletonKey` (`SingletonKey`)"
+                ("roles", "IsActive", "ALTER TABLE `roles` ADD COLUMN `IsActive` TINYINT(1) NOT NULL DEFAULT 1"),
+                ("company_settings", "BusinessType", "ALTER TABLE `company_settings` ADD COLUMN `BusinessType` VARCHAR(100) NULL DEFAULT 'Agriculture'"),
+                ("company_settings", "Village", "ALTER TABLE `company_settings` ADD COLUMN `Village` VARCHAR(100) NULL"),
+                ("company_settings", "State", "ALTER TABLE `company_settings` ADD COLUMN `State` VARCHAR(100) NULL"),
+                ("company_settings", "FinancialYear", "ALTER TABLE `company_settings` ADD COLUMN `FinancialYear` VARCHAR(20) NOT NULL DEFAULT '2026-2027'"),
+                ("company_settings", "SingletonKey", "ALTER TABLE `company_settings` ADD COLUMN `SingletonKey` INT NOT NULL DEFAULT 1")
             };
 
-            foreach (var sql in statements)
+            foreach (var (table, column, alterSql) in columnChecks)
             {
                 try
                 {
-                    await context.Database.ExecuteSqlRawAsync(sql);
+                    var rows = await context.Database
+                        .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = {table} AND COLUMN_NAME = {column}")
+                        .ToListAsync();
+                    if (rows.FirstOrDefault() == 0)
+                    {
+                        await context.Database.ExecuteSqlRawAsync(alterSql);
+                    }
                 }
                 catch
                 {
-                    // Column already exists
+                    // Ignore if table not yet created
                 }
+            }
+
+            try
+            {
+                await context.Database.ExecuteSqlRawAsync("DELETE c1 FROM `company_settings` c1 INNER JOIN `company_settings` c2 ON c1.Id > c2.Id");
+                var indexName = "IX_company_settings_SingletonKey";
+                var idxRows = await context.Database
+                    .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'company_settings' AND INDEX_NAME = {indexName}")
+                    .ToListAsync();
+                if (idxRows.FirstOrDefault() == 0)
+                {
+                    await context.Database.ExecuteSqlRawAsync("ALTER TABLE `company_settings` ADD UNIQUE INDEX `IX_company_settings_SingletonKey` (`SingletonKey`)");
+                }
+            }
+            catch
+            {
+                // Ignore if already configured
             }
         }
     }

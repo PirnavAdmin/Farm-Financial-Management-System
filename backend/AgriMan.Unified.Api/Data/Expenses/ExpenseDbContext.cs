@@ -263,6 +263,16 @@ public class ExpenseDbContext : DbContext
                         await context.Database.ExecuteSqlRawAsync(sql);
                     }
                 }
+
+                var legacyCatRows = await context.Database
+                    .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'expense_categories' AND COLUMN_NAME = 'CategoryName'")
+                    .ToListAsync();
+                if (legacyCatRows.FirstOrDefault() > 0)
+                {
+                    await context.Database.ExecuteSqlRawAsync("ALTER TABLE `expense_categories` MODIFY COLUMN `CategoryName` VARCHAR(100) NULL");
+                    await context.Database.ExecuteSqlRawAsync("UPDATE `expense_categories` SET `name` = `CategoryName` WHERE (`name` IS NULL OR `name` = '') AND `CategoryName` IS NOT NULL");
+                    await context.Database.ExecuteSqlRawAsync("UPDATE `expense_categories` SET `code` = UPPER(REPLACE(`CategoryName`, ' ', '_')) WHERE (`code` IS NULL OR `code` = '') AND `CategoryName` IS NOT NULL");
+                }
             }
 
             var specCategories = new (string Code, string Name, string Description)[]

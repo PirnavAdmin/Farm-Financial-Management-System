@@ -1145,6 +1145,11 @@ CREATE TABLE IF NOT EXISTS `bank_account_transactions` (
                     await EnsureColumnExistsAsync(context, "loans", "TenantId", "ALTER TABLE `loans` ADD COLUMN `TenantId` VARCHAR(64) NULL");
                     await EnsureColumnExistsAsync(context, "loans", "RowVersion", "ALTER TABLE `loans` ADD COLUMN `RowVersion` INT NOT NULL DEFAULT 1");
                     await EnsureBankAccountsSchemaAsync(context);
+                    if (await ColumnExistsAsync(context, "income_categories", "CategoryName"))
+                    {
+                        await context.Database.ExecuteSqlRawAsync("ALTER TABLE `income_categories` MODIFY COLUMN `CategoryName` VARCHAR(100) NULL");
+                        await context.Database.ExecuteSqlRawAsync("UPDATE `income_categories` SET `Name` = `CategoryName` WHERE (`Name` IS NULL OR `Name` = '') AND `CategoryName` IS NOT NULL");
+                    }
                     await context.Database.ExecuteSqlRawAsync("UPDATE `income_categories` SET `Code` = CONCAT('INC-CAT-', `Id`) WHERE `Code` IS NULL OR `Code` = ''");
                     await context.Database.ExecuteSqlRawAsync("UPDATE `income_categories` SET `Status` = 'Active' WHERE `Status` IS NULL OR `Status` = ''");
                 }
@@ -1742,9 +1747,7 @@ WHERE `FinalAmount` = 0 AND `Amount` > 0;");
 
                 try
                 {
-                    var hasLegacyProdCatName = await context.Database.SqlQueryRaw<int>(
-                        "SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_categories' AND COLUMN_NAME = 'CategoryName'").FirstOrDefaultAsync();
-                    if (hasLegacyProdCatName > 0)
+                    if (await ColumnExistsAsync(context, "product_categories", "CategoryName"))
                         await context.Database.ExecuteSqlRawAsync("UPDATE `product_categories` SET `Name` = `CategoryName` WHERE `Name` = ''");
                 }
                 catch { }
