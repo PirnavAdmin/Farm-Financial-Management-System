@@ -3,6 +3,7 @@ using AgriMan.Unified.Api.DTOs.Crops;
 using AgriMan.Unified.Api.Services.Crops;
 using FarmManagementApi.DTOs.Reports;
 using FarmManagementApi.Services.Reports;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace FarmManagementApi.Controllers;
@@ -12,6 +13,7 @@ namespace FarmManagementApi.Controllers;
 /// plus Crop Profitability &amp; Unit Economics endpoints.
 /// </summary>
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 [Route("api/v1/[controller]")]
 [Produces("application/json")]

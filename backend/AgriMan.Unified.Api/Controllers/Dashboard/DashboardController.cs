@@ -166,7 +166,7 @@ namespace FarmManagementApi.Controllers
         {
             var labourPayments = await _farmDb.LabourPayments.SumAsync(l => (decimal?)l.AmountPaid) ?? 0m;
             var labourExpenses = await _expenseDb.ExpenseTransactions
-                .Where(e => e.ExpenseCategory.Contains("Labour") || e.ExpenseCategory.Contains("Wages"))
+                .Where(e => !e.IsDeleted && e.Status != "Cancelled" && (e.ExpenseCategory.Contains("Labour") || e.ExpenseCategory.Contains("Wages")))
                 .SumAsync(e => (decimal?)e.Amount) ?? 0m;
             var total = labourPayments > 0 ? labourPayments : labourExpenses;
             return Ok(new { labourCost = total });
@@ -178,7 +178,7 @@ namespace FarmManagementApi.Controllers
         {
             var purchases = await _farmDb.Purchases.SumAsync(p => (decimal?)p.TotalAmount) ?? 0m;
             var inputExpenses = await _expenseDb.ExpenseTransactions
-                .Where(e => e.ExpenseCategory.Contains("Fertilizer") || e.ExpenseCategory.Contains("Seed") || e.ExpenseCategory.Contains("Pesticide"))
+                .Where(e => !e.IsDeleted && e.Status != "Cancelled" && (e.ExpenseCategory.Contains("Fertilizer") || e.ExpenseCategory.Contains("Seed") || e.ExpenseCategory.Contains("Pesticide")))
                 .SumAsync(e => (decimal?)e.Amount) ?? 0m;
             var total = purchases > 0 ? purchases : inputExpenses;
             return Ok(new { inputCost = total });
@@ -190,7 +190,7 @@ namespace FarmManagementApi.Controllers
         {
             var machExpenses = await _machineryDb.MachineryExpenses.SumAsync(m => (decimal?)m.Amount) ?? 0m;
             var rentalExpenses = await _expenseDb.ExpenseTransactions
-                .Where(e => e.ExpenseCategory.Contains("Machinery") || e.ExpenseCategory.Contains("Fuel"))
+                .Where(e => !e.IsDeleted && e.Status != "Cancelled" && (e.ExpenseCategory.Contains("Machinery") || e.ExpenseCategory.Contains("Fuel")))
                 .SumAsync(e => (decimal?)e.Amount) ?? 0m;
             var total = machExpenses > 0 ? machExpenses : rentalExpenses;
             return Ok(new { machineryCost = total });

@@ -48,6 +48,11 @@ namespace AgriMan.Unified.Api.Migrations.Expenses
                         .HasColumnType("varchar(255)")
                         .HasColumnName("description");
 
+                    b.Property<string>("Group")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("category_group");
+
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("tinyint(1)")
@@ -399,6 +404,15 @@ namespace AgriMan.Unified.Api.Migrations.Expenses
                         .HasColumnType("varchar(500)")
                         .HasColumnName("description");
 
+                    b.Property<decimal>("Discount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("discount");
+
+                    b.Property<DateTime?>("DueDate")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("due_date");
+
                     b.Property<string>("ExpenseCategory")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -431,11 +445,35 @@ namespace AgriMan.Unified.Api.Migrations.Expenses
                         .HasColumnType("int")
                         .HasColumnName("farmer_id");
 
+                    b.Property<string>("FieldParcel")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("field_parcel");
+
+                    b.Property<decimal>("GrossAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("gross_amount");
+
+                    b.Property<DateTime?>("InvoiceDate")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("invoice_date");
+
+                    b.Property<string>("InvoiceNo")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("invoice_no");
+
                     b.Property<bool>("IsDeleted")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("tinyint(1)")
                         .HasDefaultValue(false)
                         .HasColumnName("is_deleted");
+
+                    b.Property<decimal>("OtherCharges")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("other_charges");
 
                     b.Property<int?>("OwnerUserId")
                         .HasColumnType("int")
@@ -471,6 +509,11 @@ namespace AgriMan.Unified.Api.Migrations.Expenses
                         .HasDefaultValue(1)
                         .HasColumnName("row_version");
 
+                    b.Property<string>("Season")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("season");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -479,11 +522,31 @@ namespace AgriMan.Unified.Api.Migrations.Expenses
                         .HasDefaultValue("Paid")
                         .HasColumnName("status");
 
+                    b.Property<string>("Subcategory")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("subcategory");
+
                     b.Property<string>("Supplier")
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("varchar(150)")
                         .HasColumnName("supplier");
+
+                    b.Property<string>("SupplierRef")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("supplier_ref");
+
+                    b.Property<decimal>("TaxAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("tax_amount");
+
+                    b.Property<decimal>("TaxPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)")
+                        .HasColumnName("tax_percent");
 
                     b.Property<string>("TenantId")
                         .HasMaxLength(64)
@@ -528,18 +591,23 @@ namespace AgriMan.Unified.Api.Migrations.Expenses
                             CreatedAt = new DateTime(2026, 10, 22, 10, 0, 0, 0, DateTimeKind.Utc),
                             Crop = "Paddy",
                             Description = "Urea and potash",
+                            Discount = 0m,
                             ExpenseCategory = "Fertilizers",
                             ExpenseDate = new DateTime(2026, 10, 22, 0, 0, 0, 0, DateTimeKind.Utc),
                             ExpenseNo = "EXP-2026-0098",
                             Farm = "North Field",
                             Farmer = "Arjun Mehta",
+                            GrossAmount = 0m,
                             IsDeleted = false,
+                            OtherCharges = 0m,
                             PaymentMode = "Bank",
                             ReferenceNo = "UTR-09133",
                             Remarks = "Season initial fertilizer application",
                             RowVersion = 1,
                             Status = "Paid",
-                            Supplier = "GreenGrow Supplies"
+                            Supplier = "GreenGrow Supplies",
+                            TaxAmount = 0m,
+                            TaxPercent = 0m
                         },
                         new
                         {
@@ -549,17 +617,22 @@ namespace AgriMan.Unified.Api.Migrations.Expenses
                             CreatedAt = new DateTime(2026, 10, 18, 9, 30, 0, 0, DateTimeKind.Utc),
                             Crop = "Cotton",
                             Description = "Weeding labour",
+                            Discount = 0m,
                             ExpenseCategory = "Labour",
                             ExpenseDate = new DateTime(2026, 10, 18, 0, 0, 0, 0, DateTimeKind.Utc),
                             ExpenseNo = "EXP-2026-0097",
                             Farm = "Lake Farm",
                             Farmer = "Priya Sharma",
+                            GrossAmount = 0m,
                             IsDeleted = false,
+                            OtherCharges = 0m,
                             PaymentMode = "Cash",
                             Remarks = "Field work weeding stage 1",
                             RowVersion = 1,
                             Status = "Paid",
-                            Supplier = "Village Labour Group"
+                            Supplier = "Village Labour Group",
+                            TaxAmount = 0m,
+                            TaxPercent = 0m
                         });
                 });
 

@@ -58,6 +58,8 @@ namespace FarmManagementApi.DTOs
         public string? Remarks { get; set; }
 
         public int? FarmerId { get; set; }
+        public int? BankAccountId { get; set; }
+        public int? CashAccountId { get; set; }
     }
 
     public class UpdateLoanDto
@@ -152,6 +154,9 @@ namespace FarmManagementApi.DTOs
         [MaxLength(150)]
         public string? BankAccount { get; set; }
 
+        public int? BankAccountId { get; set; }
+        public int? CashAccountId { get; set; }
+
         [MaxLength(100)]
         public string? ReferenceNo { get; set; }
 
@@ -182,6 +187,9 @@ namespace FarmManagementApi.DTOs
         [MaxLength(50)]
         public string PaymentMode { get; set; } = "Bank Transfer / NEFT / RTGS";
 
+        public int? BankAccountId { get; set; }
+        public int? CashAccountId { get; set; }
+
         [MaxLength(100)]
         public string? ReferenceNo { get; set; }
 
@@ -201,6 +209,9 @@ namespace FarmManagementApi.DTOs
 
         [MaxLength(50)]
         public string PaymentMode { get; set; } = "Bank Transfer / NEFT / RTGS";
+
+        public int? BankAccountId { get; set; }
+        public int? CashAccountId { get; set; }
 
         [MaxLength(100)]
         public string? ReferenceNo { get; set; }

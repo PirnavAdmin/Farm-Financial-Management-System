@@ -173,6 +173,14 @@ builder.Services.AddAuthorization(options =>
         policy.Requirements.Add(new SettingsPermissionRequirement("Users.Edit", "users.edit", "users.status", "users.roles")));
     options.AddPolicy("SettingsUsersDelete", policy =>
         policy.Requirements.Add(new SettingsPermissionRequirement("Users.Delete", "users.delete")));
+    options.AddPolicy("FinanceRead", policy =>
+        policy.Requirements.Add(new SettingsPermissionRequirement("Finance.View", "finance.view", "Income.Manage", "Expenses.Manage", "Reports.View")));
+    options.AddPolicy("FinanceIncomeWrite", policy =>
+        policy.Requirements.Add(new SettingsPermissionRequirement("Income.Manage", "income.manage", "Finance.Manage")));
+    options.AddPolicy("FinanceExpenseWrite", policy =>
+        policy.Requirements.Add(new SettingsPermissionRequirement("Expenses.Manage", "expenses.manage", "Finance.Manage")));
+    options.AddPolicy("FinanceReportsRead", policy =>
+        policy.Requirements.Add(new SettingsPermissionRequirement("Reports.View", "reports.view", "Finance.View")));
 });
 
 // -----------------------------------------------------------------------------
@@ -185,7 +193,7 @@ builder.Services.AddCors(options =>
         policy.AllowAnyOrigin()
               .AllowAnyMethod()
               .AllowAnyHeader()
-              .WithExposedHeaders("ngrok-skip-browser-warning", "Content-Disposition");
+              .WithExposedHeaders("ngrok-skip-browser-warning", "Content-Disposition", "X-Total-Count", "X-Page", "X-Page-Size");
     });
 });
 
@@ -206,10 +214,10 @@ builder.Services.AddSwaggerGen(c =>
     // Combined / Unified View
     c.SwaggerDoc("v1", new OpenApiInfo
     {
-        Title = "AGRIMAN Unified Platform - All Modules (Database: Farmersdb)",
+        Title = "AGRIMAN Unified Platform - All Modules (Database: agriman_db)",
         Version = "v1",
-        Description = "### ðŸŒ¾ Comprehensive Unified Farm Financial & Operations Platform API\n" +
-                      "Unified ASP.NET Core (.NET 8) platform storing all data in **`Farmersdb`** on `NIRANJAN\\SQLEXPRESS`:\n\n" +
+        Description = "### 🌾 Comprehensive Unified Farm Financial & Operations Platform API\n" +
+                      "Unified ASP.NET Core (.NET 8) platform storing all data in **`agriman_db`** on MySQL 8:\n\n" +
                       "- **1. Auth & User API**: JWT Login, Registration, OTP Password Reset, Roles, Permissions\n" +
                       "- **2. Farmer Registry**: Profiles, Aadhaar, Land Holding, Addresses, Bank Accounts\n" +
                       "- **3. Farm Management**: Farms, Land Details, Survey Numbers, Soil Types, Irrigation, Documents\n" +
@@ -770,17 +778,18 @@ app.Use(async (context, next) =>
     await next();
 });
 
-// Block unauthenticated direct static access to sensitive uploaded loan documents
-// (must be downloaded via authenticated GET /api/Loan/{loanId}/documents/{docId}/download)
+// Block unauthenticated direct static access to sensitive uploaded loan & expense documents
+// (must be downloaded via authenticated GET /api/Loan/{loanId}/documents/{docId}/download or /api/expenses/{id}/attachment)
 app.Use(async (context, next) =>
 {
-    if (context.Request.Path.StartsWithSegments("/uploads/loans", StringComparison.OrdinalIgnoreCase))
+    if (context.Request.Path.StartsWithSegments("/uploads/loans", StringComparison.OrdinalIgnoreCase) ||
+        context.Request.Path.StartsWithSegments("/uploads/expenses", StringComparison.OrdinalIgnoreCase))
     {
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         context.Response.ContentType = "application/json";
         await context.Response.WriteAsJsonAsync(new
         {
-            message = "Direct static access to loan documents is prohibited. Use the authenticated download endpoint."
+            message = "Direct static access to sensitive financial documents is prohibited. Use the authenticated download endpoint."
         });
         return;
     }
@@ -817,7 +826,7 @@ app.UseSwaggerUI(c =>
     c.SwaggerEndpoint("/swagger/notifications/swagger.json", "20. Notifications & Preferences (Module 20)");
 
     c.RoutePrefix = "swagger";
-    c.DocumentTitle = "AGRIMAN Unified Platform - All Modules (Farmersdb)";
+    c.DocumentTitle = "AGRIMAN Unified Platform - All Modules (agriman_db)";
     c.DefaultModelsExpandDepth(1);
     c.DisplayRequestDuration();
     c.EnableFilter();
@@ -852,8 +861,8 @@ app.MapGet("/health", () => Results.Ok(new
 {
     status = "Healthy",
     timestamp = DateTime.UtcNow,
-    database = "Farmersdb",
-    server = "NIRANJAN\\SQLEXPRESS",
+    database = "agriman_db",
+    engine = "MySQL 8",
     modules = new[]
     {
         "1. Auth & User API",

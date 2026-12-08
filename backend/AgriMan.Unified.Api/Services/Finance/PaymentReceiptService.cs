@@ -67,9 +67,26 @@ namespace FarmManagementApi.Services
             {
                 var uid = scope.UserId;
                 var fid = scope.FarmerId;
-                query = query.Where(p =>
-                    (uid.HasValue && p.OwnerUserId == uid.Value) ||
-                    (fid.HasValue && p.FarmerId == fid.Value));
+                if (uid.HasValue && fid.HasValue)
+                {
+                    var u = uid.Value;
+                    var f = fid.Value;
+                    query = query.Where(p => p.OwnerUserId == u || p.FarmerId == f);
+                }
+                else if (uid.HasValue)
+                {
+                    var u = uid.Value;
+                    query = query.Where(p => p.OwnerUserId == u);
+                }
+                else if (fid.HasValue)
+                {
+                    var f = fid.Value;
+                    query = query.Where(p => p.FarmerId == f);
+                }
+                else
+                {
+                    query = query.Where(_ => false);
+                }
             }
             return query;
         }
@@ -91,9 +108,26 @@ namespace FarmManagementApi.Services
             {
                 var uid = scope.UserId;
                 var fid = scope.FarmerId;
-                query = query.Where(r =>
-                    (uid.HasValue && r.OwnerUserId == uid.Value) ||
-                    (fid.HasValue && r.FarmerId == fid.Value));
+                if (uid.HasValue && fid.HasValue)
+                {
+                    var u = uid.Value;
+                    var f = fid.Value;
+                    query = query.Where(r => r.OwnerUserId == u || r.FarmerId == f);
+                }
+                else if (uid.HasValue)
+                {
+                    var u = uid.Value;
+                    query = query.Where(r => r.OwnerUserId == u);
+                }
+                else if (fid.HasValue)
+                {
+                    var f = fid.Value;
+                    query = query.Where(r => r.FarmerId == f);
+                }
+                else
+                {
+                    query = query.Where(_ => false);
+                }
             }
             return query;
         }
@@ -114,9 +148,26 @@ namespace FarmManagementApi.Services
             {
                 var uid = scope.UserId;
                 var fid = scope.FarmerId;
-                query = query.Where(b =>
-                    (uid.HasValue && b.OwnerUserId == uid.Value) ||
-                    (fid.HasValue && b.FarmerId == fid.Value));
+                if (uid.HasValue && fid.HasValue)
+                {
+                    var u = uid.Value;
+                    var f = fid.Value;
+                    query = query.Where(b => b.OwnerUserId == u || b.FarmerId == f);
+                }
+                else if (uid.HasValue)
+                {
+                    var u = uid.Value;
+                    query = query.Where(b => b.OwnerUserId == u);
+                }
+                else if (fid.HasValue)
+                {
+                    var f = fid.Value;
+                    query = query.Where(b => b.FarmerId == f);
+                }
+                else
+                {
+                    query = query.Where(_ => false);
+                }
             }
             return query;
         }
@@ -137,9 +188,26 @@ namespace FarmManagementApi.Services
             {
                 var uid = scope.UserId;
                 var fid = scope.FarmerId;
-                query = query.Where(c =>
-                    (uid.HasValue && c.OwnerUserId == uid.Value) ||
-                    (fid.HasValue && c.FarmerId == fid.Value));
+                if (uid.HasValue && fid.HasValue)
+                {
+                    var u = uid.Value;
+                    var f = fid.Value;
+                    query = query.Where(c => c.OwnerUserId == u || c.FarmerId == f);
+                }
+                else if (uid.HasValue)
+                {
+                    var u = uid.Value;
+                    query = query.Where(c => c.OwnerUserId == u);
+                }
+                else if (fid.HasValue)
+                {
+                    var f = fid.Value;
+                    query = query.Where(c => c.FarmerId == f);
+                }
+                else
+                {
+                    query = query.Where(_ => false);
+                }
             }
             return query;
         }
@@ -182,9 +250,20 @@ namespace FarmManagementApi.Services
 
             query = ApplyPaymentSorting(query, parameters.SortBy, parameters.SortDescending);
 
+            var totalCount = await query.CountAsync();
+            if (_httpContextAccessor?.HttpContext?.Response != null)
+            {
+                _httpContextAccessor.HttpContext.Response.Headers["X-Total-Count"] = totalCount.ToString(CultureInfo.InvariantCulture);
+            }
+
             if (parameters.Page.HasValue && parameters.PageSize.HasValue && parameters.Page > 0 && parameters.PageSize > 0)
             {
                 var boundedPageSize = Math.Min(parameters.PageSize.Value, 500);
+                if (_httpContextAccessor?.HttpContext?.Response != null)
+                {
+                    _httpContextAccessor.HttpContext.Response.Headers["X-Page"] = parameters.Page.Value.ToString(CultureInfo.InvariantCulture);
+                    _httpContextAccessor.HttpContext.Response.Headers["X-Page-Size"] = boundedPageSize.ToString(CultureInfo.InvariantCulture);
+                }
                 query = query
                     .Skip((parameters.Page.Value - 1) * boundedPageSize)
                     .Take(boundedPageSize);
@@ -536,6 +615,9 @@ namespace FarmManagementApi.Services
             if (status == "Completed" && totalAmount <= 0m)
                 return FinanceServiceResult<FinancePaymentResponseDto>.Fail("Completed payment net total must be greater than zero.", 400);
 
+            if (dto.OutstandingAmount > 0m && status == "Completed" && totalAmount > dto.OutstandingAmount + 0.01m)
+                return FinanceServiceResult<FinancePaymentResponseDto>.Fail($"Payment total (₹{totalAmount:N2}) exceeds outstanding balance (₹{dto.OutstandingAmount:N2}).", 400);
+
             var purpose = FirstNonEmpty(dto.Purpose, dto.PaymentType, "Supplier Payment");
             var payeeName = FirstNonEmpty(dto.PayeeName, dto.Party, string.Empty);
             var paymentMode = FirstNonEmpty(dto.PaymentMode, "Bank Transfer");
@@ -543,6 +625,25 @@ namespace FarmManagementApi.Services
             var txnRef = FirstNonEmpty(dto.TransactionRef, dto.ReferenceNo, string.Empty);
 
             var scope = GetScope(actor);
+
+            if (!string.IsNullOrWhiteSpace(txnRef))
+            {
+                var txnRefLower = txnRef.Trim().ToLowerInvariant();
+                var dupTxnRef = await ApplyPaymentScope(_context.FinancePayments.AsNoTracking(), scope)
+                    .AnyAsync(p => p.Status != "Cancelled" &&
+                        p.ReferenceNo != null && p.ReferenceNo.ToLower() == txnRefLower);
+                if (dupTxnRef)
+                    return FinanceServiceResult<FinancePaymentResponseDto>.Fail($"Duplicate transaction reference '{txnRef}' already exists.", 409);
+            }
+
+            if (!string.IsNullOrWhiteSpace(dto.ChequeNo))
+            {
+                var chequeLower = dto.ChequeNo.Trim().ToLowerInvariant();
+                var dupCheque = await ApplyPaymentScope(_context.FinancePayments.AsNoTracking(), scope)
+                    .AnyAsync(p => p.Status != "Cancelled" && p.ChequeNo != null && p.ChequeNo.ToLower() == chequeLower);
+                if (dupCheque)
+                    return FinanceServiceResult<FinancePaymentResponseDto>.Fail($"Duplicate cheque number '{dto.ChequeNo.Trim()}' already exists.", 409);
+            }
             var autoGeneratedNo = string.IsNullOrWhiteSpace(dto.PaymentNo);
             const int maxAttempts = 5;
             var attemptedNo = dto.PaymentNo?.Trim() ?? string.Empty;
@@ -1128,9 +1229,20 @@ namespace FarmManagementApi.Services
 
             query = ApplyReceiptSorting(query, parameters.SortBy, parameters.SortDescending);
 
+            var totalCount = await query.CountAsync();
+            if (_httpContextAccessor?.HttpContext?.Response != null)
+            {
+                _httpContextAccessor.HttpContext.Response.Headers["X-Total-Count"] = totalCount.ToString(CultureInfo.InvariantCulture);
+            }
+
             if (parameters.Page.HasValue && parameters.PageSize.HasValue && parameters.Page > 0 && parameters.PageSize > 0)
             {
                 var boundedPageSize = Math.Min(parameters.PageSize.Value, 500);
+                if (_httpContextAccessor?.HttpContext?.Response != null)
+                {
+                    _httpContextAccessor.HttpContext.Response.Headers["X-Page"] = parameters.Page.Value.ToString(CultureInfo.InvariantCulture);
+                    _httpContextAccessor.HttpContext.Response.Headers["X-Page-Size"] = boundedPageSize.ToString(CultureInfo.InvariantCulture);
+                }
                 query = query
                     .Skip((parameters.Page.Value - 1) * boundedPageSize)
                     .Take(boundedPageSize);
@@ -1244,6 +1356,86 @@ namespace FarmManagementApi.Services
             summary.PendingReceivables = Math.Round(summary.PendingReceivables, 2);
             summary.ThisMonthAmount = Math.Round(summary.ThisMonthAmount, 2);
             summary.CancelledAmount = Math.Round(summary.CancelledAmount, 2);
+
+            // Include unpaid Income and Sales balances within caller scope as ExternalReceivables
+            var scope = GetScope();
+            decimal extReceivables = 0m;
+
+            var incomeQuery = _context.IncomeTransactions.AsNoTracking()
+                .Include(i => i.Payments)
+                .Where(i => !i.IsDeleted && i.Status.ToLower() != "cancelled");
+            if (scope.IsAuthenticated)
+            {
+                incomeQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
+                    ? incomeQuery.Where(i => i.TenantId == scope.TenantId)
+                    : incomeQuery.Where(i => i.TenantId == null);
+                if (scope.RequiresOwnerFilter)
+                {
+                    var uid = scope.UserId;
+                    var fid = scope.FarmerId;
+                    if (uid.HasValue && fid.HasValue)
+                    {
+                        var u = uid.Value;
+                        var f = fid.Value;
+                        incomeQuery = incomeQuery.Where(i => i.OwnerUserId == u || i.FarmerId == f);
+                    }
+                    else if (uid.HasValue)
+                    {
+                        var u = uid.Value;
+                        incomeQuery = incomeQuery.Where(i => i.OwnerUserId == u);
+                    }
+                    else if (fid.HasValue)
+                    {
+                        var f = fid.Value;
+                        incomeQuery = incomeQuery.Where(i => i.FarmerId == f);
+                    }
+                    else
+                    {
+                        incomeQuery = incomeQuery.Where(_ => false);
+                    }
+                }
+            }
+            var incomeRows = await incomeQuery.ToListAsync();
+            foreach (var inc in incomeRows)
+            {
+                var received = inc.Payments.Sum(p => p.Amount);
+                var pending = Math.Max(0m, inc.NetAmount - received);
+                extReceivables += pending;
+            }
+
+            if (_salesContext != null)
+            {
+                var salesQuery = _salesContext.Sales.AsNoTracking()
+                    .Include(s => s.Payments)
+                    .Where(s => s.PaymentStatus.ToLower() != "paid" && s.PaymentStatus.ToLower() != "cancelled");
+                if (scope.IsAuthenticated)
+                {
+                    salesQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
+                        ? salesQuery.Where(s => s.TenantId == scope.TenantId)
+                        : salesQuery.Where(s => s.TenantId == null);
+                    if (scope.RequiresOwnerFilter)
+                    {
+                        if (scope.UserId.HasValue)
+                        {
+                            var u = scope.UserId.Value;
+                            salesQuery = salesQuery.Where(s => s.OwnerUserId == u);
+                        }
+                        else
+                        {
+                            salesQuery = salesQuery.Where(_ => false);
+                        }
+                    }
+                }
+                var saleRows = await salesQuery.ToListAsync();
+                foreach (var s in saleRows)
+                {
+                    var paid = s.Payments.Sum(p => p.PaymentAmount);
+                    extReceivables += Math.Max(0m, s.NetAmount - paid);
+                }
+            }
+
+            summary.ExternalReceivables = Math.Round(extReceivables, 2);
+            summary.TotalOutstandingReceivables = Math.Round(summary.PendingReceivables + summary.ExternalReceivables, 2);
 
             return summary;
         }
@@ -1461,12 +1653,33 @@ namespace FarmManagementApi.Services
             if (status == "Completed" && finalAmount <= 0m)
                 return FinanceServiceResult<FinanceReceiptResponseDto>.Fail("Completed receipt final amount must be greater than zero.", 400);
 
+            if (dto.OutstandingAmount > 0m && status == "Completed" && finalAmount > dto.OutstandingAmount + 0.01m)
+                return FinanceServiceResult<FinanceReceiptResponseDto>.Fail($"Receipt final amount (₹{finalAmount:N2}) exceeds outstanding balance (₹{dto.OutstandingAmount:N2}).", 400);
+
             var purpose = FirstNonEmpty(dto.Purpose, "Crop Sales");
             var payerName = FirstNonEmpty(dto.PayerName, dto.From, string.Empty);
             var mode = FirstNonEmpty(dto.CollectionMode, dto.PaymentMode, "Bank Transfer");
             var refNo = FirstNonEmpty(dto.RefNo, dto.Reference, string.Empty);
 
             var scope = GetScope(actor);
+
+            if (!string.IsNullOrWhiteSpace(dto.TransactionRef))
+            {
+                var txnRefLower = dto.TransactionRef.Trim().ToLowerInvariant();
+                var dupTxnRef = await ApplyReceiptScope(_context.FinanceReceipts.AsNoTracking(), scope)
+                    .AnyAsync(r => r.Status != "Cancelled" && r.TransactionRef != null && r.TransactionRef.ToLower() == txnRefLower);
+                if (dupTxnRef)
+                    return FinanceServiceResult<FinanceReceiptResponseDto>.Fail($"Duplicate transaction reference '{dto.TransactionRef.Trim()}' already exists.", 409);
+            }
+
+            if (!string.IsNullOrWhiteSpace(dto.ChequeNo))
+            {
+                var chequeLower = dto.ChequeNo.Trim().ToLowerInvariant();
+                var dupCheque = await ApplyReceiptScope(_context.FinanceReceipts.AsNoTracking(), scope)
+                    .AnyAsync(r => r.Status != "Cancelled" && r.ChequeNo != null && r.ChequeNo.ToLower() == chequeLower);
+                if (dupCheque)
+                    return FinanceServiceResult<FinanceReceiptResponseDto>.Fail($"Duplicate cheque number '{dto.ChequeNo.Trim()}' already exists.", 409);
+            }
             var autoGeneratedNo = string.IsNullOrWhiteSpace(dto.ReceiptNo);
             const int maxAttempts = 5;
             var attemptedNo = dto.ReceiptNo?.Trim() ?? string.Empty;
@@ -2376,6 +2589,11 @@ namespace FarmManagementApi.Services
             if (sale == null)
                 return;
 
+            // Enforce symmetric tenant isolation before mutating SalesDbContext
+            var scope = GetScope();
+            if (!scope.CanAccessRecord(sale.OwnerUserId, null, sale.TenantId))
+                return;
+
             var linkedSalePay = sale.Payments.FirstOrDefault(sp =>
                 string.Equals(sp.PaymentNo, oldReceiptNo, StringComparison.OrdinalIgnoreCase));
             if (linkedSalePay == null)
@@ -2422,6 +2640,12 @@ namespace FarmManagementApi.Services
             }
 
             if (sale == null)
+                return;
+
+            // Enforce symmetric tenant and owner isolation before mutating SalesDbContext
+            var scope = GetScope();
+            if (!scope.CanAccessRecord(sale.OwnerUserId, null, sale.TenantId) ||
+                !string.Equals(sale.TenantId, receipt.TenantId, StringComparison.OrdinalIgnoreCase))
                 return;
 
             var linkedSalePay = sale.Payments.FirstOrDefault(sp =>

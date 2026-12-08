@@ -46,6 +46,20 @@ namespace AgriMan.Api.Services
                 claims.Add(new Claim(ClaimTypes.MobilePhone, user.MobileNumber));
             }
 
+            if (!string.IsNullOrWhiteSpace(user.TenantId))
+            {
+                var trimmedTenant = user.TenantId.Trim();
+                claims.Add(new Claim("TenantId", trimmedTenant));
+                claims.Add(new Claim("tenant_id", trimmedTenant));
+            }
+
+            if (user.FarmerId.HasValue && user.FarmerId.Value > 0)
+            {
+                var farmerIdStr = user.FarmerId.Value.ToString();
+                claims.Add(new Claim("FarmerId", farmerIdStr));
+                claims.Add(new Claim("farmer_id", farmerIdStr));
+            }
+
             foreach (var role in roles)
             {
                 claims.Add(new Claim(ClaimTypes.Role, role));

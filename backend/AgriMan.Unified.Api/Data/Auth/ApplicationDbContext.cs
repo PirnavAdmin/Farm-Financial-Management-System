@@ -39,6 +39,7 @@ namespace AgriMan.Api.Data
                 entity.Property(e => e.PasswordHash).IsRequired();
                 entity.Property(e => e.IsActive).HasDefaultValue(true);
                 entity.Property(e => e.IsDeleted).HasDefaultValue(false);
+                entity.Property(e => e.TenantId).HasMaxLength(64);
                 entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
                 // Query filter for soft delete
@@ -221,6 +222,8 @@ namespace AgriMan.Api.Data
         {
             var columnChecks = new (string Table, string Column, string AlterSql)[]
             {
+                ("users", "TenantId", "ALTER TABLE `users` ADD COLUMN `TenantId` VARCHAR(64) NULL"),
+                ("users", "FarmerId", "ALTER TABLE `users` ADD COLUMN `FarmerId` INT NULL"),
                 ("roles", "IsActive", "ALTER TABLE `roles` ADD COLUMN `IsActive` TINYINT(1) NOT NULL DEFAULT 1"),
                 ("company_settings", "BusinessType", "ALTER TABLE `company_settings` ADD COLUMN `BusinessType` VARCHAR(100) NULL DEFAULT 'Agriculture'"),
                 ("company_settings", "Village", "ALTER TABLE `company_settings` ADD COLUMN `Village` VARCHAR(100) NULL"),

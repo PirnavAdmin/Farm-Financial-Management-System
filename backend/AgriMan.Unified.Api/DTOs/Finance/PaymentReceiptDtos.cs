@@ -401,6 +401,8 @@ namespace FarmManagementApi.DTOs
         public int TotalReceipts { get; set; }
         public decimal TotalReceived { get; set; }
         public decimal PendingReceivables { get; set; }
+        public decimal ExternalReceivables { get; set; }
+        public decimal TotalOutstandingReceivables { get; set; }
         public decimal ThisMonthAmount { get; set; }
         public int CompletedCount { get; set; }
         public int PendingCount { get; set; }

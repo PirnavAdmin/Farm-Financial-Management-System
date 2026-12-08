@@ -119,6 +119,8 @@ CREATE TABLE IF NOT EXISTS `SalesPayments` (
         await context.Database.ExecuteSqlRawAsync(createSalesPaymentsSql);
 
         // Safely add new columns if older tables already existed without them
+        await AddColumnIfMissingAsync(context, "Sales", "OwnerUserId", "INT NULL");
+        await AddColumnIfMissingAsync(context, "Sales", "TenantId", "VARCHAR(64) NULL");
         await AddColumnIfMissingAsync(context, "Sales", "BuyerId", "INT DEFAULT NULL AFTER `SalesDate`");
         await AddColumnIfMissingAsync(context, "Sales", "Remarks", "VARCHAR(500) DEFAULT NULL AFTER `PaymentStatus`");
         await AddColumnIfMissingAsync(context, "SalesPayments", "SaleId", "INT DEFAULT NULL AFTER `Id`");

@@ -34,6 +34,9 @@ namespace FarmManagementApi.Models
         [MaxLength(50)]
         public string PaymentMode { get; set; } = "Bank Transfer / NEFT / RTGS";
 
+        public int? BankAccountId { get; set; }
+        public int? CashAccountId { get; set; }
+
         [MaxLength(100)]
         public string? ReferenceNo { get; set; }
 

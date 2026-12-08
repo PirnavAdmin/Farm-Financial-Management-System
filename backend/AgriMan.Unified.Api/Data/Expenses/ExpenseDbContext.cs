@@ -31,6 +31,7 @@ public class ExpenseDbContext : DbContext
             entity.Property(e => e.Code).HasMaxLength(50).IsRequired();
             entity.Property(e => e.Name).HasMaxLength(100).IsRequired();
             entity.Property(e => e.Description).HasMaxLength(255);
+            entity.Property(e => e.Group).HasMaxLength(100);
             entity.Property(e => e.IsActive).HasDefaultValue(true);
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
         });
@@ -58,6 +59,16 @@ public class ExpenseDbContext : DbContext
             entity.Property(e => e.Supplier).HasMaxLength(150).IsRequired();
             entity.Property(e => e.Description).HasMaxLength(500).IsRequired();
             entity.Property(e => e.Amount).HasPrecision(18, 2);
+            entity.Property(e => e.GrossAmount).HasPrecision(18, 2);
+            entity.Property(e => e.Discount).HasPrecision(18, 2);
+            entity.Property(e => e.TaxPercent).HasPrecision(5, 2);
+            entity.Property(e => e.TaxAmount).HasPrecision(18, 2);
+            entity.Property(e => e.OtherCharges).HasPrecision(18, 2);
+            entity.Property(e => e.Subcategory).HasMaxLength(100);
+            entity.Property(e => e.FieldParcel).HasMaxLength(100);
+            entity.Property(e => e.Season).HasMaxLength(100);
+            entity.Property(e => e.InvoiceNo).HasMaxLength(100);
+            entity.Property(e => e.SupplierRef).HasMaxLength(100);
             entity.Property(e => e.PaymentMode).HasMaxLength(50).HasDefaultValue("Cash");
             entity.Property(e => e.ReferenceNo).HasMaxLength(100);
             entity.Property(e => e.Remarks).HasMaxLength(500);
@@ -291,6 +302,18 @@ CREATE TABLE IF NOT EXISTS `expense_payments` (
 
                 var expCols = new (string Col, string Sql)[]
                 {
+                    ("gross_amount", "ALTER TABLE `expense_transactions` ADD COLUMN `gross_amount` DECIMAL(18,2) NOT NULL DEFAULT 0.00"),
+                    ("discount", "ALTER TABLE `expense_transactions` ADD COLUMN `discount` DECIMAL(18,2) NOT NULL DEFAULT 0.00"),
+                    ("tax_percent", "ALTER TABLE `expense_transactions` ADD COLUMN `tax_percent` DECIMAL(5,2) NOT NULL DEFAULT 0.00"),
+                    ("tax_amount", "ALTER TABLE `expense_transactions` ADD COLUMN `tax_amount` DECIMAL(18,2) NOT NULL DEFAULT 0.00"),
+                    ("other_charges", "ALTER TABLE `expense_transactions` ADD COLUMN `other_charges` DECIMAL(18,2) NOT NULL DEFAULT 0.00"),
+                    ("subcategory", "ALTER TABLE `expense_transactions` ADD COLUMN `subcategory` VARCHAR(100) NULL"),
+                    ("field_parcel", "ALTER TABLE `expense_transactions` ADD COLUMN `field_parcel` VARCHAR(100) NULL"),
+                    ("season", "ALTER TABLE `expense_transactions` ADD COLUMN `season` VARCHAR(100) NULL"),
+                    ("invoice_no", "ALTER TABLE `expense_transactions` ADD COLUMN `invoice_no` VARCHAR(100) NULL"),
+                    ("invoice_date", "ALTER TABLE `expense_transactions` ADD COLUMN `invoice_date` DATETIME(6) NULL"),
+                    ("supplier_ref", "ALTER TABLE `expense_transactions` ADD COLUMN `supplier_ref` VARCHAR(100) NULL"),
+                    ("due_date", "ALTER TABLE `expense_transactions` ADD COLUMN `due_date` DATETIME(6) NULL"),
                     ("farmer_id", "ALTER TABLE `expense_transactions` ADD COLUMN `farmer_id` INT NULL"),
                     ("bank_account_id", "ALTER TABLE `expense_transactions` ADD COLUMN `bank_account_id` INT NULL"),
                     ("cash_account_id", "ALTER TABLE `expense_transactions` ADD COLUMN `cash_account_id` INT NULL"),
@@ -301,14 +324,34 @@ CREATE TABLE IF NOT EXISTS `expense_payments` (
                     ("row_version", "ALTER TABLE `expense_transactions` ADD COLUMN `row_version` INT NOT NULL DEFAULT 1")
                 };
 
-                foreach (var (col, sql) in expCols)
+                var expCatTableExists = await context.Database
+                    .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'expense_categories'")
+                    .ToListAsync();
+                if (expCatTableExists.FirstOrDefault() > 0)
                 {
-                    var rows = await context.Database
-                        .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'expense_transactions' AND COLUMN_NAME = {col}")
+                    var catGroupExists = await context.Database
+                        .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'expense_categories' AND COLUMN_NAME = 'category_group'")
                         .ToListAsync();
-                    if (rows.FirstOrDefault() == 0)
+                    if (catGroupExists.FirstOrDefault() == 0)
                     {
-                        await context.Database.ExecuteSqlRawAsync(sql);
+                        await context.Database.ExecuteSqlRawAsync("ALTER TABLE `expense_categories` ADD COLUMN `category_group` VARCHAR(100) NULL");
+                    }
+                }
+
+                var expTxTableExists = await context.Database
+                    .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'expense_transactions'")
+                    .ToListAsync();
+                if (expTxTableExists.FirstOrDefault() > 0)
+                {
+                    foreach (var (col, sql) in expCols)
+                    {
+                        var rows = await context.Database
+                            .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'expense_transactions' AND COLUMN_NAME = {col}")
+                            .ToListAsync();
+                        if (rows.FirstOrDefault() == 0)
+                        {
+                            await context.Database.ExecuteSqlRawAsync(sql);
+                        }
                     }
                 }
 
@@ -398,15 +441,21 @@ CREATE TABLE IF NOT EXISTS `expense_payments` (
         {
             if (!string.IsNullOrWhiteSpace(preRenameSql))
             {
+#pragma warning disable EF1002 // Constant internal schema alignment SQL only
                 await context.Database.ExecuteSqlRawAsync(preRenameSql);
+#pragma warning restore EF1002
             }
-            await context.Database.ExecuteSqlRawAsync(
-                $"ALTER TABLE `{tableName}` CHANGE COLUMN `{legacyColumn}` `{targetColumn}` {columnDefinition};");
+            var changeSql = string.Concat("ALTER TABLE `", tableName, "` CHANGE COLUMN `", legacyColumn, "` `", targetColumn, "` ", columnDefinition, ";");
+#pragma warning disable EF1002 // Constant internal schema alignment DDL identifiers only
+            await context.Database.ExecuteSqlRawAsync(changeSql);
+#pragma warning restore EF1002
         }
         else
         {
-            await context.Database.ExecuteSqlRawAsync(
-                $"ALTER TABLE `{tableName}` ADD COLUMN `{targetColumn}` {columnDefinition};");
+            var addSql = string.Concat("ALTER TABLE `", tableName, "` ADD COLUMN `", targetColumn, "` ", columnDefinition, ";");
+#pragma warning disable EF1002 // Constant internal schema alignment DDL identifiers only
+            await context.Database.ExecuteSqlRawAsync(addSql);
+#pragma warning restore EF1002
         }
     }
 

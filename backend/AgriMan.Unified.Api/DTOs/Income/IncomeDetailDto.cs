@@ -32,5 +32,16 @@
         public string? ReferenceNumber { get; set; }
         public string Status { get; set; } = string.Empty;
         public string? Remarks { get; set; }
+        public string? Description { get; set; }
+        public string? IncomeSource { get; set; }
+        public string? Season { get; set; }
+        public string? FieldParcel { get; set; }
+        public string? PaymentTerms { get; set; }
+        public DateTime? DueDate { get; set; }
+        public string? InvoiceNo { get; set; }
+        public DateTime CreatedAt { get; set; }
+        public DateTime? UpdatedAt { get; set; }
+        public List<IncomeItemDto> Items { get; set; } = new();
+        public List<IncomePaymentDto> Payments { get; set; } = new();
     }
 }

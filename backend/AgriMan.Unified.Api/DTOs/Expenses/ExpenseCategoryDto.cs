@@ -11,6 +11,7 @@ public class ExpenseCategoryDto
     public string Code { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
+    public string? Group { get; set; }
     public bool IsActive { get; set; }
     public int ExpenseCount { get; set; }
 }
@@ -31,6 +32,9 @@ public class ExpenseCategoryCreateRequest
     [MaxLength(255)]
     public string? Description { get; set; }
 
+    [MaxLength(100)]
+    public string? Group { get; set; }
+
     public bool IsActive { get; set; } = true;
 }
 
@@ -45,6 +49,9 @@ public class ExpenseCategoryUpdateRequest
 
     [MaxLength(255)]
     public string? Description { get; set; }
+
+    [MaxLength(100)]
+    public string? Group { get; set; }
 
     public bool IsActive { get; set; } = true;
 }

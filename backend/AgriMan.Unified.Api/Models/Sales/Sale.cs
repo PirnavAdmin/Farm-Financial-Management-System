@@ -65,6 +65,11 @@ public class Sale
     [MaxLength(500)]
     public string? Remarks { get; set; }
 
+    public int? OwnerUserId { get; set; }
+
+    [MaxLength(64)]
+    public string? TenantId { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public DateTime? UpdatedAt { get; set; }

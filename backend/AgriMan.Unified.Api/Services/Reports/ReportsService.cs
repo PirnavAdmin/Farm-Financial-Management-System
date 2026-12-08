@@ -2,12 +2,16 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using AgriMan.Expenses.Api.Data;
+using AgriMan.Expenses.Api.Models;
 using Agriman.Machinery.Api.Data;
 using FarmManagementApi.Data;
 using FarmManagementApi.DTOs.Reports;
 using FarmManagementApi.Models;
+using FarmManagementApi.Services.Finance;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using SalesApi.Data;
+using SalesApi.Models;
 
 namespace FarmManagementApi.Services.Reports;
 
@@ -17,17 +21,219 @@ public class ReportsService : IReportsService
     private readonly ExpenseDbContext _expenseDb;
     private readonly SalesDbContext _salesDb;
     private readonly MachineryDbContext _machineryDb;
+    private readonly IHttpContextAccessor? _httpContextAccessor;
 
     public ReportsService(
         FarmDbContext farmDb,
         ExpenseDbContext expenseDb,
         SalesDbContext salesDb,
-        MachineryDbContext machineryDb)
+        MachineryDbContext machineryDb,
+        IHttpContextAccessor? httpContextAccessor = null)
     {
         _farmDb = farmDb;
         _expenseDb = expenseDb;
         _salesDb = salesDb;
         _machineryDb = machineryDb;
+        _httpContextAccessor = httpContextAccessor;
+    }
+
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(_httpContextAccessor);
+
+    private IQueryable<IncomeTransaction> ScopedIncomes()
+    {
+        var scope = GetScope();
+        var q = _farmDb.IncomeTransactions.AsNoTracking().Where(i => !i.IsDeleted);
+        if (!scope.IsAuthenticated) return q;
+        q = !string.IsNullOrWhiteSpace(scope.TenantId) ? q.Where(i => i.TenantId == scope.TenantId) : q.Where(i => i.TenantId == null);
+        if (scope.RequiresOwnerFilter)
+        {
+            var uid = scope.UserId;
+            var fid = scope.FarmerId;
+            if (uid.HasValue && fid.HasValue)
+            {
+                var u = uid.Value;
+                var f = fid.Value;
+                q = q.Where(i => i.OwnerUserId == u || i.FarmerId == f);
+            }
+            else if (uid.HasValue)
+            {
+                var u = uid.Value;
+                q = q.Where(i => i.OwnerUserId == u);
+            }
+            else if (fid.HasValue)
+            {
+                var f = fid.Value;
+                q = q.Where(i => i.FarmerId == f);
+            }
+            else
+            {
+                q = q.Where(_ => false);
+            }
+        }
+        return q;
+    }
+
+    private IQueryable<ExpenseTransaction> ScopedExpenses()
+    {
+        var scope = GetScope();
+        var q = _expenseDb.ExpenseTransactions.AsNoTracking().Where(e => !e.IsDeleted);
+        if (!scope.IsAuthenticated) return q;
+        q = !string.IsNullOrWhiteSpace(scope.TenantId) ? q.Where(e => e.TenantId == scope.TenantId) : q.Where(e => e.TenantId == null);
+        if (scope.RequiresOwnerFilter)
+        {
+            var uid = scope.UserId;
+            var fid = scope.FarmerId;
+            if (uid.HasValue && fid.HasValue)
+            {
+                var u = uid.Value;
+                var f = fid.Value;
+                q = q.Where(e => e.OwnerUserId == u || e.FarmerId == f);
+            }
+            else if (uid.HasValue)
+            {
+                var u = uid.Value;
+                q = q.Where(e => e.OwnerUserId == u);
+            }
+            else if (fid.HasValue)
+            {
+                var f = fid.Value;
+                q = q.Where(e => e.FarmerId == f);
+            }
+            else
+            {
+                q = q.Where(_ => false);
+            }
+        }
+        return q;
+    }
+
+    private IQueryable<Loan> ScopedLoans()
+    {
+        var scope = GetScope();
+        var q = _farmDb.Loans.AsNoTracking().Where(l => !l.IsDeleted);
+        if (!scope.IsAuthenticated) return q;
+        q = !string.IsNullOrWhiteSpace(scope.TenantId) ? q.Where(l => l.TenantId == scope.TenantId) : q.Where(l => l.TenantId == null);
+        if (scope.RequiresOwnerFilter)
+        {
+            var uid = scope.UserId;
+            var fid = scope.FarmerId;
+            if (uid.HasValue && fid.HasValue)
+            {
+                var u = uid.Value;
+                var f = fid.Value;
+                q = q.Where(l => l.OwnerUserId == u || l.FarmerId == f);
+            }
+            else if (uid.HasValue)
+            {
+                var u = uid.Value;
+                q = q.Where(l => l.OwnerUserId == u);
+            }
+            else if (fid.HasValue)
+            {
+                var f = fid.Value;
+                q = q.Where(l => l.FarmerId == f);
+            }
+            else
+            {
+                q = q.Where(_ => false);
+            }
+        }
+        return q;
+    }
+
+    private IQueryable<LoanPayment> ScopedLoanPayments()
+    {
+        var scopedLoanIds = ScopedLoans().Select(l => l.Id);
+        return _farmDb.LoanPayments.AsNoTracking().Where(lp => scopedLoanIds.Contains(lp.LoanId));
+    }
+
+    private IQueryable<FinanceReceipt> ScopedFinanceReceipts()
+    {
+        var scope = GetScope();
+        var q = _farmDb.FinanceReceipts.AsNoTracking().Where(r => !r.IsDeleted);
+        if (!scope.IsAuthenticated) return q;
+        q = !string.IsNullOrWhiteSpace(scope.TenantId) ? q.Where(r => r.TenantId == scope.TenantId) : q.Where(r => r.TenantId == null);
+        if (scope.RequiresOwnerFilter)
+        {
+            var uid = scope.UserId;
+            var fid = scope.FarmerId;
+            if (uid.HasValue && fid.HasValue)
+            {
+                var u = uid.Value;
+                var f = fid.Value;
+                q = q.Where(r => r.OwnerUserId == u || r.FarmerId == f);
+            }
+            else if (uid.HasValue)
+            {
+                var u = uid.Value;
+                q = q.Where(r => r.OwnerUserId == u);
+            }
+            else if (fid.HasValue)
+            {
+                var f = fid.Value;
+                q = q.Where(r => r.FarmerId == f);
+            }
+            else
+            {
+                q = q.Where(_ => false);
+            }
+        }
+        return q;
+    }
+
+    private IQueryable<FinancePayment> ScopedFinancePayments()
+    {
+        var scope = GetScope();
+        var q = _farmDb.FinancePayments.AsNoTracking().Where(p => !p.IsDeleted);
+        if (!scope.IsAuthenticated) return q;
+        q = !string.IsNullOrWhiteSpace(scope.TenantId) ? q.Where(p => p.TenantId == scope.TenantId) : q.Where(p => p.TenantId == null);
+        if (scope.RequiresOwnerFilter)
+        {
+            var uid = scope.UserId;
+            var fid = scope.FarmerId;
+            if (uid.HasValue && fid.HasValue)
+            {
+                var u = uid.Value;
+                var f = fid.Value;
+                q = q.Where(p => p.OwnerUserId == u || p.FarmerId == f);
+            }
+            else if (uid.HasValue)
+            {
+                var u = uid.Value;
+                q = q.Where(p => p.OwnerUserId == u);
+            }
+            else if (fid.HasValue)
+            {
+                var f = fid.Value;
+                q = q.Where(p => p.FarmerId == f);
+            }
+            else
+            {
+                q = q.Where(_ => false);
+            }
+        }
+        return q;
+    }
+
+    private IQueryable<Sale> ScopedSales()
+    {
+        var scope = GetScope();
+        var q = _salesDb.Sales.AsNoTracking();
+        if (!scope.IsAuthenticated) return q;
+        q = !string.IsNullOrWhiteSpace(scope.TenantId) ? q.Where(s => s.TenantId == scope.TenantId) : q.Where(s => s.TenantId == null);
+        if (scope.RequiresOwnerFilter)
+        {
+            if (scope.UserId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                q = q.Where(s => s.OwnerUserId == u);
+            }
+            else
+            {
+                q = q.Where(_ => false);
+            }
+        }
+        return q;
     }
 
     public List<ReportCatalogItemDto> GetCatalog() => new()
@@ -226,8 +432,8 @@ public class ReportsService : IReportsService
     {
         var (from, to) = NormalizeDateRange(query);
 
-        var salesQuery = _salesDb.Sales.AsNoTracking().AsQueryable();
-        var incomeQuery = _farmDb.IncomeTransactions.Include(i => i.Category).AsNoTracking().AsQueryable();
+        var salesQuery = ScopedSales();
+        var incomeQuery = ScopedIncomes().Include(i => i.Category).AsQueryable();
 
         if (from.HasValue)
         {
@@ -369,11 +575,11 @@ public class ReportsService : IReportsService
     {
         var (from, to) = NormalizeDateRange(query);
 
-        var expQuery = _expenseDb.ExpenseTransactions.AsNoTracking().AsQueryable();
+        var expQuery = ScopedExpenses();
         var labourQuery = _farmDb.LabourPayments.AsNoTracking().AsQueryable();
         var machQuery = _machineryDb.MachineryExpenses.AsNoTracking().AsQueryable();
         var purchaseQuery = _farmDb.Purchases.AsNoTracking().AsQueryable();
-        var loanPayQuery = _farmDb.LoanPayments.AsNoTracking().AsQueryable();
+        var loanPayQuery = ScopedLoanPayments();
 
         if (from.HasValue)
         {
@@ -528,13 +734,13 @@ public class ReportsService : IReportsService
     {
         var (from, to) = NormalizeDateRange(query);
 
-        var salesQuery = _salesDb.Sales.AsNoTracking().AsQueryable();
-        var incomeQuery = _farmDb.IncomeTransactions.Include(i => i.Category).AsNoTracking().AsQueryable();
-        var expenseQuery = _expenseDb.ExpenseTransactions.AsNoTracking().AsQueryable();
+        var salesQuery = ScopedSales();
+        var incomeQuery = ScopedIncomes().Include(i => i.Category).AsQueryable();
+        var expenseQuery = ScopedExpenses();
         var labourQuery = _farmDb.LabourPayments.AsNoTracking().AsQueryable();
         var machQuery = _machineryDb.MachineryExpenses.AsNoTracking().AsQueryable();
         var purchaseQuery = _farmDb.Purchases.AsNoTracking().AsQueryable();
-        var loanPayQuery = _farmDb.LoanPayments.AsNoTracking().AsQueryable();
+        var loanPayQuery = ScopedLoanPayments();
 
         if (from.HasValue)
         {
@@ -687,23 +893,40 @@ public class ReportsService : IReportsService
     {
         var (from, to) = NormalizeDateRange(query);
 
-        var finReceipts = await _farmDb.FinanceReceipts.AsNoTracking().ToListAsync();
-        var salesPayments = await _salesDb.SalesPayments.AsNoTracking().ToListAsync();
-        var salesLookup = await _salesDb.Sales.AsNoTracking().ToDictionaryAsync(s => s.Id, s => (s.SalesNo, s.PaymentStatus));
-        var incomePayments = await _farmDb.IncomePayments.AsNoTracking().ToListAsync();
-        var incomeTxMeta = await _farmDb.IncomeTransactions.Include(i => i.Category).AsNoTracking()
+        var scope = GetScope();
+        var finReceipts = await ScopedFinanceReceipts().ToListAsync();
+        var salesLookup = await ScopedSales().ToDictionaryAsync(s => s.Id, s => (s.SalesNo, s.PaymentStatus));
+        var scopedSaleIds = salesLookup.Keys.ToHashSet();
+        var salesPayments = await _salesDb.SalesPayments.AsNoTracking()
+            .Where(p => scope.IsAuthenticated
+                ? (p.SaleId.HasValue && scopedSaleIds.Contains(p.SaleId.Value))
+                : (!p.SaleId.HasValue || scopedSaleIds.Contains(p.SaleId.Value)))
+            .ToListAsync();
+        var incomeTxMeta = await ScopedIncomes().Include(i => i.Category)
             .ToDictionaryAsync(i => i.Id, i => (i.IncomeNo, Category: i.Category?.Name ?? string.Empty, i.Status));
-        var loanDisbursements = await _farmDb.LoanDisbursements.AsNoTracking().ToListAsync();
-        var loansLookup = await _farmDb.Loans.AsNoTracking().ToDictionaryAsync(l => l.Id, l => (l.LoanNo, l.BankLender));
+        var scopedIncomeIds = incomeTxMeta.Keys.ToHashSet();
+        var incomePayments = await _farmDb.IncomePayments.AsNoTracking()
+            .Where(p => scopedIncomeIds.Contains(p.TransactionId))
+            .ToListAsync();
+        var loansLookup = await ScopedLoans().ToDictionaryAsync(l => l.Id, l => (l.LoanNo, l.BankLender));
+        var scopedLoanIds = loansLookup.Keys.ToHashSet();
+        var loanDisbursements = await _farmDb.LoanDisbursements.AsNoTracking()
+            .Where(d => scopedLoanIds.Contains(d.LoanId))
+            .ToListAsync();
 
-        var finPayments = await _farmDb.FinancePayments.AsNoTracking().ToListAsync();
-        var expPayments = await _expenseDb.ExpensePayments.AsNoTracking().ToListAsync();
-        var expTxLookup = await _expenseDb.ExpenseTransactions.AsNoTracking()
+        var finPayments = await ScopedFinancePayments().ToListAsync();
+        var expTxLookup = await ScopedExpenses()
             .ToDictionaryAsync(e => e.Id, e => (e.ExpenseNo, e.Status));
+        var scopedExpIds = expTxLookup.Keys.ToHashSet();
+        var expPayments = await _expenseDb.ExpensePayments.AsNoTracking()
+            .Where(p => scopedExpIds.Contains(p.ExpenseId))
+            .ToListAsync();
         var supPayments = await _farmDb.SupplierPayments.AsNoTracking().ToListAsync();
         var purPayments = await _farmDb.PurchasePayments.AsNoTracking().ToListAsync();
         var labPayments = await _farmDb.LabourPayments.AsNoTracking().ToListAsync();
-        var loanPayments = await _farmDb.LoanPayments.AsNoTracking().ToListAsync();
+        var loanPayments = await _farmDb.LoanPayments.AsNoTracking()
+            .Where(p => scopedLoanIds.Contains(p.LoanId))
+            .ToListAsync();
 
         bool InRange(DateTime d) => (!from.HasValue || d >= from.Value) && (!to.HasValue || d <= to.Value);
         static bool IsCompletedCashStatus(string? s) =>
@@ -715,23 +938,16 @@ public class ReportsService : IReportsService
         var fRec = finReceipts.Where(r => InRange(r.Date) && IsCompletedCashStatus(r.Status)).ToList();
         var fPay = finPayments.Where(p => InRange(p.Date) && IsCompletedCashStatus(p.Status)).ToList();
 
-        // Build reference sets from completed FinanceReceipts & FinancePayments to prevent double-counting linked rows
-        var completedSalesRefs = new HashSet<string>(
-            fRec.Where(r => r.RefType.Equals("Sales Invoice", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(r.Reference))
-                .Select(r => r.Reference!.Trim()),
+        // Deduplicate by exact voucher/receipt/payment number so a partial FinanceReceipt/FinancePayment never drops separate direct payments on the same invoice!
+        var completedReceiptNos = new HashSet<string>(
+            fRec.Where(r => !string.IsNullOrWhiteSpace(r.ReceiptNo)).Select(r => r.ReceiptNo.Trim()),
             StringComparer.OrdinalIgnoreCase);
-        var completedIncomeRefs = new HashSet<string>(
-            fRec.Where(r => r.RefType.Equals("Income Record", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(r.Reference))
-                .Select(r => r.Reference!.Trim()),
+        var completedPaymentNos = new HashSet<string>(
+            fPay.Where(p => !string.IsNullOrWhiteSpace(p.PaymentNo)).Select(p => p.PaymentNo.Trim()),
             StringComparer.OrdinalIgnoreCase);
         var completedLoanInflowRefs = new HashSet<string>(
             fRec.Where(r => r.RefType.Equals("Loan", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(r.Reference))
                 .Select(r => r.Reference!.Trim()),
-            StringComparer.OrdinalIgnoreCase);
-
-        var completedExpenseRefs = new HashSet<string>(
-            fPay.Where(p => p.RefType.Equals("Expense", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(p.ReferenceTransaction))
-                .Select(p => p.ReferenceTransaction!.Trim()),
             StringComparer.OrdinalIgnoreCase);
         var completedLoanPayRefs = new HashSet<string>(
             fPay.Where(p => p.RefType.Equals("Loan", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(p.ReferenceTransaction))
@@ -741,36 +957,33 @@ public class ReportsService : IReportsService
         var sPay = salesPayments
             .Where(p => InRange(p.PaymentDate) &&
                         (!p.SaleId.HasValue || !salesLookup.TryGetValue(p.SaleId.Value, out var sMeta) || IsNotCancelled(sMeta.PaymentStatus)) &&
-                        !completedSalesRefs.Contains(p.SalesNo) &&
-                        !(p.SaleId.HasValue && salesLookup.TryGetValue(p.SaleId.Value, out var sRefMeta) && completedSalesRefs.Contains(sRefMeta.SalesNo)))
+                        !completedReceiptNos.Contains(p.PaymentNo))
             .ToList();
 
         var iPay = incomePayments
             .Where(p => InRange(p.PaymentDate) &&
                         incomeTxMeta.TryGetValue(p.TransactionId, out var incMeta) &&
                         IsNotCancelled(incMeta.Status) &&
-                        !completedIncomeRefs.Contains(incMeta.IncomeNo))
+                        (string.IsNullOrWhiteSpace(p.ReferenceNumber) || !completedReceiptNos.Contains(p.ReferenceNumber.Trim())))
             .ToList();
 
         var lDisb = loanDisbursements
             .Where(d => InRange(d.DisbursementDate) && d.DisbursedAmount > 0m &&
-                        !completedLoanInflowRefs.Contains(d.DisbursementNo) &&
-                        !(loansLookup.TryGetValue(d.LoanId, out var lMeta) && completedLoanInflowRefs.Contains(lMeta.LoanNo)))
+                        !completedLoanInflowRefs.Contains(d.DisbursementNo))
             .ToList();
 
         var ePay = expPayments
             .Where(p => InRange(p.PaymentDate) && IsNotCancelled(p.Status) &&
                         expTxLookup.TryGetValue(p.ExpenseId, out var expMeta) &&
                         IsNotCancelled(expMeta.Status) &&
-                        !completedExpenseRefs.Contains(expMeta.ExpenseNo))
+                        (string.IsNullOrWhiteSpace(p.ReferenceNo) || !completedPaymentNos.Contains(p.ReferenceNo.Trim())))
             .ToList();
-        var spPay = supPayments.Where(p => InRange(p.PaymentDate)).ToList();
+        var spPay = supPayments.Where(p => InRange(p.PaymentDate) && !completedPaymentNos.Contains(p.PaymentCode)).ToList();
         var puPay = purPayments.Where(p => InRange(p.PaymentDate)).ToList();
         var lbPay = labPayments.Where(p => InRange(p.PaymentDate)).ToList();
         var lnPay = loanPayments
             .Where(p => InRange(p.PaymentDate) &&
-                        !completedLoanPayRefs.Contains(p.VoucherNo) &&
-                        !(loansLookup.TryGetValue(p.LoanId, out var lMeta) && completedLoanPayRefs.Contains(lMeta.LoanNo)))
+                        !completedLoanPayRefs.Contains(p.VoucherNo))
             .ToList();
 
         static decimal EffectiveReceiptAmount(FarmManagementApi.Models.FinanceReceipt r) =>
@@ -875,8 +1088,8 @@ public class ReportsService : IReportsService
             LoanPaymentsOutflow = OutflowBySource("LoanPayment"),
             ByPaymentMode = modes,
             MonthlyCashFlow = monthly,
-            RecentReceipts = inflows.OrderByDescending(x => x.Date).Take(10).Select(x => x.Raw).ToList(),
-            RecentPayments = outflows.OrderByDescending(x => x.Date).Take(10).Select(x => x.Raw).ToList()
+            RecentReceipts = inflows.OrderByDescending(x => x.Date).Take(100).Select(x => x.Raw).ToList(),
+            RecentPayments = outflows.OrderByDescending(x => x.Date).Take(100).Select(x => x.Raw).ToList()
         };
     }
 
@@ -885,9 +1098,15 @@ public class ReportsService : IReportsService
         var (from, to) = NormalizeDateRange(query);
         var today = DateTime.UtcNow.Date;
 
-        var sales = await _salesDb.Sales.AsNoTracking().ToListAsync();
-        var salesPayments = await _salesDb.SalesPayments.AsNoTracking().ToListAsync();
-        var incomes = await _farmDb.IncomeTransactions.Include(i => i.Payments).AsNoTracking().ToListAsync();
+        var scope = GetScope();
+        var sales = await ScopedSales().ToListAsync();
+        var saleIds = sales.Select(s => s.Id).ToHashSet();
+        var salesPayments = await _salesDb.SalesPayments.AsNoTracking()
+            .Where(p => scope.IsAuthenticated
+                ? (p.SaleId.HasValue && saleIds.Contains(p.SaleId.Value))
+                : (!p.SaleId.HasValue || saleIds.Contains(p.SaleId.Value)))
+            .ToListAsync();
+        var incomes = await ScopedIncomes().Include(i => i.Payments).ToListAsync();
 
         var rows = new List<ReceivableRowDto>();
 
@@ -1009,11 +1228,11 @@ public class ReportsService : IReportsService
 
         var purchases = await _farmDb.Purchases.Include(p => p.Supplier).AsNoTracking().ToListAsync();
         var supplierTx = await _farmDb.SupplierTransactions.AsNoTracking().ToListAsync();
-        var expenses = await _expenseDb.ExpenseTransactions.Include(e => e.Payments).AsNoTracking().ToListAsync();
+        var expenses = await ScopedExpenses().Include(e => e.Payments).ToListAsync();
         var labours = await _farmDb.Labours.AsNoTracking().ToDictionaryAsync(l => l.Id, l => l.LabourName);
         var attendances = await _farmDb.LabourAttendances.AsNoTracking().ToListAsync();
         var labourPayments = await _farmDb.LabourPayments.AsNoTracking().ToListAsync();
-        var loans = await _farmDb.Loans.AsNoTracking().ToListAsync();
+        var loans = await ScopedLoans().ToListAsync();
 
         var rows = new List<PayableRowDto>();
 
@@ -1098,7 +1317,7 @@ public class ReportsService : IReportsService
             });
         }
 
-        foreach (var loan in loans.Where(l => l.OutstandingPrincipal > 0 && !string.Equals(l.Status, "Closed", StringComparison.OrdinalIgnoreCase)))
+        foreach (var loan in loans.Where(l => l.OutstandingPrincipal > 0 && !string.Equals(l.Status, "Closed", StringComparison.OrdinalIgnoreCase) && !string.Equals(l.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)))
         {
             var days = Math.Max(0, (today - loan.StartDate.Date).Days);
             rows.Add(new PayableRowDto
@@ -1239,9 +1458,9 @@ public class ReportsService : IReportsService
             return true;
         }
 
-        var salesQ = _salesDb.Sales.AsNoTracking().AsQueryable();
-        var incomeQ = _farmDb.IncomeTransactions.AsNoTracking().AsQueryable();
-        var expenseQ = _expenseDb.ExpenseTransactions.AsNoTracking().AsQueryable();
+        var salesQ = ScopedSales();
+        var incomeQ = ScopedIncomes();
+        var expenseQ = ScopedExpenses();
         var labourQ = _farmDb.LabourAttendances.AsNoTracking().AsQueryable();
         var activityQ = _farmDb.CropActivities.AsNoTracking().AsQueryable();
         var purchaseQ = _farmDb.Purchases.AsNoTracking().AsQueryable();
@@ -1514,9 +1733,9 @@ public class ReportsService : IReportsService
             (!query.ToDate.HasValue || s.SowingDate <= query.ToDate.Value))
             .ToList();
 
-        var sales = await _salesDb.Sales.AsNoTracking().ToListAsync();
-        var incomes = (await _farmDb.IncomeTransactions.AsNoTracking().ToListAsync()).Where(i => IsNotCancelled(i.Status)).ToList();
-        var expenses = (await _expenseDb.ExpenseTransactions.AsNoTracking().ToListAsync()).Where(e => IsNotCancelled(e.Status)).ToList();
+        var sales = await ScopedSales().ToListAsync();
+        var incomes = (await ScopedIncomes().ToListAsync()).Where(i => IsNotCancelled(i.Status)).ToList();
+        var expenses = (await ScopedExpenses().ToListAsync()).Where(e => IsNotCancelled(e.Status)).ToList();
         var labours = await _farmDb.LabourAttendances.AsNoTracking().ToListAsync();
         var activities = await _farmDb.CropActivities.AsNoTracking().ToListAsync();
         var purchases = await _farmDb.Purchases.AsNoTracking().ToListAsync();
@@ -1708,7 +1927,7 @@ public class ReportsService : IReportsService
             .AsNoTracking()
             .ToListAsync();
 
-        var sales = await _salesDb.Sales.AsNoTracking().ToListAsync();
+        var sales = await ScopedSales().ToListAsync();
 
         var filtered = seasons.Where(s =>
             MatchesFilter(s.SeasonName, query.Season) &&
@@ -1782,7 +2001,7 @@ public class ReportsService : IReportsService
         var workers = await _farmDb.Labours.AsNoTracking().ToListAsync();
         var attendances = await _farmDb.LabourAttendances.AsNoTracking().ToListAsync();
         var payments = await _farmDb.LabourPayments.AsNoTracking().ToListAsync();
-        var directExpenses = (await _expenseDb.ExpenseTransactions.AsNoTracking().ToListAsync())
+        var directExpenses = (await ScopedExpenses().ToListAsync())
             .Where(e => IsNotCancelled(e.Status) && IsLabourExpenseCategory(e.ExpenseCategory))
             .ToList();
 
@@ -1876,7 +2095,7 @@ public class ReportsService : IReportsService
             .AsNoTracking()
             .ToListAsync();
 
-        var directInputExpenses = (await _expenseDb.ExpenseTransactions.AsNoTracking().ToListAsync())
+        var directInputExpenses = (await ScopedExpenses().ToListAsync())
             .Where(e => IsNotCancelled(e.Status) && IsInputExpenseCategory(e.ExpenseCategory))
             .ToList();
 
@@ -1991,7 +2210,7 @@ public class ReportsService : IReportsService
 
         var machines = await _machineryDb.Machineries.AsNoTracking().ToListAsync();
         var machExpenses = await _machineryDb.MachineryExpenses.AsNoTracking().ToListAsync();
-        var directMachExpenses = (await _expenseDb.ExpenseTransactions.AsNoTracking().ToListAsync())
+        var directMachExpenses = (await ScopedExpenses().ToListAsync())
             .Where(e => IsNotCancelled(e.Status) && IsMachineryExpenseCategory(e.ExpenseCategory))
             .ToList();
 
@@ -2727,12 +2946,5 @@ public class ReportsService : IReportsService
         return sb.ToString();
     }
 
-    private static string EscapeCsv(string value)
-    {
-        if (value.Contains(',') || value.Contains('"') || value.Contains('\n') || value.Contains('\r'))
-        {
-            return $"\"{value.Replace("\"", "\"\"")}\"";
-        }
-        return value;
-    }
+    private static string EscapeCsv(string value) => FinanceCsvHelper.Escape(value);
 }

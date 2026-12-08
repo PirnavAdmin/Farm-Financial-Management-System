@@ -125,6 +125,11 @@ namespace AgriMan.Unified.Api.Migrations.Auth
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)");
 
+                    b.Property<int>("SingletonKey")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
+
                     b.Property<string>("State")
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
@@ -154,6 +159,9 @@ namespace AgriMan.Unified.Api.Migrations.Auth
                         .HasColumnType("varchar(255)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SingletonKey")
+                        .IsUnique();
 
                     b.ToTable("company_settings", (string)null);
                 });
@@ -398,6 +406,9 @@ namespace AgriMan.Unified.Api.Migrations.Auth
                         .HasMaxLength(150)
                         .HasColumnType("varchar(150)");
 
+                    b.Property<int?>("FarmerId")
+                        .HasColumnType("int");
+
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("tinyint(1)")
@@ -433,6 +444,10 @@ namespace AgriMan.Unified.Api.Migrations.Auth
 
                     b.Property<DateTime?>("ResetTokenExpires")
                         .HasColumnType("datetime(6)");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("datetime(6)");

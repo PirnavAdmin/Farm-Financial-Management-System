@@ -57,6 +57,47 @@ public class ExpenseTransaction
     [Column("amount", TypeName = "decimal(18,2)")]
     public decimal Amount { get; set; }
 
+    [Column("gross_amount", TypeName = "decimal(18,2)")]
+    public decimal GrossAmount { get; set; }
+
+    [Column("discount", TypeName = "decimal(18,2)")]
+    public decimal Discount { get; set; }
+
+    [Column("tax_percent", TypeName = "decimal(5,2)")]
+    public decimal TaxPercent { get; set; }
+
+    [Column("tax_amount", TypeName = "decimal(18,2)")]
+    public decimal TaxAmount { get; set; }
+
+    [Column("other_charges", TypeName = "decimal(18,2)")]
+    public decimal OtherCharges { get; set; }
+
+    [MaxLength(100)]
+    [Column("subcategory")]
+    public string? Subcategory { get; set; }
+
+    [MaxLength(100)]
+    [Column("field_parcel")]
+    public string? FieldParcel { get; set; }
+
+    [MaxLength(100)]
+    [Column("season")]
+    public string? Season { get; set; }
+
+    [MaxLength(100)]
+    [Column("invoice_no")]
+    public string? InvoiceNo { get; set; }
+
+    [Column("invoice_date")]
+    public DateTime? InvoiceDate { get; set; }
+
+    [MaxLength(100)]
+    [Column("supplier_ref")]
+    public string? SupplierRef { get; set; }
+
+    [Column("due_date")]
+    public DateTime? DueDate { get; set; }
+
     [Required]
     [MaxLength(50)]
     [Column("payment_mode")]

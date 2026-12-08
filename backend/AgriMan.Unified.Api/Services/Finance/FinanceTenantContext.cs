@@ -16,14 +16,15 @@ namespace FarmManagementApi.Services.Finance
         public string? TenantId { get; init; }
         public string? UserName { get; init; }
         public bool IsOrgPrivileged { get; init; }
+        public bool IsOrgReadOnly { get; init; }
 
         /// <summary>
         /// True when the caller is restricted to only their own / farmer-scoped records
         /// (non-privileged authenticated user, or explicitly farmer-scoped caller).
         /// </summary>
-        public bool RequiresOwnerFilter => IsAuthenticated && !IsOrgPrivileged;
+        public bool RequiresOwnerFilter => IsAuthenticated && !IsOrgPrivileged && !IsOrgReadOnly;
 
-        public bool CanAccessRecord(int? recordOwnerUserId, int? recordFarmerId, string? recordTenantId, string? recordFarmerName = null)
+        public bool CanAccessRecord(int? recordOwnerUserId, int? recordFarmerId, string? recordTenantId, string? recordFarmerName = null, bool forWrite = false)
         {
             if (!IsAuthenticated)
                 return true; // Direct unit-test/internal call without HTTP principal
@@ -40,6 +41,9 @@ namespace FarmManagementApi.Services.Finance
             }
 
             if (IsOrgPrivileged)
+                return true;
+
+            if (!forWrite && IsOrgReadOnly)
                 return true;
 
             if (UserId.HasValue && recordOwnerUserId.HasValue && recordOwnerUserId.Value == UserId.Value)
@@ -60,6 +64,11 @@ namespace FarmManagementApi.Services.Finance
             "Admin",
             "Manager",
             "Accountant"
+        };
+
+        private static readonly HashSet<string> OrgReadOnlyRoles = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Viewer"
         };
 
         public static FinanceCallerScope FromPrincipal(ClaimsPrincipal? principal)
@@ -106,6 +115,7 @@ namespace FarmManagementApi.Services.Finance
                 .ToList();
 
             var isPrivileged = roles.Any(r => OrgPrivilegedRoles.Contains(r));
+            var isOrgReadOnly = !isPrivileged && roles.Any(r => OrgReadOnlyRoles.Contains(r));
 
             return new FinanceCallerScope
             {
@@ -114,7 +124,8 @@ namespace FarmManagementApi.Services.Finance
                 FarmerId = farmerId,
                 TenantId = tenantId?.Trim(),
                 UserName = userName?.Trim(),
-                IsOrgPrivileged = isPrivileged
+                IsOrgPrivileged = isPrivileged,
+                IsOrgReadOnly = isOrgReadOnly
             };
         }
 

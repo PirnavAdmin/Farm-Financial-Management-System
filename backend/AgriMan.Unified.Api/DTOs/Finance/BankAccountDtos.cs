@@ -166,11 +166,38 @@ namespace FarmManagementApi.DTOs
         public int UnreconciledCount { get; set; }
     }
 
+    public class PaymentModeUpsertDto
+    {
+        [MaxLength(40)]
+        public string? Code { get; set; }
+
+        [Required(ErrorMessage = "Payment mode name is required.")]
+        [MaxLength(60)]
+        public string Name { get; set; } = string.Empty;
+
+        [MaxLength(200)]
+        public string? Description { get; set; }
+
+        public bool IsBankLinked { get; set; } = true;
+
+        public bool IsActive { get; set; } = true;
+    }
+
+    public class ReverseBankTransactionDto
+    {
+        [MaxLength(300)]
+        public string? Reason { get; set; }
+    }
+
     public class BankAccountSummaryDto
     {
         public int TotalAccounts { get; set; }
         public int ActiveAccounts { get; set; }
+        public int TotalCashAccounts { get; set; }
+        public int ActiveCashAccounts { get; set; }
         public decimal TotalBankBalance { get; set; }
+        public decimal TotalCashBalance { get; set; }
+        public decimal TotalCombinedBalance { get; set; }
         public decimal TotalMoneyReceived { get; set; }
         public decimal TotalMoneyPaid { get; set; }
         public int UnreconciledTransactions { get; set; }

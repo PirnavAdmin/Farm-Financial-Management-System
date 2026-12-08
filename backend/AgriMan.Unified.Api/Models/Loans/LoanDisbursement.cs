@@ -23,6 +23,9 @@ namespace FarmManagementApi.Models
         [MaxLength(150)]
         public string? BankAccount { get; set; }
 
+        public int? BankAccountId { get; set; }
+        public int? CashAccountId { get; set; }
+
         [MaxLength(100)]
         public string? ReferenceNo { get; set; }
 

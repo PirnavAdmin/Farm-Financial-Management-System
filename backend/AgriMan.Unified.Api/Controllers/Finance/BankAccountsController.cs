@@ -61,9 +61,11 @@ namespace FarmManagementApi.Controllers
             [FromQuery] string? accountType,
             [FromQuery] string? status,
             [FromQuery] string? bankName,
-            CancellationToken ct)
+            [FromQuery] int? page = null,
+            [FromQuery] int? pageSize = null,
+            CancellationToken ct = default)
         {
-            var list = await _service.GetAllAsync(search, accountType, status, bankName, ct);
+            var list = await _service.GetAllAsync(search, accountType, status, bankName, ct, page, pageSize);
             return Ok(list);
         }
 
@@ -124,10 +126,43 @@ namespace FarmManagementApi.Controllers
 
         [HttpGet("payment-modes")]
         [ProducesResponseType(typeof(IEnumerable<PaymentMode>), StatusCodes.Status200OK)]
-        public async Task<ActionResult<IEnumerable<PaymentMode>>> GetPaymentModes(CancellationToken ct)
+        public async Task<ActionResult<IEnumerable<PaymentMode>>> GetPaymentModes([FromQuery] bool activeOnly = true, CancellationToken ct = default)
         {
-            var modes = await _service.GetPaymentModesAsync(ct);
+            var modes = await _service.GetPaymentModesAsync(ct, activeOnly);
             return Ok(modes);
+        }
+
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [HttpPost("payment-modes")]
+        [ProducesResponseType(typeof(PaymentMode), StatusCodes.Status201Created)]
+        public async Task<ActionResult<PaymentMode>> CreatePaymentMode([FromBody] PaymentModeUpsertDto dto, CancellationToken ct = default)
+        {
+            var (data, statusCode, error) = await _service.CreatePaymentModeAsync(dto, ct);
+            if (error != null)
+                return StatusCode(statusCode, new { message = error });
+            return StatusCode(StatusCodes.Status201Created, data);
+        }
+
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [HttpPut("payment-modes/{id:int}")]
+        [ProducesResponseType(typeof(PaymentMode), StatusCodes.Status200OK)]
+        public async Task<ActionResult<PaymentMode>> UpdatePaymentMode(int id, [FromBody] PaymentModeUpsertDto dto, CancellationToken ct = default)
+        {
+            var (data, statusCode, error) = await _service.UpdatePaymentModeAsync(id, dto, ct);
+            if (error != null)
+                return StatusCode(statusCode, new { message = error });
+            return Ok(data);
+        }
+
+        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [HttpDelete("payment-modes/{id:int}")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        public async Task<IActionResult> DeletePaymentMode(int id, CancellationToken ct = default)
+        {
+            var (success, statusCode, error) = await _service.DeletePaymentModeAsync(id, ct);
+            if (!success)
+                return StatusCode(statusCode, new { message = error });
+            return NoContent();
         }
 
         [HttpGet("transactions")]
@@ -143,10 +178,47 @@ namespace FarmManagementApi.Controllers
             [FromQuery] DateTime? toDate,
             [FromQuery] bool? reconciled,
             [FromQuery] string? search,
-            CancellationToken ct)
+            [FromQuery] int? page = null,
+            [FromQuery] int? pageSize = null,
+            CancellationToken ct = default)
         {
-            var txns = await _service.GetTransactionsAsync(bankAccountId, cashAccountId, accountKind, accountNumber, type, direction, fromDate, toDate, reconciled, search, ct);
+            var txns = await _service.GetTransactionsAsync(bankAccountId, cashAccountId, accountKind, accountNumber, type, direction, fromDate, toDate, reconciled, search, ct, page, pageSize);
             return Ok(txns);
+        }
+
+        [HttpGet("transactions/export/csv")]
+        [Produces("text/csv")]
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        public async Task<IActionResult> ExportTransactionsCsv(
+            [FromQuery] int? bankAccountId,
+            [FromQuery] int? cashAccountId,
+            [FromQuery] string? accountKind,
+            [FromQuery] string? accountNumber,
+            [FromQuery] string? type,
+            [FromQuery] string? direction,
+            [FromQuery] DateTime? fromDate,
+            [FromQuery] DateTime? toDate,
+            [FromQuery] bool? reconciled,
+            [FromQuery] string? search,
+            CancellationToken ct = default)
+        {
+            var csv = await _service.ExportTransactionsCsvAsync(bankAccountId, cashAccountId, accountKind, accountNumber, type, direction, fromDate, toDate, reconciled, search, ct);
+            var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
+            return File(bytes, "text/csv", $"bank_transactions_{DateTime.UtcNow:yyyyMMdd_HHmmss}.csv");
+        }
+
+        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [HttpPost("transactions/{txId:int}/reverse")]
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        public async Task<IActionResult> ReverseTransaction(
+            int txId,
+            [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ReverseBankTransactionDto? dto = null,
+            CancellationToken ct = default)
+        {
+            var (tx, balance, statusCode, error) = await _service.ReverseTransactionAsync(txId, dto?.Reason, ct);
+            if (error != null)
+                return StatusCode(statusCode, new { message = error });
+            return Ok(new { message = "Transaction reversed successfully.", balance, transaction = tx });
         }
 
         [HttpGet("{id:int}/transactions")]
@@ -363,6 +435,30 @@ namespace FarmManagementApi.Controllers
 
             var list = await _service.GetReconciliationsAsync(id, ct);
             return Ok(list);
+        }
+
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [HttpPut("reconciliations/{reconId:int}")]
+        [ProducesResponseType(typeof(BankReconciliationDto), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<ActionResult<BankReconciliationDto>> UpdateReconciliation(int reconId, [FromBody] SaveBankReconciliationDto dto, CancellationToken ct = default)
+        {
+            var (data, statusCode, error) = await _service.UpdateReconciliationAsync(reconId, dto, ct);
+            if (error != null)
+                return StatusCode(statusCode, new { message = error });
+            return Ok(data);
+        }
+
+        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [HttpDelete("reconciliations/{reconId:int}")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> DeleteReconciliation(int reconId, CancellationToken ct = default)
+        {
+            var (success, statusCode, error) = await _service.DeleteReconciliationAsync(reconId, ct);
+            if (!success)
+                return StatusCode(statusCode, new { message = error });
+            return NoContent();
         }
 
         // =====================================================================

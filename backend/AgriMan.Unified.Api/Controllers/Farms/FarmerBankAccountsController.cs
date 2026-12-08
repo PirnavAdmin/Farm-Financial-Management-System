@@ -1,12 +1,15 @@
 using FarmManagementApi.Data;
 using FarmManagementApi.DTOs;
 using FarmManagementApi.Models;
+using FarmManagementApi.Services.Finance;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace FarmManagementApi.Controllers
 {
     [ApiController]
+    [Authorize]
     [Route("api/[controller]")]
     public class FarmerBankAccountsController : ControllerBase
     {
@@ -17,19 +20,31 @@ namespace FarmManagementApi.Controllers
             _context = context;
         }
 
+        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+
         // GET: /api/FarmerBankAccounts
         [HttpGet]
         public async Task<IActionResult> GetFarmerBankAccounts()
         {
-            var accounts = await _context.FarmerBankAccounts
-                .AsNoTracking()
-                .ToListAsync();
+            var scope = GetScope();
+            var query = _context.FarmerBankAccounts.AsNoTracking().AsQueryable();
 
+            if (scope.RequiresOwnerFilter)
+            {
+                if (!scope.FarmerId.HasValue)
+                {
+                    return Ok(new List<FarmerBankAccount>());
+                }
+                query = query.Where(b => b.FarmerId == scope.FarmerId.Value);
+            }
+
+            var accounts = await query.ToListAsync();
             return Ok(accounts);
         }
 
         // POST: /api/FarmerBankAccounts
         [HttpPost]
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         public async Task<IActionResult> PostFarmerBankAccount([FromBody] CreateFarmerBankAccountDto dto)
         {
             var farmer = await _context.Farmers.FindAsync(dto.FarmerId);
@@ -62,10 +77,20 @@ namespace FarmManagementApi.Controllers
         [HttpGet("{id}")]
         public async Task<IActionResult> GetFarmerBankAccount(int id)
         {
-            var bank = await _context.FarmerBankAccounts
-                .AsNoTracking()
-                .FirstOrDefaultAsync(b => b.Id == id || b.FarmerId == id);
+            var scope = GetScope();
+            var query = _context.FarmerBankAccounts.AsNoTracking().AsQueryable();
 
+            if (scope.RequiresOwnerFilter)
+            {
+                if (!scope.FarmerId.HasValue)
+                {
+                    return NotFound();
+                }
+                var fid = scope.FarmerId.Value;
+                query = query.Where(b => b.FarmerId == fid);
+            }
+
+            var bank = await query.FirstOrDefaultAsync(b => b.Id == id || b.FarmerId == id);
             if (bank == null)
             {
                 return NotFound();
@@ -76,6 +101,7 @@ namespace FarmManagementApi.Controllers
 
         // PUT: /api/FarmerBankAccounts/{id}
         [HttpPut("{id}")]
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         public async Task<IActionResult> PutFarmerBankAccount(int id, [FromBody] CreateFarmerBankAccountDto dto)
         {
             var bank = await _context.FarmerBankAccounts.FirstOrDefaultAsync(b => b.Id == id || b.FarmerId == id);
@@ -95,6 +121,7 @@ namespace FarmManagementApi.Controllers
 
         // DELETE: /api/FarmerBankAccounts/{id}
         [HttpDelete("{id}")]
+        [Authorize(Roles = "Administrator,Admin,Manager")]
         public async Task<IActionResult> DeleteFarmerBankAccount(int id)
         {
             var bank = await _context.FarmerBankAccounts.FirstOrDefaultAsync(b => b.Id == id || b.FarmerId == id);

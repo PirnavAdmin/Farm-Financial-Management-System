@@ -28,6 +28,10 @@ public class ExpenseCategory
     [Column("description")]
     public string? Description { get; set; }
 
+    [MaxLength(100)]
+    [Column("category_group")]
+    public string? Group { get; set; }
+
     [Column("is_active")]
     public bool IsActive { get; set; } = true;
 

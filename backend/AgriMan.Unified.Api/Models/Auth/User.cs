@@ -47,6 +47,11 @@ namespace AgriMan.Api.Models
 
         public bool IsDeleted { get; set; } = false;
 
+        [MaxLength(64)]
+        public string? TenantId { get; set; }
+
+        public int? FarmerId { get; set; }
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         public DateTime? UpdatedAt { get; set; }

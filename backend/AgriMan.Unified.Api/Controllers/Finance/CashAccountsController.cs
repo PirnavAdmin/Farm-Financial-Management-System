@@ -1,4 +1,8 @@
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
+using System.Text;
+using AgriMan.Api.Services;
+using AgriMan.Expenses.Api.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -68,6 +72,8 @@ namespace FarmManagementApi.Controllers
     public class CashAccountsController : ControllerBase
     {
         private readonly FarmDbContext _context;
+        private readonly IAuditService? _auditService;
+        private readonly ExpenseDbContext? _expenseDb;
 
         private static readonly HashSet<string> AllowedStatuses = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -97,9 +103,44 @@ namespace FarmManagementApi.Controllers
             return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
         }
 
-        public CashAccountsController(FarmDbContext context)
+        public CashAccountsController(
+            FarmDbContext context,
+            IAuditService? auditService = null,
+            ExpenseDbContext? expenseDb = null)
         {
             _context = context;
+            _auditService = auditService;
+            _expenseDb = expenseDb;
+        }
+
+        private async Task WriteAuditAsync(string action, string entityId, string details)
+        {
+            if (_auditService == null) return;
+            var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
+            var ip = HttpContext?.Connection?.RemoteIpAddress?.ToString();
+            await _auditService.LogActionAsync(actorId, actorName, action, "CashAccount", entityId, details, ip);
+        }
+
+        private async Task RecalculateCashRunningBalancesAsync(int cashAccountId, decimal openingBalance)
+        {
+            var txns = await _context.BankAccountTransactions
+                .Where(t => t.CashAccountId == cashAccountId && t.Status != "Cancelled")
+                .OrderBy(t => t.TransactionType == "Opening Balance" ? 0 : 1)
+                .ThenBy(t => t.TransactionDate)
+                .ThenBy(t => t.Id)
+                .ToListAsync();
+
+            var hasOpeningTxn = txns.Any(t => string.Equals(t.TransactionType, "Opening Balance", StringComparison.OrdinalIgnoreCase));
+            decimal running = hasOpeningTxn ? 0m : Math.Round(openingBalance, 2, MidpointRounding.AwayFromZero);
+            foreach (var t in txns)
+            {
+                running = Math.Round(running + t.Credit - t.Debit, 2, MidpointRounding.AwayFromZero);
+                if (t.RunningBalance != running)
+                {
+                    t.RunningBalance = running;
+                    t.UpdatedAt = DateTime.UtcNow;
+                }
+            }
         }
 
         private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
@@ -123,9 +164,26 @@ namespace FarmManagementApi.Controllers
             {
                 var uid = scope.UserId;
                 var fid = scope.FarmerId;
-                query = query.Where(c =>
-                    (uid.HasValue && c.OwnerUserId == uid.Value) ||
-                    (fid.HasValue && c.FarmerId == fid.Value));
+                if (uid.HasValue && fid.HasValue)
+                {
+                    var u = uid.Value;
+                    var f = fid.Value;
+                    query = query.Where(c => c.OwnerUserId == u || c.FarmerId == f);
+                }
+                else if (uid.HasValue)
+                {
+                    var u = uid.Value;
+                    query = query.Where(c => c.OwnerUserId == u);
+                }
+                else if (fid.HasValue)
+                {
+                    var f = fid.Value;
+                    query = query.Where(c => c.FarmerId == f);
+                }
+                else
+                {
+                    query = query.Where(_ => false);
+                }
             }
 
             return query;
@@ -185,6 +243,60 @@ namespace FarmManagementApi.Controllers
             }
 
             return await query.OrderBy(c => c.Id).ToListAsync();
+        }
+
+        [HttpGet("summary")]
+        public async Task<IActionResult> GetCashSummary()
+        {
+            var scope = GetScope();
+            var accounts = await ApplyCashScope(_context.CashAccounts.AsNoTracking(), scope)
+                .OrderBy(c => c.Id)
+                .ToListAsync();
+
+            var ids = accounts.Select(c => c.Id).ToList();
+            var txns = await _context.BankAccountTransactions.AsNoTracking()
+                .Where(t => t.CashAccountId.HasValue && ids.Contains(t.CashAccountId.Value)
+                    && t.Status != "Cancelled" && t.TransactionType != "Opening Balance")
+                .ToListAsync();
+
+            return Ok(new
+            {
+                totalAccounts = accounts.Count,
+                activeAccounts = accounts.Count(a => string.Equals(a.Status, "Active", StringComparison.OrdinalIgnoreCase)),
+                totalCashBalance = Math.Round(accounts.Where(a => string.Equals(a.Status, "Active", StringComparison.OrdinalIgnoreCase)).Sum(a => a.CurrentBalance), 2, MidpointRounding.AwayFromZero),
+                totalCashIn = Math.Round(txns.Where(t => t.TransactionType != "Transfer In").Sum(t => t.Credit), 2, MidpointRounding.AwayFromZero),
+                totalCashOut = Math.Round(txns.Where(t => t.TransactionType != "Transfer Out").Sum(t => t.Debit), 2, MidpointRounding.AwayFromZero),
+                transactionCount = txns.Count
+            });
+        }
+
+        [HttpGet("export/csv")]
+        [Produces("text/csv")]
+        public async Task<IActionResult> ExportCashAccountsCsv()
+        {
+            var scope = GetScope();
+            var accounts = await ApplyCashScope(_context.CashAccounts.AsNoTracking(), scope)
+                .OrderBy(c => c.Id)
+                .ToListAsync();
+
+            var sb = new StringBuilder();
+            sb.AppendLine("Id,AccountCode,AccountName,Location,Custodian,OpeningBalance,CurrentBalance,Status,Remarks");
+            foreach (var c in accounts)
+            {
+                sb.AppendLine(string.Join(",",
+                    c.Id.ToString(CultureInfo.InvariantCulture),
+                    FinanceCsvHelper.Escape(c.AccountCode),
+                    FinanceCsvHelper.Escape(c.AccountName),
+                    FinanceCsvHelper.Escape(c.Location),
+                    FinanceCsvHelper.Escape(c.Custodian),
+                    c.OpeningBalance.ToString("0.00", CultureInfo.InvariantCulture),
+                    c.CurrentBalance.ToString("0.00", CultureInfo.InvariantCulture),
+                    FinanceCsvHelper.Escape(c.Status),
+                    FinanceCsvHelper.Escape(c.Remarks)));
+            }
+
+            var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+            return File(bytes, "text/csv", $"cash_accounts_{DateTime.UtcNow:yyyyMMdd}.csv");
         }
 
         [HttpGet("{id:int}")]
@@ -417,7 +529,7 @@ namespace FarmManagementApi.Controllers
                         }
 
                         var subsequentTxns = await _context.BankAccountTransactions
-                            .Where(t => t.CashAccountId == entity.Id && t.TransactionType != "Opening Balance")
+                            .Where(t => t.CashAccountId == entity.Id && t.TransactionType != "Opening Balance" && t.Status != "Cancelled")
                             .ToListAsync();
                         foreach (var stx in subsequentTxns)
                         {
@@ -460,13 +572,14 @@ namespace FarmManagementApi.Controllers
                 return BadRequest(new { message = $"Invalid adjustment type '{req.Type}'. Allowed values: Cash In, Deposit, Cash Out, Withdrawal." });
 
             var scope = GetScope();
+            string? auditDetail = null;
 
-            return await EfTransactionHelper.ExecuteWithRetryAsync(
+            var adjustResult = await EfTransactionHelper.ExecuteWithRetryAsync(
                 _context,
                 async _ =>
                 {
                     var entity = await LoadCashAccountForUpdateAsync(id);
-                    if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId))
+                    if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId, forWrite: true))
                         return (false, NotFound(new { message = $"Cash account with ID {id} was not found." }));
 
                     if (!string.Equals(entity.Status, "Active", StringComparison.OrdinalIgnoreCase))
@@ -530,9 +643,25 @@ namespace FarmManagementApi.Controllers
                     _context.BankAccountTransactions.Add(tx);
                     await _context.SaveChangesAsync();
 
+                    var hasLater = await _context.BankAccountTransactions.AsNoTracking()
+                        .AnyAsync(t => t.CashAccountId == entity.Id && t.Id != tx.Id && t.Status != "Cancelled" && t.TransactionDate > txDate);
+                    if (hasLater)
+                    {
+                        await RecalculateCashRunningBalancesAsync(entity.Id, entity.OpeningBalance);
+                        await _context.SaveChangesAsync();
+                    }
+
+                    auditDetail = $"{tx.TransactionType} ₹{amount:N2} on {entity.AccountName} ({tx.TransactionNo}), new balance ₹{newBalance:N2}";
                     return (true, Ok(new { account = entity, transaction = tx }));
                 },
                 maxAttempts: 5);
+
+            if (auditDetail != null)
+            {
+                await WriteAuditAsync(isCashOut ? "CASH_OUT" : "CASH_IN", id.ToString(), auditDetail);
+            }
+
+            return adjustResult;
         }
 
         [Authorize(Roles = "Administrator,Admin,Manager")]
@@ -540,11 +669,12 @@ namespace FarmManagementApi.Controllers
         public async Task<IActionResult> DeleteCashAccount(int id)
         {
             var scope = GetScope();
+            string? deletedNameForAudit = null;
 
-            return await EfTransactionHelper.ExecuteAsync(_context, async () =>
+            var deleteResult = await EfTransactionHelper.ExecuteAsync(_context, async () =>
             {
                 var entity = await LoadCashAccountForUpdateAsync(id);
-                if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId))
+                if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId, forWrite: true))
                     return (false, NotFound(new { message = $"Cash account with ID {id} was not found." }));
 
                 var hasActivityTxns = await _context.BankAccountTransactions.AsNoTracking()
@@ -564,16 +694,38 @@ namespace FarmManagementApi.Controllers
                 if (hasReceipts)
                     return (false, Conflict(new { message = "Cannot delete cash account because it is linked to receipt records." }));
 
+                var hasIncomes = await _context.IncomeTransactions.AsNoTracking()
+                    .AnyAsync(i => !i.IsDeleted && i.CashAccountId == id);
+                if (hasIncomes)
+                    return (false, Conflict(new { message = "Cannot delete cash account because it is linked to income records." }));
+
+                if (_expenseDb != null)
+                {
+                    var hasExpenses = await _expenseDb.ExpenseTransactions.AsNoTracking()
+                        .AnyAsync(e => !e.IsDeleted && e.CashAccountId == id);
+                    if (hasExpenses)
+                        return (false, Conflict(new { message = "Cannot delete cash account because it is linked to expense records." }));
+                }
+
                 var openingTxns = await _context.BankAccountTransactions
                     .Where(t => t.CashAccountId == id && t.TransactionType == "Opening Balance")
                     .ToListAsync();
                 if (openingTxns.Count > 0)
                     _context.BankAccountTransactions.RemoveRange(openingTxns);
 
+                var deletedName = entity.AccountName;
                 _context.CashAccounts.Remove(entity);
                 await _context.SaveChangesAsync();
+                deletedNameForAudit = deletedName;
                 return (true, NoContent());
             });
+
+            if (deletedNameForAudit != null)
+            {
+                await WriteAuditAsync("DELETE", id.ToString(), $"Deleted cash account {deletedNameForAudit}");
+            }
+
+            return deleteResult;
         }
     }
 }

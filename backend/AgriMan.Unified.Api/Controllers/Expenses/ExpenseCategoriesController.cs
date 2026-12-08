@@ -1,3 +1,4 @@
+using AgriMan.Api.Services;
 using AgriMan.Expenses.Api.Data;
 using AgriMan.Expenses.Api.DTOs;
 using AgriMan.Expenses.Api.Models;
@@ -20,10 +21,20 @@ namespace AgriMan.Expenses.Api.Controllers;
 public class ExpenseCategoriesController : ControllerBase
 {
     private readonly ExpenseDbContext _context;
+    private readonly IAuditService? _auditService;
 
-    public ExpenseCategoriesController(ExpenseDbContext context)
+    public ExpenseCategoriesController(ExpenseDbContext context, IAuditService? auditService = null)
     {
         _context = context;
+        _auditService = auditService;
+    }
+
+    private async Task WriteAuditAsync(string action, string entityId, string details)
+    {
+        if (_auditService == null) return;
+        var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
+        var ip = HttpContext?.Connection?.RemoteIpAddress?.ToString();
+        await _auditService.LogActionAsync(actorId, actorName, action, "ExpenseCategory", entityId, details, ip);
     }
 
     /// <summary>
@@ -47,6 +58,7 @@ public class ExpenseCategoriesController : ControllerBase
                 Code = c.Code,
                 Name = c.Name,
                 Description = c.Description,
+                Group = c.Group,
                 IsActive = c.IsActive,
                 ExpenseCount = c.Expenses.Count(e => !e.IsDeleted)
             })
@@ -72,6 +84,7 @@ public class ExpenseCategoriesController : ControllerBase
                 Code = c.Code,
                 Name = c.Name,
                 Description = c.Description,
+                Group = c.Group,
                 IsActive = c.IsActive,
                 ExpenseCount = c.Expenses.Count(e => !e.IsDeleted)
             })
@@ -103,7 +116,8 @@ public class ExpenseCategoriesController : ControllerBase
         var codeUpper = request.Code.Trim().ToUpperInvariant();
         var trimmedName = request.Name.Trim();
 
-        return await EfTransactionHelper.ExecuteWithRetryAsync<ExpenseCategoryDto>(
+        ExpenseCategory? createdEntity = null;
+        var result = await EfTransactionHelper.ExecuteWithRetryAsync<ExpenseCategoryDto>(
             _context,
             async _ =>
             {
@@ -119,12 +133,14 @@ public class ExpenseCategoriesController : ControllerBase
                     Code = codeUpper,
                     Name = trimmedName,
                     Description = request.Description?.Trim(),
+                    Group = string.IsNullOrWhiteSpace(request.Group) ? null : request.Group.Trim(),
                     IsActive = request.IsActive,
                     CreatedAt = DateTime.UtcNow
                 };
 
                 _context.ExpenseCategories.Add(entity);
                 await _context.SaveChangesAsync();
+                createdEntity = entity;
 
                 return (true, CreatedAtAction(nameof(GetById), new { id = entity.Id }, new ExpenseCategoryDto
                 {
@@ -132,12 +148,20 @@ public class ExpenseCategoriesController : ControllerBase
                     Code = entity.Code,
                     Name = entity.Name,
                     Description = entity.Description,
+                    Group = entity.Group,
                     IsActive = entity.IsActive,
                     ExpenseCount = 0
                 }));
             },
             maxAttempts: 1,
             onConflictExhausted: () => Conflict(new { message = $"Category code '{request.Code}' or name '{trimmedName}' already exists." }));
+
+        if (createdEntity != null)
+        {
+            await WriteAuditAsync("CREATE", createdEntity.Id.ToString(), $"Created expense category {createdEntity.Code} ({createdEntity.Name})");
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -155,7 +179,8 @@ public class ExpenseCategoriesController : ControllerBase
             return BadRequest(new { message = "Category name is required." });
         }
 
-        return await EfTransactionHelper.ExecuteAsync<ExpenseCategoryDto>(_context, async () =>
+        ExpenseCategory? updatedEntity = null;
+        var result = await EfTransactionHelper.ExecuteAsync<ExpenseCategoryDto>(_context, async () =>
         {
             var entity = await _context.ExpenseCategories.FindAsync(id);
             if (entity == null)
@@ -172,6 +197,7 @@ public class ExpenseCategoriesController : ControllerBase
             var oldName = entity.Name;
             entity.Name = trimmedName;
             entity.Description = request.Description?.Trim();
+            entity.Group = string.IsNullOrWhiteSpace(request.Group) ? entity.Group : request.Group.Trim();
             entity.IsActive = request.IsActive;
 
             if (!string.Equals(oldName, trimmedName, StringComparison.Ordinal))
@@ -187,6 +213,7 @@ public class ExpenseCategoriesController : ControllerBase
             }
 
             await _context.SaveChangesAsync();
+            updatedEntity = entity;
 
             var activeCount = await _context.ExpenseTransactions.CountAsync(t => t.CategoryId == id && !t.IsDeleted);
             return (true, Ok(new ExpenseCategoryDto
@@ -195,10 +222,18 @@ public class ExpenseCategoriesController : ControllerBase
                 Code = entity.Code,
                 Name = entity.Name,
                 Description = entity.Description,
+                Group = entity.Group,
                 IsActive = entity.IsActive,
                 ExpenseCount = activeCount
             }));
         });
+
+        if (updatedEntity != null)
+        {
+            await WriteAuditAsync("UPDATE", updatedEntity.Id.ToString(), $"Updated expense category {updatedEntity.Code} ({updatedEntity.Name}), Active={updatedEntity.IsActive}");
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -210,7 +245,8 @@ public class ExpenseCategoriesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> Delete(int id)
     {
-        return await EfTransactionHelper.ExecuteActionResultAsync(_context, async () =>
+        string? deletedName = null;
+        var result = await EfTransactionHelper.ExecuteActionResultAsync(_context, async () =>
         {
             var entity = await _context.ExpenseCategories.FindAsync(id);
             if (entity == null)
@@ -234,10 +270,18 @@ public class ExpenseCategoriesController : ControllerBase
                 sd.CategoryId = null;
             }
 
+            deletedName = entity.Name;
             _context.ExpenseCategories.Remove(entity);
             await _context.SaveChangesAsync();
 
             return (true, Ok(new { message = $"Category '{entity.Name}' deleted successfully." }));
         });
+
+        if (deletedName != null)
+        {
+            await WriteAuditAsync("DELETE", id.ToString(), $"Deleted expense category {deletedName}");
+        }
+
+        return result;
     }
 }

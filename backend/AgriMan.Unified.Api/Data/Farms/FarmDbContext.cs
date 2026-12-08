@@ -1154,11 +1154,23 @@ CREATE TABLE IF NOT EXISTS `bank_account_transactions` (
                     ("income_transactions", "IsDeleted", "ALTER TABLE `income_transactions` ADD COLUMN `IsDeleted` TINYINT(1) NOT NULL DEFAULT 0"),
                     ("income_transactions", "DeletedAt", "ALTER TABLE `income_transactions` ADD COLUMN `DeletedAt` DATETIME NULL"),
                     ("income_transactions", "RowVersion", "ALTER TABLE `income_transactions` ADD COLUMN `RowVersion` INT NOT NULL DEFAULT 1"),
+                    ("income_transactions", "Description", "ALTER TABLE `income_transactions` ADD COLUMN `Description` VARCHAR(500) NULL"),
+                    ("income_transactions", "IncomeSource", "ALTER TABLE `income_transactions` ADD COLUMN `IncomeSource` VARCHAR(100) NULL"),
+                    ("income_transactions", "Season", "ALTER TABLE `income_transactions` ADD COLUMN `Season` VARCHAR(100) NULL"),
+                    ("income_transactions", "FieldParcel", "ALTER TABLE `income_transactions` ADD COLUMN `FieldParcel` VARCHAR(100) NULL"),
+                    ("income_transactions", "PaymentTerms", "ALTER TABLE `income_transactions` ADD COLUMN `PaymentTerms` VARCHAR(50) NULL"),
+                    ("income_transactions", "DueDate", "ALTER TABLE `income_transactions` ADD COLUMN `DueDate` DATETIME(6) NULL"),
+                    ("income_transactions", "InvoiceNo", "ALTER TABLE `income_transactions` ADD COLUMN `InvoiceNo` VARCHAR(100) NULL"),
+                    ("income_transactions", "UpdatedAt", "ALTER TABLE `income_transactions` ADD COLUMN `UpdatedAt` DATETIME(6) NULL"),
                     ("loans", "OwnerUserId", "ALTER TABLE `loans` ADD COLUMN `OwnerUserId` INT NULL"),
                     ("loans", "TenantId", "ALTER TABLE `loans` ADD COLUMN `TenantId` VARCHAR(64) NULL"),
                     ("loans", "RowVersion", "ALTER TABLE `loans` ADD COLUMN `RowVersion` INT NOT NULL DEFAULT 1"),
                     ("loans", "IsDeleted", "ALTER TABLE `loans` ADD COLUMN `IsDeleted` TINYINT(1) NOT NULL DEFAULT 0"),
-                    ("loans", "DeletedAt", "ALTER TABLE `loans` ADD COLUMN `DeletedAt` DATETIME NULL")
+                    ("loans", "DeletedAt", "ALTER TABLE `loans` ADD COLUMN `DeletedAt` DATETIME NULL"),
+                    ("loan_disbursements", "BankAccountId", "ALTER TABLE `loan_disbursements` ADD COLUMN `BankAccountId` INT NULL"),
+                    ("loan_disbursements", "CashAccountId", "ALTER TABLE `loan_disbursements` ADD COLUMN `CashAccountId` INT NULL"),
+                    ("loan_payments", "BankAccountId", "ALTER TABLE `loan_payments` ADD COLUMN `BankAccountId` INT NULL"),
+                    ("loan_payments", "CashAccountId", "ALTER TABLE `loan_payments` ADD COLUMN `CashAccountId` INT NULL")
                 };
 
                 foreach (var (table, col, alterSql) in upgradeColumns)

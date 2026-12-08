@@ -120,6 +120,37 @@ public class ExpenseCreateRequest
     public int? BankAccountId { get; set; }
     public int? CashAccountId { get; set; }
 
+    [MaxLength(100)]
+    public string? BankOrCash { get; set; }
+
+    public decimal? GrossAmount { get; set; }
+    public decimal Discount { get; set; }
+    public decimal TaxPercent { get; set; }
+    public decimal TaxAmount { get; set; }
+    public decimal OtherCharges { get; set; }
+
+    [MaxLength(100)]
+    public string? Subcategory { get; set; }
+
+    [MaxLength(100)]
+    public string? FieldParcel { get; set; }
+
+    [MaxLength(100)]
+    public string? Season { get; set; }
+
+    [MaxLength(100)]
+    public string? InvoiceNo { get; set; }
+
+    public DateTime? InvoiceDate { get; set; }
+
+    [MaxLength(100)]
+    public string? SupplierRef { get; set; }
+
+    public DateTime? DueDate { get; set; }
+
+    [MaxLength(500)]
+    public string? ReceiptAttachmentUrl { get; set; }
+
     /// <summary>
     /// Optional line item breakdown for individual products/services in this expense.
     /// </summary>
@@ -186,6 +217,37 @@ public class ExpenseUpdateRequest
     public int? BankAccountId { get; set; }
     public int? CashAccountId { get; set; }
 
+    [MaxLength(100)]
+    public string? BankOrCash { get; set; }
+
+    public decimal? GrossAmount { get; set; }
+    public decimal Discount { get; set; }
+    public decimal TaxPercent { get; set; }
+    public decimal TaxAmount { get; set; }
+    public decimal OtherCharges { get; set; }
+
+    [MaxLength(100)]
+    public string? Subcategory { get; set; }
+
+    [MaxLength(100)]
+    public string? FieldParcel { get; set; }
+
+    [MaxLength(100)]
+    public string? Season { get; set; }
+
+    [MaxLength(100)]
+    public string? InvoiceNo { get; set; }
+
+    public DateTime? InvoiceDate { get; set; }
+
+    [MaxLength(100)]
+    public string? SupplierRef { get; set; }
+
+    public DateTime? DueDate { get; set; }
+
+    [MaxLength(500)]
+    public string? ReceiptAttachmentUrl { get; set; }
+
     public List<ExpenseItemDto>? Items { get; set; }
 }
 
@@ -220,13 +282,49 @@ public class ExpenseListItemResponse
 public class ExpenseDetailResponse : ExpenseListItemResponse
 {
     public int? CategoryId { get; set; }
+    public int? FarmerId { get; set; }
     public int? BankAccountId { get; set; }
     public int? CashAccountId { get; set; }
+    public decimal GrossAmount { get; set; }
+    public decimal Discount { get; set; }
+    public decimal TaxPercent { get; set; }
+    public decimal TaxAmount { get; set; }
+    public decimal OtherCharges { get; set; }
+    public string? Subcategory { get; set; }
+    public string? FieldParcel { get; set; }
+    public string? Season { get; set; }
+    public string? InvoiceNo { get; set; }
+    public DateTime? InvoiceDate { get; set; }
+    public string? SupplierRef { get; set; }
+    public DateTime? DueDate { get; set; }
     public string? ReceiptAttachmentUrl { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
     public List<ExpenseItemDto> Items { get; set; } = new();
     public List<ExpensePaymentDto> Payments { get; set; } = new();
+}
+
+public class RecordExpensePaymentRequest
+{
+    [Range(0.01, 999999999.99, ErrorMessage = "Payment amount must be greater than zero")]
+    public decimal Amount { get; set; }
+
+    public DateTime? PaymentDate { get; set; }
+
+    [MaxLength(50)]
+    public string PaymentMode { get; set; } = "Cash";
+
+    public int? BankAccountId { get; set; }
+    public int? CashAccountId { get; set; }
+
+    [MaxLength(100)]
+    public string? BankOrCash { get; set; }
+
+    [MaxLength(100)]
+    public string? ReferenceNo { get; set; }
+
+    [MaxLength(500)]
+    public string? Remarks { get; set; }
 }
 
 /// <summary>
@@ -287,6 +385,12 @@ public class ExpenseSummaryMetricsDto
     /// Formatted total currency string (e.g. ₹26,900).
     /// </summary>
     public string FormattedTotalAmount { get; set; } = string.Empty;
+
+    public decimal PaidAmount { get; set; }
+    public decimal PendingPayables { get; set; }
+    public decimal OverdueAmount { get; set; }
+    public decimal ThisMonthAmount { get; set; }
+    public int CancelledCount { get; set; }
 }
 
 /// <summary>
@@ -357,9 +461,19 @@ public class ExpenseListQueryParameters
     public DateTime? StartDate { get; set; }
 
     /// <summary>
+    /// Alias for StartDate used by report endpoints.
+    /// </summary>
+    public DateTime? FromDate { get; set; }
+
+    /// <summary>
     /// Filter by end date (inclusive).
     /// </summary>
     public DateTime? EndDate { get; set; }
+
+    /// <summary>
+    /// Alias for EndDate used by report endpoints.
+    /// </summary>
+    public DateTime? ToDate { get; set; }
 
     /// <summary>
     /// Page number (1-based index).

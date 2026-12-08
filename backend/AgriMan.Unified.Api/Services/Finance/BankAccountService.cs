@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using AgriMan.Api.Services;
+using AgriMan.Expenses.Api.Data;
 using FarmManagementApi.Data;
 using FarmManagementApi.DTOs;
 using FarmManagementApi.Models;
@@ -14,6 +16,8 @@ namespace FarmManagementApi.Services
     {
         private readonly FarmDbContext _context;
         private readonly IHttpContextAccessor? _httpContextAccessor;
+        private readonly IAuditService? _auditService;
+        private readonly ExpenseDbContext? _expenseDb;
 
         private static readonly Regex IfscRegex = new(@"^[A-Z]{4}0[A-Z0-9]{6}$", RegexOptions.Compiled);
 
@@ -38,10 +42,48 @@ namespace FarmManagementApi.Services
             "Closed"
         };
 
-        public BankAccountService(FarmDbContext context, IHttpContextAccessor? httpContextAccessor = null)
+        public BankAccountService(
+            FarmDbContext context,
+            IHttpContextAccessor? httpContextAccessor = null,
+            IAuditService? auditService = null,
+            ExpenseDbContext? expenseDb = null)
         {
             _context = context;
             _httpContextAccessor = httpContextAccessor;
+            _auditService = auditService;
+            _expenseDb = expenseDb;
+        }
+
+        private async Task WriteAuditAsync(string action, string entityType, string entityId, string details)
+        {
+            if (_auditService == null) return;
+            var user = _httpContextAccessor?.HttpContext?.User;
+            var (actorId, actorName) = _auditService.GetActorFromPrincipal(user);
+            var ip = _httpContextAccessor?.HttpContext?.Connection?.RemoteIpAddress?.ToString();
+            await _auditService.LogActionAsync(actorId, actorName, action, entityType, entityId, details, ip);
+        }
+
+        private async Task RecalculateChronologicalRunningBalancesAsync(string normKind, int accountId, decimal accountOpeningBalance, CancellationToken ct)
+        {
+            var txns = await _context.BankAccountTransactions
+                .Where(t => (normKind == "Cash" ? t.CashAccountId == accountId : t.BankAccountId == accountId)
+                            && t.Status != "Cancelled")
+                .OrderBy(t => t.TransactionType == "Opening Balance" ? 0 : 1)
+                .ThenBy(t => t.TransactionDate)
+                .ThenBy(t => t.Id)
+                .ToListAsync(ct);
+
+            var hasOpeningTxn = txns.Any(t => string.Equals(t.TransactionType, "Opening Balance", StringComparison.OrdinalIgnoreCase));
+            decimal running = hasOpeningTxn ? 0m : Math.Round(accountOpeningBalance, 2, MidpointRounding.AwayFromZero);
+            foreach (var t in txns)
+            {
+                running = Math.Round(running + t.Credit - t.Debit, 2, MidpointRounding.AwayFromZero);
+                if (t.RunningBalance != running)
+                {
+                    t.RunningBalance = running;
+                    t.UpdatedAt = DateTime.UtcNow;
+                }
+            }
         }
 
         private FinanceCallerScope GetCallerScope() => FinanceScopeResolver.FromHttpContext(_httpContextAccessor);
@@ -65,9 +107,70 @@ namespace FarmManagementApi.Services
             {
                 var uid = scope.UserId;
                 var fid = scope.FarmerId;
-                query = query.Where(b =>
-                    (uid.HasValue && b.OwnerUserId == uid.Value) ||
-                    (fid.HasValue && b.FarmerId == fid.Value));
+                if (uid.HasValue && fid.HasValue)
+                {
+                    var u = uid.Value;
+                    var f = fid.Value;
+                    query = query.Where(b => b.OwnerUserId == u || b.FarmerId == f);
+                }
+                else if (uid.HasValue)
+                {
+                    var u = uid.Value;
+                    query = query.Where(b => b.OwnerUserId == u);
+                }
+                else if (fid.HasValue)
+                {
+                    var f = fid.Value;
+                    query = query.Where(b => b.FarmerId == f);
+                }
+                else
+                {
+                    query = query.Where(_ => false);
+                }
+            }
+
+            return query;
+        }
+
+        private IQueryable<CashAccount> ApplyCashScope(IQueryable<CashAccount> query, FinanceCallerScope scope)
+        {
+            if (!scope.IsAuthenticated)
+                return query;
+
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                var tenantId = scope.TenantId;
+                query = query.Where(c => c.TenantId == tenantId);
+            }
+            else
+            {
+                query = query.Where(c => c.TenantId == null);
+            }
+
+            if (scope.RequiresOwnerFilter)
+            {
+                var uid = scope.UserId;
+                var fid = scope.FarmerId;
+                if (uid.HasValue && fid.HasValue)
+                {
+                    var u = uid.Value;
+                    var f = fid.Value;
+                    query = query.Where(c => c.OwnerUserId == u || c.FarmerId == f);
+                }
+                else if (uid.HasValue)
+                {
+                    var u = uid.Value;
+                    query = query.Where(c => c.OwnerUserId == u);
+                }
+                else if (fid.HasValue)
+                {
+                    var f = fid.Value;
+                    query = query.Where(c => c.FarmerId == f);
+                }
+                else
+                {
+                    query = query.Where(_ => false);
+                }
             }
 
             return query;
@@ -242,7 +345,9 @@ namespace FarmManagementApi.Services
             string? accountType = null,
             string? status = null,
             string? bankName = null,
-            CancellationToken ct = default)
+            CancellationToken ct = default,
+            int? page = null,
+            int? pageSize = null)
         {
             var scope = GetCallerScope();
             var query = ApplyBankScope(_context.BankAccounts.AsNoTracking(), scope);
@@ -267,7 +372,22 @@ namespace FarmManagementApi.Services
                     b.AccountHolderName.ToLower().Contains(term));
             }
 
-            return await query.OrderBy(b => b.Id).ToListAsync(ct);
+            var ordered = query.OrderBy(b => b.Id);
+            if (page.HasValue || pageSize.HasValue)
+            {
+                var totalCount = await ordered.CountAsync(ct);
+                var safePage = page.GetValueOrDefault(1) > 0 ? page.GetValueOrDefault(1) : 1;
+                var safeSize = Math.Clamp(pageSize.GetValueOrDefault(50), 1, 500);
+                if (_httpContextAccessor?.HttpContext?.Response != null)
+                {
+                    _httpContextAccessor.HttpContext.Response.Headers["X-Total-Count"] = totalCount.ToString(CultureInfo.InvariantCulture);
+                    _httpContextAccessor.HttpContext.Response.Headers["X-Page"] = safePage.ToString(CultureInfo.InvariantCulture);
+                    _httpContextAccessor.HttpContext.Response.Headers["X-Page-Size"] = safeSize.ToString(CultureInfo.InvariantCulture);
+                }
+                return await ordered.Skip((safePage - 1) * safeSize).Take(safeSize).ToListAsync(ct);
+            }
+
+            return await ordered.ToListAsync(ct);
         }
 
         public async Task<BankAccount?> GetByIdAsync(int id, CancellationToken ct = default)
@@ -473,7 +593,7 @@ namespace FarmManagementApi.Services
                         }
 
                         var subsequentTxns = await _context.BankAccountTransactions
-                            .Where(t => t.BankAccountId == existing.Id && t.TransactionType != "Opening Balance")
+                            .Where(t => t.BankAccountId == existing.Id && t.TransactionType != "Opening Balance" && t.Status != "Cancelled")
                             .ToListAsync(ct);
                         foreach (var stx in subsequentTxns)
                         {
@@ -501,12 +621,13 @@ namespace FarmManagementApi.Services
         public async Task<(bool Success, int StatusCode, string? Error)> DeleteAsync(int id, CancellationToken ct = default)
         {
             var scope = GetCallerScope();
+            string? deletedNameForAudit = null;
 
-            return await ExecuteTransactionWithRetryAsync<(bool Success, int StatusCode, string? Error)>(
+            var deleteResult = await ExecuteTransactionWithRetryAsync<(bool Success, int StatusCode, string? Error)>(
                 async _ =>
                 {
                     var existing = await LoadBankAccountForUpdateAsync(id, ct);
-                    if (existing == null || !scope.CanAccessRecord(existing.OwnerUserId, existing.FarmerId, existing.TenantId))
+                    if (existing == null || !scope.CanAccessRecord(existing.OwnerUserId, existing.FarmerId, existing.TenantId, forWrite: true))
                         return (false, (false, StatusCodes.Status404NotFound, $"Bank account with ID {id} was not found."));
 
                     var hasActivityTxns = await _context.BankAccountTransactions.AsNoTracking()
@@ -530,27 +651,126 @@ namespace FarmManagementApi.Services
                     if (hasReceipts)
                         return (false, (false, StatusCodes.Status409Conflict, "Cannot delete bank account because it is linked to receipt records."));
 
+                    var hasIncomes = await _context.IncomeTransactions.AsNoTracking()
+                        .AnyAsync(i => !i.IsDeleted && i.BankAccountId == id, ct);
+                    if (hasIncomes)
+                        return (false, (false, StatusCodes.Status409Conflict, "Cannot delete bank account because it is linked to income records."));
+
+                    if (_expenseDb != null)
+                    {
+                        var hasExpenses = await _expenseDb.ExpenseTransactions.AsNoTracking()
+                            .AnyAsync(e => !e.IsDeleted && e.BankAccountId == id, ct);
+                        if (hasExpenses)
+                            return (false, (false, StatusCodes.Status409Conflict, "Cannot delete bank account because it is linked to expense records."));
+                    }
+
                     var openingTxns = await _context.BankAccountTransactions
                         .Where(t => t.BankAccountId == id && t.TransactionType == "Opening Balance")
                         .ToListAsync(ct);
                     if (openingTxns.Count > 0)
                         _context.BankAccountTransactions.RemoveRange(openingTxns);
 
+                    var deletedName = existing.AccountName;
                     _context.BankAccounts.Remove(existing);
                     await _context.SaveChangesAsync(ct);
+                    deletedNameForAudit = deletedName;
                     return (true, (true, StatusCodes.Status204NoContent, (string?)null));
                 },
                 () => (false, StatusCodes.Status409Conflict, "Bank account was modified concurrently. Please retry."),
                 ct);
+
+            if (deleteResult.Success && deletedNameForAudit != null)
+            {
+                await WriteAuditAsync("DELETE", "BankAccount", id.ToString(), $"Deleted bank account {deletedNameForAudit}");
+            }
+
+            return deleteResult;
         }
 
-        public async Task<List<PaymentMode>> GetPaymentModesAsync(CancellationToken ct = default)
+        public async Task<List<PaymentMode>> GetPaymentModesAsync(CancellationToken ct = default, bool activeOnly = true)
         {
-            return await _context.PaymentModes
-                .AsNoTracking()
-                .Where(m => m.IsActive)
-                .OrderBy(m => m.Id)
-                .ToListAsync(ct);
+            var query = _context.PaymentModes.AsNoTracking().AsQueryable();
+            if (activeOnly)
+                query = query.Where(m => m.IsActive);
+
+            return await query.OrderBy(m => m.Id).ToListAsync(ct);
+        }
+
+        public async Task<(PaymentMode? Data, int StatusCode, string? Error)> CreatePaymentModeAsync(PaymentModeUpsertDto dto, CancellationToken ct = default)
+        {
+            if (dto == null || string.IsNullOrWhiteSpace(dto.Name))
+                return (null, StatusCodes.Status400BadRequest, "Payment mode name is required.");
+
+            var name = Clamp(dto.Name, 80);
+            var code = string.IsNullOrWhiteSpace(dto.Code)
+                ? Clamp(name.ToUpperInvariant().Replace(" ", "_"), 50)
+                : Clamp(dto.Code, 50).ToUpperInvariant();
+
+            var exists = await _context.PaymentModes.AsNoTracking()
+                .AnyAsync(m => m.Name.ToLower() == name.ToLower() || m.Code.ToLower() == code.ToLower(), ct);
+            if (exists)
+                return (null, StatusCodes.Status409Conflict, $"Payment mode '{name}' or code '{code}' already exists.");
+
+            var mode = new PaymentMode
+            {
+                Code = code,
+                Name = name,
+                Description = string.IsNullOrWhiteSpace(dto.Description) ? null : Clamp(dto.Description, 250),
+                IsBankLinked = dto.IsBankLinked,
+                IsActive = dto.IsActive,
+                CreatedAt = DateTime.UtcNow
+            };
+
+            _context.PaymentModes.Add(mode);
+            await _context.SaveChangesAsync(ct);
+            await WriteAuditAsync("CREATE", "PaymentMode", mode.Id.ToString(), $"Created payment mode {mode.Code} ({mode.Name})");
+            return (mode, StatusCodes.Status201Created, null);
+        }
+
+        public async Task<(PaymentMode? Data, int StatusCode, string? Error)> UpdatePaymentModeAsync(int id, PaymentModeUpsertDto dto, CancellationToken ct = default)
+        {
+            if (dto == null || string.IsNullOrWhiteSpace(dto.Name))
+                return (null, StatusCodes.Status400BadRequest, "Payment mode name is required.");
+
+            var existing = await _context.PaymentModes.FirstOrDefaultAsync(m => m.Id == id, ct);
+            if (existing == null)
+                return (null, StatusCodes.Status404NotFound, $"Payment mode with ID {id} was not found.");
+
+            var name = Clamp(dto.Name, 80);
+            var code = string.IsNullOrWhiteSpace(dto.Code) ? existing.Code : Clamp(dto.Code, 50).ToUpperInvariant();
+            var dup = await _context.PaymentModes.AsNoTracking()
+                .AnyAsync(m => m.Id != id && (m.Name.ToLower() == name.ToLower() || m.Code.ToLower() == code.ToLower()), ct);
+            if (dup)
+                return (null, StatusCodes.Status409Conflict, $"Payment mode '{name}' or code '{code}' already exists.");
+
+            existing.Code = code;
+            existing.Name = name;
+            existing.Description = string.IsNullOrWhiteSpace(dto.Description) ? null : Clamp(dto.Description, 250);
+            existing.IsBankLinked = dto.IsBankLinked;
+            existing.IsActive = dto.IsActive;
+
+            await _context.SaveChangesAsync(ct);
+            await WriteAuditAsync("UPDATE", "PaymentMode", existing.Id.ToString(), $"Updated payment mode {existing.Code} ({existing.Name}), Active={existing.IsActive}");
+            return (existing, StatusCodes.Status200OK, null);
+        }
+
+        public async Task<(bool Success, int StatusCode, string? Error)> DeletePaymentModeAsync(int id, CancellationToken ct = default)
+        {
+            var existing = await _context.PaymentModes.FirstOrDefaultAsync(m => m.Id == id, ct);
+            if (existing == null)
+                return (false, StatusCodes.Status404NotFound, $"Payment mode with ID {id} was not found.");
+
+            var modeLower = existing.Name.Trim().ToLowerInvariant();
+            var inUse = await _context.FinancePayments.AsNoTracking().AnyAsync(p => !p.IsDeleted && p.PaymentMode.ToLower() == modeLower, ct)
+                || await _context.FinanceReceipts.AsNoTracking().AnyAsync(r => !r.IsDeleted && r.PaymentMode.ToLower() == modeLower, ct);
+            if (inUse)
+                return (false, StatusCodes.Status409Conflict, $"Cannot delete payment mode '{existing.Name}' because it is referenced by payment/receipt records. Deactivate it instead.");
+
+            var deletedName = existing.Name;
+            _context.PaymentModes.Remove(existing);
+            await _context.SaveChangesAsync(ct);
+            await WriteAuditAsync("DELETE", "PaymentMode", id.ToString(), $"Deleted payment mode {deletedName}");
+            return (true, StatusCodes.Status204NoContent, null);
         }
 
         public async Task<List<BankAccountTransaction>> GetTransactionsAsync(
@@ -564,7 +784,9 @@ namespace FarmManagementApi.Services
             DateTime? toDate = null,
             bool? reconciled = null,
             string? search = null,
-            CancellationToken ct = default)
+            CancellationToken ct = default,
+            int? page = null,
+            int? pageSize = null)
         {
             var scope = GetCallerScope();
             var query = _context.BankAccountTransactions.AsNoTracking().AsQueryable();
@@ -575,21 +797,9 @@ namespace FarmManagementApi.Services
                     .Select(b => b.Id)
                     .ToListAsync(ct);
 
-                var cashQuery = _context.CashAccounts.AsNoTracking().AsQueryable();
-                if (!string.IsNullOrWhiteSpace(scope.TenantId))
-                    cashQuery = cashQuery.Where(c => c.TenantId == scope.TenantId);
-                else
-                    cashQuery = cashQuery.Where(c => c.TenantId == null);
-
-                if (scope.RequiresOwnerFilter)
-                {
-                    var uid = scope.UserId;
-                    var fid = scope.FarmerId;
-                    cashQuery = cashQuery.Where(c =>
-                        (uid.HasValue && c.OwnerUserId == uid.Value) ||
-                        (fid.HasValue && c.FarmerId == fid.Value));
-                }
-                var allowedCashIds = await cashQuery.Select(c => c.Id).ToListAsync(ct);
+                var allowedCashIds = await ApplyCashScope(_context.CashAccounts.AsNoTracking(), scope)
+                    .Select(c => c.Id)
+                    .ToListAsync(ct);
 
                 query = query.Where(t =>
                     (t.BankAccountId.HasValue && allowedBankIds.Contains(t.BankAccountId.Value)) ||
@@ -650,10 +860,65 @@ namespace FarmManagementApi.Services
                     (t.ReferenceNo != null && t.ReferenceNo.ToLower().Contains(term)));
             }
 
-            return await query
+            var ordered = query
                 .OrderByDescending(t => t.TransactionDate)
-                .ThenByDescending(t => t.Id)
-                .ToListAsync(ct);
+                .ThenByDescending(t => t.Id);
+
+            if (page.HasValue || pageSize.HasValue)
+            {
+                var totalCount = await ordered.CountAsync(ct);
+                var safePage = page.GetValueOrDefault(1) > 0 ? page.GetValueOrDefault(1) : 1;
+                var safeSize = Math.Clamp(pageSize.GetValueOrDefault(50), 1, 500);
+                if (_httpContextAccessor?.HttpContext?.Response != null)
+                {
+                    _httpContextAccessor.HttpContext.Response.Headers["X-Total-Count"] = totalCount.ToString(CultureInfo.InvariantCulture);
+                    _httpContextAccessor.HttpContext.Response.Headers["X-Page"] = safePage.ToString(CultureInfo.InvariantCulture);
+                    _httpContextAccessor.HttpContext.Response.Headers["X-Page-Size"] = safeSize.ToString(CultureInfo.InvariantCulture);
+                }
+                return await ordered.Skip((safePage - 1) * safeSize).Take(safeSize).ToListAsync(ct);
+            }
+
+            return await ordered.ToListAsync(ct);
+        }
+
+        public async Task<string> ExportTransactionsCsvAsync(
+            int? bankAccountId = null,
+            int? cashAccountId = null,
+            string? accountKind = null,
+            string? accountNumber = null,
+            string? type = null,
+            string? direction = null,
+            DateTime? fromDate = null,
+            DateTime? toDate = null,
+            bool? reconciled = null,
+            string? search = null,
+            CancellationToken ct = default)
+        {
+            var rows = await GetTransactionsAsync(bankAccountId, cashAccountId, accountKind, accountNumber, type, direction, fromDate, toDate, reconciled, search, ct);
+            var sb = new StringBuilder();
+            sb.AppendLine("TransactionNo,Date,AccountKind,AccountName,AccountNumber,TransactionType,Category,Mode,Description,ReferenceNo,LinkedRef,Credit,Debit,RunningBalance,Reconciled,Status,Remarks");
+            foreach (var t in rows)
+            {
+                sb.AppendLine(string.Join(",",
+                    FinanceCsvHelper.Escape(t.TransactionNo),
+                    FinanceCsvHelper.Escape(t.TransactionDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+                    FinanceCsvHelper.Escape(t.AccountKind),
+                    FinanceCsvHelper.Escape(t.AccountName),
+                    FinanceCsvHelper.Escape(t.AccountNumber),
+                    FinanceCsvHelper.Escape(t.TransactionType),
+                    FinanceCsvHelper.Escape(t.Category),
+                    FinanceCsvHelper.Escape(t.Mode),
+                    FinanceCsvHelper.Escape(t.Description),
+                    FinanceCsvHelper.Escape(t.ReferenceNo),
+                    FinanceCsvHelper.Escape(t.LinkedRef),
+                    t.Credit.ToString("0.00", CultureInfo.InvariantCulture),
+                    t.Debit.ToString("0.00", CultureInfo.InvariantCulture),
+                    t.RunningBalance.ToString("0.00", CultureInfo.InvariantCulture),
+                    t.Reconciled ? "Yes" : "No",
+                    FinanceCsvHelper.Escape(t.Status),
+                    FinanceCsvHelper.Escape(t.Remarks)));
+            }
+            return sb.ToString();
         }
 
         public async Task<(List<BankAccountTransaction>? Data, int StatusCode, string? Error)> GetTransactionsByAccountIdAsync(
@@ -705,13 +970,15 @@ namespace FarmManagementApi.Services
             }
 
             var scope = GetCallerScope();
+            string? auditDetail = null;
 
-            return await ExecuteTransactionWithRetryAsync<(BankAccountTransaction? Tx, decimal Balance, int StatusCode, string? Error)>(
+            var movementResult = await ExecuteTransactionWithRetryAsync<(BankAccountTransaction? Tx, decimal Balance, int StatusCode, string? Error)>(
                 async _ =>
                 {
                     string accName;
                     string accNum;
                     decimal currentBalance;
+                    decimal openingBalance;
                     string accStatus;
                     BankAccount? bank = null;
                     CashAccount? cash = null;
@@ -719,21 +986,23 @@ namespace FarmManagementApi.Services
                     if (normKind == "Cash")
                     {
                         cash = await LoadCashAccountForUpdateAsync(accountId, ct);
-                        if (cash == null || !scope.CanAccessRecord(cash.OwnerUserId, cash.FarmerId, cash.TenantId))
+                        if (cash == null || !scope.CanAccessRecord(cash.OwnerUserId, cash.FarmerId, cash.TenantId, forWrite: true))
                             return (false, ((BankAccountTransaction?)null, 0m, StatusCodes.Status404NotFound, $"Cash account ID {accountId} was not found."));
                         accName = Clamp(cash.AccountName, 150);
                         accNum = cash.AccountCode;
                         currentBalance = cash.CurrentBalance;
+                        openingBalance = cash.OpeningBalance;
                         accStatus = cash.Status;
                     }
                     else
                     {
                         bank = await LoadBankAccountForUpdateAsync(accountId, ct);
-                        if (bank == null || !scope.CanAccessRecord(bank.OwnerUserId, bank.FarmerId, bank.TenantId))
+                        if (bank == null || !scope.CanAccessRecord(bank.OwnerUserId, bank.FarmerId, bank.TenantId, forWrite: true))
                             return (false, ((BankAccountTransaction?)null, 0m, StatusCodes.Status404NotFound, $"Bank account ID {accountId} was not found."));
                         accName = BuildDisplayName(bank.BankName, bank.AccountName);
                         accNum = bank.AccountNumber;
                         currentBalance = bank.CurrentBalance;
+                        openingBalance = bank.OpeningBalance;
                         accStatus = bank.Status;
                     }
 
@@ -813,10 +1082,133 @@ namespace FarmManagementApi.Services
                     _context.BankAccountTransactions.Add(tx);
                     await _context.SaveChangesAsync(ct);
 
+                    // If this transaction is backdated prior to any existing entry, recalculate chronological running balances
+                    var hasLater = await _context.BankAccountTransactions.AsNoTracking()
+                        .AnyAsync(t => (normKind == "Cash" ? t.CashAccountId == accountId : t.BankAccountId == accountId)
+                                       && t.Id != tx.Id
+                                       && t.Status != "Cancelled"
+                                       && t.TransactionDate > txDate, ct);
+                    if (hasLater)
+                    {
+                        await RecalculateChronologicalRunningBalancesAsync(normKind, accountId, openingBalance, ct);
+                        await _context.SaveChangesAsync(ct);
+                    }
+
+                    auditDetail = $"{tx.TransactionType} ₹{amount:N2} ({tx.TransactionNo}), new balance ₹{newBalance:N2}";
                     return (true, (tx, newBalance, StatusCodes.Status201Created, (string?)null));
                 },
                 () => (null, 0m, StatusCodes.Status409Conflict, "Concurrent balance update conflict occurred. Please retry."),
                 ct);
+
+            if (movementResult.Error == null && auditDetail != null)
+            {
+                await WriteAuditAsync(isWithdrawal ? "WITHDRAWAL" : "DEPOSIT", $"{normKind}Account", accountId.ToString(), auditDetail);
+            }
+
+            return movementResult;
+        }
+
+        public async Task<(BankAccountTransaction? ReversalTx, decimal Balance, int StatusCode, string? Error)> ReverseTransactionAsync(
+            int txId,
+            string? reason = null,
+            CancellationToken ct = default)
+        {
+            var scope = GetCallerScope();
+            string? auditEntityType = null;
+            string? auditDetail = null;
+
+            var reverseResult = await ExecuteTransactionWithRetryAsync<(BankAccountTransaction?, decimal, int, string?)>(
+                async _ =>
+                {
+                    var tx = await _context.BankAccountTransactions.FirstOrDefaultAsync(t => t.Id == txId, ct);
+                    if (tx == null)
+                        return (false, ((BankAccountTransaction?)null, 0m, StatusCodes.Status404NotFound, $"Transaction ID {txId} was not found."));
+
+                    if (string.Equals(tx.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+                        return (false, ((BankAccountTransaction?)null, 0m, StatusCodes.Status400BadRequest, "Transaction is already cancelled/reversed."));
+
+                    if (string.Equals(tx.TransactionType, "Opening Balance", StringComparison.OrdinalIgnoreCase))
+                        return (false, ((BankAccountTransaction?)null, 0m, StatusCodes.Status400BadRequest, "Opening Balance entry cannot be reversed directly. Update Opening Balance on the account instead."));
+
+                    if (string.Equals(tx.TransactionType, "Transfer Out", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(tx.TransactionType, "Transfer In", StringComparison.OrdinalIgnoreCase))
+                        return (false, ((BankAccountTransaction?)null, 0m, StatusCodes.Status400BadRequest, "Internal transfer entries cannot be reversed individually to preserve double-entry balance integrity. Record a counter-transfer instead."));
+
+                    if (tx.Reconciled)
+                        return (false, ((BankAccountTransaction?)null, 0m, StatusCodes.Status400BadRequest, "Cannot reverse a reconciled transaction. Unreconcile it first."));
+
+                    if (!tx.CashAccountId.HasValue && !tx.BankAccountId.HasValue)
+                        return (false, ((BankAccountTransaction?)null, 0m, StatusCodes.Status400BadRequest, "Transaction is not linked to a valid bank or cash account."));
+
+                    bool isCash = tx.CashAccountId.HasValue;
+                    var normKind = isCash ? "Cash" : "Bank";
+                    var accountId = isCash ? tx.CashAccountId!.Value : tx.BankAccountId!.Value;
+
+                    BankAccount? bank = null;
+                    CashAccount? cash = null;
+                    decimal currentBalance;
+                    decimal openingBalance;
+
+                    if (isCash)
+                    {
+                        cash = await LoadCashAccountForUpdateAsync(accountId, ct);
+                        if (cash == null || !scope.CanAccessRecord(cash.OwnerUserId, cash.FarmerId, cash.TenantId, forWrite: true))
+                            return (false, ((BankAccountTransaction?)null, 0m, StatusCodes.Status404NotFound, "Linked cash account was not found."));
+                        currentBalance = cash.CurrentBalance;
+                        openingBalance = cash.OpeningBalance;
+                    }
+                    else
+                    {
+                        bank = await LoadBankAccountForUpdateAsync(accountId, ct);
+                        if (bank == null || !scope.CanAccessRecord(bank.OwnerUserId, bank.FarmerId, bank.TenantId, forWrite: true))
+                            return (false, ((BankAccountTransaction?)null, 0m, StatusCodes.Status404NotFound, "Linked bank account was not found."));
+                        currentBalance = bank.CurrentBalance;
+                        openingBalance = bank.OpeningBalance;
+                    }
+
+                    // Reversing a Credit subtracts money; reversing a Debit adds money back
+                    var netDelta = Math.Round(tx.Debit - tx.Credit, 2, MidpointRounding.AwayFromZero);
+                    var newBalance = Math.Round(currentBalance + netDelta, 2, MidpointRounding.AwayFromZero);
+                    if (newBalance < 0m)
+                        return (false, ((BankAccountTransaction?)null, currentBalance, StatusCodes.Status400BadRequest,
+                            $"Reversing this credit would result in a negative balance (available ₹{currentBalance:N2})."));
+
+                    tx.Status = "Cancelled";
+                    tx.Remarks = string.IsNullOrWhiteSpace(reason)
+                        ? Clamp($"{tx.Remarks} [Reversed]".Trim(), 500)
+                        : Clamp($"{tx.Remarks} [Reversed: {reason.Trim()}]".Trim(), 500);
+                    tx.UpdatedAt = DateTime.UtcNow;
+
+                    if (bank != null)
+                    {
+                        bank.CurrentBalance = newBalance;
+                        bank.RowVersion++;
+                        bank.UpdatedAt = DateTime.UtcNow;
+                    }
+                    else if (cash != null)
+                    {
+                        cash.CurrentBalance = newBalance;
+                        cash.RowVersion++;
+                        cash.UpdatedAt = DateTime.UtcNow;
+                    }
+
+                    await _context.SaveChangesAsync(ct);
+                    await RecalculateChronologicalRunningBalancesAsync(normKind, accountId, openingBalance, ct);
+                    await _context.SaveChangesAsync(ct);
+
+                    auditEntityType = $"{normKind}AccountTransaction";
+                    auditDetail = $"Reversed transaction {tx.TransactionNo} (Credit={tx.Credit:N2}, Debit={tx.Debit:N2}); Reason={reason ?? "Manual reversal"}";
+                    return (true, (tx, newBalance, StatusCodes.Status200OK, (string?)null));
+                },
+                () => (null, 0m, StatusCodes.Status409Conflict, "Concurrent reversal conflict occurred. Please retry."),
+                ct);
+
+            if (reverseResult.Item4 == null && auditEntityType != null && auditDetail != null)
+            {
+                await WriteAuditAsync("REVERSE", auditEntityType, txId.ToString(), auditDetail);
+            }
+
+            return reverseResult;
         }
 
         public async Task<(string TransferRef, decimal FromBalance, decimal ToBalance, BankAccountTransaction? DebitTx, BankAccountTransaction? CreditTx, int StatusCode, string? Error)> RecordTransferAsync(
@@ -1010,6 +1402,33 @@ namespace FarmManagementApi.Services
                     _context.BankAccountTransactions.AddRange(outTx, inTx);
                     await _context.SaveChangesAsync(ct);
 
+                    var fromHasLater = await _context.BankAccountTransactions.AsNoTracking()
+                        .AnyAsync(t => (fromKind == "Cash" ? t.CashAccountId == dto.FromAccountId : t.BankAccountId == dto.FromAccountId)
+                                       && t.Id != outTx.Id
+                                       && t.Status != "Cancelled"
+                                       && t.TransactionDate > txDate, ct);
+                    if (fromHasLater)
+                    {
+                        var fromOpening = fromCash?.OpeningBalance ?? fromBank?.OpeningBalance ?? 0m;
+                        await RecalculateChronologicalRunningBalancesAsync(fromKind, dto.FromAccountId, fromOpening, ct);
+                    }
+
+                    var toHasLater = await _context.BankAccountTransactions.AsNoTracking()
+                        .AnyAsync(t => (toKind == "Cash" ? t.CashAccountId == dto.ToAccountId : t.BankAccountId == dto.ToAccountId)
+                                       && t.Id != inTx.Id
+                                       && t.Status != "Cancelled"
+                                       && t.TransactionDate > txDate, ct);
+                    if (toHasLater)
+                    {
+                        var toOpening = toCash?.OpeningBalance ?? toBank?.OpeningBalance ?? 0m;
+                        await RecalculateChronologicalRunningBalancesAsync(toKind, dto.ToAccountId, toOpening, ct);
+                    }
+
+                    if (fromHasLater || toHasLater)
+                    {
+                        await _context.SaveChangesAsync(ct);
+                    }
+
                     return (true, (transferRef, newFromBalance, newToBalance, outTx, inTx, StatusCodes.Status201Created, (string?)null));
                 },
                 () => (string.Empty, 0m, 0m, null, null, StatusCodes.Status409Conflict, "Concurrent transfer balance conflict occurred. Please retry."),
@@ -1166,6 +1585,94 @@ namespace FarmManagementApi.Services
             }).ToList();
         }
 
+        public async Task<(BankReconciliationDto? Data, int StatusCode, string? Error)> UpdateReconciliationAsync(
+            int reconId,
+            SaveBankReconciliationDto dto,
+            CancellationToken ct = default)
+        {
+            var scope = GetCallerScope();
+            var recon = await _context.BankReconciliations
+                .Include(r => r.BankAccount)
+                .FirstOrDefaultAsync(r => r.Id == reconId, ct);
+
+            if (recon == null || recon.BankAccount == null ||
+                !scope.CanAccessRecord(recon.BankAccount.OwnerUserId, recon.BankAccount.FarmerId, recon.BankAccount.TenantId))
+            {
+                return (null, StatusCodes.Status404NotFound, $"Bank reconciliation ID {reconId} was not found.");
+            }
+
+            var statementDate = (dto.StatementDate ?? recon.StatementDate).Date;
+            var cutoffEnd = statementDate.AddDays(1).AddTicks(-1);
+            var allNonOpeningTxns = await _context.BankAccountTransactions.AsNoTracking()
+                .Where(t => t.BankAccountId == recon.BankAccountId
+                    && t.Status != "Cancelled"
+                    && t.TransactionType != "Opening Balance")
+                .ToListAsync(ct);
+
+            var txnsUpToStatement = allNonOpeningTxns.Where(t => t.TransactionDate <= cutoffEnd).ToList();
+            var txnsAfterStatement = allNonOpeningTxns.Where(t => t.TransactionDate > cutoffEnd).ToList();
+
+            var postNetChange = txnsAfterStatement.Sum(t => t.Credit - t.Debit);
+            var systemBalance = Math.Round(recon.BankAccount.CurrentBalance - postNetChange, 2, MidpointRounding.AwayFromZero);
+
+            var stmtClosing = Math.Round(dto.StatementClosingBalance, 2, MidpointRounding.AwayFromZero);
+            var diff = Math.Round(systemBalance - stmtClosing, 2, MidpointRounding.AwayFromZero);
+
+            recon.StatementDate = statementDate;
+            recon.StatementOpeningBalance = Math.Round(dto.StatementOpeningBalance, 2, MidpointRounding.AwayFromZero);
+            recon.StatementClosingBalance = stmtClosing;
+            recon.SystemBalance = systemBalance;
+            recon.DifferenceAmount = diff;
+            recon.MatchedCount = txnsUpToStatement.Count(t => t.Reconciled);
+            recon.UnmatchedCount = txnsUpToStatement.Count(t => !t.Reconciled);
+            recon.Status = Math.Abs(diff) < 0.01m ? "Balanced" : "Discrepancy";
+            recon.Notes = string.IsNullOrWhiteSpace(dto.Notes) ? null : Clamp(dto.Notes, 500);
+
+            await _context.SaveChangesAsync(ct);
+            await WriteAuditAsync("UPDATE", "BankReconciliation", recon.Id.ToString(),
+                $"Updated reconciliation #{recon.Id} for {recon.BankAccount.AccountName} ({recon.Status}, diff ₹{recon.DifferenceAmount:N2})");
+
+            return (new BankReconciliationDto
+            {
+                Id = recon.Id,
+                AccountId = recon.BankAccountId,
+                BankAccountId = recon.BankAccountId,
+                AccountName = recon.BankAccount.AccountName,
+                BankName = recon.BankAccount.BankName,
+                AccountNumber = recon.AccountNumber,
+                StatementDate = recon.StatementDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                StatementOpeningBalance = recon.StatementOpeningBalance,
+                StatementClosingBalance = recon.StatementClosingBalance,
+                SystemBalance = recon.SystemBalance,
+                DifferenceAmount = recon.DifferenceAmount,
+                MatchedCount = recon.MatchedCount,
+                UnmatchedCount = recon.UnmatchedCount,
+                Status = recon.Status,
+                Notes = recon.Notes,
+                CreatedAt = recon.CreatedAt
+            }, StatusCodes.Status200OK, null);
+        }
+
+        public async Task<(bool Success, int StatusCode, string? Error)> DeleteReconciliationAsync(int reconId, CancellationToken ct = default)
+        {
+            var scope = GetCallerScope();
+            var recon = await _context.BankReconciliations
+                .Include(r => r.BankAccount)
+                .FirstOrDefaultAsync(r => r.Id == reconId, ct);
+
+            if (recon == null || recon.BankAccount == null ||
+                !scope.CanAccessRecord(recon.BankAccount.OwnerUserId, recon.BankAccount.FarmerId, recon.BankAccount.TenantId))
+            {
+                return (false, StatusCodes.Status404NotFound, $"Bank reconciliation ID {reconId} was not found.");
+            }
+
+            var accName = recon.BankAccount.AccountName;
+            _context.BankReconciliations.Remove(recon);
+            await _context.SaveChangesAsync(ct);
+            await WriteAuditAsync("DELETE", "BankReconciliation", reconId.ToString(), $"Deleted reconciliation snapshot #{reconId} for {accName}");
+            return (true, StatusCodes.Status204NoContent, null);
+        }
+
         public async Task<BankAccountSummaryDto> GetSummaryAsync(CancellationToken ct = default)
         {
             var scope = GetCallerScope();
@@ -1173,16 +1680,22 @@ namespace FarmManagementApi.Services
                 .OrderBy(b => b.Id)
                 .ToListAsync(ct);
 
-            var accountIds = bankAccounts.Select(b => b.Id).ToList();
-            var txStats = await _context.BankAccountTransactions.AsNoTracking()
+            var cashAccounts = await ApplyCashScope(_context.CashAccounts.AsNoTracking(), scope)
+                .OrderBy(c => c.Id)
+                .ToListAsync(ct);
+
+            var bankIds = bankAccounts.Select(b => b.Id).ToList();
+            var cashIds = cashAccounts.Select(c => c.Id).ToList();
+
+            var bankTxStats = await _context.BankAccountTransactions.AsNoTracking()
                 .Where(t => t.BankAccountId.HasValue
-                    && accountIds.Contains(t.BankAccountId.Value)
+                    && bankIds.Contains(t.BankAccountId.Value)
                     && t.Status != "Cancelled"
                     && t.TransactionType != "Opening Balance")
                 .GroupBy(t => t.BankAccountId!.Value)
                 .Select(g => new
                 {
-                    BankAccountId = g.Key,
+                    AccountId = g.Key,
                     TotalCredits = g.Sum(t => t.Credit),
                     TotalDebits = g.Sum(t => t.Debit),
                     ExternalCredits = g.Sum(t => t.TransactionType != "Transfer In" ? t.Credit : 0m),
@@ -1190,11 +1703,29 @@ namespace FarmManagementApi.Services
                     TransactionCount = g.Count(),
                     UnreconciledCount = g.Sum(t => t.Reconciled ? 0 : 1)
                 })
-                .ToDictionaryAsync(x => x.BankAccountId, ct);
+                .ToDictionaryAsync(x => x.AccountId, ct);
+
+            var cashTxStats = await _context.BankAccountTransactions.AsNoTracking()
+                .Where(t => t.CashAccountId.HasValue
+                    && cashIds.Contains(t.CashAccountId.Value)
+                    && t.Status != "Cancelled"
+                    && t.TransactionType != "Opening Balance")
+                .GroupBy(t => t.CashAccountId!.Value)
+                .Select(g => new
+                {
+                    AccountId = g.Key,
+                    TotalCredits = g.Sum(t => t.Credit),
+                    TotalDebits = g.Sum(t => t.Debit),
+                    ExternalCredits = g.Sum(t => t.TransactionType != "Transfer In" ? t.Credit : 0m),
+                    ExternalDebits = g.Sum(t => t.TransactionType != "Transfer Out" ? t.Debit : 0m),
+                    TransactionCount = g.Count(),
+                    UnreconciledCount = g.Sum(t => t.Reconciled ? 0 : 1)
+                })
+                .ToDictionaryAsync(x => x.AccountId, ct);
 
             var summaries = bankAccounts.Select(b =>
             {
-                txStats.TryGetValue(b.Id, out var stat);
+                bankTxStats.TryGetValue(b.Id, out var stat);
                 return new AccountWiseSummaryDto
                 {
                     AccountId = b.Id,
@@ -1213,14 +1744,42 @@ namespace FarmManagementApi.Services
                 };
             }).ToList();
 
-            var totalExternalReceived = txStats.Values.Sum(s => s.ExternalCredits);
-            var totalExternalPaid = txStats.Values.Sum(s => s.ExternalDebits);
+            foreach (var c in cashAccounts)
+            {
+                cashTxStats.TryGetValue(c.Id, out var stat);
+                summaries.Add(new AccountWiseSummaryDto
+                {
+                    AccountId = c.Id,
+                    AccountKind = "Cash",
+                    AccountName = c.AccountName,
+                    BankName = "Cash Account",
+                    AccountNumber = c.AccountCode,
+                    AccountType = "Cash",
+                    Status = c.Status,
+                    OpeningBalance = c.OpeningBalance,
+                    CurrentBalance = c.CurrentBalance,
+                    TotalCredits = Math.Round(stat?.TotalCredits ?? 0m, 2, MidpointRounding.AwayFromZero),
+                    TotalDebits = Math.Round(stat?.TotalDebits ?? 0m, 2, MidpointRounding.AwayFromZero),
+                    TransactionCount = stat?.TransactionCount ?? 0,
+                    UnreconciledCount = stat?.UnreconciledCount ?? 0
+                });
+            }
+
+            var totalBankBalance = Math.Round(bankAccounts.Where(b => string.Equals(b.Status, "Active", StringComparison.OrdinalIgnoreCase)).Sum(b => b.CurrentBalance), 2, MidpointRounding.AwayFromZero);
+            var totalCashBalance = Math.Round(cashAccounts.Where(c => string.Equals(c.Status, "Active", StringComparison.OrdinalIgnoreCase)).Sum(c => c.CurrentBalance), 2, MidpointRounding.AwayFromZero);
+            var totalExternalReceived = bankTxStats.Values.Sum(s => s.ExternalCredits) + cashTxStats.Values.Sum(s => s.ExternalCredits);
+            var totalExternalPaid = bankTxStats.Values.Sum(s => s.ExternalDebits) + cashTxStats.Values.Sum(s => s.ExternalDebits);
 
             return new BankAccountSummaryDto
             {
-                TotalAccounts = bankAccounts.Count,
-                ActiveAccounts = bankAccounts.Count(b => string.Equals(b.Status, "Active", StringComparison.OrdinalIgnoreCase)),
-                TotalBankBalance = Math.Round(bankAccounts.Where(b => string.Equals(b.Status, "Active", StringComparison.OrdinalIgnoreCase)).Sum(b => b.CurrentBalance), 2, MidpointRounding.AwayFromZero),
+                TotalAccounts = bankAccounts.Count + cashAccounts.Count,
+                ActiveAccounts = bankAccounts.Count(b => string.Equals(b.Status, "Active", StringComparison.OrdinalIgnoreCase)) +
+                                 cashAccounts.Count(c => string.Equals(c.Status, "Active", StringComparison.OrdinalIgnoreCase)),
+                TotalCashAccounts = cashAccounts.Count,
+                ActiveCashAccounts = cashAccounts.Count(c => string.Equals(c.Status, "Active", StringComparison.OrdinalIgnoreCase)),
+                TotalBankBalance = totalBankBalance,
+                TotalCashBalance = totalCashBalance,
+                TotalCombinedBalance = Math.Round(totalBankBalance + totalCashBalance, 2, MidpointRounding.AwayFromZero),
                 TotalMoneyReceived = Math.Round(totalExternalReceived, 2, MidpointRounding.AwayFromZero),
                 TotalMoneyPaid = Math.Round(totalExternalPaid, 2, MidpointRounding.AwayFromZero),
                 UnreconciledTransactions = summaries.Sum(s => s.UnreconciledCount),
@@ -1234,13 +1793,17 @@ namespace FarmManagementApi.Services
             var accounts = await ApplyBankScope(_context.BankAccounts.AsNoTracking(), scope)
                 .OrderBy(b => b.Id)
                 .ToListAsync(ct);
+            var cashAccounts = await ApplyCashScope(_context.CashAccounts.AsNoTracking(), scope)
+                .OrderBy(c => c.Id)
+                .ToListAsync(ct);
 
             var sb = new StringBuilder();
-            sb.AppendLine("Id,AccountName,BankName,AccountNumber,IFSC,Branch,AccountType,OpeningBalance,CurrentBalance,MinimumBalance,Status,Remarks");
+            sb.AppendLine("Id,AccountKind,AccountName,BankName,AccountNumber,IFSC,Branch,AccountType,OpeningBalance,CurrentBalance,MinimumBalance,Status,Remarks");
             foreach (var a in accounts)
             {
                 sb.AppendLine(string.Join(",",
                     a.Id.ToString(CultureInfo.InvariantCulture),
+                    "Bank",
                     FinanceCsvHelper.Escape(a.AccountName),
                     FinanceCsvHelper.Escape(a.BankName),
                     FinanceCsvHelper.Escape(a.AccountNumber),
@@ -1252,6 +1815,23 @@ namespace FarmManagementApi.Services
                     a.MinimumBalance.ToString("0.00", CultureInfo.InvariantCulture),
                     FinanceCsvHelper.Escape(a.Status),
                     FinanceCsvHelper.Escape(a.Remarks)));
+            }
+            foreach (var c in cashAccounts)
+            {
+                sb.AppendLine(string.Join(",",
+                    c.Id.ToString(CultureInfo.InvariantCulture),
+                    "Cash",
+                    FinanceCsvHelper.Escape(c.AccountName),
+                    "Cash Account",
+                    FinanceCsvHelper.Escape(c.AccountCode),
+                    string.Empty,
+                    FinanceCsvHelper.Escape(c.Location),
+                    "Cash",
+                    c.OpeningBalance.ToString("0.00", CultureInfo.InvariantCulture),
+                    c.CurrentBalance.ToString("0.00", CultureInfo.InvariantCulture),
+                    "0.00",
+                    FinanceCsvHelper.Escape(c.Status),
+                    FinanceCsvHelper.Escape(c.Remarks)));
             }
             return sb.ToString();
         }

@@ -105,6 +105,9 @@ public class SalesDbContext : DbContext
             entity.Property(e => e.Remarks)
                   .HasMaxLength(500);
 
+            entity.Property(e => e.TenantId)
+                  .HasMaxLength(64);
+
             entity.Property(e => e.CreatedAt)
                   .IsRequired();
 

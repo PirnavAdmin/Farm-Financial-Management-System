@@ -37,7 +37,29 @@ namespace FarmManagementApi.Models
 
         public string Status { get; set; } = "Completed";
         public string? Remarks { get; set; }
+
+        [MaxLength(500)]
+        public string? Description { get; set; }
+
+        [MaxLength(100)]
+        public string? IncomeSource { get; set; }
+
+        [MaxLength(100)]
+        public string? Season { get; set; }
+
+        [MaxLength(100)]
+        public string? FieldParcel { get; set; }
+
+        [MaxLength(50)]
+        public string? PaymentTerms { get; set; }
+
+        public DateTime? DueDate { get; set; }
+
+        [MaxLength(100)]
+        public string? InvoiceNo { get; set; }
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+        public DateTime? UpdatedAt { get; set; }
 
         public ICollection<IncomeTransactionItem> Items { get; set; } = new List<IncomeTransactionItem>();
         public ICollection<IncomePayment> Payments { get; set; } = new List<IncomePayment>();
