@@ -245,6 +245,50 @@ public class ExpenseDbContext : DbContext
         {
             if (context.Database.IsRelational())
             {
+                await context.Database.ExecuteSqlRawAsync(@"
+CREATE TABLE IF NOT EXISTS `expense_payments` (
+    `id` INT NOT NULL AUTO_INCREMENT,
+    `expense_id` INT NOT NULL,
+    `payment_date` DATETIME(6) NOT NULL,
+    `payment_mode` VARCHAR(50) NOT NULL,
+    `amount` DECIMAL(18,2) NOT NULL,
+    `bank_or_cash` VARCHAR(100) NOT NULL DEFAULT 'Cash',
+    `reference_no` VARCHAR(100) NULL,
+    `status` VARCHAR(50) NOT NULL DEFAULT 'Completed',
+    `remarks` VARCHAR(500) NULL,
+    `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (`id`),
+    KEY `IX_expense_payments_expense_id` (`expense_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+                await AlignColumnAsync(context, "expense_categories", "code", "Code", "VARCHAR(50) NOT NULL DEFAULT ''", null);
+                await AlignColumnAsync(context, "expense_categories", "name", "CategoryName", "VARCHAR(100) NOT NULL DEFAULT 'Other Expenses'", null);
+                await AlignColumnAsync(context, "expense_categories", "is_active", "IsActive", "TINYINT(1) NOT NULL DEFAULT 1", null);
+                await AlignColumnAsync(context, "expense_categories", "created_at", "CreatedAt", "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)", null);
+
+                await AlignColumnAsync(context, "expense_transactions", "expense_no", "ExpenseNo", "VARCHAR(50) NOT NULL DEFAULT ''", null);
+                await AlignColumnAsync(context, "expense_transactions", "expense_date", "ExpenseDate", "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)", null);
+                await AlignColumnAsync(context, "expense_transactions", "category_id", "CategoryId", "INT NULL", null);
+                await AlignColumnAsync(context, "expense_transactions", "expense_category", "ExpenseCategory", "VARCHAR(100) NOT NULL DEFAULT 'Other Expenses'", null);
+                await AlignColumnAsync(context, "expense_transactions", "payment_mode", "PaymentMode", "VARCHAR(50) NOT NULL DEFAULT 'Cash'", null);
+                await AlignColumnAsync(context, "expense_transactions", "reference_no", "ReferenceNo", "VARCHAR(100) NULL", null);
+                await AlignColumnAsync(context, "expense_transactions", "receipt_attachment_url", "ReceiptAttachmentUrl", "VARCHAR(500) NULL", null);
+                await AlignColumnAsync(context, "expense_transactions", "created_at", "CreatedAt", "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)", null);
+                await AlignColumnAsync(context, "expense_transactions", "updated_at", "UpdatedAt", "DATETIME(6) NULL", null);
+
+                await AlignColumnAsync(context, "expense_items", "expense_id", "ExpenseId", "INT NOT NULL DEFAULT 0", null);
+                await AlignColumnAsync(context, "expense_items", "item_name", "ItemName", "VARCHAR(150) NOT NULL DEFAULT 'Item'", null);
+                await AlignColumnAsync(context, "expense_items", "unit_price", "UnitPrice", "DECIMAL(18,2) NOT NULL DEFAULT 0.00", null);
+                await AlignColumnAsync(context, "expense_items", "total_amount", "TotalAmount", "DECIMAL(18,2) NOT NULL DEFAULT 0.00", null);
+                await AlignColumnAsync(context, "expense_items", "created_at", "CreatedAt", "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)", null);
+
+                await AlignColumnAsync(context, "expense_payments", "expense_id", "ExpenseId", "INT NOT NULL DEFAULT 0", null);
+                await AlignColumnAsync(context, "expense_payments", "payment_date", "PaymentDate", "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)", null);
+                await AlignColumnAsync(context, "expense_payments", "payment_mode", "PaymentMode", "VARCHAR(50) NOT NULL DEFAULT 'Cash'", "UPDATE `expense_payments` SET `PaymentMode` = 'Cash' WHERE `PaymentMode` IS NULL OR `PaymentMode` = ''");
+                await AlignColumnAsync(context, "expense_payments", "bank_or_cash", "BankOrCash", "VARCHAR(100) NOT NULL DEFAULT 'Cash'", "UPDATE `expense_payments` SET `BankOrCash` = 'Cash' WHERE `BankOrCash` IS NULL OR `BankOrCash` = ''");
+                await AlignColumnAsync(context, "expense_payments", "reference_no", "ReferenceNo", "VARCHAR(100) NULL", null);
+                await AlignColumnAsync(context, "expense_payments", "created_at", "CreatedAt", "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)", null);
+
                 var expCols = new (string Col, string Sql)[]
                 {
                     ("farmer_id", "ALTER TABLE `expense_transactions` ADD COLUMN `farmer_id` INT NULL"),
@@ -331,5 +375,46 @@ public class ExpenseDbContext : DbContext
         {
             Console.WriteLine($"[Expense Schema Ensure Note]: {ex.Message}");
         }
+    }
+
+    private static async Task AlignColumnAsync(
+        ExpenseDbContext context,
+        string tableName,
+        string targetColumn,
+        string legacyColumn,
+        string columnDefinition,
+        string? preRenameSql)
+    {
+        var tableCount = await context.Database
+            .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = {tableName}")
+            .FirstOrDefaultAsync();
+        if (tableCount == 0) return;
+
+        var hasTarget = await ColumnExistsExactAsync(context, tableName, targetColumn);
+        if (hasTarget) return;
+
+        var hasLegacy = await ColumnExistsExactAsync(context, tableName, legacyColumn);
+        if (hasLegacy)
+        {
+            if (!string.IsNullOrWhiteSpace(preRenameSql))
+            {
+                await context.Database.ExecuteSqlRawAsync(preRenameSql);
+            }
+            await context.Database.ExecuteSqlRawAsync(
+                $"ALTER TABLE `{tableName}` CHANGE COLUMN `{legacyColumn}` `{targetColumn}` {columnDefinition};");
+        }
+        else
+        {
+            await context.Database.ExecuteSqlRawAsync(
+                $"ALTER TABLE `{tableName}` ADD COLUMN `{targetColumn}` {columnDefinition};");
+        }
+    }
+
+    private static async Task<bool> ColumnExistsExactAsync(ExpenseDbContext context, string tableName, string columnName)
+    {
+        var count = await context.Database
+            .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = {tableName} AND LOWER(COLUMN_NAME) = LOWER({columnName})")
+            .FirstOrDefaultAsync();
+        return count > 0;
     }
 }

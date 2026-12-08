@@ -313,30 +313,30 @@ CREATE TABLE IF NOT EXISTS `stock_adjustments` (
 
 -- 11. Expense Items & Payments
 CREATE TABLE IF NOT EXISTS `expense_items` (
-    `Id` INT AUTO_INCREMENT PRIMARY KEY,
-    `ExpenseId` INT NOT NULL,
-    `ItemName` VARCHAR(150) NOT NULL,
-    `Unit` VARCHAR(20) NOT NULL DEFAULT 'unit',
-    `Quantity` DECIMAL(18, 2) NOT NULL DEFAULT 1.00,
-    `UnitPrice` DECIMAL(18, 2) NOT NULL DEFAULT 0.00,
-    `TotalAmount` DECIMAL(18, 2) NOT NULL DEFAULT 0.00,
-    `Remarks` VARCHAR(255) DEFAULT NULL,
-    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT `fk_exp_item_exp` FOREIGN KEY (`ExpenseId`) REFERENCES `expense_transactions` (`Id`) ON DELETE CASCADE
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `expense_id` INT NOT NULL,
+    `item_name` VARCHAR(150) NOT NULL,
+    `unit` VARCHAR(20) NOT NULL DEFAULT 'unit',
+    `quantity` DECIMAL(18, 2) NOT NULL DEFAULT 1.00,
+    `unit_price` DECIMAL(18, 2) NOT NULL DEFAULT 0.00,
+    `total_amount` DECIMAL(18, 2) NOT NULL DEFAULT 0.00,
+    `remarks` VARCHAR(255) DEFAULT NULL,
+    `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    CONSTRAINT `fk_exp_item_exp` FOREIGN KEY (`expense_id`) REFERENCES `expense_transactions` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `expense_payments` (
-    `Id` INT AUTO_INCREMENT PRIMARY KEY,
-    `ExpenseId` INT NOT NULL,
-    `PaymentDate` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `PaymentMode` VARCHAR(50) NOT NULL DEFAULT 'Cash',
-    `Amount` DECIMAL(18, 2) NOT NULL DEFAULT 0.00,
-    `BankOrCash` VARCHAR(150) DEFAULT NULL,
-    `ReferenceNo` VARCHAR(100) DEFAULT NULL,
-    `Status` VARCHAR(50) NOT NULL DEFAULT 'Completed',
-    `Remarks` VARCHAR(500) DEFAULT NULL,
-    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT `fk_exp_pay_exp` FOREIGN KEY (`ExpenseId`) REFERENCES `expense_transactions` (`Id`) ON DELETE CASCADE
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `expense_id` INT NOT NULL,
+    `payment_date` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    `payment_mode` VARCHAR(50) NOT NULL DEFAULT 'Cash',
+    `amount` DECIMAL(18, 2) NOT NULL DEFAULT 0.00,
+    `bank_or_cash` VARCHAR(100) NOT NULL DEFAULT 'Cash',
+    `reference_no` VARCHAR(100) DEFAULT NULL,
+    `status` VARCHAR(50) NOT NULL DEFAULT 'Completed',
+    `remarks` VARCHAR(500) DEFAULT NULL,
+    `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    CONSTRAINT `fk_exp_pay_exp` FOREIGN KEY (`expense_id`) REFERENCES `expense_transactions` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 12. Machinery & Fleet
