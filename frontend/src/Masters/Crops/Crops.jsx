@@ -1,8 +1,52 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import {
+  Sprout,
+  CalendarDays,
+  MapPin,
+  IndianRupee,
+  ClipboardList,
+  Activity,
+  CheckCircle2,
+  Tractor,
+  Search,
+  Users,
+  Paperclip,
+  Camera,
+  X,
+  Plus,
+  AlertTriangle,
+  Clock,
+  RotateCcw,
+  Wheat,
+  Eye,
+  Pencil,
+  Trash2,
+  MoreVertical,
+  Upload
+} from 'lucide-react';
 import { cropService } from '../../services/cropService';
 import { labourService } from '../../services/labourService';
 import './crops.css';
+
+const formatAgriDate = (dateStr) => {
+  if (!dateStr) return null;
+  const clean = String(dateStr).split(/[T ]/)[0];
+  const parsed = new Date(`${clean}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return clean;
+  return parsed.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+};
+
+const formatRupeeText = (val) => {
+  if (val === null || val === undefined || val === '') return '—';
+  if (typeof val === 'number') return `₹ ${val.toLocaleString('en-IN')}`;
+  const str = String(val).trim();
+  if (!str) return '—';
+  if (str.startsWith('₹')) return str;
+  const digits = str.replace(/[^\d.-]/g, '');
+  if (!digits || Number.isNaN(Number(digits))) return str;
+  return `₹ ${Number(digits).toLocaleString('en-IN')}`;
+};
 
 /* ─── Crop Activity File & Photo Upload Utilities ─── */
 const SUPPORTED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'pdf', 'doc', 'docx', 'xls', 'xlsx'];
