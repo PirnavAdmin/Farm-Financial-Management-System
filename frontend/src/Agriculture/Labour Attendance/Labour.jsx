@@ -8,7 +8,7 @@ import {
 } from '../../utils/cropSeasonTimeline';
 import './labour.css';
 
-const LABOUR_PAGE_SIZE = 6;
+const LABOUR_PAGE_SIZE = 5;
 
 // Currency formatter for Indian Rupees
 const formatCurrency = (val) => {
@@ -1140,7 +1140,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       {activeTab === 'labourers' && (
         <div className="lb-table-wrap">
           <div className="lb-table-scroll">
-          <table className="lb-table">
+          <table className="lb-table lb-table-labourers">
             <thead>
               <tr>
                 <th>Labour Code</th>
@@ -1176,8 +1176,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               ) : (
                 pagedLabours.map((l) => (
                   <tr key={l.id}>
-                    <td><span className="lb-code-badge">{l.labourCode}</span></td>
-                    <td>
+                    <td data-label="Labour Code"><span className="lb-code-badge">{l.labourCode}</span></td>
+                    <td data-label="Labourer Name">
                       <div className="lb-item-cell">
                         {l.photo ? (
                           <img src={l.photo} alt={l.labourName} className="lb-avatar-img" />
@@ -1190,11 +1190,11 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                         </div>
                       </div>
                     </td>
-                    <td>{l.mobile}</td>
-                    <td>{l.gender}</td>
-                    <td>{l.village}</td>
-                    <td><strong>{formatCurrency(l.dailyRate)}</strong> / day</td>
-                    <td>
+                    <td data-label="Mobile">{l.mobile}</td>
+                    <td data-label="Gender">{l.gender}</td>
+                    <td data-label="Village">{l.village}</td>
+                    <td data-label="Daily Rate"><strong>{formatCurrency(l.dailyRate)}</strong> / day</td>
+                    <td data-label="Status">
                       <button
                         type="button"
                         className={`lb-status-pill lb-status-${l.status.toLowerCase()}`}
@@ -1205,7 +1205,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                         {l.status}
                       </button>
                     </td>
-                    <td>
+                    <td data-label="Actions">
                       <div className="lb-actions" style={{ justifyContent: 'center' }}>
                         <TableActionMenu
                           items={[
@@ -1248,17 +1248,14 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       {activeTab === 'attendance' && (
         <div className="lb-table-wrap">
           <div className="lb-table-scroll">
-          <table className="lb-table">
+          <table className="lb-table lb-table-attendance">
             <thead>
               <tr>
-                <th>Code</th>
-                <th>Date</th>
+                <th>Code &amp; Date</th>
                 <th>Labourer</th>
-                <th>Farm</th>
-                <th>Crop</th>
+                <th>Farm &amp; Crop</th>
                 <th>Work Type</th>
-                <th>Work Basis</th>
-                <th>Units Worked</th>
+                <th>Units</th>
                 <th>Rate</th>
                 <th>Payable Amount</th>
                 <th style={{ textAlign: 'center' }}>Actions</th>
@@ -1267,7 +1264,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={11} className="lb-state-cell">
+                  <td colSpan={8} className="lb-state-cell">
                     <div className="lb-loading-state">
                       <div className="lb-spinner"></div>
                       <span>Loading attendance records...</span>
@@ -1276,7 +1273,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 </tr>
               ) : filteredAttendance.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="lb-state-cell">
+                  <td colSpan={8} className="lb-state-cell">
                     <div className="lb-empty-state">
                       <div className="lb-empty-icon">📋</div>
                       <p>No attendance entries found</p>
@@ -1289,9 +1286,13 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   const worker = laboursList.find((l) => String(l.id) === String(a.labourId));
                   return (
                   <tr key={a.id}>
-                    <td><span className="lb-code-badge">{a.attendanceCode}</span></td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{formatDateDDMMYYYY(a.date)}</td>
-                    <td>
+                    <td data-label="Code &amp; Date">
+                      <div className="lb-stack-cell">
+                        <span className="lb-code-badge">{a.attendanceCode}</span>
+                        <span className="lb-sub-date">{formatDateDDMMYYYY(a.date)}</span>
+                      </div>
+                    </td>
+                    <td data-label="Labourer">
                       <div className="lb-item-cell">
                         {worker?.photo ? (
                           <img src={worker.photo} alt={a.labourName} className="lb-avatar-img" />
@@ -1304,13 +1305,21 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                         </div>
                       </div>
                     </td>
-                    <td>{a.farmName}</td>
-                    <td>{a.cropName}</td>
-                    <td><strong>{a.workType}</strong></td>
-                    <td>{a.workBasis}</td>
-                    <td>{a.unitsWorked} {a.workBasis?.toLowerCase()}</td>
-                    <td>{formatCurrency(a.rate)}</td>
-                    <td>
+                    <td data-label="Farm &amp; Crop">
+                      <div className="lb-stack-cell">
+                        <strong>{a.farmName}</strong>
+                        <span className="lb-sub-meta">{a.cropName}</span>
+                      </div>
+                    </td>
+                    <td data-label="Work Type">
+                      <div className="lb-stack-cell">
+                        <strong>{a.workType}</strong>
+                        <span className="lb-sub-meta">{a.workBasis}</span>
+                      </div>
+                    </td>
+                    <td data-label="Units">{a.unitsWorked} {a.workBasis?.toLowerCase()}</td>
+                    <td data-label="Rate">{formatCurrency(a.rate)}</td>
+                    <td data-label="Payable Amount">
                       <strong className="lb-amount-earned">{formatCurrency(a.amount)}</strong>
                       {a.amount !== a.calculatedAmount && (
                         <span style={{ fontSize: '10.5px', color: '#64748b', display: 'block' }}>
@@ -1318,7 +1327,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                         </span>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Actions">
                       <div className="lb-actions" style={{ justifyContent: 'center' }}>
                         <TableActionMenu
                           items={[
@@ -1349,7 +1358,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       {activeTab === 'workTypes' && (
         <div className="lb-table-wrap">
           <div className="lb-table-scroll">
-          <table className="lb-table">
+          <table className="lb-table lb-table-worktypes">
             <thead>
               <tr>
                 <th>Code</th>
@@ -1384,12 +1393,12 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               ) : (
                 pagedWorkTypes.map((w) => (
                   <tr key={w.id}>
-                    <td><span className="lb-code-badge">{w.code}</span></td>
-                    <td><strong>{w.workTypeName}</strong></td>
-                    <td><strong>{formatCurrency(w.defaultRate)}</strong></td>
-                    <td>per {w.unit}</td>
-                    <td style={{ color: '#64748b' }}>{w.description || '—'}</td>
-                    <td>
+                    <td data-label="Code"><span className="lb-code-badge">{w.code}</span></td>
+                    <td data-label="Work Type Name"><strong>{w.workTypeName}</strong></td>
+                    <td data-label="Default Rate"><strong>{formatCurrency(w.defaultRate)}</strong></td>
+                    <td data-label="Unit">per {w.unit}</td>
+                    <td data-label="Description" style={{ color: '#64748b' }}>{w.description || '—'}</td>
+                    <td data-label="Status">
                       <button
                         type="button"
                         className={`lb-status-pill lb-status-${w.status.toLowerCase()}`}
@@ -1400,7 +1409,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                         {w.status}
                       </button>
                     </td>
-                    <td>
+                    <td data-label="Actions">
                       <div className="lb-actions" style={{ justifyContent: 'center' }}>
                         <TableActionMenu
                           items={[
@@ -1429,15 +1438,13 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       {activeTab === 'payments' && (
         <div className="lb-table-wrap">
           <div className="lb-table-scroll">
-          <table className="lb-table">
+          <table className="lb-table lb-table-payments">
             <thead>
               <tr>
-                <th>Voucher Code</th>
-                <th>Payment Date</th>
+                <th>Voucher &amp; Date</th>
                 <th>Labourer</th>
                 <th>Amount Paid</th>
-                <th>Payment Mode</th>
-                <th>Ref / Cheque No</th>
+                <th>Mode &amp; Ref</th>
                 <th>Period Settlement</th>
                 <th>Remarks</th>
                 <th style={{ textAlign: 'center' }}>Actions</th>
@@ -1446,7 +1453,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="lb-state-cell">
+                  <td colSpan={7} className="lb-state-cell">
                     <div className="lb-loading-state">
                       <div className="lb-spinner"></div>
                       <span>Loading payment records...</span>
@@ -1455,7 +1462,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 </tr>
               ) : filteredPayments.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="lb-state-cell">
+                  <td colSpan={7} className="lb-state-cell">
                     <div className="lb-empty-state">
                       <div className="lb-empty-icon">💳</div>
                       <p>No payment records found</p>
@@ -1466,9 +1473,13 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               ) : (
                 pagedPayments.map((p) => (
                   <tr key={p.id}>
-                    <td><span className="lb-code-badge">{p.paymentCode}</span></td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{formatDateDDMMYYYY(p.paymentDate)}</td>
-                    <td>
+                    <td data-label="Voucher &amp; Date">
+                      <div className="lb-stack-cell">
+                        <span className="lb-code-badge">{p.paymentCode}</span>
+                        <span className="lb-sub-date">{formatDateDDMMYYYY(p.paymentDate)}</span>
+                      </div>
+                    </td>
+                    <td data-label="Labourer">
                       <div className="lb-item-cell">
                         <div className="lb-avatar">{p.labourName?.charAt(0) || 'L'}</div>
                         <div className="lb-item-info">
@@ -1476,18 +1487,20 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                         </div>
                       </div>
                     </td>
-                    <td><strong className="lb-amount-paid">{formatCurrency(p.amountPaid)}</strong></td>
-                    <td>
-                      <span className="lb-filter-count" style={{ padding: '3px 8px', fontSize: '11px' }}>
-                        {p.paymentMode}
-                      </span>
+                    <td data-label="Amount Paid"><strong className="lb-amount-paid">{formatCurrency(p.amountPaid)}</strong></td>
+                    <td data-label="Mode &amp; Ref">
+                      <div className="lb-stack-cell">
+                        <span className="lb-filter-count" style={{ padding: '2px 8px', fontSize: '11px', width: 'fit-content' }}>
+                          {p.paymentMode}
+                        </span>
+                        <span className="lb-sub-meta">{p.referenceNo || '—'}</span>
+                      </div>
                     </td>
-                    <td>{p.referenceNo || '—'}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
+                    <td data-label="Period Settlement">
                       {p.periodStart ? `${formatDateDDMMYYYY(p.periodStart)} to ${formatDateDDMMYYYY(p.periodEnd || p.periodStart)}` : 'Wage Settlement'}
                     </td>
-                    <td style={{ color: '#64748b' }}>{p.notes || '—'}</td>
-                    <td>
+                    <td data-label="Remarks" style={{ color: '#64748b' }}>{p.notes || '—'}</td>
+                    <td data-label="Actions">
                       <div className="lb-actions" style={{ justifyContent: 'center' }}>
                         <TableActionMenu
                           items={[
@@ -1517,7 +1530,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       {activeTab === 'balances' && (
         <div className="lb-table-wrap">
           <div className="lb-table-scroll">
-          <table className="lb-table">
+          <table className="lb-table lb-table-balances">
             <thead>
               <tr>
                 <th>Code</th>
@@ -1526,15 +1539,14 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 <th>Days Worked</th>
                 <th>Total Earned</th>
                 <th>Total Paid</th>
-                <th>Outstanding Balance</th>
-                <th>Last Worked</th>
+                <th>Balance &amp; Last Worked</th>
                 <th style={{ textAlign: 'center' }}>Quick Action</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="lb-state-cell">
+                  <td colSpan={8} className="lb-state-cell">
                     <div className="lb-loading-state">
                       <div className="lb-spinner"></div>
                       <span>Computing financial statement...</span>
@@ -1543,7 +1555,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 </tr>
               ) : filteredBalances.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="lb-state-cell">
+                  <td colSpan={8} className="lb-state-cell">
                     <div className="lb-empty-state">
                       <div className="lb-empty-icon">📊</div>
                       <p>No worker balances found</p>
@@ -1553,8 +1565,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               ) : (
                 pagedBalances.map((b) => (
                   <tr key={b.id}>
-                    <td><span className="lb-code-badge">{b.labourCode}</span></td>
-                    <td>
+                    <td data-label="Code"><span className="lb-code-badge">{b.labourCode}</span></td>
+                    <td data-label="Labourer">
                       <div className="lb-item-cell">
                         <div className="lb-avatar">{b.labourName.charAt(0)}</div>
                         <div className="lb-item-info">
@@ -1563,24 +1575,31 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                         </div>
                       </div>
                     </td>
-                    <td>{b.village}</td>
-                    <td><strong>{b.totalDaysWorked.toFixed(1)}</strong> days ({b.attendanceCount} records)</td>
-                    <td><strong className="lb-amount-earned">{formatCurrency(b.totalEarned)}</strong></td>
-                    <td><strong className="lb-amount-paid">{formatCurrency(b.totalPaid)}</strong></td>
-                    <td>
-                      {b.outstandingBalance > 0 ? (
-                        <span className="lb-amount-due">{formatCurrency(b.outstandingBalance)} Due</span>
-                      ) : b.outstandingBalance < 0 ? (
-                        <span style={{ color: '#2563eb', fontWeight: 600 }}>{formatCurrency(Math.abs(b.outstandingBalance))} Advance</span>
-                      ) : (
-                        <span className="lb-amount-cleared">✓ Fully Settled</span>
-                      )}
+                    <td data-label="Village">{b.village}</td>
+                    <td data-label="Days Worked">
+                      <div className="lb-stack-cell">
+                        <strong>{b.totalDaysWorked.toFixed(1)} days</strong>
+                        <span className="lb-sub-meta">{b.attendanceCount} records</span>
+                      </div>
                     </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{formatDateDDMMYYYY(b.lastWorkedDate)}</td>
-                    <td style={{ textAlign: 'center' }}>
+                    <td data-label="Total Earned"><strong className="lb-amount-earned">{formatCurrency(b.totalEarned)}</strong></td>
+                    <td data-label="Total Paid"><strong className="lb-amount-paid">{formatCurrency(b.totalPaid)}</strong></td>
+                    <td data-label="Balance">
+                      <div className="lb-stack-cell">
+                        {b.outstandingBalance > 0 ? (
+                          <span className="lb-amount-due">{formatCurrency(b.outstandingBalance)} Due</span>
+                        ) : b.outstandingBalance < 0 ? (
+                          <span style={{ color: '#2563eb', fontWeight: 600 }}>{formatCurrency(Math.abs(b.outstandingBalance))} Advance</span>
+                        ) : (
+                          <span className="lb-amount-cleared">✓ Fully Settled</span>
+                        )}
+                        <span className="lb-sub-meta">Last: {formatDateDDMMYYYY(b.lastWorkedDate)}</span>
+                      </div>
+                    </td>
+                    <td data-label="Quick Action" style={{ textAlign: 'center' }}>
                       <button
                         className="lb-btn-primary"
-                        style={{ padding: '5px 12px', fontSize: '11.5px' }}
+                        style={{ padding: '5px 10px', fontSize: '11.5px', whiteSpace: 'nowrap' }}
                         type="button"
                         onClick={() => openPayForLabour(b)}
                       >

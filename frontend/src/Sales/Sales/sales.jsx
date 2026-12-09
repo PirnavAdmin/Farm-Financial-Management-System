@@ -2,6 +2,7 @@ import TableActionMenu from '../../TableActionMenu';
 import { useEffect, useMemo, useState, useRef } from 'react';
 import salesService, { formatCurrency, formatDate } from '../../services/salesService';
 import ComboInput from '../ComboInput';
+import TodaysPriceModal from './TodaysPriceModal';
 import './sales.css';
 
 export default function Sales({ onNavigate }) {
@@ -59,6 +60,7 @@ export default function Sales({ onNavigate }) {
 
   // Unified "Filters" dropdown state
   const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [showTodaysPrice, setShowTodaysPrice] = useState(false);
   const filterDropdownRef = useRef(null);
 
   // Close filter dropdown on outside click
@@ -364,7 +366,7 @@ export default function Sales({ onNavigate }) {
   };
 
   return (
-    <div className="users-page sales-page-container">
+    <div className="users-page sales-page-container sales-transactions-page">
       {/* Title & Header */}
       <div className="users-title-row">
         <div>
@@ -464,6 +466,15 @@ export default function Sales({ onNavigate }) {
           </div>
 
           <div className="sales-toolbar-filters">
+            <button
+              type="button"
+              className="sales-todays-price-btn"
+              onClick={() => setShowTodaysPrice(true)}
+              title="View today's crop market prices"
+            >
+              Today&apos;s Price
+            </button>
+
             {/* Unified "Filters" Dropdown */}
             <div className="sales-filters-dropdown-wrap" ref={filterDropdownRef}>
             <button
@@ -628,8 +639,8 @@ export default function Sales({ onNavigate }) {
       </div>
 
         {/* Data Table */}
-        <div className="sales-table-wrap">
-          <table className="sales-table">
+        <div className="sales-table-wrap sales-records-table-wrap">
+          <table className="sales-table sales-records-table">
             <thead>
               <tr>
                 <th>SALES NO</th>
@@ -763,14 +774,14 @@ export default function Sales({ onNavigate }) {
       {/* ADD / EDIT SALES ENTRY MODAL */}
       {saleModal && (
         <div
-          className="dialog-backdrop"
+          className="dialog-backdrop sales-modal-backdrop"
           onMouseDown={(e) => e.target === e.currentTarget && setSaleModal(null)}
         >
           <form className="user-modal sales-modal-large" onSubmit={handleSave}>
             <header className="modal-header">
               <div>
-                <span>SALES / {saleModal.isEdit ? 'EDIT SALE' : 'NEW SALE ENTRY'}</span>
-                <h2>{saleModal.isEdit ? `Edit Sale #${formData.salesNo}` : 'Add New Sale Entry'}</h2>
+                <span>{saleModal.isEdit ? 'SALES / EDIT SALE' : 'SALES'}</span>
+                <h2>{saleModal.isEdit ? `Edit Sale #${formData.salesNo}` : 'Add New Sale'}</h2>
                 <p>Fill in the sales information, product rates, deductions, and payment status.</p>
               </div>
               <button
@@ -825,7 +836,7 @@ export default function Sales({ onNavigate }) {
                   </label>
                 </div>
 
-                <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
+                <div className="sales-form-grid-2" style={{ marginTop: '8px' }}>
                   <label>
                     Farm *
                     <ComboInput
@@ -908,9 +919,9 @@ export default function Sales({ onNavigate }) {
                 </div>
               </div>
 
-              {/* SECTION 3: Amount Details & Calculations */}
+              {/* SECTION 3: Amount & Payment Details */}
               <div className="sales-form-section">
-                <div className="sales-section-title">3. Amount Details (Auto-Calculated)</div>
+                <div className="sales-section-title">3. Amount & Payment Details (Auto-Calculated)</div>
                 <div className="sales-form-grid-2">
                   <div className="sales-calc-display-box">
                     <small>GROSS AMOUNT (Qty × Rate)</small>
@@ -923,7 +934,7 @@ export default function Sales({ onNavigate }) {
                   </div>
                 </div>
 
-                <div className="sales-form-grid-2" style={{ marginTop: '12px' }}>
+                <div className="sales-form-grid-3" style={{ marginTop: '8px' }}>
                   <label>
                     Commission (₹)
                     <input
@@ -951,13 +962,7 @@ export default function Sales({ onNavigate }) {
                     />
                     {formErrors.transport && <small className="field-error">{formErrors.transport}</small>}
                   </label>
-                </div>
-              </div>
 
-              {/* SECTION 4: Payment Information */}
-              <div className="sales-form-section">
-                <div className="sales-section-title">4. Payment Information</div>
-                <div className="sales-form-grid-2">
                   <label>
                     Payment Status
                     <select
@@ -993,7 +998,7 @@ export default function Sales({ onNavigate }) {
       {/* VIEW SALE DETAILS MODAL */}
       {viewDetails && (
         <div
-          className="dialog-backdrop"
+          className="dialog-backdrop sales-modal-backdrop"
           onMouseDown={(e) => e.target === e.currentTarget && setViewDetails(null)}
         >
           <div className="user-modal sales-modal-large" style={{ maxWidth: '680px' }}>
@@ -1185,7 +1190,7 @@ export default function Sales({ onNavigate }) {
       {/* DELETE CONFIRMATION DIALOG */}
       {deleteConfirm && (
         <div
-          className="dialog-backdrop"
+          className="dialog-backdrop sales-modal-backdrop"
           onMouseDown={(e) => e.target === e.currentTarget && setDeleteConfirm(null)}
         >
           <div className="sales-delete-modal">
@@ -1214,6 +1219,15 @@ export default function Sales({ onNavigate }) {
             </div>
           </div>
         </div>
+      )}
+
+      {/* TODAY'S CROP PRICE MODAL */}
+      {showTodaysPrice && (
+        <TodaysPriceModal
+          crops={cropOptions}
+          sales={sales}
+          onClose={() => setShowTodaysPrice(false)}
+        />
       )}
 
       {/* Toast Notification */}

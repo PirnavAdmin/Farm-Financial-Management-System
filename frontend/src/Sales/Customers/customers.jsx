@@ -338,14 +338,14 @@ export default function Customers({ onNavigate }) {
           <table className="sales-table customers-table">
             <thead>
               <tr>
-                <th style={{ width: '10%' }}>BUYER CODE</th>
-                <th style={{ width: '16%' }}>BUYER NAME</th>
+                <th style={{ width: '9%' }}>BUYER CODE</th>
+                <th style={{ width: '14%', textAlign: 'center' }} className="buyer-name-col">BUYER NAME</th>
                 <th style={{ width: '10%' }}>MOBILE</th>
-                <th style={{ width: '20%' }}>ADDRESS</th>
-                <th style={{ width: '15%' }}>BUSINESS NAME</th>
-                <th style={{ width: '11%' }}>GSTIN</th>
-                <th style={{ width: '11%' }} className="opening-balance-col">OPENING BALANCE</th>
-                <th style={{ width: '7%', textAlign: 'center' }} className="actions-col">ACTIONS</th>
+                <th style={{ width: '17%' }}>ADDRESS</th>
+                <th style={{ width: '14%' }}>BUSINESS NAME</th>
+                <th style={{ width: '15%', textAlign: 'center' }} className="gstin-col">GSTIN</th>
+                <th style={{ width: '13%', textAlign: 'center' }} className="opening-balance-col">OPENING BALANCE</th>
+                <th style={{ width: '8%', textAlign: 'center' }} className="actions-col">ACTIONS</th>
               </tr>
             </thead>
             <tbody>
@@ -374,7 +374,7 @@ export default function Customers({ onNavigate }) {
                     <td>
                       <span className="sales-code-badge">{buyer.buyerCode}</span>
                     </td>
-                    <td title={buyer.buyerName}>
+                    <td className="buyer-name-col" title={buyer.buyerName}>
                       <strong>{buyer.buyerName}</strong>
                     </td>
                     <td>{buyer.mobile || '—'}</td>
@@ -382,9 +382,9 @@ export default function Customers({ onNavigate }) {
                       {buyer.address || '—'}
                     </td>
                     <td title={buyer.businessName}>{buyer.businessName || '—'}</td>
-                    <td title={buyer.gstin}>
+                    <td className="gstin-col" title={buyer.gstin}>
                       {buyer.gstin ? (
-                        <code style={{ fontSize: '10.5px', background: '#f8fafc', padding: '2px 5px', borderRadius: '4px' }}>
+                        <code className="customers-gstin-code">
                           {buyer.gstin}
                         </code>
                       ) : (
@@ -447,10 +447,10 @@ export default function Customers({ onNavigate }) {
       {/* ADD / EDIT BUYER MODAL */}
       {buyerModal && (
         <div
-          className="dialog-backdrop"
+          className="dialog-backdrop sales-modal-backdrop"
           onMouseDown={(e) => e.target === e.currentTarget && setBuyerModal(null)}
         >
-          <form className="user-modal sales-modal-large" style={{ maxWidth: '580px' }} onSubmit={handleSave}>
+          <form className="user-modal sales-modal-large" style={{ maxWidth: '640px' }} onSubmit={handleSave}>
             <header className="modal-header">
               <div>
                 <span>SALES / {buyerModal.isEdit ? 'EDIT BUYER' : 'NEW BUYER'}</span>
@@ -498,7 +498,7 @@ export default function Customers({ onNavigate }) {
                   </label>
                 </div>
 
-                <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
+                <div className="sales-form-grid-2" style={{ marginTop: '8px' }}>
                   <label>
                     Mobile Number *
                     <input
@@ -524,7 +524,7 @@ export default function Customers({ onNavigate }) {
                   </label>
                 </div>
 
-                <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
+                <div className="sales-form-grid-2" style={{ marginTop: '8px' }}>
                   <label>
                     GSTIN
                     <input
@@ -551,21 +551,21 @@ export default function Customers({ onNavigate }) {
                   </label>
                 </div>
 
-                <div style={{ marginTop: '10px' }}>
+                <div style={{ marginTop: '8px' }}>
                   <label>
                     Address
                     <textarea
                       name="address"
-                      rows="2"
+                      rows="1"
                       placeholder="Enter full business address, market yard, or town..."
                       value={formData.address}
                       onChange={handleFormChange}
-                      style={{ width: '100%', padding: '8px', border: '1px solid #dcdfdc', borderRadius: '6px', fontSize: '12px' }}
+                      style={{ width: '100%', padding: '6px 11px', border: '1px solid #dcdfdc', borderRadius: '6px', fontSize: '12px', minHeight: '38px' }}
                     />
                   </label>
                 </div>
 
-                <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
+                <div className="sales-form-grid-2" style={{ marginTop: '8px' }}>
                   <label>
                     Status
                     <select
@@ -600,7 +600,7 @@ export default function Customers({ onNavigate }) {
       {/* VIEW BUYER DETAILS MODAL */}
       {viewDetails && (
         <div
-          className="dialog-backdrop"
+          className="dialog-backdrop sales-modal-backdrop"
           onMouseDown={(e) => e.target === e.currentTarget && setViewDetails(null)}
         >
           <div className="user-modal sales-modal-large" style={{ maxWidth: '620px' }}>
@@ -746,7 +746,7 @@ export default function Customers({ onNavigate }) {
       {/* DELETE CONFIRMATION MODAL */}
       {deleteConfirm && (
         <div
-          className="dialog-backdrop"
+          className="dialog-backdrop sales-modal-backdrop"
           onMouseDown={(e) => e.target === e.currentTarget && setDeleteConfirm(null)}
         >
           <div className="sales-delete-modal">

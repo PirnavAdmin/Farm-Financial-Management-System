@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import './Navbar.css'
 import { useInventoryContext } from '../Inventory/InventoryContext'
+import { useLocalization } from '../LocalizationContext.jsx'
 import {
   clearAllNotificationsApi,
   fetchNotificationPreferencesApi,
@@ -27,6 +28,7 @@ export default function Navbar({
 }) {
   const [showUserMenu, setShowUserMenu] = useState(false)
   const [showNotifMenu, setShowNotifMenu] = useState(false)
+  const { language: appLang, setLanguage, translate: t } = useLocalization()
 
   useEffect(() => {
     if (hidden) {
@@ -47,7 +49,6 @@ export default function Navbar({
   const [profileSavedFeedback, setProfileSavedFeedback] = useState(false)
 
   // Localization / Account settings state (persisted in localStorage)
-  const [appLang, setAppLang] = useState(() => localStorage.getItem('agriman_pref_lang') || 'en')
   const [appDateFormat, setAppDateFormat] = useState(() => localStorage.getItem('agriman_pref_date_format') || 'DD/MM/YYYY')
   const [appTimezone, setAppTimezone] = useState(() => localStorage.getItem('agriman_pref_tz') || 'Asia/Kolkata')
   const [appCurrency, setAppCurrency] = useState(() => localStorage.getItem('agriman_pref_currency') || 'INR')
@@ -248,7 +249,6 @@ export default function Navbar({
   const handleSaveSettings = (e) => {
     e.preventDefault()
     try {
-      localStorage.setItem('agriman_pref_lang', appLang)
       localStorage.setItem('agriman_pref_date_format', appDateFormat)
       localStorage.setItem('agriman_pref_tz', appTimezone)
       localStorage.setItem('agriman_pref_currency', appCurrency)
@@ -314,7 +314,7 @@ export default function Navbar({
         {/* 1. LEFT SECTION - Breadcrumb */}
         <div className="navbar-left">
           <div className="navbar-breadcrumb">
-            <span className="breadcrumb-root">Workspace</span>
+            <span className="breadcrumb-root">{t('Workspace')}</span>
             <span className="breadcrumb-separator" aria-hidden="true">
               <svg
                 width="14"
@@ -329,7 +329,7 @@ export default function Navbar({
                 <polyline points="9 18 15 12 9 6" />
               </svg>
             </span>
-            <span className="breadcrumb-current">{active}</span>
+            <span className="breadcrumb-current">{t(active)}</span>
           </div>
         </div>
 
@@ -340,7 +340,7 @@ export default function Navbar({
             <button
               type="button"
               className="navbar-icon-btn"
-              title="Notifications"
+              title={t('Notifications')}
               aria-label={`${unreadCount} unread notifications`}
               onClick={(e) => {
                 e.stopPropagation()
@@ -376,7 +376,7 @@ export default function Navbar({
               >
                 <div className="notif-dropdown-header">
                   <div className="notif-title-group">
-                    <strong>Notifications</strong>
+                    <strong>{t('Notifications')}</strong>
                     {unreadCount > 0 ? (
                       <span className="notif-count-badge">{unreadCount} New</span>
                     ) : (
@@ -528,7 +528,7 @@ export default function Navbar({
                       <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
                       <circle cx="12" cy="7" r="4" />
                     </svg>
-                    <span>My Profile</span>
+                    <span>{t('My Profile')}</span>
                   </button>
 
                   {/* 2. Account Settings */}
@@ -544,7 +544,7 @@ export default function Navbar({
                       <circle cx="12" cy="12" r="3" />
                       <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
                     </svg>
-                    <span>Account Settings</span>
+                    <span>{t('Account Settings')}</span>
                   </button>
 
                   {/* 3. Security & Privacy */}
@@ -560,7 +560,7 @@ export default function Navbar({
                       <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
                       <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                     </svg>
-                    <span>Security & Privacy</span>
+                    <span>{t('Security & Privacy')}</span>
                   </button>
 
                   {/* 4. Notification Preferences */}
@@ -576,7 +576,7 @@ export default function Navbar({
                       <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
                       <path d="M13.73 21a2 2 0 0 1-3.46 0" />
                     </svg>
-                    <span>Notification Preferences</span>
+                    <span>{t('Notification Preferences')}</span>
                   </button>
 
                   {/* 5. Help & Support */}
@@ -593,7 +593,7 @@ export default function Navbar({
                       <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
                       <line x1="12" y1="17" x2="12.01" y2="17" />
                     </svg>
-                    <span>Help & Support</span>
+                    <span>{t('Help & Support')}</span>
                   </button>
                 </div>
 
@@ -613,7 +613,7 @@ export default function Navbar({
                     <polyline points="16 17 21 12 16 7" />
                     <line x1="21" y1="12" x2="9" y2="12" />
                   </svg>
-                  <span>Logout</span>
+                  <span>{t('Logout')}</span>
                 </button>
               </div>
             )}
@@ -747,9 +747,9 @@ export default function Navbar({
                 <div className="modal-header-block">
                   <div className="modal-icon-header">⚙️</div>
                   <div>
-                    <h2 className="modal-title">Account Settings</h2>
+                    <h2 className="modal-title">{t('Account Settings')}</h2>
                     <p className="modal-subtitle">
-                      Configure regional formats, localization preferences, and currency display
+                      {t('Configure regional formats, localization preferences, and currency display')}
                     </p>
                   </div>
                 </div>
@@ -757,12 +757,12 @@ export default function Navbar({
                 <form onSubmit={handleSaveSettings} className="settings-form">
                   <div className="settings-grid">
                     <div className="form-group">
-                      <label htmlFor="set-lang">Language</label>
+                      <label htmlFor="set-lang">{t('Language')}</label>
                       <select
                         id="set-lang"
                         className="modal-select"
                         value={appLang}
-                        onChange={(e) => setAppLang(e.target.value)}
+                        onChange={(e) => setLanguage(e.target.value)}
                       >
                         <option value="en">English (India / International)</option>
                         <option value="te">తెలుగు (Telugu)</option>
@@ -770,11 +770,11 @@ export default function Navbar({
                         <option value="ta">தமிழ் (Tamil)</option>
                         <option value="kn">ಕನ್ನಡ (Kannada)</option>
                       </select>
-                      <small className="field-hint">Primary language for tables, charts, and reports</small>
+                      <small className="field-hint">{t('Primary language for tables, charts, and reports')}</small>
                     </div>
 
                     <div className="form-group">
-                      <label htmlFor="set-date">Date Format</label>
+                      <label htmlFor="set-date">{t('Date Format')}</label>
                       <select
                         id="set-date"
                         className="modal-select"
@@ -785,11 +785,11 @@ export default function Navbar({
                         <option value="YYYY-MM-DD">YYYY-MM-DD (ISO Format - 2026-11-19)</option>
                         <option value="MM/DD/YYYY">MM/DD/YYYY (US Format - 11/19/2026)</option>
                       </select>
-                      <small className="field-hint">Used across transaction ledgers and harvest dates</small>
+                      <small className="field-hint">{t('Used across transaction ledgers and harvest dates')}</small>
                     </div>
 
                     <div className="form-group">
-                      <label htmlFor="set-tz">Time Zone</label>
+                      <label htmlFor="set-tz">{t('Time Zone')}</label>
                       <select
                         id="set-tz"
                         className="modal-select"
@@ -800,11 +800,11 @@ export default function Navbar({
                         <option value="UTC">UTC (Coordinated Universal Time)</option>
                         <option value="Asia/Dubai">Asia/Dubai (GST • UTC+04:00)</option>
                       </select>
-                      <small className="field-hint">Applied to audit timestamps and payment logs</small>
+                      <small className="field-hint">{t('Applied to audit timestamps and payment logs')}</small>
                     </div>
 
                     <div className="form-group">
-                      <label htmlFor="set-currency">Currency Display</label>
+                      <label htmlFor="set-currency">{t('Currency Display')}</label>
                       <select
                         id="set-currency"
                         className="modal-select"
@@ -815,18 +815,18 @@ export default function Navbar({
                         <option value="USD">USD ($ - US Dollar)</option>
                         <option value="EUR">EUR (€ - Euro)</option>
                       </select>
-                      <small className="field-hint">Financial symbol for income, expenses, and invoices</small>
+                      <small className="field-hint">{t('Financial symbol for income, expenses, and invoices')}</small>
                     </div>
                   </div>
 
                   <div className="modal-actions-bar">
                     {settingsSavedFeedback && (
                       <span className="save-success-feedback">
-                        ✓ Preferences saved to workspace
+                        ✓ {t('Preferences saved to workspace')}
                       </span>
                     )}
                     <button type="submit" className="primary-modal-btn">
-                      Save Account Settings
+                      {t('Save Account Settings')}
                     </button>
                   </div>
                 </form>

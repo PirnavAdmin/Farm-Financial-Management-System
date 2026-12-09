@@ -76,6 +76,12 @@ public class RentalLandsController : ControllerBase
     public async Task<ActionResult<RentalLandRecord>> Create([FromBody] RentalLandRecord model)
     {
         NormalizeAliases(model);
+        var allocationError = await ValidateRentalAllocationAsync(model, excludedRecordId: null);
+        if (allocationError != null)
+        {
+            return BadRequest(new { message = allocationError });
+        }
+
         model.Id = 0;
         model.CreatedAt = DateTime.UtcNow;
         model.Documents = new List<RentalLandDocument>();
@@ -99,6 +105,13 @@ public class RentalLandsController : ControllerBase
         }
 
         NormalizeAliases(model);
+        model.FarmerId ??= existingRecord.FarmerId;
+        var allocationError = await ValidateRentalAllocationAsync(model, excludedRecordId: id);
+        if (allocationError != null)
+        {
+            return BadRequest(new { message = allocationError });
+        }
+
         existingRecord.FarmerId = model.FarmerId;
         existingRecord.TenantName = model.TenantName;
         existingRecord.TenantCountryCode = model.TenantCountryCode;
@@ -232,6 +245,60 @@ public class RentalLandsController : ControllerBase
             model.SurveyNumber = model.SurveyNo;
         if (model.RentAmount <= 0 && model.Rent > 0)
             model.RentAmount = model.Rent;
+    }
+
+    private async Task<string?> ValidateRentalAllocationAsync(RentalLandRecord model, int? excludedRecordId)
+    {
+        if (!model.FarmerId.HasValue || model.FarmerId.Value <= 0)
+        {
+            return "A valid farmer is required to record rental land.";
+        }
+
+        var farmerTotalAcres = await _context.Farmers
+            .Where(farmer => farmer.Id == model.FarmerId.Value)
+            .Select(farmer => (decimal?)farmer.TotalLand)
+            .FirstOrDefaultAsync();
+        if (!farmerTotalAcres.HasValue)
+        {
+            return "The selected farmer was not found. Refresh the farmer profile and try again.";
+        }
+
+        var landArea = decimal.Round(model.LandArea, 2, MidpointRounding.AwayFromZero);
+        if (landArea <= 0)
+        {
+            return "Rental land area must be greater than zero.";
+        }
+
+        var existingRecords = await _context.RentalLands
+            .AsNoTracking()
+            .Where(record => record.FarmerId == model.FarmerId.Value
+                && (!excludedRecordId.HasValue || record.Id != excludedRecordId.Value))
+            .Select(record => new { record.LandArea, record.AreaUnit })
+            .ToListAsync();
+        var alreadyAllocatedAcres = existingRecords.Sum(record => ToAcres(record.LandArea, record.AreaUnit));
+        var requestedAcres = ToAcres(landArea, model.AreaUnit);
+        if (alreadyAllocatedAcres + requestedAcres > farmerTotalAcres.Value)
+        {
+            var availableAcres = Math.Max(0, farmerTotalAcres.Value - alreadyAllocatedAcres);
+            return $"Rental land cannot exceed the remaining {availableAcres:0.##} acres of this farmer’s {farmerTotalAcres.Value:0.##} acres.";
+        }
+
+        model.LandArea = landArea;
+        return null;
+    }
+
+    private static decimal ToAcres(decimal area, string? unit)
+    {
+        var conversion = (unit ?? "Acres").Trim().ToLowerInvariant() switch
+        {
+            "acres" => 1m,
+            "hectares" => 2.47105m,
+            "cents" => 0.01m,
+            "square feet" => 1m / 43560m,
+            "gunthas" => 0.025m,
+            _ => 1m
+        };
+        return area * conversion;
     }
 
     private string GetDocumentPath(int rentalLandId, RentalLandDocument document)

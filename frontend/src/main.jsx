@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import './theme.css'
 import { ThemeProvider } from './ThemeContext.jsx'
+import { LocalizationProvider } from './LocalizationContext.jsx'
 import App from './App.jsx'
 import './Masters/master-search.css'
 
@@ -81,7 +82,9 @@ createRoot(document.getElementById('root')).render(
   <StrictMode>
     <RootErrorBoundary>
       <ThemeProvider>
-        <App />
+        <LocalizationProvider>
+          <App />
+        </LocalizationProvider>
       </ThemeProvider>
     </RootErrorBoundary>
   </StrictMode>,

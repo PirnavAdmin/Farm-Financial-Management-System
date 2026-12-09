@@ -383,52 +383,6 @@ export default function Notifications() {
           <div className="ntf-filters-right">
             <select
               className="ntf-select"
-              value={dateFilter}
-              onChange={(e) => {
-                const val = e.target.value;
-                setDateFilter(val);
-                if (val !== 'custom') {
-                  setFromDate('');
-                  setToDate('');
-                }
-              }}
-              aria-label="Filter notifications by date"
-            >
-              <option value="all">All Dates</option>
-              <option value="today">Today</option>
-              <option value="yesterday">Yesterday</option>
-              <option value="custom">Custom Date</option>
-            </select>
-
-            {dateFilter === 'custom' && (
-              <div className="ntf-date-range">
-                <label className="ntf-date-field">
-                  <span>From</span>
-                  <input
-                    type="date"
-                    className="ntf-date-input"
-                    value={fromDate}
-                    max={toDate || undefined}
-                    onChange={(e) => setFromDate(e.target.value)}
-                    aria-label="From date"
-                  />
-                </label>
-                <label className="ntf-date-field">
-                  <span>To</span>
-                  <input
-                    type="date"
-                    className="ntf-date-input"
-                    value={toDate}
-                    min={fromDate || undefined}
-                    onChange={(e) => setToDate(e.target.value)}
-                    aria-label="To date"
-                  />
-                </label>
-              </div>
-            )}
-
-            <select
-              className="ntf-select"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               aria-label="Filter notifications by status"
@@ -438,17 +392,17 @@ export default function Notifications() {
               <option value="Unread">Unread</option>
             </select>
 
-            {/* Unified Filters Dropdown beside All Statuses */}
+            {/* Unified Filters Dropdown beside All Status */}
             <div className="ntf-filters-dropdown-wrap" ref={filterDropdownRef}>
               <button
                 type="button"
-                className={`ntf-filters-btn ${isFilterOpen ? 'active' : ''} ${categoryTab !== 'All' ? 'has-active' : ''}`}
+                className={`ntf-filters-btn ${isFilterOpen ? 'active' : ''} ${(categoryTab !== 'All' || dateFilter !== 'all') ? 'has-active' : ''}`}
                 onClick={() => setIsFilterOpen((prev) => !prev)}
                 aria-haspopup="true"
                 aria-expanded={isFilterOpen}
               >
                 <span>Filters</span>
-                {categoryTab !== 'All' && <span className="ntf-filters-active-dot" />}
+                {(categoryTab !== 'All' || dateFilter !== 'all') && <span className="ntf-filters-active-dot" />}
                 <svg
                   className={`ntf-filters-chevron ${isFilterOpen ? 'rotated' : ''}`}
                   width="10"
@@ -465,12 +419,15 @@ export default function Notifications() {
                 <div className="ntf-filters-menu" role="menu">
                   <div className="ntf-filters-menu-header">
                     <span>Filters</span>
-                    {categoryTab !== 'All' && (
+                    {(categoryTab !== 'All' || dateFilter !== 'all' || fromDate || toDate) && (
                       <button
                         type="button"
                         className="ntf-filters-reset-link"
                         onClick={() => {
                           setCategoryTab('All');
+                          setDateFilter('all');
+                          setFromDate('');
+                          setToDate('');
                           setIsFilterOpen(false);
                         }}
                       >
@@ -495,6 +452,61 @@ export default function Notifications() {
                       </button>
                     ))}
                   </div>
+
+                  <div className="ntf-filters-divider" />
+                  <div className="ntf-filters-section-label">Date</div>
+                  <div className="ntf-filters-date-grid">
+                    {[
+                      { id: 'all', label: 'All Dates' },
+                      { id: 'today', label: 'Today' },
+                      { id: 'yesterday', label: 'Yesterday' },
+                      { id: 'custom', label: 'Custom Date' }
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="menuitem"
+                        className={`ntf-filters-date-chip ${dateFilter === opt.id ? 'selected' : ''}`}
+                        onClick={() => {
+                          setDateFilter(opt.id);
+                          if (opt.id !== 'custom') {
+                            setFromDate('');
+                            setToDate('');
+                            setIsFilterOpen(false);
+                          }
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {dateFilter === 'custom' && (
+                    <div className="ntf-filters-custom-dates">
+                      <label className="ntf-filters-date-field">
+                        <span>From</span>
+                        <input
+                          type="date"
+                          className="ntf-date-input"
+                          value={fromDate}
+                          max={toDate || undefined}
+                          onChange={(e) => setFromDate(e.target.value)}
+                          aria-label="From date"
+                        />
+                      </label>
+                      <label className="ntf-filters-date-field">
+                        <span>To</span>
+                        <input
+                          type="date"
+                          className="ntf-date-input"
+                          value={toDate}
+                          min={fromDate || undefined}
+                          onChange={(e) => setToDate(e.target.value)}
+                          aria-label="To date"
+                        />
+                      </label>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

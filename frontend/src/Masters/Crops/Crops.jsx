@@ -1047,7 +1047,7 @@ const resolveCropType = (crop) => {
     return [];
   }, [activeTab, filteredCropManagementRows, filteredSeasons, filteredVarieties, filteredCategories, filteredActivities]);
 
-  const effectivePageSize = (activeTab === 'seasons' || activeTab === 'activities') ? 6 : PAGE_SIZE;
+  const effectivePageSize = (activeTab === 'seasons' || activeTab === 'activities') ? 5 : PAGE_SIZE;
 
   const totalPages = Math.max(1, Math.ceil(currentList.length / effectivePageSize));
   const pagedList = useMemo(() => {
@@ -2495,30 +2495,24 @@ const resolveCropType = (crop) => {
           <table className="cr-table cr-seasons-table">
             <thead>
               <tr>
-                <th><strong>Season ID</strong></th>
-                <th><strong>Farm Parcel</strong></th>
-                <th><strong>Crop &amp; Variety</strong></th>
                 <th><strong>Season</strong></th>
+                <th><strong>Crop &amp; Farm</strong></th>
                 <th><strong>Sowing Date</strong></th>
                 <th><strong>Expected Harvest Date</strong></th>
                 <th><strong>Crop Duration</strong></th>
                 <th><strong>Time Remaining</strong></th>
-                <th><strong>Actual Harvest</strong></th>
-                <th><strong>Area</strong></th>
-                <th><strong>Expected Yield</strong></th>
-                <th><strong>Actual Yield</strong></th>
-                <th><strong>Expected Revenue</strong></th>
-                <th><strong>Actual Revenue</strong></th>
+                <th><strong>Yield</strong></th>
+                <th><strong>Revenue</strong></th>
                 <th><strong>Status</strong></th>
                 <th style={{ textAlign: 'center' }}><strong>Actions</strong></th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="16" style={{ textAlign: 'center', padding: '32px' }}>Loading seasons...</td></tr>
+                <tr><td colSpan="10" style={{ textAlign: 'center', padding: '32px' }}>Loading seasons...</td></tr>
               ) : filteredSeasons.length === 0 ? (
                 <tr>
-                  <td colSpan="16" className="cr-empty">
+                  <td colSpan="10" className="cr-empty">
                     <div className="cr-empty-state">
                       <span className="cr-empty-icon">📅</span>
                       <p>No crop season records found</p>
@@ -2544,42 +2538,49 @@ const resolveCropType = (crop) => {
                     ? s.expectedRevenue
                     : s.expectedRevenue
                     ? `₹ ${Number(String(s.expectedRevenue).replace(/[^\d]/g, '')).toLocaleString('en-IN')}`
-                    : '-';
+                    : '—';
                   const sActualRevenue = typeof s.actualRevenue === 'number'
                     ? `₹ ${s.actualRevenue.toLocaleString('en-IN')}`
                     : String(s.actualRevenue || '').startsWith('₹')
                     ? s.actualRevenue
                     : s.actualRevenue
                     ? `₹ ${Number(String(s.actualRevenue).replace(/[^\d]/g, '')).toLocaleString('en-IN')}`
-                    : '-';
+                    : '—';
 
                   return (
                     <tr key={s.id || sCode}>
-                      <td><span className="cr-code-badge">{sCode}</span></td>
-                      <td><strong>{sFarm}</strong></td>
-                      <td>
-                        <div className="cr-item-cell">
-                          <div>
-                            <span className="cr-item-title">{sCrop}</span>
-                            <span className="cr-item-sub">{sVariety}</span>
-                          </div>
+                      <td data-label="Season">
+                        <div className="cr-stack-cell">
+                          <span className="cr-code-badge">{sCode}</span>
+                          <span className="cr-tag-pill">{s.season}</span>
                         </div>
                       </td>
-                      <td><span className="cr-tag-pill">{s.season}</span></td>
-                      <td className="cr-season-date">
+                      <td data-label="Crop &amp; Farm">
+                        <div className="cr-stack-cell">
+                          <span className="cr-item-title">{sCrop}</span>
+                          <span className="cr-item-sub">{sVariety}</span>
+                          <span className="cr-item-meta">{sFarm} · {sArea}</span>
+                        </div>
+                      </td>
+                      <td className="cr-season-date" data-label="Sowing Date">
                         {sowingDateText === '—' ? <span className="cr-muted-dash">—</span> : sowingDateText}
                       </td>
-                      <td className="cr-season-date">
-                        {expectedHarvestText === '—' ? <span className="cr-muted-dash">—</span> : expectedHarvestText}
+                      <td className="cr-season-date" data-label="Expected Harvest">
+                        <div className="cr-stack-cell">
+                          <span>{expectedHarvestText === '—' ? <span className="cr-muted-dash">—</span> : expectedHarvestText}</span>
+                          <span className="cr-item-meta">
+                            Act: {actualHarvestText && actualHarvestText !== '—' ? actualHarvestText : 'Pending'}
+                          </span>
+                        </div>
                       </td>
-                      <td className="cr-season-duration">
+                      <td className="cr-season-duration" data-label="Crop Duration">
                         {cropDurationText === '—' ? (
                           <span className="cr-muted-dash">—</span>
                         ) : (
                           <span className="cr-duration-text">{cropDurationText}</span>
                         )}
                       </td>
-                      <td className="cr-season-remaining">
+                      <td className="cr-season-remaining" data-label="Time Remaining">
                         {timeRemaining.state === 'missing' ? (
                           <span className="cr-muted-dash">—</span>
                         ) : (
@@ -2588,17 +2589,21 @@ const resolveCropType = (crop) => {
                           </span>
                         )}
                       </td>
-                      <td className="cr-season-date">
-                        {actualHarvestText && actualHarvestText !== '—'
-                          ? actualHarvestText
-                          : <span style={{ color: '#94a3b8' }}>Pending</span>}
+                      <td data-label="Yield">
+                        <div className="cr-stack-cell">
+                          <span><strong>Exp:</strong> {s.expectedYield || '—'}</span>
+                          <span className="cr-item-meta">Act: {s.actualYield || '—'}</span>
+                        </div>
                       </td>
-                      <td><strong>{sArea}</strong></td>
-                      <td>{s.expectedYield || '-'}</td>
-                      <td>{s.actualYield || <span style={{ color: '#94a3b8' }}>-</span>}</td>
-                      <td style={{ fontWeight: 700, color: '#15803d' }}>{sRevenue}</td>
-                      <td style={{ fontWeight: 700, color: s.actualRevenue ? '#15803d' : '#94a3b8' }}>{sActualRevenue}</td>
-                      <td>
+                      <td data-label="Revenue">
+                        <div className="cr-stack-cell">
+                          <span style={{ fontWeight: 700, color: '#15803d' }}>Exp: {sRevenue}</span>
+                          <span className="cr-item-meta" style={{ color: s.actualRevenue ? '#15803d' : '#94a3b8' }}>
+                            Act: {sActualRevenue}
+                          </span>
+                        </div>
+                      </td>
+                      <td data-label="Status">
                         <button
                           type="button"
                           className={`cr-status-pill ${
@@ -2611,7 +2616,7 @@ const resolveCropType = (crop) => {
                           {s.status}
                         </button>
                       </td>
-                      <td>
+                      <td data-label="Actions">
                         <div className="cr-actions" style={{ justifyContent: 'center' }}>
                           <button
                             type="button"
@@ -2716,42 +2721,24 @@ const resolveCropType = (crop) => {
         <div className="cr-table-wrap">
           <div className="cr-table-scroll">
           <table className="cr-table cr-activities-table">
-            <colgroup>
-              <col style={{ width: '8%' }} />
-              <col style={{ width: '9%' }} />
-              <col style={{ width: '9%' }} />
-              <col style={{ width: '10%' }} />
-              <col style={{ width: '7.5%' }} />
-              <col style={{ width: '8%' }} />
-              <col style={{ width: '9%' }} />
-              <col style={{ width: '12.5%' }} />
-              <col style={{ width: '8%' }} />
-              <col style={{ width: '130px' }} />
-              <col style={{ width: '110px' }} />
-              <col style={{ width: '6%' }} />
-            </colgroup>
             <thead>
               <tr>
-                <th><strong>Activity ID</strong></th>
-                <th><strong>Crop &amp; Season</strong></th>
-                <th><strong>Farm Parcel</strong></th>
+                <th><strong>Activity &amp; Date</strong></th>
+                <th><strong>Crop &amp; Farm</strong></th>
                 <th><strong>Activity Type</strong></th>
-                <th><strong>Date</strong></th>
-                <th><strong>Labour</strong></th>
-                <th><strong>Machinery</strong></th>
+                <th><strong>Labour &amp; Machinery</strong></th>
                 <th><strong>Materials Used</strong></th>
-                <th><strong>Total Cost</strong></th>
-                <th><strong>Supervisor</strong></th>
+                <th><strong>Cost &amp; Supervisor</strong></th>
                 <th><strong>Status</strong></th>
                 <th style={{ textAlign: 'center' }}><strong>Actions</strong></th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="12" style={{ textAlign: 'center', padding: '32px' }}>Loading activities...</td></tr>
+                <tr><td colSpan="8" style={{ textAlign: 'center', padding: '32px' }}>Loading activities...</td></tr>
               ) : filteredActivities.length === 0 ? (
                 <tr>
-                  <td colSpan="12" className="cr-empty">
+                  <td colSpan="8" className="cr-empty">
                     <div className="cr-empty-state">
                       <span className="cr-empty-icon">🚜</span>
                       <p>No crop activities found</p>
@@ -2762,44 +2749,50 @@ const resolveCropType = (crop) => {
               ) : (
                 pagedList.map((act) => (
                   <tr key={act.id}>
-                    <td><span className="cr-code-badge">{act.activityCode}</span></td>
-                    <td>
-                      <div className="cr-item-cell">
-                        <div>
-                          <span className="cr-item-title">{act.crop}</span>
-                          <span className="cr-item-sub">{act.season}</span>
-                        </div>
+                    <td data-label="Activity &amp; Date">
+                      <div className="cr-stack-cell">
+                        <span className="cr-code-badge">{act.activityCode}</span>
+                        <span className="cr-item-meta">{formatDateDDMMYYYY(act.activityDate)}</span>
                       </div>
                     </td>
-                    <td><strong>{act.farm}</strong></td>
-                    <td>
+                    <td data-label="Crop &amp; Farm">
+                      <div className="cr-stack-cell">
+                        <span className="cr-item-title">{act.crop}</span>
+                        <span className="cr-item-sub">{act.season}</span>
+                        <span className="cr-item-meta">{act.farm}</span>
+                      </div>
+                    </td>
+                    <td data-label="Activity Type">
                       <span className="cr-tag-pill" style={{ background: '#e0f2fe', color: '#0369a1', fontWeight: 600 }}>
                         {act.activityType}
                       </span>
                     </td>
-                    <td>{formatDateDDMMYYYY(act.activityDate)}</td>
-                    <td>
-                      {act.labourWorkers ? (
-                        <button
-                          type="button"
-                          className="cr-labour-count"
-                          onClick={() => handleOpenLabourDetails(act)}
-                          aria-label={`View labour attendance for ${act.activityCode}`}
-                          title="View matching attendance details"
-                        >
-                          {act.labourWorkers}
-                        </button>
-                      ) : '-'}
+                    <td data-label="Labour &amp; Machinery">
+                      <div className="cr-stack-cell">
+                        {act.labourWorkers ? (
+                          <button
+                            type="button"
+                            className="cr-labour-count"
+                            onClick={() => handleOpenLabourDetails(act)}
+                            aria-label={`View labour attendance for ${act.activityCode}`}
+                            title="View matching attendance details"
+                          >
+                            {act.labourWorkers}
+                          </button>
+                        ) : <span className="cr-muted-dash">—</span>}
+                        <span className="cr-item-meta">{act.machinery || 'Manual'}</span>
+                      </div>
                     </td>
-                    <td>
-                      <span style={{ fontSize: '12px', color: '#475569' }}>{act.machinery || '-'}</span>
-                    </td>
-                    <td style={{ maxWidth: '180px', fontSize: '11.5px', color: '#334155' }}>
+                    <td data-label="Materials Used" style={{ fontSize: '11.5px', color: '#334155' }}>
                       {act.materialsUsed || <span style={{ color: '#94a3b8' }}>None</span>}
                     </td>
-                    <td style={{ fontWeight: 700, color: '#15803d' }}>{act.totalCost || '-'}</td>
-                    <td><span style={{ fontSize: '12px', color: '#475569' }}>{act.supervisor || '-'}</span></td>
-                    <td>
+                    <td data-label="Cost &amp; Supervisor">
+                      <div className="cr-stack-cell">
+                        <span style={{ fontWeight: 700, color: '#15803d' }}>{act.totalCost || '—'}</span>
+                        <span className="cr-item-meta">{act.supervisor || '—'}</span>
+                      </div>
+                    </td>
+                    <td data-label="Status">
                       <button
                         type="button"
                         className={`cr-status-pill ${
@@ -2812,7 +2805,7 @@ const resolveCropType = (crop) => {
                         {act.status}
                       </button>
                     </td>
-                    <td>
+                    <td data-label="Actions">
                       <div className="cr-actions" style={{ justifyContent: 'center' }}>
                         <button
                           type="button"
