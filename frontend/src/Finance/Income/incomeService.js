@@ -54,10 +54,15 @@ export function parseRemarksMetadata(remarks = '') {
 export function serializeRemarksWithMetadata(remarks = '', meta = {}) {
   const clean = (remarks || '').replace(/\[Meta:\s*.*?\]/, '').replace(/\|\s*$/, '').trim()
   const metaParts = Object.entries(meta)
-    .filter(([_, v]) => v !== undefined && v !== null && v !== '')
-    .map(([k, v]) => `${k}=${v}`)
-  if (metaParts.length === 0) return clean
-  return `${clean ? clean + ' | ' : ''}[Meta: ${metaParts.join('; ')}]`
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => `${k}=${String(v).replace(/[[\]|;]/g, ' ').trim()}`)
+  const metaTag = metaParts.length > 0 ? `[Meta: ${metaParts.join('; ')}]` : ''
+  if (!metaTag) return clean.slice(0, 500)
+  const sep = clean ? ' | ' : ''
+  const maxCleanLen = Math.max(0, 500 - sep.length - metaTag.length)
+  const truncatedClean = clean.slice(0, maxCleanLen)
+  const combined = truncatedClean ? `${truncatedClean}${sep}${metaTag}` : metaTag
+  return combined.length > 500 ? metaTag.slice(0, 500) : combined
 }
 
 export function normalizeIncome(row) {
@@ -81,6 +86,7 @@ export function normalizeIncome(row) {
   const expectedCollectionDate = meta.Due || (row.expectedCollectionDate ? row.expectedCollectionDate.slice(0, 10) : '')
   const invoiceNo = meta.Inv || row.invoiceNo || ''
   const fieldParcel = meta.Parcel || row.fieldParcel || ''
+  const description = meta.Desc || row.description || ''
 
   // Collection calculations (prefer backend amountReceived, fall back to metadata; never fabricate 50%)
   let amountReceived = null
@@ -142,41 +148,15 @@ export function normalizeIncome(row) {
     expectedCollectionDate,
     invoiceNo,
     fieldParcel,
+    description,
+    bankAccountId: row.bankAccountId ?? null,
+    cashAccountId: row.cashAccountId ?? null,
   }
 }
 
 export async function listIncome(params) {
   const response = await api.get('/api/Income', { ...config(), params })
   return list(response.data, 'Income').map(normalizeIncome).sort((a, b) => b.incomeDate.localeCompare(a.incomeDate))
-}
-
-const INCOME_REPORT_ENDPOINTS = {
-  summary: { path: '/api/Reports/financial/monthly-income', exportKey: 'monthly-income' },
-  monthly: { path: '/api/Reports/financial/monthly-income', exportKey: 'monthly-income' },
-  daily: { path: '/api/Reports/financial/daily-income', exportKey: 'daily-income' },
-  annual: { path: '/api/Reports/financial/annual-income', exportKey: 'annual-income' },
-  receivables: { path: '/api/Reports/financial/receivables', exportKey: 'receivables' },
-  crop: { path: '/api/Reports/agriculture/crop-income', exportKey: 'crop-income' },
-}
-
-export async function getIncomeReport(reportType, params = {}) {
-  const spec = INCOME_REPORT_ENDPOINTS[reportType] || INCOME_REPORT_ENDPOINTS.summary
-  const response = await api.get(spec.path, { ...config(), params })
-  return { ...unwrap(response.data), exportKey: spec.exportKey }
-}
-
-export async function exportIncomeReportCsv(reportType = 'monthly', params = {}) {
-  const spec = INCOME_REPORT_ENDPOINTS[reportType] || INCOME_REPORT_ENDPOINTS.monthly
-  const response = await api.get(`/api/Reports/export/${spec.exportKey}`, { ...config(), params, responseType: 'blob' })
-  const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8;' })
-  const href = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = href
-  link.download = `AGRIMAN_Income_Report_${spec.exportKey}_${todayLocalDate()}.csv`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  URL.revokeObjectURL(href)
 }
 
 export async function getIncomeById(id) {
@@ -186,10 +166,12 @@ export async function getIncomeById(id) {
 
 export async function listIncomeCategories() {
   const response = await api.get('/api/Income/categories', config())
-  return list(response.data, 'Income categories').map((row) => {
-    if (row.id == null || typeof row.name !== 'string') throw new Error('The category API must supply an ID and name for each category.')
-    return { ...row, code: row.code ?? '', source: row.source ?? '', description: row.description ?? '', status: row.status ?? '' }
-  })
+  return list(response.data, 'Income categories')
+    .map((row) => {
+      if (row.id == null || typeof row.name !== 'string') throw new Error('The category API must supply an ID and name for each category.')
+      return { ...row, code: row.code ?? '', source: row.source ?? '', description: row.description ?? '', status: row.status ?? '' }
+    })
+    .filter((row) => row.isActive !== false && String(row.status || '').toLowerCase() !== 'inactive')
 }
 
 export async function listIncomeFarmers() {
@@ -215,12 +197,54 @@ export async function listIncomeCrops() {
   }
 }
 
+export async function listIncomeBuyers() {
+  try {
+    const response = await api.get('/api/Buyers')
+    return list(response.data, 'Buyers')
+      .map((row) => ({ id: row.buyerId ?? row.id, name: row.buyerName ?? row.name ?? '' }))
+      .filter((row) => row.name)
+  } catch {
+    return []
+  }
+}
+
+export async function listIncomeBankAccounts() {
+  try {
+    const response = await api.get('/api/BankAccounts')
+    return list(response.data, 'BankAccounts')
+      .filter((row) => row.isActive !== false && String(row.status || '').toLowerCase() !== 'inactive')
+      .map((row) => ({
+        id: row.bankAccountId ?? row.id,
+        name: row.accountName ?? row.bankName ?? row.name ?? `Bank #${row.bankAccountId ?? row.id}`,
+        accountNumber: row.accountNumber ?? '',
+      }))
+      .filter((row) => row.id != null)
+  } catch {
+    return []
+  }
+}
+
+export async function listIncomeCashAccounts() {
+  try {
+    const response = await api.get('/api/CashAccounts')
+    return list(response.data, 'CashAccounts')
+      .filter((row) => row.isActive !== false && String(row.status || '').toLowerCase() !== 'inactive')
+      .map((row) => ({
+        id: row.cashAccountId ?? row.id,
+        name: row.accountName ?? row.cashAccountName ?? row.name ?? `Cash #${row.cashAccountId ?? row.id}`,
+      }))
+      .filter((row) => row.id != null)
+  } catch {
+    return []
+  }
+}
+
 export function buildIncomePayload(values, categories, farmers, existing = null) {
-  // Resolve category (exact or case-insensitive match)
+  // Resolve category (exact or case-insensitive match; never silently fall back to categories[0])
   const targetTypeLower = (values.incomeType || '').trim().toLowerCase()
   let category = categories.find((item) => item.name === values.incomeType && (existing?.incomeType !== values.incomeType || existing.categoryId == null || String(item.id) === String(existing.categoryId)))
-  if (!category && categories.length > 0) {
-    category = categories.find((item) => (item.name || '').trim().toLowerCase() === targetTypeLower) || categories[0]
+  if (!category && targetTypeLower) {
+    category = categories.find((item) => (item.name || '').trim().toLowerCase() === targetTypeLower)
   }
   if (!category) throw new Error('Select an income type provided by the category API.')
 
@@ -243,8 +267,8 @@ export function buildIncomePayload(values, categories, farmers, existing = null)
   const discount = Number(values.discount || 0)
   const otherCharges = Number(values.otherCharges || 0)
 
-  if (![quantity, rate, discount, otherCharges].every(Number.isFinite) || quantity <= 0 || rate < 0 || discount < 0 || otherCharges < 0 || discount > quantity * rate) {
-    throw new Error('Enter valid quantity, rate, discount, and charges.')
+  if (![quantity, rate, discount, otherCharges].every(Number.isFinite) || quantity <= 0 || rate < 0.01 || discount < 0 || otherCharges < 0 || discount > quantity * rate + otherCharges) {
+    throw new Error('Enter valid quantity (> 0), rate (>= 0.01), discount, and charges.')
   }
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(values.incomeDate) || Number.isNaN(Date.parse(values.incomeDate))) {
@@ -261,7 +285,14 @@ export function buildIncomePayload(values, categories, farmers, existing = null)
 
   const grossAmount = Math.round((quantity * rate + Number.EPSILON) * 100) / 100
   const netAmount = Math.round((grossAmount - discount + otherCharges + Number.EPSILON) * 100) / 100
-  const amountReceived = values.amountReceived !== undefined && values.amountReceived !== '' ? Number(values.amountReceived) : (status === 'Received' ? netAmount : 0)
+  const statusLower = (status || '').trim().toLowerCase()
+  const isUnpaidStatus = statusLower === 'pending' || statusLower === 'overdue' || statusLower === 'cancelled'
+  const isSettledStatus = statusLower === 'received' || statusLower === 'paid' || statusLower === 'completed'
+  const amountReceived = isUnpaidStatus
+    ? 0
+    : isSettledStatus
+      ? netAmount
+      : (values.amountReceived !== undefined && values.amountReceived !== '' ? Number(values.amountReceived) : 0)
   const pendingAmount = Math.max(0, Math.round((netAmount - amountReceived + Number.EPSILON) * 100) / 100)
 
   // Encode rich metadata into remarks
@@ -274,10 +305,14 @@ export function buildIncomePayload(values, categories, farmers, existing = null)
     Src: values.incomeSource,
     Inv: values.invoiceNo,
     Parcel: values.fieldParcel,
+    Desc: values.description,
   })
 
   // Ensure categoryId passed to backend is valid (if category was virtual standard category, use existing or 1)
   const apiCategoryId = typeof category.id === 'number' && !category.isVirtual ? category.id : (existing?.categoryId || 1)
+
+  const bankAccountId = values.bankAccountId != null && values.bankAccountId !== '' ? Number(values.bankAccountId) : null
+  const cashAccountId = bankAccountId == null && values.cashAccountId != null && values.cashAccountId !== '' ? Number(values.cashAccountId) : null
 
   return {
     incomeDate,
@@ -292,9 +327,11 @@ export function buildIncomePayload(values, categories, farmers, existing = null)
     discount,
     otherCharges,
     paymentMode: values.paymentMode,
+    bankAccountId,
+    cashAccountId,
     bankOrCash: values.bankCash || null,
     referenceNumber: values.referenceNumber || null,
-    ...(values.amountReceived !== undefined && values.amountReceived !== '' ? { amountReceived } : {}),
+    amountReceived,
     remarks: finalRemarks || null,
     status,
   }

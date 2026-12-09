@@ -10,16 +10,20 @@ import {
   formatCurrency,
   formatDate,
   getNextReceiptNo,
+  getReceiptById,
   getReceiptReport,
   getReceiptSummary,
+  getReceiptVoucher,
+  getSalesReceivablesTotal,
   isoToDisplayDate,
+  listCollectionModes,
   listOutstandingIncomes,
   listOutstandingSales,
   listReceiptBankAccounts,
   listReceiptBuyers,
   listReceiptCrops,
   listReceiptFarms,
-  listReceipts,
+  listReceiptsPaged,
   localDate,
   parseDecimal,
   PAYER_TYPES,
@@ -28,6 +32,7 @@ import {
   RECEIPT_STATUSES,
   SEASONS,
   updateReceipt,
+  updateReceiptStatus,
 } from './receiptService.js'
 import './receipts.css'
 
@@ -170,8 +175,9 @@ function computeRecPresetRange(presetKey) {
   const d = now.getDate()
   const todayStr = formatRecYMD(y, m, d)
   const shiftMonths = (monthsAgo) => {
-    const dt = new Date(y, m - monthsAgo, d)
-    return formatRecYMD(dt.getFullYear(), dt.getMonth(), dt.getDate())
+    const targetMonthStart = new Date(y, m - monthsAgo, 1)
+    const lastDayOfTargetMonth = new Date(targetMonthStart.getFullYear(), targetMonthStart.getMonth() + 1, 0).getDate()
+    return formatRecYMD(targetMonthStart.getFullYear(), targetMonthStart.getMonth(), Math.min(d, lastDayOfTargetMonth))
   }
   switch (presetKey) {
     case 'last_1_month': return { from: shiftMonths(1), to: todayStr }
@@ -195,11 +201,12 @@ function ReceiptDateRangeFilter({ preset, dateFrom, dateTo, onPresetChange, onAp
   const [calError, setCalError] = useState('')
   const containerRef = useRef(null)
 
-  const today = new Date()
-  const todayIso = formatRecYMD(today.getFullYear(), today.getMonth(), today.getDate())
-  const initBase = dateFrom ? new Date(`${dateFrom}T00:00:00`) : today
-  const [viewYear, setViewYear] = useState(initBase.getFullYear())
-  const [viewMonth, setViewMonth] = useState(initBase.getMonth())
+  const [todayIso] = useState(() => {
+    const now = new Date()
+    return formatRecYMD(now.getFullYear(), now.getMonth(), now.getDate())
+  })
+  const [viewYear, setViewYear] = useState(() => Number((dateFrom || todayIso).slice(0, 4)))
+  const [viewMonth, setViewMonth] = useState(() => Number((dateFrom || todayIso).slice(5, 7)) - 1)
 
   useEffect(() => {
     if (!menuOpen && !calOpen) return undefined
@@ -228,7 +235,7 @@ function ReceiptDateRangeFilter({ preset, dateFrom, dateTo, onPresetChange, onAp
     setDraftTo(dateTo || '')
     setHoverDate('')
     setCalError('')
-    const base = dateFrom ? new Date(`${dateFrom}T00:00:00`) : new Date()
+    const base = dateFrom ? new Date(`${dateFrom}T00:00:00`) : new Date(`${todayIso}T00:00:00`)
     setViewYear(base.getFullYear())
     setViewMonth(base.getMonth())
     setMenuOpen(false)
@@ -286,8 +293,8 @@ function ReceiptDateRangeFilter({ preset, dateFrom, dateTo, onPresetChange, onAp
   const displayLabel = preset === 'custom' && dateFrom
     ? `${isoToDisplayDate(dateFrom)} – ${isoToDisplayDate(dateTo || dateFrom)}`
     : selectedPresetObj.label
-  const currentYear = today.getFullYear()
-  const yearOptions = Array.from({ length: 16 }, (_, idx) => currentYear - 10 + idx)
+  const currentYear = Number(todayIso.slice(0, 4))
+  const yearOptions = Array.from({ length: 26 }, (_, idx) => currentYear - 20 + idx)
 
   return (
     <div className="rec-date-dropdown-wrap" ref={containerRef}>
@@ -445,6 +452,7 @@ function ReceiptForm({
   crops = [],
   sales = [],
   incomes = [],
+  collectionModes = COLLECTION_MODES,
 }) {
   const isEdit = Boolean(initialData?.id)
 
@@ -468,7 +476,7 @@ function ReceiptForm({
     discount: initialData?.discount != null ? String(initialData.discount) : '0',
     otherCharges: initialData?.otherCharges != null ? String(initialData.otherCharges) : '0',
     collectionMode: initialData?.collectionMode || 'Bank Transfer',
-    bankAccount: initialData?.bankAccount || (bankAccounts[0]?.name || 'Cash in Hand'),
+    bankAccount: initialData?.bankAccount || (bankAccounts[0]?.name || ''),
     transactionRef: initialData?.transactionRef || '',
     chequeNo: initialData?.chequeNo || '',
     chequeDate: initialData?.chequeDate || '',
@@ -483,18 +491,28 @@ function ReceiptForm({
 
   // Auto-generate preview code if adding new
   useEffect(() => {
-    if (!isEdit && !form.receiptNo) {
-      getNextReceiptNo().then((code) => {
-        autoNoRef.current = code
-        setForm((prev) => ({ ...prev, receiptNo: code }))
-      })
+    if (isEdit) return undefined
+    let active = true
+    getNextReceiptNo().then((code) => {
+      if (!active || !code) return
+      autoNoRef.current = code
+      setForm((prev) => (prev.receiptNo ? prev : { ...prev, receiptNo: code }))
+    })
+    return () => { active = false }
+  }, [isEdit])
+
+  useEffect(() => {
+    const handleEsc = (e) => {
+      if (e.key === 'Escape' && !saving) onCancel()
     }
-  }, [isEdit, form.receiptNo])
+    document.addEventListener('keydown', handleEsc)
+    return () => document.removeEventListener('keydown', handleEsc)
+  }, [saving, onCancel])
 
   const calculatedFinal = useMemo(() => {
-    const a = parseDecimal(form.amount)
-    const d = parseDecimal(form.discount)
-    const o = parseDecimal(form.otherCharges)
+    const a = Math.max(0, parseDecimal(form.amount))
+    const d = Math.max(0, parseDecimal(form.discount))
+    const o = Math.max(0, parseDecimal(form.otherCharges))
     return Math.max(0, Math.round((a - d + o) * 100) / 100)
   }, [form.amount, form.discount, form.otherCharges])
 
@@ -524,11 +542,11 @@ function ReceiptForm({
     const match = sales.find((s) => (s.salesNo || `SAL-${s.id}`) === sNo)
     if (match) {
       handleChange('refType', 'Sales Invoice')
-      handleChange('originalAmount', String(match.netAmount || match.grossAmount || ''))
-      const pending = Number(match.balanceAmount || Math.max(0, (match.netAmount || 0) - (match.paidAmount || 0)))
+      handleChange('originalAmount', String(match.netAmount ?? match.grossAmount ?? ''))
+      const pending = Number(match.balanceAmount ?? Math.max(0, (match.netAmount ?? 0) - (match.paidAmount ?? 0)))
       handleChange('outstandingAmount', String(pending))
       if (!form.amount || parseDecimal(form.amount) === 0) {
-        handleChange('amount', String(pending > 0 ? pending : match.netAmount || match.grossAmount))
+        handleChange('amount', String(pending > 0 ? pending : (match.netAmount ?? match.grossAmount ?? '')))
       }
       if (match.buyer && !form.payerName) {
         handleChange('payerName', match.buyer)
@@ -549,18 +567,20 @@ function ReceiptForm({
     const match = incomes.find((inc) => (inc.incomeNo || `INC-${inc.id}`) === incNo)
     if (match) {
       handleChange('refType', 'Income Record')
-      handleChange('originalAmount', String(match.netAmount || match.amount || ''))
-      const pending = Number(match.pendingAmount || Math.max(0, (match.netAmount || 0) - (match.amountReceived || 0)))
+      handleChange('originalAmount', String(match.amount ?? match.netAmount ?? ''))
+      const pending = Number(match.pendingAmount ?? Math.max(0, (match.amount ?? match.netAmount ?? 0) - (match.amountReceived ?? 0)))
       handleChange('outstandingAmount', String(pending))
       if (!form.amount || parseDecimal(form.amount) === 0) {
-        handleChange('amount', String(pending > 0 ? pending : match.netAmount || match.amount))
+        handleChange('amount', String(pending > 0 ? pending : (match.amount ?? match.netAmount ?? '')))
       }
       if (match.buyer && !form.payerName) {
         handleChange('payerName', match.buyer)
       }
       if (match.farm && !form.farm) handleChange('farm', match.farm)
       if (match.crop && !form.crop) handleChange('crop', match.crop)
-      if (match.category?.name && !form.category) handleChange('category', match.category.name)
+      if ((match.incomeType || match.category?.name) && !form.category) {
+        handleChange('category', match.incomeType || match.category.name)
+      }
     }
   }
 
@@ -573,7 +593,14 @@ function ReceiptForm({
     if (!form.payerName.trim()) errs.payerName = 'Customer / Payer name is required.'
     if (!form.purpose.trim()) errs.purpose = 'Receipt purpose is required.'
     if (parseDecimal(form.amount) <= 0) errs.amount = 'Receipt amount must be greater than zero.'
+    if (parseDecimal(form.discount) < 0) errs.discount = 'Discount cannot be negative.'
+    if (parseDecimal(form.otherCharges) < 0) errs.otherCharges = 'Other charges cannot be negative.'
+    if (parseDecimal(form.outstandingAmount) < 0) errs.outstandingAmount = 'Outstanding receivable cannot be negative.'
+    if (!errs.amount && calculatedFinal <= 0) {
+      errs.amount = 'Total net collection must be greater than zero.'
+    }
     if (!form.collectionMode.trim()) errs.collectionMode = 'Collection method is required.'
+    if (!form.bankAccount.trim()) errs.bankAccount = 'Bank / Cash account is required.'
 
     if (form.collectionMode === 'Cheque' && !form.chequeNo.trim()) {
       errs.chequeNo = 'Cheque number is required for Cheque payment mode.'
@@ -589,14 +616,21 @@ function ReceiptForm({
       return
     }
 
-    const matchedBankId = bankAccounts.find((b) => b.name === form.bankAccount)?.id
+    const matchedAccount = bankAccounts.find((b) => b.name === form.bankAccount)
+    const bankAccountId = matchedAccount
+      ? (matchedAccount.accountType === 'bank' ? matchedAccount.id : null)
+      : (form.bankAccount === initialData?.bankAccount ? initialData?.bankAccountId ?? null : null)
+    const cashAccountId = matchedAccount
+      ? (matchedAccount.accountType === 'cash' ? matchedAccount.id : null)
+      : (form.bankAccount === initialData?.bankAccount ? initialData?.cashAccountId ?? null : null)
     const matchedBuyerId = buyers.find((b) => b.name === form.payerName)?.id
     const matchedSaleId = sales.find((s) => (s.salesNo || `SAL-${s.id}`) === form.refNo)?.id
 
     onSave({
       ...form,
       receiptNo: !isEdit && form.receiptNo === autoNoRef.current ? '' : form.receiptNo,
-      bankAccountId: matchedBankId ?? (form.bankAccount === initialData?.bankAccount ? initialData?.bankAccountId ?? null : null),
+      bankAccountId,
+      cashAccountId,
       buyerId: matchedBuyerId ?? (form.payerName === initialData?.payerName ? initialData?.buyerId ?? null : null),
       saleId: form.refType === 'Sales Invoice'
         ? (matchedSaleId ?? (form.refNo === initialData?.refNo ? initialData?.saleId ?? null : null))
@@ -606,7 +640,15 @@ function ReceiptForm({
   }
 
   return (
-    <div className="rec-form-overlay" role="dialog" aria-modal="true" aria-labelledby="rec-form-title">
+    <div
+      className="rec-form-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="rec-form-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !saving) onCancel()
+      }}
+    >
       <div className="rec-form-card">
         <div className="rec-form-header">
           <div>
@@ -618,7 +660,7 @@ function ReceiptForm({
               Record customer collections, produce sales receipts, equipment rentals, and outstanding receivable settlements.
             </p>
           </div>
-          <button type="button" className="rec-modal-close" onClick={onCancel} aria-label="Close form">×</button>
+          <button type="button" className="rec-modal-close" onClick={onCancel} disabled={saving} aria-label="Close form">×</button>
         </div>
 
         <form onSubmit={handleSubmit} noValidate>
@@ -689,6 +731,7 @@ function ReceiptForm({
                     onChange={(e) => {
                       handleChange('payerType', e.target.value)
                       handleChange('payerName', '')
+                      setCustomPayerMode(false)
                     }}
                   >
                     {PAYER_TYPES.map((pt) => (
@@ -699,7 +742,10 @@ function ReceiptForm({
 
                 <div className="rec-field">
                   <label htmlFor="f-payerName">Customer / Payer Name *</label>
-                  {buyers.length > 0 && !customPayerMode && (!form.payerName || buyers.some((b) => b.name === form.payerName)) ? (
+                  {(form.payerType === 'Wholesale Buyer / Trader' || form.payerType === 'Retail Customer') &&
+                  buyers.length > 0 &&
+                  !customPayerMode &&
+                  (!form.payerName || buyers.some((b) => b.name === form.payerName)) ? (
                     <select
                       id="f-payerName"
                       className={`rec-input ${errors.payerName ? 'rec-input-err' : ''}`}
@@ -708,7 +754,6 @@ function ReceiptForm({
                         if (e.target.value === '__custom__') {
                           setCustomPayerMode(true)
                           handleChange('payerName', '')
-                          handleChange('buyerId', null)
                           return
                         }
                         handleBuyerSelect(e)
@@ -724,15 +769,30 @@ function ReceiptForm({
                       <option value="__custom__">+ Enter custom customer name</option>
                     </select>
                   ) : (
-                    <input
-                      id="f-payerName"
-                      type="text"
-                      className={`rec-input ${errors.payerName ? 'rec-input-err' : ''}`}
-                      value={form.payerName}
-                      onChange={(e) => handleChange('payerName', e.target.value)}
-                      placeholder="Enter customer / payer name"
-                      required
-                    />
+                    <>
+                      <input
+                        id="f-payerName"
+                        type="text"
+                        className={`rec-input ${errors.payerName ? 'rec-input-err' : ''}`}
+                        value={form.payerName}
+                        onChange={(e) => handleChange('payerName', e.target.value)}
+                        placeholder="Enter customer / payer name"
+                        required
+                      />
+                      {buyers.length > 0 && (
+                        <button
+                          type="button"
+                          className="rec-field-hint"
+                          style={{ alignSelf: 'flex-start', background: 'none', border: 'none', padding: 0, color: 'var(--rec-primary)', cursor: 'pointer', textDecoration: 'underline' }}
+                          onClick={() => {
+                            setCustomPayerMode(false)
+                            handleChange('payerName', '')
+                          }}
+                        >
+                          ← Choose from list
+                        </button>
+                      )}
+                    </>
                   )}
                   {errors.payerName && <span className="rec-err-msg">{errors.payerName}</span>}
                 </div>
@@ -828,7 +888,13 @@ function ReceiptForm({
                     id="f-refType"
                     className="rec-input rec-select"
                     value={form.refType}
-                    onChange={(e) => handleChange('refType', e.target.value)}
+                    onChange={(e) => {
+                      handleChange('refType', e.target.value)
+                      handleChange('refNo', '')
+                      handleChange('originalAmount', '')
+                      handleChange('outstandingAmount', '')
+                      setCustomRefMode(false)
+                    }}
                   >
                     <option value="None">Direct Collection (No Prior Bill)</option>
                     <option value="Sales Invoice">Sales Invoice Settle</option>
@@ -866,25 +932,41 @@ function ReceiptForm({
                       {form.refType === 'Sales Invoice'
                         ? sales.map((s) => (
                             <option key={s.id} value={s.salesNo || `SAL-${s.id}`}>
-                              {s.salesNo || `SAL-${s.id}`} - {s.buyer} ({formatCurrency(s.netAmount || s.grossAmount)})
+                              {s.salesNo || `SAL-${s.id}`} - {s.buyer} ({formatCurrency(s.netAmount ?? s.grossAmount ?? 0)})
                             </option>
                           ))
                         : incomes.map((inc) => (
                             <option key={inc.id} value={inc.incomeNo || `INC-${inc.id}`}>
-                              {inc.incomeNo || `INC-${inc.id}`} - {inc.buyer || inc.farm} ({formatCurrency(inc.netAmount || inc.amount)})
+                              {inc.incomeNo || `INC-${inc.id}`} - {inc.buyer || inc.farm} ({formatCurrency(inc.amount ?? inc.netAmount ?? 0)})
                             </option>
                           ))}
                       <option value="__custom__">+ Enter reference manually</option>
                     </select>
                   ) : (
-                    <input
-                      id="f-refNo"
-                      type="text"
-                      className="rec-input"
-                      value={form.refNo}
-                      onChange={(e) => handleChange('refNo', e.target.value)}
-                      placeholder="e.g. SAL-2026-0042"
-                    />
+                    <>
+                      <input
+                        id="f-refNo"
+                        type="text"
+                        className="rec-input"
+                        value={form.refNo}
+                        onChange={(e) => handleChange('refNo', e.target.value)}
+                        placeholder="e.g. SAL-2026-0042"
+                      />
+                      {((form.refType === 'Sales Invoice' && sales.length > 0) ||
+                        (form.refType === 'Income Record' && incomes.length > 0)) && (
+                        <button
+                          type="button"
+                          className="rec-field-hint"
+                          style={{ alignSelf: 'flex-start', background: 'none', border: 'none', padding: 0, color: 'var(--rec-primary)', cursor: 'pointer', textDecoration: 'underline' }}
+                          onClick={() => {
+                            setCustomRefMode(false)
+                            handleChange('refNo', '')
+                          }}
+                        >
+                          ← Choose from list
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
 
@@ -894,11 +976,13 @@ function ReceiptForm({
                     id="f-outstandingAmount"
                     type="number"
                     step="0.01"
-                    className="rec-input"
+                    min="0"
+                    className={`rec-input ${errors.outstandingAmount ? 'rec-input-err' : ''}`}
                     value={form.outstandingAmount}
                     onChange={(e) => handleChange('outstandingAmount', e.target.value)}
                     placeholder="0.00"
                   />
+                  {errors.outstandingAmount && <span className="rec-err-msg">{errors.outstandingAmount}</span>}
                 </div>
               </div>
             </fieldset>
@@ -930,11 +1014,12 @@ function ReceiptForm({
                     type="number"
                     step="0.01"
                     min="0"
-                    className="rec-input"
+                    className={`rec-input ${errors.discount ? 'rec-input-err' : ''}`}
                     value={form.discount}
                     onChange={(e) => handleChange('discount', e.target.value)}
                     placeholder="0.00"
                   />
+                  {errors.discount && <span className="rec-err-msg">{errors.discount}</span>}
                   <small className="rec-field-hint">Buyer settlement concession</small>
                 </div>
 
@@ -945,11 +1030,12 @@ function ReceiptForm({
                     type="number"
                     step="0.01"
                     min="0"
-                    className="rec-input"
+                    className={`rec-input ${errors.otherCharges ? 'rec-input-err' : ''}`}
                     value={form.otherCharges}
                     onChange={(e) => handleChange('otherCharges', e.target.value)}
                     placeholder="0.00"
                   />
+                  {errors.otherCharges && <span className="rec-err-msg">{errors.otherCharges}</span>}
                   <small className="rec-field-hint">Weighing / packing fee</small>
                 </div>
 
@@ -976,7 +1062,7 @@ function ReceiptForm({
                     onChange={(e) => handleChange('collectionMode', e.target.value)}
                     required
                   >
-                    {COLLECTION_MODES.map((m) => (
+                    {collectionModes.map((m) => (
                       <option key={m} value={m}>{m}</option>
                     ))}
                   </select>
@@ -986,23 +1072,22 @@ function ReceiptForm({
                   <label htmlFor="f-bankAccount">Deposited To (Bank / Cash Account) *</label>
                   <select
                     id="f-bankAccount"
-                    className="rec-input rec-select"
+                    className={`rec-input rec-select ${errors.bankAccount ? 'rec-input-err' : ''}`}
                     value={form.bankAccount}
                     onChange={(e) => handleChange('bankAccount', e.target.value)}
                     required
                   >
                     <option value="">Select Bank / Cash Account...</option>
                     {bankAccounts.map((b) => (
-                      <option key={b.id ?? b.name} value={b.name}>{b.name}</option>
+                      <option key={b.key || b.id || b.name} value={b.name}>
+                        {b.accountType === 'cash' ? `${b.name} (Cash)` : b.name}
+                      </option>
                     ))}
-                    <option value="Cash in Hand">Cash in Hand</option>
-                    <option value="Main Farm Account">Main Farm Account</option>
-                    {form.bankAccount &&
-                      !bankAccounts.some((b) => b.name === form.bankAccount) &&
-                      !['Cash in Hand', 'Main Farm Account'].includes(form.bankAccount) && (
-                        <option value={form.bankAccount}>{form.bankAccount}</option>
-                      )}
+                    {form.bankAccount && !bankAccounts.some((b) => b.name === form.bankAccount) && (
+                      <option value={form.bankAccount}>{form.bankAccount}</option>
+                    )}
                   </select>
+                  {errors.bankAccount && <span className="rec-err-msg">{errors.bankAccount}</span>}
                 </div>
 
                 <div className="rec-field">
@@ -1104,10 +1189,27 @@ function ReceiptForm({
 // ─── View Receipt Modal ───────────────────────────────────────────────────────
 
 function ViewReceiptModal({ record, onClose, onPrintVoucher, onEdit }) {
+  useEffect(() => {
+    if (!record) return undefined
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleEsc)
+    return () => document.removeEventListener('keydown', handleEsc)
+  }, [record, onClose])
+
   if (!record) return null
 
   return (
-    <div className="rec-form-overlay" role="dialog" aria-modal="true" aria-labelledby="rec-view-title">
+    <div
+      className="rec-form-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="rec-view-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
       <div className="rec-modal-box rec-view-card">
         <div className="rec-form-header">
           <div>
@@ -1261,16 +1363,52 @@ function ViewReceiptModal({ record, onClose, onPrintVoucher, onEdit }) {
 // ─── Printable Voucher Modal ──────────────────────────────────────────────────
 
 function PrintableReceiptVoucherModal({ record, onClose }) {
+  const [voucherState, setVoucherState] = useState({ id: null, data: null })
+
+  useEffect(() => {
+    if (!record) return undefined
+    let active = true
+    if (record.id != null) {
+      getReceiptVoucher(record.id)
+        .then((data) => {
+          if (active && data) setVoucherState({ id: record.id, data })
+        })
+        .catch(() => {
+          // Fallback to local record & numberToWordsINR
+        })
+    }
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleEsc)
+    return () => {
+      active = false
+      document.removeEventListener('keydown', handleEsc)
+    }
+  }, [record, onClose])
+
   if (!record) return null
 
   const handlePrint = () => {
     window.print()
   }
 
-  const amountInWords = numberToWordsINR(record.finalAmount)
+  const voucherData = voucherState.id === record.id ? voucherState.data : null
+  const amountInWords = voucherData?.amountInWords || voucherData?.finalAmountInWords || numberToWordsINR(record.finalAmount)
+  const statusLabel = record.status || 'Completed'
+  const statusKey = statusLabel.toLowerCase()
+  let rowNo = 1
 
   return (
-    <div className="rec-form-overlay rec-print-overlay" role="dialog" aria-modal="true" aria-labelledby="rec-voucher-title">
+    <div
+      className="rec-form-overlay rec-print-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="rec-voucher-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
       <div className="rec-voucher-container">
         {/* Screen Controls Bar */}
         <div className="rec-voucher-actions-bar no-print">
@@ -1300,7 +1438,7 @@ function PrintableReceiptVoucherModal({ record, onClose }) {
             </div>
             <div className="rec-voucher-title-area">
               <h1 id="rec-voucher-title">OFFICIAL RECEIPT</h1>
-              <div className="rec-voucher-badge">{record.status.toUpperCase()}</div>
+              <div className={`rec-voucher-badge rec-voucher-badge-${statusKey}`}>{statusLabel.toUpperCase()}</div>
             </div>
           </div>
 
@@ -1370,7 +1508,7 @@ function PrintableReceiptVoucherModal({ record, onClose }) {
                 </tr>
                 {record.discount > 0 && (
                   <tr>
-                    <td>2</td>
+                    <td>{++rowNo}</td>
                     <td>Discount / Early Settlement Rebate</td>
                     <td>—</td>
                     <td style={{ textAlign: 'right', color: '#c0392b' }}>- {formatCurrency(record.discount)}</td>
@@ -1378,7 +1516,7 @@ function PrintableReceiptVoucherModal({ record, onClose }) {
                 )}
                 {record.otherCharges > 0 && (
                   <tr>
-                    <td>3</td>
+                    <td>{++rowNo}</td>
                     <td>Weighing / Packaging Charges</td>
                     <td>—</td>
                     <td style={{ textAlign: 'right' }}>+ {formatCurrency(record.otherCharges)}</td>
@@ -1447,9 +1585,26 @@ function PrintableReceiptVoucherModal({ record, onClose }) {
 // ─── Delete Confirmation Modal ────────────────────────────────────────────────
 
 function DeleteDialog({ record, onConfirm, onCancel, busy }) {
+  useEffect(() => {
+    if (!record) return undefined
+    const handleEsc = (e) => {
+      if (e.key === 'Escape' && !busy) onCancel()
+    }
+    document.addEventListener('keydown', handleEsc)
+    return () => document.removeEventListener('keydown', handleEsc)
+  }, [record, busy, onCancel])
+
   if (!record) return null
   return (
-    <div className="rec-form-overlay" role="dialog" aria-modal="true" aria-labelledby="rec-del-title">
+    <div
+      className="rec-form-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="rec-del-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onCancel()
+      }}
+    >
       <div className="rec-modal-box rec-del-card">
         <h3 id="rec-del-title" style={{ margin: '0 0 10px', color: '#c0392b' }}>Delete Receipt Record?</h3>
         <p style={{ margin: '0 0 16px', color: 'var(--rec-text-muted)', fontSize: '13.5px', lineHeight: '1.5' }}>
@@ -1473,10 +1628,28 @@ function DeleteDialog({ record, onConfirm, onCancel, busy }) {
 
 function CancelDialog({ record, onConfirm, onCancel, busy }) {
   const [reason, setReason] = useState('Customer cheque bounced or collection cancelled')
+
+  useEffect(() => {
+    if (!record) return undefined
+    const handleEsc = (e) => {
+      if (e.key === 'Escape' && !busy) onCancel()
+    }
+    document.addEventListener('keydown', handleEsc)
+    return () => document.removeEventListener('keydown', handleEsc)
+  }, [record, busy, onCancel])
+
   if (!record) return null
 
   return (
-    <div className="rec-form-overlay" role="dialog" aria-modal="true" aria-labelledby="rec-cancel-title">
+    <div
+      className="rec-form-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="rec-cancel-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onCancel()
+      }}
+    >
       <div className="rec-modal-box rec-del-card">
         <h3 id="rec-cancel-title" style={{ margin: '0 0 10px', color: '#b45309' }}>Cancel Receipt Transaction?</h3>
         <p style={{ margin: '0 0 12px', color: 'var(--rec-text-muted)', fontSize: '13.5px', lineHeight: '1.5' }}>
@@ -1509,7 +1682,7 @@ function CancelDialog({ record, onConfirm, onCancel, busy }) {
 
 // ─── Reports & Analytics Section ──────────────────────────────────────────────
 
-function ReportsSection({ filters = {}, onError }) {
+function ReportsSection({ filters = {}, refreshTrigger = 0, onError }) {
   const [selectedReport, setSelectedReport] = useState('summary')
   const [report, setReport] = useState({ isGrouped: false, groups: [], items: [], totalCount: 0, grandTotal: 0 })
   const [loadingReport, setLoadingReport] = useState(false)
@@ -1519,29 +1692,32 @@ function ReportsSection({ filters = {}, onError }) {
 
   useEffect(() => {
     let active = true
-    setLoadingReport(true)
-    setReportError('')
-    getReceiptReport(selectedReport, filters)
-      .then((res) => {
-        if (!active) return
-        setReport({
-          isGrouped: Boolean(res?.isGrouped),
-          groups: Array.isArray(res?.groups) ? res.groups : [],
-          items: Array.isArray(res?.items) ? res.items : [],
-          totalCount: Number(res?.totalCount ?? 0),
-          grandTotal: Number(res?.grandTotal ?? 0),
+    Promise.resolve().then(() => {
+      if (!active) return
+      setLoadingReport(true)
+      setReportError('')
+      getReceiptReport(selectedReport, filters)
+        .then((res) => {
+          if (!active) return
+          setReport({
+            isGrouped: Boolean(res?.isGrouped),
+            groups: Array.isArray(res?.groups) ? res.groups : [],
+            items: Array.isArray(res?.items) ? res.items : [],
+            totalCount: Number(res?.totalCount ?? 0),
+            grandTotal: Number(res?.grandTotal ?? 0),
+          })
         })
-      })
-      .catch((err) => {
-        if (!active) return
-        setReportError(err?.message || 'Unable to load receipt report from the server.')
-        setReport({ isGrouped: false, groups: [], items: [], totalCount: 0, grandTotal: 0 })
-      })
-      .finally(() => {
-        if (active) setLoadingReport(false)
-      })
+        .catch((err) => {
+          if (!active) return
+          setReportError(err?.friendlyMessage || err?.message || 'Unable to load receipt report from the server.')
+          setReport({ isGrouped: false, groups: [], items: [], totalCount: 0, grandTotal: 0 })
+        })
+        .finally(() => {
+          if (active) setLoadingReport(false)
+        })
+    })
     return () => { active = false }
-  }, [selectedReport, filters, reportRefreshKey])
+  }, [selectedReport, filters, reportRefreshKey, refreshTrigger])
 
   const exportCSV = async () => {
     setExporting(true)
@@ -1592,9 +1768,17 @@ function ReportsSection({ filters = {}, onError }) {
           </div>
         )}
 
+        {!loadingReport && !reportError && (
+          <div className="rec-report-summary-strip">
+            <span>Total Records: <strong>{report.totalCount}</strong></span>
+            <span>Grand Total: <strong>{formatCurrency(report.grandTotal)}</strong></span>
+          </div>
+        )}
+
+        {!reportError && (
         <div className="rec-table-card">
           {loadingReport ? (
-            <div className="rec-empty-state">Loading report from backend…</div>
+            <div className="rec-empty-state" style={{ padding: '48px 16px' }}>Loading report from backend…</div>
           ) : (
           <table className="rec-table rec-reports-table">
             {report.isGrouped ? (
@@ -1653,6 +1837,7 @@ function ReportsSection({ filters = {}, onError }) {
           </table>
           )}
         </div>
+        )}
       </section>
     </div>
   )
@@ -1669,6 +1854,10 @@ export default function Receipts() {
   const [crops, setCrops] = useState([])
   const [sales, setSales] = useState([])
   const [incomes, setIncomes] = useState([])
+  const [collectionModes, setCollectionModes] = useState(COLLECTION_MODES)
+  const [salesReceivablesTotal, setSalesReceivablesTotal] = useState(0)
+  const [serverTotalCount, setServerTotalCount] = useState(0)
+  const [isServerPaged, setIsServerPaged] = useState(false)
 
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -1684,6 +1873,9 @@ export default function Receipts() {
   const [purposeFilter, setPurposeFilter] = useState('All Purposes')
   const [payerTypeFilter, setPayerTypeFilter] = useState('All Payers')
   const [modeFilter, setModeFilter] = useState('All Modes')
+  const [farmFilter, setFarmFilter] = useState('')
+  const [cropFilter, setCropFilter] = useState('')
+  const [seasonFilter, setSeasonFilter] = useState('')
   const [showMoreFilters, setShowMoreFilters] = useState(false)
 
   // Sorting & Pagination
@@ -1709,8 +1901,11 @@ export default function Receipts() {
     toastTimer.current = setTimeout(() => setToast({ msg: '', type: 'success' }), 3200)
   }, [])
 
+  useEffect(() => () => clearTimeout(toastTimer.current), [])
+
   // ─── Load Reference Data ─────────────────────────────────────────────────────
   useEffect(() => {
+    let active = true
     Promise.all([
       listReceiptBuyers(),
       listReceiptBankAccounts(),
@@ -1718,19 +1913,26 @@ export default function Receipts() {
       listReceiptCrops(),
       listOutstandingSales(),
       listOutstandingIncomes(),
-    ]).then(([bList, bankList, fList, cList, sList, incList]) => {
+      listCollectionModes(),
+      getSalesReceivablesTotal(),
+    ]).then(([bList, bankList, fList, cList, sList, incList, modesList, recTotal]) => {
+      if (!active) return
       setBuyers(bList)
       setBankAccounts(bankList)
       setFarms(fList)
       setCrops(cList)
       setSales(sList)
       setIncomes(incList)
+      setCollectionModes(modesList)
+      setSalesReceivablesTotal(Number(recTotal || 0))
     }).catch((err) => {
-      console.warn('[Receipts Ref] Error loading references:', err)
+      if (active) console.warn('[Receipts Ref] Error loading references:', err)
     })
+    return () => { active = false }
   }, [])
 
   const [summary, setSummary] = useState({ totalReceipts: 0, totalReceived: 0, pendingReceivables: 0, thisMonthAmount: 0 })
+  const [dataVersion, setDataVersion] = useState(0)
 
   const [debouncedSearch, setDebouncedSearch] = useState(search)
   const fetchSeqRef = useRef(0)
@@ -1749,7 +1951,14 @@ export default function Receipts() {
     purpose: purposeFilter,
     payerType: payerTypeFilter,
     collectionMode: modeFilter,
-  }), [statusFilter, debouncedSearch, dateFrom, dateTo, purposeFilter, payerTypeFilter, modeFilter])
+    farm: farmFilter,
+    crop: cropFilter,
+    season: seasonFilter,
+    page,
+    pageSize: PAGE_SIZE,
+    sortBy,
+    sortDescending: sortDir === 'desc',
+  }), [statusFilter, debouncedSearch, dateFrom, dateTo, purposeFilter, payerTypeFilter, modeFilter, farmFilter, cropFilter, seasonFilter, page, sortBy, sortDir])
 
   // ─── Fetch Receipts & Summary ────────────────────────────────────────────────
   const fetchReceipts = useCallback(async () => {
@@ -1757,16 +1966,18 @@ export default function Receipts() {
     setLoading(true)
     setLoadError('')
     try {
-      const [data, summaryData] = await Promise.all([
-        listReceipts(queryFilters),
+      const [pagedData, summaryData] = await Promise.all([
+        listReceiptsPaged(queryFilters),
         getReceiptSummary(queryFilters),
       ])
       if (reqId !== fetchSeqRef.current) return
-      setRecords(data)
+      setRecords(pagedData.items)
+      setServerTotalCount(pagedData.totalCount)
+      setIsServerPaged(pagedData.isServerPaged)
       setSummary({
         totalReceipts: Number(summaryData?.totalReceipts ?? 0),
         totalReceived: Number(summaryData?.totalReceived ?? 0),
-        pendingReceivables: Number(summaryData?.pendingReceivables ?? 0),
+        pendingReceivables: Number(summaryData?.pendingReceivables ?? 0) + salesReceivablesTotal,
         thisMonthAmount: Number(summaryData?.thisMonthAmount ?? 0),
       })
     } catch (err) {
@@ -1780,10 +1991,14 @@ export default function Receipts() {
         setLoading(false)
       }
     }
-  }, [queryFilters])
+  }, [queryFilters, salesReceivablesTotal])
 
   useEffect(() => {
-    fetchReceipts()
+    let active = true
+    Promise.resolve().then(() => {
+      if (active) fetchReceipts()
+    })
+    return () => { active = false }
   }, [fetchReceipts])
 
   // Date Preset & Reset Filters
@@ -1832,11 +2047,15 @@ export default function Receipts() {
     dateTo ||
     purposeFilter !== 'All Purposes' ||
     payerTypeFilter !== 'All Payers' ||
-    modeFilter !== 'All Modes'
+    modeFilter !== 'All Modes' ||
+    Boolean(farmFilter) ||
+    Boolean(cropFilter) ||
+    Boolean(seasonFilter)
   )
 
-  // Sorting & Pagination Slice
+  // Sorting & Pagination Slice (client-side fallback when backend returns flat array)
   const sortedRecords = useMemo(() => {
+    if (isServerPaged) return records
     const arr = [...records]
     arr.sort((a, b) => {
       let cmp = 0
@@ -1850,7 +2069,7 @@ export default function Receipts() {
       return sortDir === 'asc' ? cmp : -cmp
     })
     return arr
-  }, [records, sortBy, sortDir])
+  }, [records, sortBy, sortDir, isServerPaged])
 
   const toggleSort = (col) => {
     if (sortBy === col) {
@@ -1862,15 +2081,14 @@ export default function Receipts() {
     setPage(1)
   }
 
-  const totalRecords = sortedRecords.length
+  const totalRecords = isServerPaged ? serverTotalCount : sortedRecords.length
   const totalPages = Math.max(1, Math.ceil(totalRecords / PAGE_SIZE))
-  useEffect(() => {
-    if (page > totalPages) setPage(totalPages)
-  }, [page, totalPages])
+  const currentPage = Math.min(page, totalPages)
   const paginatedRecords = useMemo(() => {
-    const start = (page - 1) * PAGE_SIZE
+    if (isServerPaged) return sortedRecords
+    const start = (currentPage - 1) * PAGE_SIZE
     return sortedRecords.slice(start, start + PAGE_SIZE)
-  }, [sortedRecords, page])
+  }, [sortedRecords, currentPage, isServerPaged])
 
   // ─── Handlers ────────────────────────────────────────────────────────────────
 
@@ -1879,23 +2097,58 @@ export default function Receipts() {
     setScreen('add')
   }
 
-  const handleEditClick = (rec) => {
+  const handleViewClick = async (rec) => {
+    setViewRecord(rec)
+    if (rec?.id != null) {
+      try {
+        const fresh = await getReceiptById(rec.id)
+        setViewRecord(fresh)
+      } catch {
+        // Fallback to row record
+      }
+    }
+  }
+
+  const handleEditClick = async (rec) => {
     setEditRecord(rec)
     setScreen('edit')
+    if (rec?.id != null) {
+      try {
+        const fresh = await getReceiptById(rec.id)
+        setEditRecord(fresh)
+      } catch {
+        // Fallback to row record
+      }
+    }
   }
+
+  const handleQuickStatusChange = useCallback(async (rec, nextStatus) => {
+    setBusy(true)
+    try {
+      await updateReceiptStatus(rec.id, nextStatus)
+      showToast(`Receipt ${rec.receiptNo} marked as ${nextStatus}.`)
+      await fetchReceipts()
+      setDataVersion((v) => v + 1)
+    } catch (err) {
+      showToast(err?.message || 'Failed to update receipt status.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }, [fetchReceipts, showToast])
 
   const handleSaveReceipt = async (formValues) => {
     setBusy(true)
     try {
       if (editRecord?.id) {
-        await updateReceipt(editRecord.id, formValues)
-        showToast(`Receipt ${formValues.receiptNo} updated successfully!`)
+        const saved = await updateReceipt(editRecord.id, formValues)
+        showToast(`Receipt ${saved.receiptNo || formValues.receiptNo} updated successfully!`)
       } else {
-        await createReceipt(formValues, records)
-        showToast(`Receipt ${formValues.receiptNo} recorded successfully!`)
+        const saved = await createReceipt(formValues, records)
+        showToast(`Receipt ${saved.receiptNo || formValues.receiptNo} recorded successfully!`)
       }
       setScreen('list')
       setEditRecord(null)
+      setDataVersion((v) => v + 1)
       fetchReceipts()
     } catch (err) {
       showToast(err.message || 'Error saving receipt', 'error')
@@ -1911,6 +2164,7 @@ export default function Receipts() {
       await deleteReceipt(deleteTarget.id)
       showToast(`Receipt ${deleteTarget.receiptNo} deleted.`)
       setDeleteTarget(null)
+      setDataVersion((v) => v + 1)
       fetchReceipts()
     } catch (err) {
       showToast(err.message || 'Error deleting receipt', 'error')
@@ -1923,9 +2177,10 @@ export default function Receipts() {
     if (!cancelTarget) return
     setBusy(true)
     try {
-      await cancelReceipt(cancelTarget.id, reason, cancelTarget)
+      await cancelReceipt(cancelTarget.id, reason)
       showToast(`Receipt ${cancelTarget.receiptNo} marked as Cancelled.`)
       setCancelTarget(null)
+      setDataVersion((v) => v + 1)
       fetchReceipts()
     } catch (err) {
       showToast(err.message || 'Error cancelling receipt', 'error')
@@ -2135,8 +2390,59 @@ export default function Receipts() {
                   }}
                 >
                   <option value="All Modes">All Modes</option>
-                  {COLLECTION_MODES.map((m) => (
+                  {collectionModes.map((m) => (
                     <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="rec-advanced-field">
+                <label htmlFor="rec-farm-filter">Farm</label>
+                <select
+                  id="rec-farm-filter"
+                  className="rec-input rec-select"
+                  value={farmFilter}
+                  onChange={(e) => {
+                    setFarmFilter(e.target.value)
+                    setPage(1)
+                  }}
+                >
+                  <option value="">All Farms</option>
+                  {farms.map((f) => (
+                    <option key={f.id ?? f.name} value={f.name}>{f.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="rec-advanced-field">
+                <label htmlFor="rec-crop-filter">Crop</label>
+                <select
+                  id="rec-crop-filter"
+                  className="rec-input rec-select"
+                  value={cropFilter}
+                  onChange={(e) => {
+                    setCropFilter(e.target.value)
+                    setPage(1)
+                  }}
+                >
+                  <option value="">All Crops</option>
+                  {crops.map((c) => (
+                    <option key={c.id ?? c.name} value={c.name}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="rec-advanced-field">
+                <label htmlFor="rec-season-filter">Season</label>
+                <select
+                  id="rec-season-filter"
+                  className="rec-input rec-select"
+                  value={seasonFilter}
+                  onChange={(e) => {
+                    setSeasonFilter(e.target.value)
+                    setPage(1)
+                  }}
+                >
+                  <option value="">All Seasons</option>
+                  {SEASONS.map((s) => (
+                    <option key={s} value={s}>{s}</option>
                   ))}
                 </select>
               </div>
@@ -2281,9 +2587,11 @@ export default function Receipts() {
                         <td>
                           <div className="rec-actions">
                             <TableActionMenu items={[
-                              { label: 'View Details', icon: 'view', onClick: () => setViewRecord(rec) },
+                              { label: 'View Details', icon: 'view', onClick: () => handleViewClick(rec) },
                               { label: 'Print Voucher', icon: 'pay', onClick: () => setVoucherRecord(rec) },
                               { label: 'Edit Receipt', icon: 'edit', onClick: () => handleEditClick(rec) },
+                              rec.status !== 'Completed' ? { label: 'Mark Completed', icon: 'pay', onClick: () => handleQuickStatusChange(rec, 'Completed') } : null,
+                              rec.status !== 'Pending' && rec.status !== 'Cancelled' ? { label: 'Mark Pending', icon: 'edit', onClick: () => handleQuickStatusChange(rec, 'Pending') } : null,
                               rec.status !== 'Cancelled' ? {
                                 label: 'Cancel Receipt',
                                 icon: 'delete',
@@ -2304,24 +2612,24 @@ export default function Receipts() {
             {/* Pagination Footer */}
             <div className="rec-table-footer">
               <span>
-                Showing <strong>{totalRecords > 0 ? (page - 1) * PAGE_SIZE + 1 : 0}–{Math.min(page * PAGE_SIZE, totalRecords)}</strong> of <strong>{totalRecords}</strong> collections
+                Showing <strong>{totalRecords > 0 ? (currentPage - 1) * PAGE_SIZE + 1 : 0}–{Math.min(currentPage * PAGE_SIZE, totalRecords)}</strong> of <strong>{totalRecords}</strong> collections
               </span>
               <div className="rec-pagination">
-                <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button>
+                <button type="button" aria-label="Previous page" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>‹</button>
                 {Array.from({ length: Math.min(totalPages, 7) }, (_, i) => {
-                  const p = totalPages <= 7 ? i + 1 : Math.max(1, Math.min(totalPages - 6, page - 3)) + i
+                  const p = totalPages <= 7 ? i + 1 : Math.max(1, Math.min(totalPages - 6, currentPage - 3)) + i
                   return (
                     <button
                       key={p}
                       type="button"
-                      className={page === p ? 'rec-page-active' : ''}
+                      className={currentPage === p ? 'rec-page-active' : ''}
                       onClick={() => setPage(p)}
                     >
                       {p}
                     </button>
                   )
                 })}
-                <button type="button" aria-label="Next page" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>›</button>
+                <button type="button" aria-label="Next page" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)}>›</button>
               </div>
             </div>
           </div>
@@ -2329,7 +2637,7 @@ export default function Receipts() {
       )}
 
       {/* Reports Section View */}
-      {activeTab === 'reports' && <ReportsSection filters={queryFilters} onError={(msg) => showToast(msg, 'error')} />}
+      {activeTab === 'reports' && <ReportsSection filters={queryFilters} refreshTrigger={dataVersion} onError={(msg) => showToast(msg, 'error')} />}
 
       {/* Add / Edit Form Modal */}
       {(screen === 'add' || screen === 'edit') && (
@@ -2347,6 +2655,7 @@ export default function Receipts() {
           crops={crops}
           sales={sales}
           incomes={incomes}
+          collectionModes={collectionModes}
         />
       )}
 

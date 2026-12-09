@@ -27,6 +27,8 @@ const ACCOUNT_TYPES = [
   'Current Account',
   'Savings Account',
   'Agricultural Business Account',
+  'Overdraft',
+  'KCC',
   'Cash Account',
   'Other',
 ];
@@ -96,6 +98,7 @@ export default function BankAccounts() {
   // Filters for Transactions View
   const [selectedAccountFilter, setSelectedAccountFilter] = useState('All');
   const [txnTypeFilter, setTxnTypeFilter] = useState('All');
+  const [txnSearch, setTxnSearch] = useState('');
   const [txnDirectionFilter, setTxnDirectionFilter] = useState('All');
   const [dateFromFilter, setDateFromFilter] = useState('');
   const [dateToFilter, setDateToFilter] = useState('');
@@ -110,7 +113,14 @@ export default function BankAccounts() {
   // Reconciliation State
   const [reconAccountNo, setReconAccountNo] = useState('');
   const [reconStatementDate, setReconStatementDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [reconOpeningBalInput, setReconOpeningBalInput] = useState('');
   const [reconClosingBal, setReconClosingBal] = useState('0');
+  const [reconNotes, setReconNotes] = useState('');
+  const [reconSearch, setReconSearch] = useState('');
+
+  // Transfers & Reports Search
+  const [transfersSearch, setTransfersSearch] = useState('');
+  const [reportsSearch, setReportsSearch] = useState('');
 
   // Reports State
   const [reportType, setReportType] = useState('summary');
@@ -184,7 +194,11 @@ export default function BankAccounts() {
   };
 
   useEffect(() => {
-    loadData();
+    const timer = setTimeout(() => {
+      loadData();
+    }, 0);
+    return () => clearTimeout(timer);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Compute actual balances for each account
@@ -241,6 +255,13 @@ export default function BankAccounts() {
     if (txnTypeFilter !== 'All') {
       list = list.filter((t) => t.type === txnTypeFilter);
     }
+    const q = txnSearch.trim().toLowerCase();
+    if (q) {
+      list = list.filter((t) =>
+        [t.date, t.description, t.referenceNo, t.bankName, t.type, t.category]
+          .some((v) => String(v || '').toLowerCase().includes(q))
+      );
+    }
     if (txnDirectionFilter === 'Credit') {
       list = list.filter((t) => Number(t.credit) > 0);
     } else if (txnDirectionFilter === 'Debit') {
@@ -263,12 +284,18 @@ export default function BankAccounts() {
     }
 
     return bankAccountService.computeRunningBalances(list, opBal);
-  }, [transactions, selectedAccountFilter, txnTypeFilter, txnDirectionFilter, dateFromFilter, dateToFilter, accounts]);
+  }, [transactions, selectedAccountFilter, txnTypeFilter, txnSearch, txnDirectionFilter, dateFromFilter, dateToFilter, accounts]);
 
   // Internal Transfers list
   const transferTransactions = useMemo(() => {
-    return transactions.filter((t) => t.type === 'Internal Transfer Out' || t.type === 'Transfer Out');
-  }, [transactions]);
+    const q = transfersSearch.trim().toLowerCase();
+    return transactions.filter((t) => {
+      if (t.type !== 'Internal Transfer Out' && t.type !== 'Transfer Out') return false;
+      if (!q) return true;
+      return [t.referenceNo, t.date, t.bankName, t.accountNumber, t.description]
+        .some((v) => String(v || '').toLowerCase().includes(q));
+    });
+  }, [transactions, transfersSearch]);
 
   // Active bank options for filters
   const distinctBanks = useMemo(() => {
@@ -645,18 +672,39 @@ export default function BankAccounts() {
 
   const reconTransactions = useMemo(() => {
     if (!reconSelectedAccount) return [];
+    const cutoff = reconStatementDate ? String(reconStatementDate).slice(0, 10) : '';
     return transactions.filter(
       (t) =>
         (t.accountId === reconSelectedAccount.id || String(t.accountNumber) === String(reconSelectedAccount.accountNumber)) &&
         t.status !== 'Cancelled' &&
-        t.type !== 'Opening Balance'
+        t.type !== 'Opening Balance' &&
+        (!cutoff || String(t.date || '').slice(0, 10) <= cutoff)
     );
-  }, [transactions, reconSelectedAccount]);
+  }, [transactions, reconSelectedAccount, reconStatementDate]);
+
+  const filteredReconTransactions = useMemo(() => {
+    const q = reconSearch.trim().toLowerCase();
+    if (!q) return reconTransactions;
+    return reconTransactions.filter((t) =>
+      [t.date, t.description, t.referenceNo, t.type, t.category]
+        .some((v) => String(v || '').toLowerCase().includes(q))
+    );
+  }, [reconTransactions, reconSearch]);
 
   const reconMatchedCount = reconTransactions.filter((t) => t.reconciled).length;
 
-  const reconOpeningBal = reconSelectedAccount ? reconSelectedAccount.openingBalance : 0;
-  const reconSystemBalance = reconSelectedAccount ? reconSelectedAccount.currentBalance : 0;
+  const reconOpeningBal = reconOpeningBalInput !== ''
+    ? bankAccountService.parseAmount(reconOpeningBalInput)
+    : (reconSelectedAccount ? reconSelectedAccount.openingBalance : 0);
+  const reconSystemBalance = useMemo(() => {
+    if (!reconSelectedAccount) return 0;
+    const baseOpening = Number(reconSelectedAccount.openingBalance) || 0;
+    const netMovements = reconTransactions.reduce(
+      (sum, t) => sum + (Number(t.credit) || 0) - (Number(t.debit) || 0),
+      0
+    );
+    return baseOpening + netMovements;
+  }, [reconSelectedAccount, reconTransactions]);
   const reconStatementNum = bankAccountService.parseAmount(reconClosingBal);
   const reconDifference = reconSystemBalance - reconStatementNum;
   const isReconBalanced = Math.abs(reconDifference) < 0.01;
@@ -684,6 +732,7 @@ export default function BankAccounts() {
         statementDate: reconStatementDate,
         statementOpeningBalance: reconOpeningBal,
         statementClosingBalance: reconClosingBal,
+        notes: reconNotes,
       });
       setToast(`Reconciliation saved: ${reconRecord.status}`);
       await loadData();
@@ -695,9 +744,16 @@ export default function BankAccounts() {
   // ── Filtered Reports Data & CSV Export ──
 
   const reportAccounts = useMemo(() => {
-    if (reportAccountNo === 'All') return accounts;
-    return accounts.filter((a) => String(a.accountNumber) === String(reportAccountNo));
-  }, [accounts, reportAccountNo]);
+    const q = reportsSearch.trim().toLowerCase();
+    let list = reportAccountNo === 'All' ? accounts : accounts.filter((a) => String(a.accountNumber) === String(reportAccountNo));
+    if (q) {
+      list = list.filter((a) =>
+        [a.accountName, a.bankName, a.accountNumber, a.accountType, a.branch]
+          .some((v) => String(v || '').toLowerCase().includes(q))
+      );
+    }
+    return list;
+  }, [accounts, reportAccountNo, reportsSearch]);
 
   const reportTransactions = useMemo(() => {
     let list = transactions;
@@ -706,21 +762,47 @@ export default function BankAccounts() {
     }
     switch (reportType) {
       case 'deposits':
-        return list.filter((t) => /deposit/i.test(t.type || ''));
+        list = list.filter((t) => Number(t.credit || 0) > 0 || /deposit|receipt|income|cash in/i.test(t.type || ''));
+        break;
       case 'withdrawals':
-        return list.filter((t) => /withdraw/i.test(t.type || ''));
+        list = list.filter((t) => Number(t.debit || 0) > 0 || /withdraw|payment|expense|cash out/i.test(t.type || ''));
+        break;
       case 'moneyin':
-        return list.filter((t) => Number(t.credit || 0) > 0);
+        list = list.filter((t) => Number(t.credit || 0) > 0);
+        break;
       case 'moneyout':
-        return list.filter((t) => Number(t.debit || 0) > 0);
+        list = list.filter((t) => Number(t.debit || 0) > 0);
+        break;
       case 'transfers':
-        return list.filter((t) => /transfer/i.test(t.type || ''));
+        list = list.filter((t) => /transfer/i.test(t.type || ''));
+        break;
       case 'reconciliation':
-        return list.filter((t) => Boolean(t.reconciled));
+        list = list.filter((t) => Boolean(t.reconciled));
+        break;
       default:
-        return list;
+        break;
     }
-  }, [transactions, reportAccountNo, reportType]);
+    const q = reportsSearch.trim().toLowerCase();
+    if (q) {
+      list = list.filter((t) =>
+        [t.date, t.description, t.referenceNo, t.bankName, t.type, t.category]
+          .some((v) => String(v || '').toLowerCase().includes(q))
+      );
+    }
+    return list;
+  }, [transactions, reportAccountNo, reportType, reportsSearch]);
+
+  const monthlyGroupedReport = useMemo(() => {
+    if (reportType !== 'deposits' && reportType !== 'withdrawals') return [];
+    const groups = new Map();
+    reportTransactions.forEach((t) => {
+      const monthKey = String(t.date || '').slice(0, 7) || 'Unknown';
+      const amt = reportType === 'deposits' ? Number(t.credit || 0) : Number(t.debit || 0);
+      const prev = groups.get(monthKey) || { month: monthKey, count: 0, total: 0 };
+      groups.set(monthKey, { month: monthKey, count: prev.count + 1, total: prev.total + amt });
+    });
+    return Array.from(groups.values()).sort((a, b) => b.month.localeCompare(a.month));
+  }, [reportTransactions, reportType]);
 
   const handleExportCSV = async () => {
     try {
@@ -741,6 +823,20 @@ export default function BankAccounts() {
         const csv = [headers, ...rows].map((r) => r.map(escapeCsvCell).join(',')).join('\n');
         downloadBlobFile(csv, `bank_accounts_${reportType}_${dateStr}.csv`);
       } else {
+        try {
+          const blob = await bankAccountService.exportTransactionsCsv({
+            accountNo: reportAccountNo !== 'All' ? reportAccountNo : undefined,
+            reportType,
+            month: reportMonth || undefined,
+          });
+          if (blob && blob.size > 0) {
+            downloadBlobFile(blob, `bank_transactions_${reportType}_${dateStr}.csv`);
+            setToast('Bank accounts CSV exported successfully.');
+            return;
+          }
+        } catch {
+          // Fall back to client-side CSV generation if backend export fails
+        }
         const headers = ['Date', 'Ref No', 'Description', 'Bank Account', 'Type', 'Money In', 'Money Out', 'Balance', 'Status'];
         const rows = reportTransactions.map((t) => [
           t.date,
@@ -1110,6 +1206,14 @@ export default function BankAccounts() {
       {view === 'transactions' && (
         <section className="users-panel">
           <div className="bank-toolbar">
+            <input
+              type="text"
+              className="bank-search-input"
+              placeholder="Search transactions..."
+              value={txnSearch}
+              onChange={(e) => { setTxnSearch(e.target.value); }}
+              aria-label="Search transactions"
+            />
             <select className="bank-filter-select" value={selectedAccountFilter} onChange={(e) => setSelectedAccountFilter(e.target.value)}>
               <option value="All">All Bank Accounts</option>
               {accounts.map((a) => (
@@ -1121,17 +1225,16 @@ export default function BankAccounts() {
 
             <select className="bank-filter-select" value={txnTypeFilter} onChange={(e) => setTxnTypeFilter(e.target.value)}>
               <option value="All">All Transaction Types</option>
-              <option value="Direct Deposit">Direct Deposit</option>
-              <option value="Direct Withdrawal">Direct Withdrawal</option>
-              <option value="Customer Receipt">Customer Receipt</option>
-              <option value="Supplier Payment">Supplier Payment</option>
-              <option value="Expense Settlement">Expense Settlement</option>
-              <option value="Loan Disbursement">Loan Disbursement</option>
-              <option value="Loan Repayment">Loan Repayment</option>
-              <option value="Transfer Out">Transfer Out</option>
+              <option value="Receipt Collection">Receipt Collection</option>
+              <option value="Payment Disbursement">Payment Disbursement</option>
+              <option value="Expense Disbursement">Expense Disbursement</option>
+              <option value="Income Collection">Income Collection</option>
               <option value="Transfer In">Transfer In</option>
-              <option value="Internal Transfer Out">Internal Transfer Out</option>
-              <option value="Internal Transfer In">Internal Transfer In</option>
+              <option value="Transfer Out">Transfer Out</option>
+              <option value="Cash In">Cash In</option>
+              <option value="Cash Out">Cash Out</option>
+              <option value="Receipt Reversal">Receipt Reversal</option>
+              <option value="Payment Reversal">Payment Reversal</option>
             </select>
 
             <select className="bank-filter-select" value={txnDirectionFilter} onChange={(e) => setTxnDirectionFilter(e.target.value)}>
@@ -1243,9 +1346,19 @@ export default function BankAccounts() {
             <div style={{ fontSize: '12px', color: '#3a5040' }}>
               <strong>Internal Account Transfers</strong> — Moves funds between accounts without altering the overall cash position of the agricultural business.
             </div>
-            <button className="bank-btn-primary" type="button" onClick={handleOpenTransfer} disabled={accounts.length < 2}>
-              <PlusIcon size={15} /> New Internal Transfer
-            </button>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+              <input
+                type="text"
+                className="bank-search-input"
+                placeholder="Search transfers..."
+                value={transfersSearch}
+                onChange={(e) => setTransfersSearch(e.target.value)}
+                aria-label="Search transfers"
+              />
+              <button className="bank-btn-primary" type="button" onClick={handleOpenTransfer} disabled={accounts.length < 2}>
+                <PlusIcon size={15} /> New Internal Transfer
+              </button>
+            </div>
           </div>
 
           <div className="users-table-wrap">
@@ -1330,9 +1443,13 @@ export default function BankAccounts() {
                 className="bank-filter-select"
                 style={{ width: '100%' }}
                 value={reconAccountNo}
-                onChange={(e) => setReconAccountNo(e.target.value)}
+                onChange={(e) => {
+                  setReconAccountNo(e.target.value);
+                  setReconOpeningBalInput('');
+                  setReconClosingBal('0');
+                }}
               >
-                {accounts.map((a) => (
+                {accounts.filter((a) => a.accountKind !== 'Cash').map((a) => (
                   <option key={`${a.accountKind || 'Bank'}-${a.id}-${a.accountNumber}`} value={a.accountNumber}>
                     {a.bankName} - {a.accountName} ({bankAccountService.maskAccountNumber(a.accountNumber, false)})
                   </option>
@@ -1365,6 +1482,49 @@ export default function BankAccounts() {
                 placeholder="Enter bank statement balance"
                 value={reconClosingBal}
                 onChange={(e) => setReconClosingBal(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="form-grid-3" style={{ marginBottom: 16 }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#4a5d4e', marginBottom: 4 }}>
+                STATEMENT OPENING BALANCE (₹)
+              </label>
+              <input
+                type="number"
+                step="any"
+                className="bank-filter-select"
+                style={{ width: '100%' }}
+                placeholder={String(reconSelectedAccount?.openingBalance ?? 0)}
+                value={reconOpeningBalInput}
+                onChange={(e) => setReconOpeningBalInput(e.target.value)}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#4a5d4e', marginBottom: 4 }}>
+                RECONCILIATION NOTES
+              </label>
+              <input
+                type="text"
+                className="bank-filter-select"
+                style={{ width: '100%' }}
+                placeholder="Optional statement notes or remarks..."
+                value={reconNotes}
+                onChange={(e) => setReconNotes(e.target.value)}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#4a5d4e', marginBottom: 4 }}>
+                SEARCH TRANSACTIONS
+              </label>
+              <input
+                type="text"
+                className="bank-search-input"
+                style={{ width: '100%' }}
+                placeholder="Search recon transactions..."
+                value={reconSearch}
+                onChange={(e) => setReconSearch(e.target.value)}
               />
             </div>
           </div>
@@ -1411,7 +1571,7 @@ export default function BankAccounts() {
                 </tr>
               </thead>
               <tbody>
-                {reconTransactions.map((t) => (
+                {filteredReconTransactions.map((t) => (
                   <tr key={t.id}>
                     <td>
                       <input
@@ -1564,7 +1724,42 @@ export default function BankAccounts() {
                 ))}
               </select>
             </div>
+
+            <div className="bank-report-field">
+              <label htmlFor="bank-report-search">Search Report</label>
+              <input
+                id="bank-report-search"
+                type="text"
+                className="bank-search-input"
+                placeholder="Search report rows..."
+                value={reportsSearch}
+                onChange={(e) => setReportsSearch(e.target.value)}
+              />
+            </div>
           </div>
+
+          {(reportType === 'deposits' || reportType === 'withdrawals') && monthlyGroupedReport.length > 0 && (
+            <div className="users-table-wrap" style={{ marginBottom: 16 }}>
+              <table className="users-table">
+                <thead>
+                  <tr>
+                    <th>MONTH (YYYY-MM)</th>
+                    <th>TRANSACTIONS COUNT</th>
+                    <th>{reportType === 'deposits' ? 'TOTAL DEPOSITS' : 'TOTAL WITHDRAWALS'}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {monthlyGroupedReport.map((m) => (
+                    <tr key={m.month}>
+                      <td><strong>{m.month}</strong></td>
+                      <td>{m.count}</td>
+                      <td><strong>{bankAccountService.formatCurrency(m.total)}</strong></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           {/* Render Active Report Preview */}
           <div className="users-table-wrap">

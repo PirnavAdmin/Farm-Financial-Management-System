@@ -10,15 +10,20 @@ import {
   formatCurrency,
   formatDate,
   getNextPaymentNo,
+  getPaymentById,
   getPaymentReport,
   getPaymentSummary,
+  getPaymentVoucher,
   isoToDisplayDate,
   listOutstandingExpenses,
+  listOutstandingLoans,
+  listOutstandingPurchases,
   listPaymentBankAccounts,
   listPaymentCrops,
   listPaymentFarms,
   listPaymentLabours,
-  listPayments,
+  listPaymentModes,
+  listPaymentsPaged,
   listPaymentSuppliers,
   localDate,
   parseDecimal,
@@ -28,6 +33,7 @@ import {
   PAYMENT_STATUSES,
   SEASONS,
   updatePayment,
+  updatePaymentStatus,
 } from './paymentService.js'
 import './payments.css'
 
@@ -170,8 +176,9 @@ function computePayPresetRange(presetKey) {
   const d = now.getDate()
   const todayStr = formatPayYMD(y, m, d)
   const shiftMonths = (monthsAgo) => {
-    const dt = new Date(y, m - monthsAgo, d)
-    return formatPayYMD(dt.getFullYear(), dt.getMonth(), dt.getDate())
+    const targetMonthStart = new Date(y, m - monthsAgo, 1)
+    const lastDayOfTargetMonth = new Date(targetMonthStart.getFullYear(), targetMonthStart.getMonth() + 1, 0).getDate()
+    return formatPayYMD(targetMonthStart.getFullYear(), targetMonthStart.getMonth(), Math.min(d, lastDayOfTargetMonth))
   }
   switch (presetKey) {
     case 'last_1_month': return { from: shiftMonths(1), to: todayStr }
@@ -195,11 +202,12 @@ function PaymentDateRangeFilter({ preset, dateFrom, dateTo, onPresetChange, onAp
   const [calError, setCalError] = useState('')
   const containerRef = useRef(null)
 
-  const today = new Date()
-  const todayIso = formatPayYMD(today.getFullYear(), today.getMonth(), today.getDate())
-  const initBase = dateFrom ? new Date(`${dateFrom}T00:00:00`) : today
-  const [viewYear, setViewYear] = useState(initBase.getFullYear())
-  const [viewMonth, setViewMonth] = useState(initBase.getMonth())
+  const [todayIso] = useState(() => {
+    const now = new Date()
+    return formatPayYMD(now.getFullYear(), now.getMonth(), now.getDate())
+  })
+  const [viewYear, setViewYear] = useState(() => Number((dateFrom || todayIso).slice(0, 4)))
+  const [viewMonth, setViewMonth] = useState(() => Number((dateFrom || todayIso).slice(5, 7)) - 1)
 
   useEffect(() => {
     if (!menuOpen && !calOpen) return undefined
@@ -228,7 +236,7 @@ function PaymentDateRangeFilter({ preset, dateFrom, dateTo, onPresetChange, onAp
     setDraftTo(dateTo || '')
     setHoverDate('')
     setCalError('')
-    const base = dateFrom ? new Date(`${dateFrom}T00:00:00`) : new Date()
+    const base = dateFrom ? new Date(`${dateFrom}T00:00:00`) : new Date(`${todayIso}T00:00:00`)
     setViewYear(base.getFullYear())
     setViewMonth(base.getMonth())
     setMenuOpen(false)
@@ -286,8 +294,8 @@ function PaymentDateRangeFilter({ preset, dateFrom, dateTo, onPresetChange, onAp
   const displayLabel = preset === 'custom' && dateFrom
     ? `${isoToDisplayDate(dateFrom)} – ${isoToDisplayDate(dateTo || dateFrom)}`
     : selectedPresetObj.label
-  const currentYear = today.getFullYear()
-  const yearOptions = Array.from({ length: 16 }, (_, idx) => currentYear - 10 + idx)
+  const currentYear = Number(todayIso.slice(0, 4))
+  const yearOptions = Array.from({ length: 26 }, (_, idx) => currentYear - 20 + idx)
 
   return (
     <div className="pay-date-dropdown-wrap" ref={containerRef}>
@@ -445,11 +453,15 @@ function PaymentForm({
   farms = [],
   crops = [],
   expenses = [],
+  loans = [],
+  purchases = [],
+  paymentModes = PAYMENT_MODES,
 }) {
   const isEdit = Boolean(initialData?.id)
 
   const [form, setForm] = useState({
     paymentNo: initialData?.paymentNo || '',
+    attachmentName: initialData?.attachmentName || '',
     paymentDate: initialData?.paymentDate || localDate(),
     purpose: initialData?.purpose || PAYMENT_PURPOSES[0],
     category: initialData?.category || '',
@@ -468,7 +480,7 @@ function PaymentForm({
     additionalCharges: initialData?.additionalCharges != null ? String(initialData.additionalCharges) : '0',
     discount: initialData?.discount != null ? String(initialData.discount) : '0',
     paymentMode: initialData?.paymentMode || 'Bank Transfer',
-    bankAccount: initialData?.bankAccount || (bankAccounts[0]?.name || 'Cash in Hand'),
+    bankAccount: initialData?.bankAccount || (bankAccounts[0]?.name || ''),
     transactionRef: initialData?.transactionRef || '',
     chequeNo: initialData?.chequeNo || '',
     chequeDate: initialData?.chequeDate || '',
@@ -483,18 +495,28 @@ function PaymentForm({
 
   // Auto-fill preview code if adding new
   useEffect(() => {
-    if (!isEdit && !form.paymentNo) {
-      getNextPaymentNo().then((code) => {
-        autoNoRef.current = code
-        setForm((prev) => ({ ...prev, paymentNo: code }))
-      })
+    if (isEdit) return undefined
+    let active = true
+    getNextPaymentNo().then((code) => {
+      if (!active || !code) return
+      autoNoRef.current = code
+      setForm((prev) => (prev.paymentNo ? prev : { ...prev, paymentNo: code }))
+    })
+    return () => { active = false }
+  }, [isEdit])
+
+  useEffect(() => {
+    const handleEsc = (e) => {
+      if (e.key === 'Escape' && !saving) onCancel()
     }
-  }, [isEdit, form.paymentNo])
+    document.addEventListener('keydown', handleEsc)
+    return () => document.removeEventListener('keydown', handleEsc)
+  }, [saving, onCancel])
 
   const calculatedTotal = useMemo(() => {
-    const a = parseDecimal(form.amount)
-    const c = parseDecimal(form.additionalCharges)
-    const d = parseDecimal(form.discount)
+    const a = Math.max(0, parseDecimal(form.amount))
+    const c = Math.max(0, parseDecimal(form.additionalCharges))
+    const d = Math.max(0, parseDecimal(form.discount))
     return Math.max(0, Math.round((a + c - d) * 100) / 100)
   }, [form.amount, form.additionalCharges, form.discount])
 
@@ -555,7 +577,14 @@ function PaymentForm({
     if (!form.payeeName.trim()) errs.payeeName = 'Payee name is required.'
     if (!form.purpose.trim()) errs.purpose = 'Purpose is required.'
     if (parseDecimal(form.amount) <= 0) errs.amount = 'Amount must be greater than zero.'
+    if (parseDecimal(form.additionalCharges) < 0) errs.additionalCharges = 'Additional charges cannot be negative.'
+    if (parseDecimal(form.discount) < 0) errs.discount = 'Discount cannot be negative.'
+    if (parseDecimal(form.outstandingAmount) < 0) errs.outstandingAmount = 'Outstanding balance cannot be negative.'
+    if (!errs.amount && calculatedTotal <= 0) {
+      errs.amount = 'Total net outflow must be greater than zero.'
+    }
     if (!form.paymentMode.trim()) errs.paymentMode = 'Payment method is required.'
+    if (!form.bankAccount.trim()) errs.bankAccount = 'Bank / Cash account is required.'
 
     if (form.paymentMode === 'Cheque' && !form.chequeNo.trim()) {
       errs.chequeNo = 'Cheque number is required for Cheque payment mode.'
@@ -571,14 +600,21 @@ function PaymentForm({
       return
     }
 
-    const matchedBankId = bankAccounts.find((b) => b.name === form.bankAccount)?.id
+    const matchedAccount = bankAccounts.find((b) => b.name === form.bankAccount)
+    const bankAccountId = matchedAccount
+      ? (matchedAccount.accountType === 'bank' ? matchedAccount.id : null)
+      : (form.bankAccount === initialData?.bankAccount ? initialData?.bankAccountId ?? null : null)
+    const cashAccountId = matchedAccount
+      ? (matchedAccount.accountType === 'cash' ? matchedAccount.id : null)
+      : (form.bankAccount === initialData?.bankAccount ? initialData?.cashAccountId ?? null : null)
     const matchedSupplierId = suppliers.find((s) => s.name === form.payeeName)?.id
     const matchedLabourId = labours.find((l) => l.name === form.payeeName)?.id
 
     onSave({
       ...form,
       paymentNo: !isEdit && form.paymentNo === autoNoRef.current ? '' : form.paymentNo,
-      bankAccountId: matchedBankId ?? (form.bankAccount === initialData?.bankAccount ? initialData?.bankAccountId ?? null : null),
+      bankAccountId,
+      cashAccountId,
       supplierId: form.payeeType === 'Supplier / Vendor'
         ? (matchedSupplierId ?? (form.payeeName === initialData?.payeeName ? initialData?.supplierId ?? null : null))
         : null,
@@ -590,7 +626,15 @@ function PaymentForm({
   }
 
   return (
-    <div className="pay-form-overlay" role="dialog" aria-modal="true" aria-labelledby="pay-form-title">
+    <div
+      className="pay-form-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pay-form-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !saving) onCancel()
+      }}
+    >
       <div className="pay-form-card">
         <div className="pay-form-header">
           <div>
@@ -602,7 +646,7 @@ function PaymentForm({
               Settle supplier invoices, disburse labour wages, pay loan EMIs, or record farm operational expenses.
             </p>
           </div>
-          <button type="button" className="pay-modal-close" onClick={onCancel} aria-label="Close form">×</button>
+          <button type="button" className="pay-modal-close" onClick={onCancel} disabled={saving} aria-label="Close form">×</button>
         </div>
 
         <form onSubmit={handleSubmit} noValidate>
@@ -673,6 +717,7 @@ function PaymentForm({
                     onChange={(e) => {
                       handleChange('payeeType', e.target.value)
                       handleChange('payeeName', '')
+                      setCustomPayeeMode(false)
                     }}
                   >
                     {PAYEE_TYPES.map((pt) => (
@@ -715,15 +760,31 @@ function PaymentForm({
                       <option value="__custom__">+ Enter custom payee name</option>
                     </select>
                   ) : (
-                    <input
-                      id="f-payeeName"
-                      type="text"
-                      className={`pay-input ${errors.payeeName ? 'pay-input-err' : ''}`}
-                      value={form.payeeName}
-                      onChange={(e) => handleChange('payeeName', e.target.value)}
-                      placeholder="Enter payee name"
-                      required
-                    />
+                    <>
+                      <input
+                        id="f-payeeName"
+                        type="text"
+                        className={`pay-input ${errors.payeeName ? 'pay-input-err' : ''}`}
+                        value={form.payeeName}
+                        onChange={(e) => handleChange('payeeName', e.target.value)}
+                        placeholder="Enter payee name"
+                        required
+                      />
+                      {((form.payeeType === 'Supplier / Vendor' && suppliers.length > 0) ||
+                        (form.payeeType === 'Employee / Labourer' && labours.length > 0)) && (
+                        <button
+                          type="button"
+                          className="pay-field-hint"
+                          style={{ alignSelf: 'flex-start', background: 'none', border: 'none', padding: 0, color: 'var(--pay-primary)', cursor: 'pointer', textDecoration: 'underline' }}
+                          onClick={() => {
+                            setCustomPayeeMode(false)
+                            handleChange('payeeName', '')
+                          }}
+                        >
+                          ← Choose from list
+                        </button>
+                      )}
+                    </>
                   )}
                   {errors.payeeName && <span className="pay-err-msg">{errors.payeeName}</span>}
                 </div>
@@ -819,7 +880,13 @@ function PaymentForm({
                     id="f-refType"
                     className="pay-input pay-select"
                     value={form.refType}
-                    onChange={(e) => handleChange('refType', e.target.value)}
+                    onChange={(e) => {
+                      handleChange('refType', e.target.value)
+                      handleChange('refNo', '')
+                      handleChange('originalAmount', '')
+                      handleChange('outstandingAmount', '')
+                      setCustomRefMode(false)
+                    }}
                   >
                     <option value="None">Direct Outflow (No Prior Bill)</option>
                     <option value="Expense">Expense Bill Settle</option>
@@ -856,15 +923,119 @@ function PaymentForm({
                       ))}
                       <option value="__custom__">+ Enter reference manually</option>
                     </select>
-                  ) : (
-                    <input
+                  ) : form.refType === 'Loan' &&
+                    loans.length > 0 &&
+                    !customRefMode &&
+                    (!form.refNo || loans.some((l) => (l.loanNo || l.loanCode || `LOAN-${l.id}`) === form.refNo)) ? (
+                    <select
                       id="f-refNo"
-                      type="text"
-                      className="pay-input"
-                      value={form.refNo}
-                      onChange={(e) => handleChange('refNo', e.target.value)}
-                      placeholder="e.g. EXP-2026-0098"
-                    />
+                      className="pay-input pay-select"
+                      value={form.refNo || ''}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        if (val === '__custom__') {
+                          setCustomRefMode(true)
+                          handleChange('refNo', '')
+                          return
+                        }
+                        const loan = loans.find((l) => (l.loanNo || l.loanCode || `LOAN-${l.id}`) === val)
+                        if (loan) {
+                          const bal = Number(loan.outstandingBalance ?? loan.remainingAmount ?? loan.emiAmount ?? loan.amount ?? 0)
+                          setForm((prev) => ({
+                            ...prev,
+                            refNo: val,
+                            originalAmount: String(loan.principalAmount ?? loan.amount ?? bal),
+                            outstandingAmount: String(bal),
+                            amount: String(loan.emiAmount ?? bal),
+                            payeeName: loan.lenderName || loan.bankName || prev.payeeName,
+                            purpose: 'Loan Repayment (Principal & Interest)',
+                          }))
+                        } else {
+                          handleChange('refNo', val)
+                        }
+                      }}
+                    >
+                      <option value="">Link Loan...</option>
+                      {loans.map((l) => {
+                        const code = l.loanNo || l.loanCode || `LOAN-${l.id}`
+                        const bal = l.outstandingBalance ?? l.remainingAmount ?? l.emiAmount ?? l.amount ?? 0
+                        return (
+                          <option key={l.id} value={code}>
+                            {code} - {l.lenderName || l.bankName || l.purpose || 'Loan'} ({formatCurrency(bal)})
+                          </option>
+                        )
+                      })}
+                      <option value="__custom__">+ Enter reference manually</option>
+                    </select>
+                  ) : form.refType === 'Invoice' &&
+                    purchases.length > 0 &&
+                    !customRefMode &&
+                    (!form.refNo || purchases.some((p) => (p.invoiceNo || p.purchaseNo || `PUR-${p.id}`) === form.refNo)) ? (
+                    <select
+                      id="f-refNo"
+                      className="pay-input pay-select"
+                      value={form.refNo || ''}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        if (val === '__custom__') {
+                          setCustomRefMode(true)
+                          handleChange('refNo', '')
+                          return
+                        }
+                        const pur = purchases.find((p) => (p.invoiceNo || p.purchaseNo || `PUR-${p.id}`) === val)
+                        if (pur) {
+                          const bal = Number(pur.balanceAmount ?? pur.outstandingAmount ?? pur.totalAmount ?? pur.amount ?? 0)
+                          setForm((prev) => ({
+                            ...prev,
+                            refNo: val,
+                            originalAmount: String(pur.totalAmount ?? pur.amount ?? bal),
+                            outstandingAmount: String(bal),
+                            amount: String(bal),
+                            payeeName: pur.supplierName || pur.supplier || prev.payeeName,
+                          }))
+                        } else {
+                          handleChange('refNo', val)
+                        }
+                      }}
+                    >
+                      <option value="">Link Purchase Invoice...</option>
+                      {purchases.map((p) => {
+                        const code = p.invoiceNo || p.purchaseNo || `PUR-${p.id}`
+                        const bal = p.balanceAmount ?? p.outstandingAmount ?? p.totalAmount ?? p.amount ?? 0
+                        return (
+                          <option key={p.id} value={code}>
+                            {code} - {p.supplierName || p.supplier || 'Supplier'} ({formatCurrency(bal)})
+                          </option>
+                        )
+                      })}
+                      <option value="__custom__">+ Enter reference manually</option>
+                    </select>
+                  ) : (
+                    <>
+                      <input
+                        id="f-refNo"
+                        type="text"
+                        className="pay-input"
+                        value={form.refNo}
+                        onChange={(e) => handleChange('refNo', e.target.value)}
+                        placeholder="e.g. EXP-2026-0098"
+                      />
+                      {((form.refType === 'Expense' && expenses.length > 0) ||
+                        (form.refType === 'Loan' && loans.length > 0) ||
+                        (form.refType === 'Invoice' && purchases.length > 0)) && (
+                        <button
+                          type="button"
+                          className="pay-field-hint"
+                          style={{ alignSelf: 'flex-start', background: 'none', border: 'none', padding: 0, color: 'var(--pay-primary)', cursor: 'pointer', textDecoration: 'underline' }}
+                          onClick={() => {
+                            setCustomRefMode(false)
+                            handleChange('refNo', '')
+                          }}
+                        >
+                          ← Choose from list
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
 
@@ -874,11 +1045,13 @@ function PaymentForm({
                     id="f-outstandingAmount"
                     type="number"
                     step="0.01"
-                    className="pay-input"
+                    min="0"
+                    className={`pay-input ${errors.outstandingAmount ? 'pay-input-err' : ''}`}
                     value={form.outstandingAmount}
                     onChange={(e) => handleChange('outstandingAmount', e.target.value)}
                     placeholder="0.00"
                   />
+                  {errors.outstandingAmount && <span className="pay-err-msg">{errors.outstandingAmount}</span>}
                 </div>
               </div>
             </fieldset>
@@ -910,11 +1083,12 @@ function PaymentForm({
                     type="number"
                     step="0.01"
                     min="0"
-                    className="pay-input"
+                    className={`pay-input ${errors.additionalCharges ? 'pay-input-err' : ''}`}
                     value={form.additionalCharges}
                     onChange={(e) => handleChange('additionalCharges', e.target.value)}
                     placeholder="0.00"
                   />
+                  {errors.additionalCharges && <span className="pay-err-msg">{errors.additionalCharges}</span>}
                   <small className="pay-field-hint">e.g. Bank fees, delivery</small>
                 </div>
 
@@ -925,11 +1099,12 @@ function PaymentForm({
                     type="number"
                     step="0.01"
                     min="0"
-                    className="pay-input"
+                    className={`pay-input ${errors.discount ? 'pay-input-err' : ''}`}
                     value={form.discount}
                     onChange={(e) => handleChange('discount', e.target.value)}
                     placeholder="0.00"
                   />
+                  {errors.discount && <span className="pay-err-msg">{errors.discount}</span>}
                   <small className="pay-field-hint">Supplier cash concession</small>
                 </div>
 
@@ -956,7 +1131,7 @@ function PaymentForm({
                     onChange={(e) => handleChange('paymentMode', e.target.value)}
                     required
                   >
-                    {PAYMENT_MODES.map((m) => (
+                    {paymentModes.map((m) => (
                       <option key={m} value={m}>{m}</option>
                     ))}
                   </select>
@@ -966,23 +1141,22 @@ function PaymentForm({
                   <label htmlFor="f-bankAccount">Paid From (Bank / Cash Account) *</label>
                   <select
                     id="f-bankAccount"
-                    className="pay-input pay-select"
+                    className={`pay-input pay-select ${errors.bankAccount ? 'pay-input-err' : ''}`}
                     value={form.bankAccount}
                     onChange={(e) => handleChange('bankAccount', e.target.value)}
                     required
                   >
                     <option value="">Select Bank / Cash Account...</option>
                     {bankAccounts.map((b) => (
-                      <option key={b.id ?? b.name} value={b.name}>{b.name}</option>
+                      <option key={b.key || b.id || b.name} value={b.name}>
+                        {b.accountType === 'cash' ? `${b.name} (Cash)` : b.name}
+                      </option>
                     ))}
-                    <option value="Cash in Hand">Cash in Hand</option>
-                    <option value="Main Operational Account">Main Operational Account</option>
-                    {form.bankAccount &&
-                      !bankAccounts.some((b) => b.name === form.bankAccount) &&
-                      !['Cash in Hand', 'Main Operational Account'].includes(form.bankAccount) && (
-                        <option value={form.bankAccount}>{form.bankAccount}</option>
-                      )}
+                    {form.bankAccount && !bankAccounts.some((b) => b.name === form.bankAccount) && (
+                      <option value={form.bankAccount}>{form.bankAccount}</option>
+                    )}
                   </select>
+                  {errors.bankAccount && <span className="pay-err-msg">{errors.bankAccount}</span>}
                 </div>
 
                 <div className="pay-field">
@@ -1057,6 +1231,34 @@ function PaymentForm({
                     placeholder="Specific remarks, delivery details, or terms"
                   />
                 </div>
+                <div className="pay-field pay-col-span-full">
+                  <label htmlFor="f-attachment">Supporting Bill / Voucher Attachment (Optional)</label>
+                  <div className="pay-attachment-row">
+                    <input
+                      id="f-attachment"
+                      type="file"
+                      accept=".pdf,.png,.jpg,.jpeg,.webp"
+                      className="pay-input"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        handleChange('attachmentName', file ? file.name : '')
+                      }}
+                    />
+                    {form.attachmentName && (
+                      <span className="pay-field-hint">
+                        Selected: <strong>{form.attachmentName}</strong>
+                        {' '}
+                        <button
+                          type="button"
+                          className="pay-link-btn"
+                          onClick={() => handleChange('attachmentName', '')}
+                        >
+                          Clear
+                        </button>
+                      </span>
+                    )}
+                  </div>
+                </div>
               </div>
             </fieldset>
 
@@ -1084,10 +1286,27 @@ function PaymentForm({
 // ─── View Payment Modal ───────────────────────────────────────────────────────
 
 function ViewPaymentModal({ record, onClose, onPrintVoucher, onEdit }) {
+  useEffect(() => {
+    if (!record) return undefined
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleEsc)
+    return () => document.removeEventListener('keydown', handleEsc)
+  }, [record, onClose])
+
   if (!record) return null
 
   return (
-    <div className="pay-form-overlay" role="dialog" aria-modal="true" aria-labelledby="pay-view-title">
+    <div
+      className="pay-form-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pay-view-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
       <div className="pay-modal-box pay-view-card">
         <div className="pay-form-header">
           <div>
@@ -1241,16 +1460,53 @@ function ViewPaymentModal({ record, onClose, onPrintVoucher, onEdit }) {
 // ─── Printable Voucher Modal ──────────────────────────────────────────────────
 
 function PrintableVoucherModal({ record, onClose }) {
+  const [voucherState, setVoucherState] = useState({ id: null, data: null })
+
+  useEffect(() => {
+    if (!record) return undefined
+    let active = true
+    if (record.id != null) {
+      getPaymentVoucher(record.id)
+        .then((data) => {
+          if (active && data) setVoucherState({ id: record.id, data })
+        })
+        .catch(() => {
+          // Fallback to local record & numberToWordsINR
+        })
+    }
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleEsc)
+    return () => {
+      active = false
+      document.removeEventListener('keydown', handleEsc)
+    }
+  }, [record, onClose])
+
   if (!record) return null
 
   const handlePrint = () => {
     window.print()
   }
 
-  const amountInWords = numberToWordsINR(record.totalAmount)
+  const voucherData = voucherState.id === record.id ? voucherState.data : null
+  const amountInWords = voucherData?.amountInWords || voucherData?.totalAmountInWords || numberToWordsINR(record.totalAmount)
+  const statusLabel = record.status || 'Completed'
+  const statusKey = statusLabel.toLowerCase()
+  const hasAdditional = record.additionalCharges > 0
+  let rowNo = 1
 
   return (
-    <div className="pay-form-overlay pay-print-overlay" role="dialog" aria-modal="true" aria-labelledby="voucher-title">
+    <div
+      className="pay-form-overlay pay-print-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="voucher-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
       <div className="pay-voucher-container">
         {/* Screen Controls Header */}
         <div className="pay-voucher-actions-bar no-print">
@@ -1280,7 +1536,7 @@ function PrintableVoucherModal({ record, onClose }) {
             </div>
             <div className="pay-voucher-title-area">
               <h1 id="voucher-title">PAYMENT VOUCHER</h1>
-              <div className="pay-voucher-badge">{record.status.toUpperCase()}</div>
+              <div className={`pay-voucher-badge pay-voucher-badge-${statusKey}`}>{statusLabel.toUpperCase()}</div>
             </div>
           </div>
 
@@ -1348,9 +1604,9 @@ function PrintableVoucherModal({ record, onClose }) {
                   <td>{record.refType !== 'None' ? `${record.refType}: ${record.refNo || '—'}` : 'Direct Disbursement'}</td>
                   <td style={{ textAlign: 'right' }}>{formatCurrency(record.amount)}</td>
                 </tr>
-                {record.additionalCharges > 0 && (
+                {hasAdditional && (
                   <tr>
-                    <td>2</td>
+                    <td>{++rowNo}</td>
                     <td>Additional Delivery / Bank Charges</td>
                     <td>—</td>
                     <td style={{ textAlign: 'right' }}>{formatCurrency(record.additionalCharges)}</td>
@@ -1358,7 +1614,7 @@ function PrintableVoucherModal({ record, onClose }) {
                 )}
                 {record.discount > 0 && (
                   <tr>
-                    <td>3</td>
+                    <td>{++rowNo}</td>
                     <td>Discount / Supplier Concession</td>
                     <td>—</td>
                     <td style={{ textAlign: 'right', color: '#c0392b' }}>- {formatCurrency(record.discount)}</td>
@@ -1427,9 +1683,26 @@ function PrintableVoucherModal({ record, onClose }) {
 // ─── Delete Confirmation Modal ────────────────────────────────────────────────
 
 function DeleteDialog({ record, onConfirm, onCancel, busy }) {
+  useEffect(() => {
+    if (!record) return undefined
+    const handleEsc = (e) => {
+      if (e.key === 'Escape' && !busy) onCancel()
+    }
+    document.addEventListener('keydown', handleEsc)
+    return () => document.removeEventListener('keydown', handleEsc)
+  }, [record, busy, onCancel])
+
   if (!record) return null
   return (
-    <div className="pay-form-overlay" role="dialog" aria-modal="true" aria-labelledby="pay-del-title">
+    <div
+      className="pay-form-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pay-del-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onCancel()
+      }}
+    >
       <div className="pay-modal-box pay-del-card">
         <h3 id="pay-del-title" style={{ margin: '0 0 10px', color: '#c0392b' }}>Delete Payment Record?</h3>
         <p style={{ margin: '0 0 16px', color: 'var(--pay-text-muted)', fontSize: '13.5px', lineHeight: '1.5' }}>
@@ -1453,10 +1726,28 @@ function DeleteDialog({ record, onConfirm, onCancel, busy }) {
 
 function CancelDialog({ record, onConfirm, onCancel, busy }) {
   const [reason, setReason] = useState('Payment cancelled or reversed')
+
+  useEffect(() => {
+    if (!record) return undefined
+    const handleEsc = (e) => {
+      if (e.key === 'Escape' && !busy) onCancel()
+    }
+    document.addEventListener('keydown', handleEsc)
+    return () => document.removeEventListener('keydown', handleEsc)
+  }, [record, busy, onCancel])
+
   if (!record) return null
 
   return (
-    <div className="pay-form-overlay" role="dialog" aria-modal="true" aria-labelledby="pay-cancel-title">
+    <div
+      className="pay-form-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pay-cancel-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onCancel()
+      }}
+    >
       <div className="pay-modal-box pay-del-card">
         <h3 id="pay-cancel-title" style={{ margin: '0 0 10px', color: '#b45309' }}>Cancel Payment Transaction?</h3>
         <p style={{ margin: '0 0 12px', color: 'var(--pay-text-muted)', fontSize: '13.5px', lineHeight: '1.5' }}>
@@ -1489,7 +1780,7 @@ function CancelDialog({ record, onConfirm, onCancel, busy }) {
 
 // ─── Reports & Analytics Section ──────────────────────────────────────────────
 
-function ReportsSection({ filters = {}, onError }) {
+function ReportsSection({ filters = {}, refreshTrigger = 0, onError }) {
   const [selectedReport, setSelectedReport] = useState('summary')
   const [report, setReport] = useState({ isGrouped: false, groups: [], items: [], totalCount: 0, grandTotal: 0 })
   const [loadingReport, setLoadingReport] = useState(false)
@@ -1499,29 +1790,32 @@ function ReportsSection({ filters = {}, onError }) {
 
   useEffect(() => {
     let active = true
-    setLoadingReport(true)
-    setReportError('')
-    getPaymentReport(selectedReport, filters)
-      .then((res) => {
-        if (!active) return
-        setReport({
-          isGrouped: Boolean(res?.isGrouped),
-          groups: Array.isArray(res?.groups) ? res.groups : [],
-          items: Array.isArray(res?.items) ? res.items : [],
-          totalCount: Number(res?.totalCount ?? 0),
-          grandTotal: Number(res?.grandTotal ?? 0),
+    Promise.resolve().then(() => {
+      if (!active) return
+      setLoadingReport(true)
+      setReportError('')
+      getPaymentReport(selectedReport, filters)
+        .then((res) => {
+          if (!active) return
+          setReport({
+            isGrouped: Boolean(res?.isGrouped),
+            groups: Array.isArray(res?.groups) ? res.groups : [],
+            items: Array.isArray(res?.items) ? res.items : [],
+            totalCount: Number(res?.totalCount ?? 0),
+            grandTotal: Number(res?.grandTotal ?? 0),
+          })
         })
-      })
-      .catch((err) => {
-        if (!active) return
-        setReportError(err?.message || 'Unable to load payment report from the server.')
-        setReport({ isGrouped: false, groups: [], items: [], totalCount: 0, grandTotal: 0 })
-      })
-      .finally(() => {
-        if (active) setLoadingReport(false)
-      })
+        .catch((err) => {
+          if (!active) return
+          setReportError(err?.friendlyMessage || err?.message || 'Unable to load payment report from the server.')
+          setReport({ isGrouped: false, groups: [], items: [], totalCount: 0, grandTotal: 0 })
+        })
+        .finally(() => {
+          if (active) setLoadingReport(false)
+        })
+    })
     return () => { active = false }
-  }, [selectedReport, filters, reportRefreshKey])
+  }, [selectedReport, filters, reportRefreshKey, refreshTrigger])
 
   const exportCSV = async () => {
     setExporting(true)
@@ -1572,9 +1866,17 @@ function ReportsSection({ filters = {}, onError }) {
           </div>
         )}
 
+        {!loadingReport && !reportError && (
+          <div className="pay-report-summary-strip">
+            <span>Total Records: <strong>{report.totalCount}</strong></span>
+            <span>Grand Total: <strong>{formatCurrency(report.grandTotal)}</strong></span>
+          </div>
+        )}
+
+        {!reportError && (
         <div className="pay-table-card">
           {loadingReport ? (
-            <div className="pay-empty-state">Loading report from backend…</div>
+            <div className="pay-empty-state" style={{ padding: '48px 16px' }}>Loading report from backend…</div>
           ) : (
           <table className="pay-table pay-reports-table">
             {report.isGrouped ? (
@@ -1633,6 +1935,7 @@ function ReportsSection({ filters = {}, onError }) {
           </table>
           )}
         </div>
+        )}
       </section>
     </div>
   )
@@ -1649,6 +1952,11 @@ export default function Payments() {
   const [farms, setFarms] = useState([])
   const [crops, setCrops] = useState([])
   const [expenses, setExpenses] = useState([])
+  const [loans, setLoans] = useState([])
+  const [purchases, setPurchases] = useState([])
+  const [paymentModes, setPaymentModes] = useState(PAYMENT_MODES)
+  const [serverTotalCount, setServerTotalCount] = useState(0)
+  const [isServerPaged, setIsServerPaged] = useState(false)
 
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -1664,6 +1972,9 @@ export default function Payments() {
   const [purposeFilter, setPurposeFilter] = useState('All Purposes')
   const [payeeTypeFilter, setPayeeTypeFilter] = useState('All Payees')
   const [modeFilter, setModeFilter] = useState('All Modes')
+  const [farmFilter, setFarmFilter] = useState('')
+  const [cropFilter, setCropFilter] = useState('')
+  const [seasonFilter, setSeasonFilter] = useState('')
   const [showMoreFilters, setShowMoreFilters] = useState(false)
 
   // Pagination & Sorting
@@ -1689,8 +2000,11 @@ export default function Payments() {
     toastTimer.current = setTimeout(() => setToast({ msg: '', type: 'success' }), 3200)
   }, [])
 
+  useEffect(() => () => clearTimeout(toastTimer.current), [])
+
   // ─── Load Reference Data ─────────────────────────────────────────────────────
   useEffect(() => {
+    let active = true
     Promise.all([
       listPaymentSuppliers(),
       listPaymentLabours(),
@@ -1698,19 +2012,28 @@ export default function Payments() {
       listPaymentFarms(),
       listPaymentCrops(),
       listOutstandingExpenses(),
-    ]).then(([sList, lList, bList, fList, cList, eList]) => {
+      listOutstandingLoans(),
+      listOutstandingPurchases(),
+      listPaymentModes(),
+    ]).then(([sList, lList, bList, fList, cList, eList, lnList, purList, mList]) => {
+      if (!active) return
       setSuppliers(sList)
       setLabours(lList)
       setBankAccounts(bList)
       setFarms(fList)
       setCrops(cList)
       setExpenses(eList)
+      setLoans(lnList)
+      setPurchases(purList)
+      setPaymentModes(mList)
     }).catch((err) => {
-      console.warn('[Payments Ref] Error loading references:', err)
+      if (active) console.warn('[Payments Ref] Error loading references:', err)
     })
+    return () => { active = false }
   }, [])
 
   const [summary, setSummary] = useState({ totalRecords: 0, totalPayments: 0, successfulAmount: 0, pendingAmount: 0, thisMonthAmount: 0 })
+  const [dataVersion, setDataVersion] = useState(0)
 
   const [debouncedSearch, setDebouncedSearch] = useState(search)
   const fetchSeqRef = useRef(0)
@@ -1729,7 +2052,14 @@ export default function Payments() {
     purpose: purposeFilter,
     payeeType: payeeTypeFilter,
     paymentMode: modeFilter,
-  }), [statusFilter, debouncedSearch, dateFrom, dateTo, purposeFilter, payeeTypeFilter, modeFilter])
+    farm: farmFilter,
+    crop: cropFilter,
+    season: seasonFilter,
+    page,
+    pageSize: PAGE_SIZE,
+    sortBy,
+    sortDescending: sortDir === 'desc',
+  }), [statusFilter, debouncedSearch, dateFrom, dateTo, purposeFilter, payeeTypeFilter, modeFilter, farmFilter, cropFilter, seasonFilter, page, sortBy, sortDir])
 
   // ─── Fetch Payments & Summary ────────────────────────────────────────────────
   const fetchPayments = useCallback(async () => {
@@ -1737,12 +2067,14 @@ export default function Payments() {
     setLoading(true)
     setLoadError('')
     try {
-      const [data, summaryData] = await Promise.all([
-        listPayments(queryFilters),
+      const [pagedData, summaryData] = await Promise.all([
+        listPaymentsPaged(queryFilters),
         getPaymentSummary(queryFilters),
       ])
       if (reqId !== fetchSeqRef.current) return
-      setRecords(data)
+      setRecords(pagedData.items)
+      setServerTotalCount(pagedData.totalCount)
+      setIsServerPaged(pagedData.isServerPaged)
       setSummary({
         totalRecords: Number(summaryData?.totalRecords ?? 0),
         totalPayments: Number(summaryData?.totalPayments ?? 0),
@@ -1764,7 +2096,11 @@ export default function Payments() {
   }, [queryFilters])
 
   useEffect(() => {
-    fetchPayments()
+    let active = true
+    Promise.resolve().then(() => {
+      if (active) fetchPayments()
+    })
+    return () => { active = false }
   }, [fetchPayments])
 
   // Date Preset & Reset Filters
@@ -1813,11 +2149,15 @@ export default function Payments() {
     dateTo ||
     purposeFilter !== 'All Purposes' ||
     payeeTypeFilter !== 'All Payees' ||
-    modeFilter !== 'All Modes'
+    modeFilter !== 'All Modes' ||
+    Boolean(farmFilter) ||
+    Boolean(cropFilter) ||
+    Boolean(seasonFilter)
   )
 
-  // Sorting & Pagination Slice
+  // Sorting & Pagination Slice (client-side fallback when backend returns flat array)
   const sortedRecords = useMemo(() => {
+    if (isServerPaged) return records
     const arr = [...records]
     arr.sort((a, b) => {
       let cmp = 0
@@ -1831,7 +2171,7 @@ export default function Payments() {
       return sortDir === 'asc' ? cmp : -cmp
     })
     return arr
-  }, [records, sortBy, sortDir])
+  }, [records, sortBy, sortDir, isServerPaged])
 
   const toggleSort = (col) => {
     if (sortBy === col) {
@@ -1843,15 +2183,14 @@ export default function Payments() {
     setPage(1)
   }
 
-  const totalRecords = sortedRecords.length
+  const totalRecords = isServerPaged ? serverTotalCount : sortedRecords.length
   const totalPages = Math.max(1, Math.ceil(totalRecords / PAGE_SIZE))
-  useEffect(() => {
-    if (page > totalPages) setPage(totalPages)
-  }, [page, totalPages])
+  const currentPage = Math.min(page, totalPages)
   const paginatedRecords = useMemo(() => {
-    const start = (page - 1) * PAGE_SIZE
+    if (isServerPaged) return sortedRecords
+    const start = (currentPage - 1) * PAGE_SIZE
     return sortedRecords.slice(start, start + PAGE_SIZE)
-  }, [sortedRecords, page])
+  }, [sortedRecords, currentPage, isServerPaged])
 
   // ─── Handlers ────────────────────────────────────────────────────────────────
 
@@ -1860,23 +2199,58 @@ export default function Payments() {
     setScreen('add')
   }
 
-  const handleEditClick = (rec) => {
+  const handleViewClick = async (rec) => {
+    setViewRecord(rec)
+    if (rec?.id != null) {
+      try {
+        const fresh = await getPaymentById(rec.id)
+        setViewRecord(fresh)
+      } catch {
+        // Fallback to row record
+      }
+    }
+  }
+
+  const handleEditClick = async (rec) => {
     setEditRecord(rec)
     setScreen('edit')
+    if (rec?.id != null) {
+      try {
+        const fresh = await getPaymentById(rec.id)
+        setEditRecord(fresh)
+      } catch {
+        // Fallback to row record
+      }
+    }
   }
+
+  const handleQuickStatusChange = useCallback(async (rec, nextStatus) => {
+    setBusy(true)
+    try {
+      await updatePaymentStatus(rec.id, nextStatus)
+      showToast(`Payment ${rec.paymentNo} marked as ${nextStatus}.`)
+      await fetchPayments()
+      setDataVersion((v) => v + 1)
+    } catch (err) {
+      showToast(err?.message || 'Failed to update payment status.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }, [fetchPayments, showToast])
 
   const handleSavePayment = async (formValues) => {
     setBusy(true)
     try {
       if (editRecord?.id) {
-        await updatePayment(editRecord.id, { ...editRecord, ...formValues, paymentType: formValues.purpose })
-        showToast(`Payment ${formValues.paymentNo} updated successfully!`)
+        const saved = await updatePayment(editRecord.id, { ...editRecord, ...formValues, paymentType: formValues.purpose })
+        showToast(`Payment ${saved.paymentNo || formValues.paymentNo} updated successfully!`)
       } else {
-        await createPayment(formValues, records)
-        showToast(`Payment ${formValues.paymentNo} recorded successfully!`)
+        const saved = await createPayment(formValues, records)
+        showToast(`Payment ${saved.paymentNo || formValues.paymentNo} recorded successfully!`)
       }
       setScreen('list')
       setEditRecord(null)
+      setDataVersion((v) => v + 1)
       fetchPayments()
     } catch (err) {
       showToast(err.message || 'Error saving payment', 'error')
@@ -1889,9 +2263,10 @@ export default function Payments() {
     if (!deleteTarget) return
     setBusy(true)
     try {
-      await deletePayment(deleteTarget.id, deleteTarget)
+      await deletePayment(deleteTarget.id)
       showToast(`Payment ${deleteTarget.paymentNo} deleted.`)
       setDeleteTarget(null)
+      setDataVersion((v) => v + 1)
       fetchPayments()
     } catch (err) {
       showToast(err.message || 'Error deleting payment', 'error')
@@ -1904,9 +2279,10 @@ export default function Payments() {
     if (!cancelTarget) return
     setBusy(true)
     try {
-      await cancelPayment(cancelTarget.id, reason, cancelTarget)
+      await cancelPayment(cancelTarget.id, reason)
       showToast(`Payment ${cancelTarget.paymentNo} marked as Cancelled.`)
       setCancelTarget(null)
+      setDataVersion((v) => v + 1)
       fetchPayments()
     } catch (err) {
       showToast(err.message || 'Error cancelling payment', 'error')
@@ -2116,8 +2492,59 @@ export default function Payments() {
                   }}
                 >
                   <option value="All Modes">All Modes</option>
-                  {PAYMENT_MODES.map((m) => (
+                  {paymentModes.map((m) => (
                     <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="pay-advanced-field">
+                <label htmlFor="pay-farm-filter">Farm</label>
+                <select
+                  id="pay-farm-filter"
+                  className="pay-input pay-select"
+                  value={farmFilter}
+                  onChange={(e) => {
+                    setFarmFilter(e.target.value)
+                    setPage(1)
+                  }}
+                >
+                  <option value="">All Farms</option>
+                  {farms.map((f) => (
+                    <option key={f.id ?? f.name} value={f.name}>{f.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="pay-advanced-field">
+                <label htmlFor="pay-crop-filter">Crop</label>
+                <select
+                  id="pay-crop-filter"
+                  className="pay-input pay-select"
+                  value={cropFilter}
+                  onChange={(e) => {
+                    setCropFilter(e.target.value)
+                    setPage(1)
+                  }}
+                >
+                  <option value="">All Crops</option>
+                  {crops.map((c) => (
+                    <option key={c.id ?? c.name} value={c.name}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="pay-advanced-field">
+                <label htmlFor="pay-season-filter">Season</label>
+                <select
+                  id="pay-season-filter"
+                  className="pay-input pay-select"
+                  value={seasonFilter}
+                  onChange={(e) => {
+                    setSeasonFilter(e.target.value)
+                    setPage(1)
+                  }}
+                >
+                  <option value="">All Seasons</option>
+                  {SEASONS.map((s) => (
+                    <option key={s} value={s}>{s}</option>
                   ))}
                 </select>
               </div>
@@ -2262,9 +2689,11 @@ export default function Payments() {
                         <td>
                           <div className="pay-actions">
                             <TableActionMenu items={[
-                              { label: 'View Details', icon: 'view', onClick: () => setViewRecord(rec) },
+                              { label: 'View Details', icon: 'view', onClick: () => handleViewClick(rec) },
                               { label: 'Print Voucher', icon: 'pay', onClick: () => setVoucherRecord(rec) },
                               { label: 'Edit Payment', icon: 'edit', onClick: () => handleEditClick(rec) },
+                              rec.status !== 'Completed' ? { label: 'Mark Completed', icon: 'pay', onClick: () => handleQuickStatusChange(rec, 'Completed') } : null,
+                              rec.status !== 'Pending' && rec.status !== 'Cancelled' ? { label: 'Mark Pending', icon: 'edit', onClick: () => handleQuickStatusChange(rec, 'Pending') } : null,
                               rec.status !== 'Cancelled' ? {
                                 label: 'Cancel Payment',
                                 icon: 'delete',
@@ -2285,24 +2714,24 @@ export default function Payments() {
             {/* Pagination Footer */}
             <div className="pay-table-footer">
               <span>
-                Showing <strong>{totalRecords > 0 ? (page - 1) * PAGE_SIZE + 1 : 0}–{Math.min(page * PAGE_SIZE, totalRecords)}</strong> of <strong>{totalRecords}</strong> disbursements
+                Showing <strong>{totalRecords > 0 ? (currentPage - 1) * PAGE_SIZE + 1 : 0}–{Math.min(currentPage * PAGE_SIZE, totalRecords)}</strong> of <strong>{totalRecords}</strong> disbursements
               </span>
               <div className="pay-pagination">
-                <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button>
+                <button type="button" aria-label="Previous page" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>‹</button>
                 {Array.from({ length: Math.min(totalPages, 7) }, (_, i) => {
-                  const p = totalPages <= 7 ? i + 1 : Math.max(1, Math.min(totalPages - 6, page - 3)) + i
+                  const p = totalPages <= 7 ? i + 1 : Math.max(1, Math.min(totalPages - 6, currentPage - 3)) + i
                   return (
                     <button
                       key={p}
                       type="button"
-                      className={page === p ? 'pay-page-active' : ''}
+                      className={currentPage === p ? 'pay-page-active' : ''}
                       onClick={() => setPage(p)}
                     >
                       {p}
                     </button>
                   )
                 })}
-                <button type="button" aria-label="Next page" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>›</button>
+                <button type="button" aria-label="Next page" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)}>›</button>
               </div>
             </div>
           </div>
@@ -2310,7 +2739,7 @@ export default function Payments() {
       )}
 
       {/* Reports Section View */}
-      {activeTab === 'reports' && <ReportsSection filters={queryFilters} onError={(msg) => showToast(msg, 'error')} />}
+      {activeTab === 'reports' && <ReportsSection filters={queryFilters} refreshTrigger={dataVersion} onError={(msg) => showToast(msg, 'error')} />}
 
       {/* Add / Edit Form Modal */}
       {(screen === 'add' || screen === 'edit') && (
@@ -2328,6 +2757,9 @@ export default function Payments() {
           farms={farms}
           crops={crops}
           expenses={expenses}
+          loans={loans}
+          purchases={purchases}
+          paymentModes={paymentModes}
         />
       )}
 

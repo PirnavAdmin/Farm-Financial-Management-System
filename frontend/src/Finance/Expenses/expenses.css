@@ -223,16 +223,6 @@
   color: var(--exp-text-muted);
 }
 
-.exp-card-arrow {
-  font-size: 18px;
-  font-weight: 400;
-  color: var(--exp-primary);
-  opacity: 0.4;
-  position: absolute;
-  right: 14px;
-  top: 14px;
-}
-
 .exp-skeleton { opacity: 0.3; }
 
 /* ─── Error / Connection Banner ────────────────────────────── */
@@ -1676,6 +1666,32 @@
 [data-theme="dark"] .exp-report-kpi-card {
   background: #1a3020;
   border-color: #2d4d33;
+}
+
+[data-theme="dark"] .exp-card-body strong,
+[data-theme="dark"] .exp-form-header h2,
+[data-theme="dark"] .exp-empty strong,
+[data-theme="dark"] .exp-table-empty strong,
+[data-theme="dark"] .exp-report-kpi-card strong,
+[data-theme="dark"] .exp-calc-banner > div strong {
+  color: #e2f1e5;
+}
+
+[data-theme="dark"] .exp-report-kpi-card small,
+[data-theme="dark"] .exp-calc-banner > div span {
+  color: #8eb396;
+}
+
+[data-theme="dark"] .exp-col-id {
+  color: #6bbf80;
+}
+
+[data-theme="dark"] .exp-calc-final {
+  border-left-color: #2d4d33;
+}
+
+[data-theme="dark"] .exp-calc-final strong {
+  color: #72cf8d;
 }
 
 [data-theme="dark"] .exp-form-section { border-bottom-color: #2d4d33; }

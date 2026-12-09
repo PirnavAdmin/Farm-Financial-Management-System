@@ -46,18 +46,18 @@ export const loanService = {
       loanAccountNo: loan.loanAccountNo || loan.accountNo || undefined,
       bankLender: loan.bankName || loan.bankLender,
       loanType: loan.loanType,
-      loanPurpose: loan.loanPurpose || loan.remarks || undefined,
-      sanctionAmount: Number(loan.sanctionAmount) || 0,
+      loanPurpose: loan.loanPurpose || undefined,
+      sanctionAmount: Number(loan.sanctionAmount ?? 0),
       disbursedAmount: loan.disbursedAmount !== undefined && loan.disbursedAmount !== '' ? Number(loan.disbursedAmount) : undefined,
       outstandingAmount: loan.outstandingAmount !== undefined && loan.outstandingAmount !== '' ? Number(loan.outstandingAmount) : undefined,
-      interestRate: Number(loan.interestRate) || 0,
+      interestRate: Number(loan.interestRate ?? 0),
       interestType: loan.interestType || 'Fixed',
-      tenureMonths: Number(loan.tenureMonths) || 12,
+      tenureMonths: Number(loan.tenureMonths ?? 12),
       repaymentFrequency: loan.repaymentFrequency || 'Monthly',
-      emi: loan.emi ? Number(loan.emi) : undefined,
+      emi: loan.emi !== undefined && loan.emi !== '' ? Number(loan.emi) : undefined,
       startDate: dateTime(loan.startDate),
       endDate: loan.endDate ? dateTime(loan.endDate) : undefined,
-      processingFees: Number(loan.processingFees) || 0,
+      processingFees: Number(loan.processingFees ?? 0),
       status: loan.status || 'Active',
       remarks: loan.remarks || undefined,
     }
@@ -139,9 +139,41 @@ export const loanService = {
     const formData = new FormData()
     formData.append('file', file)
     formData.append('documentType', documentType || 'Sanction Letter')
-    const res = await api.post(`${root}/${loanId}/documents`, formData)
+    const res = await api.post(`${root}/${loanId}/documents`, formData, {
+      headers: { 'Content-Type': undefined },
+      transformRequest: [
+        (data, headers) => {
+          if (headers && typeof headers.delete === 'function') {
+            headers.delete('Content-Type')
+          } else if (headers) {
+            delete headers['Content-Type']
+          }
+          return data
+        },
+      ],
+    })
     return res.data
-  }
+  },
+
+  // 16. GET /api/Loan/{loanId}/documents/{docId}/download (authenticated blob download)
+  async downloadDocumentBlob(loanId, docId) {
+    const res = await api.get(`${root}/${loanId}/documents/${docId}/download`, {
+      responseType: 'blob',
+    })
+    return res.data
+  },
+
+  // 17. DELETE /api/Loan/{loanId}/documents/{docId}
+  async deleteDocument(loanId, docId) {
+    const res = await api.delete(`${root}/${loanId}/documents/${docId}`)
+    return res.data
+  },
+
+  // 18. GET /api/BankAccounts (for disbursement bank account selector)
+  async bankAccounts() {
+    const res = await api.get('/api/BankAccounts')
+    return Array.isArray(res.data?.data) ? res.data.data : (Array.isArray(res.data) ? res.data : [])
+  },
 }
 
 export default loanService

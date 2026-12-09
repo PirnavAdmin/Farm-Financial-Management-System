@@ -1078,6 +1078,12 @@
   border: 1px solid #a7f3d0;
 }
 
+.income-type-tag.fruit-sales {
+  background: #f0fdf4;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+
 .income-type-tag.milk-sales {
   background: #f0f9ff;
   color: #0369a1;
@@ -1096,10 +1102,22 @@
   border: 1px solid #bfdbfe;
 }
 
+.income-type-tag.insurance {
+  background: #ecfeff;
+  color: #0e7490;
+  border: 1px solid #a5f3fc;
+}
+
 .income-type-tag.rental {
   background: #fffbeb;
   color: #92400e;
   border: 1px solid #fde68a;
+}
+
+.income-type-tag.service {
+  background: #f5f3ff;
+  color: #5b21b6;
+  border: 1px solid #ddd6fe;
 }
 
 .income-type-tag.loan {
@@ -1148,10 +1166,22 @@
   border: 1px solid #a7f3d0;
 }
 
+.income-status.is-partially {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
 .income-status.is-pending {
   background: #fffbeb;
   color: #92400e;
   border: 1px solid #fde68a;
+}
+
+.income-status.is-overdue {
+  background: #fff1f2;
+  color: #be123c;
+  border: 1px solid #fecdd3;
 }
 
 .income-status.is-cancelled {
@@ -3069,12 +3099,14 @@
 }
 
 [data-theme="dark"] .income-table td {
+  background: #1e293b;
   border-bottom-color: #334155;
   color: #cbd5e1;
 }
 
+[data-theme="dark"] .income-table tbody tr:hover td,
 [data-theme="dark"] .income-table tr:hover td {
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(255, 255, 255, 0.03);
 }
 
 [data-theme="dark"] .income-table-footer {
@@ -3082,12 +3114,44 @@
   border-top-color: #334155;
 }
 
+[data-theme="dark"] .income-pagination select,
+[data-theme="dark"] .income-pagination > button {
+  background: #0f172a;
+  border-color: #334155;
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .income-pagination > button:hover:not(:disabled) {
+  background: #1e293b;
+  border-color: #10b981;
+  color: #34d399;
+}
+
 [data-theme="dark"] .income-modal-box {
   background: #1e293b;
   border-color: #334155;
 }
 
+[data-theme="dark"] .income-modal-box input,
+[data-theme="dark"] .income-modal-box select,
+[data-theme="dark"] .income-modal-box textarea {
+  background: #0f172a;
+  border-color: #334155;
+  color: #f8fafc;
+}
+
 [data-theme="dark"] .income-modal-header {
+  background: #0f172a;
+  border-bottom-color: #334155;
+}
+
+[data-theme="dark"] .income-delete-dialog {
+  background: #1e293b;
+  border: 1px solid #334155;
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .income-detail-card-heading {
   background: #0f172a;
   border-bottom-color: #334155;
 }

@@ -1,7 +1,6 @@
 import api from '../../services/api.js'
 import { supplierService } from '../../services/supplierService.js'
 import { labourService } from '../../services/labourService.js'
-import { farmerBankService } from '../../services/farmerBankService.js'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -69,20 +68,6 @@ export function isoToDisplayDate(isoStr) {
   const m = String(isoStr).match(/^(\d{4})-(\d{2})-(\d{2})/)
   if (!m) return ''
   return `${m[3]}/${m[2]}/${m[1]}`
-}
-
-export function displayDateToIso(displayStr) {
-  if (!displayStr) return ''
-  const m = String(displayStr).trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)
-  if (!m) return null
-  const day = m[1].padStart(2, '0')
-  const month = m[2].padStart(2, '0')
-  const year = m[3]
-  const dNum = parseInt(day, 10)
-  const mNum = parseInt(month, 10)
-  const yNum = parseInt(year, 10)
-  if (mNum < 1 || mNum > 12 || dNum < 1 || dNum > 31 || yNum < 1900 || yNum > 2100) return null
-  return `${year}-${month}-${day}`
 }
 
 export function formatCurrency(val) {
@@ -161,7 +146,7 @@ export function normalizePayment(raw) {
     totalAmount,
     totalAmountDisplay: formatCurrency(totalAmount),
     paymentMode: raw.paymentMode ?? 'Bank Transfer',
-    bankAccount: raw.bankAccount ?? raw.bankOrCash ?? 'Main Account',
+    bankAccount: raw.bankAccount ?? raw.bankOrCash ?? '',
     transactionRef: raw.transactionRef ?? raw.referenceNo ?? '',
     chequeNo: raw.chequeNo ?? '',
     chequeDate: raw.chequeDate ? String(raw.chequeDate).slice(0, 10) : '',
@@ -187,6 +172,7 @@ function buildPaymentQueryParams(filters = {}) {
   if (filters.season?.trim()) params.season = filters.season.trim()
   if (filters.sortBy) params.sortBy = filters.sortBy
   if (typeof filters.sortDescending === 'boolean') params.sortDescending = filters.sortDescending
+  if (filters.reportType) params.reportType = filters.reportType
   if (filters.page) params.page = filters.page
   if (filters.pageSize) params.pageSize = filters.pageSize
   return params
@@ -224,7 +210,8 @@ function buildPaymentPayload(formValues, amount, additionalCharges, discount) {
     discount,
     paymentMode: formValues.paymentMode?.trim() || 'Bank Transfer',
     bankAccountId: formValues.bankAccountId ? Number(formValues.bankAccountId) : null,
-    bankAccount: formValues.bankAccount?.trim() || 'Cash in Hand',
+    cashAccountId: formValues.cashAccountId ? Number(formValues.cashAccountId) : null,
+    bankAccount: formValues.bankAccount?.trim() || null,
     transactionRef: txnRef || null,
     referenceNo: txnRef || null,
     chequeNo: formValues.chequeNo?.trim() || null,
@@ -249,14 +236,48 @@ export async function listPayments(filters = {}) {
   }
 }
 
-export async function getPaymentSummary(filters = {}) {
+export async function listPaymentsPaged(filters = {}) {
   const params = buildPaymentQueryParams(filters)
-  const res = await api.get('/api/payments/summary', { params })
-  return res.data
+  try {
+    const res = await api.get('/api/payments', { params })
+    const isArray = Array.isArray(res.data)
+    const rawList = isArray ? res.data : (res.data?.data ?? res.data?.items ?? [])
+    const items = rawList.map(normalizePayment)
+    const totalCount = isArray
+      ? items.length
+      : Number(res.data?.totalCount ?? res.data?.total ?? items.length)
+    return {
+      items,
+      totalCount: Number.isFinite(totalCount) ? totalCount : items.length,
+      isServerPaged: !isArray && (res.data?.totalCount != null || res.data?.total != null),
+    }
+  } catch (err) {
+    throw new Error(err?.friendlyMessage || err?.message || 'Unable to connect to Payments service.')
+  }
+}
+
+export async function getPaymentById(id) {
+  const res = await api.get(`/api/payments/${id}`)
+  return normalizePayment(res.data)
+}
+
+export async function updatePaymentStatus(id, status) {
+  try {
+    const res = await api.patch(`/api/payments/${id}/status`, { status })
+    return normalizePayment(res.data)
+  } catch (err) {
+    throw new Error(err.friendlyMessage || err.response?.data?.message || 'Failed to update payment status.')
+  }
 }
 
 export async function getPaymentVoucher(id) {
   const res = await api.get(`/api/payments/${id}/voucher`)
+  return res.data
+}
+
+export async function getPaymentSummary(filters = {}) {
+  const params = buildPaymentQueryParams(filters)
+  const res = await api.get('/api/payments/summary', { params })
   return res.data
 }
 
@@ -292,24 +313,42 @@ export async function getNextPaymentNo(existingRecords = []) {
   return `${prefix}${String(maxNum + 1).padStart(4, '0')}`
 }
 
-export async function createPayment(formValues, existingRecords = []) {
+function validatePaymentForm(formValues) {
   const amount = parseDecimal(formValues.amount)
   if (amount <= 0) throw new Error('Payment amount must be greater than zero.')
   if (!formValues.paymentDate) throw new Error('Payment date is required.')
   if (!formValues.purpose?.trim()) throw new Error('Payment purpose is required.')
   if (!formValues.payeeName?.trim()) throw new Error('Payee name is required.')
   if (!formValues.paymentMode?.trim()) throw new Error('Payment method is required.')
+  if (!formValues.bankAccount?.trim() && !(Number(formValues.bankAccountId) > 0) && !(Number(formValues.cashAccountId) > 0)) {
+    throw new Error('Bank / Cash account is required.')
+  }
   if (formValues.paymentMode === 'Cheque' && !formValues.chequeNo?.trim()) {
     throw new Error('Cheque number is required for Cheque payment mode.')
   }
 
-  const additionalCharges = Math.max(0, parseDecimal(formValues.additionalCharges))
-  const discount = Math.max(0, parseDecimal(formValues.discount))
+  const rawCharges = parseDecimal(formValues.additionalCharges)
+  const rawDiscount = parseDecimal(formValues.discount)
+  const rawOutstanding = parseDecimal(formValues.outstandingAmount)
+  if (rawCharges < 0) throw new Error('Additional charges cannot be negative.')
+  if (rawDiscount < 0) throw new Error('Discount cannot be negative.')
+  if (rawOutstanding < 0) throw new Error('Outstanding balance cannot be negative.')
+
+  const additionalCharges = Math.max(0, rawCharges)
+  const discount = Math.max(0, rawDiscount)
   const totalAmount = Math.max(0, Math.round((amount + additionalCharges - discount) * 100) / 100)
-  const outstanding = parseDecimal(formValues.outstandingAmount)
-  if (formValues.refType && formValues.refType !== 'None' && outstanding > 0 && totalAmount > outstanding) {
+  if (totalAmount <= 0) {
+    throw new Error('Total net payment must be greater than zero.')
+  }
+  if (formValues.refType && formValues.refType !== 'None' && rawOutstanding > 0 && totalAmount > rawOutstanding) {
     throw new Error('Payment amount cannot exceed the outstanding balance.')
   }
+
+  return { amount, additionalCharges, discount }
+}
+
+export async function createPayment(formValues, existingRecords = []) {
+  const { amount, additionalCharges, discount } = validatePaymentForm(formValues)
 
   if (Array.isArray(existingRecords) && existingRecords.length > 0) {
     const pNo = formValues.paymentNo?.trim().toLowerCase()
@@ -336,14 +375,7 @@ export async function createPayment(formValues, existingRecords = []) {
 }
 
 export async function updatePayment(id, formValues) {
-  const amount = parseDecimal(formValues.amount)
-  if (amount <= 0) throw new Error('Payment amount must be greater than zero.')
-  if (formValues.paymentMode === 'Cheque' && !formValues.chequeNo?.trim()) {
-    throw new Error('Cheque number is required for Cheque payment mode.')
-  }
-
-  const additionalCharges = Math.max(0, parseDecimal(formValues.additionalCharges))
-  const discount = Math.max(0, parseDecimal(formValues.discount))
+  const { amount, additionalCharges, discount } = validatePaymentForm(formValues)
   const payload = {
     id: Number(id),
     ...buildPaymentPayload(formValues, amount, additionalCharges, discount),
@@ -356,16 +388,7 @@ export async function updatePayment(id, formValues) {
     if (err.response) {
       throw new Error(err.friendlyMessage || err.response?.data?.message || 'Failed to update payment.')
     }
-    throw new Error(err.friendlyMessage || 'Unable to connect to backend API to update payment.')
-  }
-}
-
-export async function updatePaymentStatus(id, status, reason = '') {
-  try {
-    const res = await api.patch(`/api/payments/${id}/status`, { status, reason: reason || null })
-    return normalizePayment(res.data)
-  } catch (err) {
-    throw new Error(err.friendlyMessage || err.response?.data?.message || 'Failed to update payment status.')
+    throw new Error(err.friendlyMessage || err.message || 'Unable to connect to backend API to update payment.')
   }
 }
 
@@ -411,34 +434,57 @@ export async function listPaymentLabours() {
   }
 }
 
+const INACTIVE_ACCOUNT_STATUSES = new Set(['inactive', 'closed'])
+
+function isActiveAccount(acc) {
+  return !INACTIVE_ACCOUNT_STATUSES.has(String(acc?.status || '').trim().toLowerCase())
+}
+
 export async function listPaymentBankAccounts() {
-  try {
-    const res = await api.get('/api/BankAccounts')
-    const data = Array.isArray(res.data) ? res.data : (res.data?.data ?? [])
-    if (Array.isArray(data) && data.length > 0) {
-      return data.map((a) => ({
-        id: a.id,
-        name: a.accountName || a.bankName,
-        bankName: a.bankName || '',
-        currentBalance: Number(a.currentBalance ?? 0),
-      }))
+  const [bankRes, cashRes] = await Promise.allSettled([
+    api.get('/api/BankAccounts'),
+    api.get('/api/CashAccounts'),
+  ])
+
+  const accounts = []
+
+  if (bankRes.status === 'fulfilled') {
+    const bankData = Array.isArray(bankRes.value.data) ? bankRes.value.data : (bankRes.value.data?.data ?? [])
+    if (Array.isArray(bankData)) {
+      bankData.filter(isActiveAccount).forEach((a) => {
+        const name = a.accountName || a.bankName
+        if (!name) return
+        accounts.push({
+          id: a.id,
+          accountType: 'bank',
+          key: `bank:${a.id}`,
+          name,
+          bankName: a.bankName || '',
+          currentBalance: Number(a.currentBalance ?? 0),
+        })
+      })
     }
-  } catch {
-    // Fall back to farmerBankService
   }
 
-  try {
-    const accounts = await farmerBankService.getBankAccounts()
-    return Array.isArray(accounts)
-      ? accounts.map((a) => ({
-          id: a.id,
-          name: `${a.bankName}${a.accountNumber ? ' (...' + String(a.accountNumber).slice(-4) : ''}${a.accountNumber ? ')' : ''}`,
-          bankName: a.bankName || '',
-        }))
-      : []
-  } catch {
-    return []
+  if (cashRes.status === 'fulfilled') {
+    const cashData = Array.isArray(cashRes.value.data) ? cashRes.value.data : (cashRes.value.data?.data ?? [])
+    if (Array.isArray(cashData)) {
+      cashData.filter(isActiveAccount).forEach((c) => {
+        const name = c.accountName
+        if (!name) return
+        accounts.push({
+          id: c.id,
+          accountType: 'cash',
+          key: `cash:${c.id}`,
+          name,
+          bankName: '',
+          currentBalance: Number(c.currentBalance ?? 0),
+        })
+      })
+    }
   }
+
+  return accounts
 }
 
 export async function listPaymentFarms() {
@@ -461,53 +507,61 @@ export async function listPaymentCrops() {
   }
 }
 
+export async function listPaymentModes() {
+  try {
+    const res = await api.get('/api/BankAccounts/payment-modes')
+    const data = Array.isArray(res.data) ? res.data : (res.data?.data ?? [])
+    const modes = data
+      .map((m) => (typeof m === 'string' ? m : (m?.name ?? m?.mode ?? m?.label ?? '')))
+      .filter(Boolean)
+    return modes.length > 0 ? modes : PAYMENT_MODES
+  } catch {
+    return PAYMENT_MODES
+  }
+}
+
 export async function listOutstandingExpenses() {
   try {
     const res = await api.get('/api/expenses?pageSize=100')
     const items = res.data?.data ?? res.data?.items ?? []
-    return Array.isArray(items) ? items : []
+    if (!Array.isArray(items)) return []
+    return items.filter((e) => {
+      const s = String(e?.status ?? e?.paymentStatus ?? '').trim().toLowerCase()
+      return s !== 'paid' && s !== 'cancelled' && s !== 'canceled'
+    })
   } catch {
     return []
   }
 }
 
-// ─── Summary Calculation ──────────────────────────────────────────────────────
-
-export function computePaymentSummaryCards(records = []) {
-  const today = new Date()
-  const firstOfMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`
-
-  let totalCount = 0
-  let totalPayments = 0
-  let successfulAmount = 0
-  let pendingAmount = 0
-  let thisMonthAmount = 0
-
-  records.forEach((p) => {
-    const amount = Number(p.totalAmount ?? p.amount ?? 0)
-
-    // Total expenses count all recorded payments except cancelled
-    if (p.status !== 'Cancelled') {
-      totalCount += 1
-      totalPayments += amount
-    }
-
-    // Successfully paid amount strictly includes only Completed transactions
-    if (p.status === 'Completed') {
-      successfulAmount += amount
-      if (p.paymentDate >= firstOfMonth) {
-        thisMonthAmount += amount
-      }
-    } else if (p.status === 'Pending' || p.status === 'Processing') {
-      pendingAmount += amount
-    }
-  })
-
-  return {
-    totalRecords: totalCount,
-    totalPayments: Math.round(totalPayments * 100) / 100,
-    successfulAmount: Math.round(successfulAmount * 100) / 100,
-    pendingAmount: Math.round(pendingAmount * 100) / 100,
-    thisMonthAmount: Math.round(thisMonthAmount * 100) / 100,
+export async function listOutstandingLoans() {
+  try {
+    const res = await api.get('/api/Loan')
+    const items = Array.isArray(res.data) ? res.data : (res.data?.data ?? res.data?.items ?? [])
+    if (!Array.isArray(items)) return []
+    return items.filter((l) => {
+      const s = String(l?.status ?? '').trim().toLowerCase()
+      return s !== 'paid' && s !== 'closed' && s !== 'settled' && s !== 'cancelled' && s !== 'canceled'
+    })
+  } catch {
+    return []
   }
+}
+
+export async function listOutstandingPurchases() {
+  for (const endpoint of ['/api/PurchaseInvoices', '/api/Purchases']) {
+    try {
+      const res = await api.get(endpoint)
+      const items = Array.isArray(res.data) ? res.data : (res.data?.data ?? res.data?.items ?? [])
+      if (Array.isArray(items)) {
+        return items.filter((p) => {
+          const s = String(p?.status ?? p?.paymentStatus ?? '').trim().toLowerCase()
+          return s !== 'paid' && s !== 'cancelled' && s !== 'canceled'
+        })
+      }
+    } catch {
+      // try next endpoint
+    }
+  }
+  return []
 }

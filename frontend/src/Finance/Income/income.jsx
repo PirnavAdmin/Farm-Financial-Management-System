@@ -1,5 +1,5 @@
 import TableActionMenu from '../../TableActionMenu'
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { downloadBlobFile, escapeCsvCell } from '../financeCsvUtils'
 import FinancePageHeader, { DownloadSvgIcon, PlusSvgIcon } from '../FinancePageHeader'
 import {
@@ -7,6 +7,9 @@ import {
   deleteIncome,
   getIncomeById,
   listIncome,
+  listIncomeBankAccounts,
+  listIncomeBuyers,
+  listIncomeCashAccounts,
   listIncomeCategories,
   listIncomeFarmers,
   listIncomeFarms,
@@ -60,24 +63,6 @@ const statuses = ['Received', 'Partially Paid', 'Pending', 'Overdue', 'Cancelled
 const pageSizes = [5, 10, 20, 50]
 
 const commonUnits = ['kg', 'quintal', 'tonne', 'litre', 'bag', 'acre', 'hour', 'head', 'bundle', 'lump sum']
-const commonBankCash = [
-  'HDFC Farm Account',
-  'SBI Agri Current Account',
-  'ICICI Commercial Account',
-  'District Cooperative Bank',
-  'Cash in Hand',
-  'Petty Cash',
-]
-const commonBuyers = [
-  'Sri Lakshmi Traders (Mandi Merchant)',
-  'District Dairy Cooperative Society',
-  'Vardhman Cotton Mill',
-  'National Agro Commodity Exchange',
-  'Dept of Agriculture & Farmers Welfare',
-  'Kisan Agro Mandi Yard',
-  'Balram Farm Equipment Services',
-  'Metro Cash & Carry Wholesale',
-]
 
 function localDate() {
   const date = new Date()
@@ -88,7 +73,7 @@ function createEmptyForm(incomeNo = '') {
   return {
     incomeDate: localDate(),
     incomeNo,
-    incomeType: 'Crop Sales',
+    incomeType: '',
     incomeSource: 'Harvest Crop Sales',
     remarks: '',
     description: '',
@@ -96,11 +81,11 @@ function createEmptyForm(incomeNo = '') {
     farm: '',
     fieldParcel: '',
     crop: '',
-    season: 'Kharif (Monsoon)',
+    season: '',
     calcMode: 'rate', // 'rate' | 'direct'
-    quantity: '100',
+    quantity: '',
     unit: 'quintal',
-    rate: '2500',
+    rate: '',
     directAmount: '',
     discount: '0',
     otherCharges: '0',
@@ -109,7 +94,9 @@ function createEmptyForm(incomeNo = '') {
     paymentTerms: 'Immediate / Cash on Delivery',
     amountReceived: '',
     paymentMode: 'Bank Transfer',
-    bankCash: 'HDFC Farm Account',
+    bankCash: '',
+    bankAccountId: null,
+    cashAccountId: null,
     referenceNumber: '',
     invoiceNo: '',
     status: 'Received',
@@ -136,19 +123,6 @@ function isoToDisplayDate(iso) {
   if (!iso) return ''
   const match = String(iso).slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/)
   return match ? `${match[3]}/${match[2]}/${match[1]}` : ''
-}
-
-function displayDateToIso(display) {
-  if (!display) return ''
-  const match = String(display).trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)
-  if (!match) return null
-  const day = Number(match[1])
-  const month = Number(match[2])
-  const year = Number(match[3])
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null
-  const d = new Date(year, month - 1, day)
-  if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return null
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
 
 function sanitizeApiError(message) {
@@ -267,17 +241,17 @@ function IncomeDateRangeFilter({
   const [draftFrom, setDraftFrom] = useState('')
   const [draftTo, setDraftTo] = useState('')
 
-  const now = new Date()
-  const [viewYear, setViewYear] = useState(now.getFullYear())
-  const [viewMonth, setViewMonth] = useState(now.getMonth())
+  const [now] = useState(() => new Date())
+  const [viewYear, setViewYear] = useState(() => now.getFullYear())
+  const [viewMonth, setViewMonth] = useState(() => now.getMonth())
 
   const todayIso = formatLocalIso(now)
   const yearOptions = useMemo(() => {
-    const cur = new Date().getFullYear()
+    const cur = now.getFullYear()
     const list = []
     for (let y = cur - 10; y <= cur + 2; y++) list.push(y)
     return list
-  }, [])
+  }, [now])
 
   useEffect(() => {
     if (!open) return
@@ -546,7 +520,12 @@ function amounts(values) {
   const netAmount = Math.max(0, Math.round((grossAmount - discount + otherCharges + Number.EPSILON) * 100) / 100)
 
   // Received and Pending
-  let received = values.amountReceived !== '' && values.amountReceived != null ? Number(values.amountReceived) : (values.status === 'Received' ? netAmount : 0)
+  const isUnpaid = values.status === 'Cancelled' || values.status === 'Pending' || values.status === 'Overdue'
+  let received = isUnpaid
+    ? 0
+    : values.amountReceived !== '' && values.amountReceived != null
+      ? Number(values.amountReceived)
+      : (values.status === 'Received' ? netAmount : 0)
   received = Math.max(0, Math.min(netAmount, received))
   const pending = Math.max(0, Math.round((netAmount - received + Number.EPSILON) * 100) / 100)
 
@@ -559,6 +538,7 @@ function validateForm(values) {
 
   if (!values.incomeDate) errors.incomeDate = 'Income date is mandatory.'
   if (!values.incomeType) errors.incomeType = 'Select an income category.'
+  if (!values.farm?.trim()) errors.farm = 'Select or enter a farm.'
 
   if (values.calcMode === 'direct') {
     const direct = Number(values.directAmount)
@@ -572,8 +552,8 @@ function validateForm(values) {
       errors.quantity = 'Quantity must be greater than 0.'
     }
     if (!values.unit?.trim()) errors.unit = 'Unit of measurement is required.'
-    if (values.rate === '' || !Number.isFinite(rate) || rate < 0) {
-      errors.rate = 'Enter a valid rate per unit (0 or more).'
+    if (values.rate === '' || !Number.isFinite(rate) || rate < 0.01) {
+      errors.rate = 'Enter a valid rate per unit (at least ₹0.01).'
     }
   }
 
@@ -584,9 +564,14 @@ function validateForm(values) {
   if (discount > grossAmount && grossAmount > 0) errors.discount = 'Discount cannot exceed gross amount.'
 
   if (netAmount <= 0) {
-    errors.rate = 'Final net income amount must be greater than ₹0.'
+    if (values.calcMode === 'direct') {
+      errors.directAmount = 'Final net income amount must be greater than ₹0.'
+    } else {
+      errors.rate = 'Final net income amount must be greater than ₹0.'
+    }
   }
 
+  if (!values.buyer?.trim()) errors.buyer = 'Select or enter a buyer / customer.'
   if (!values.paymentMode) errors.paymentMode = 'Select a payment mode.'
 
   return errors
@@ -604,9 +589,9 @@ function validateStep(step, values) {
   const all = validateForm(values)
   const stepFields = {
     1: ['incomeDate', 'incomeType'],
-    2: [],
+    2: ['farm'],
     3: ['directAmount', 'quantity', 'unit', 'rate', 'discount', 'otherCharges'],
-    4: ['paymentMode'],
+    4: ['buyer', 'paymentMode'],
     5: [],
   }
   const fields = stepFields[step] || []
@@ -619,8 +604,9 @@ function validateStep(step, values) {
 
 function getEarliestErrorStep(errors) {
   if (errors.incomeDate || errors.incomeType) return 1
+  if (errors.farm) return 2
   if (errors.directAmount || errors.quantity || errors.unit || errors.rate || errors.discount || errors.otherCharges) return 3
-  if (errors.paymentMode) return 4
+  if (errors.buyer || errors.paymentMode) return 4
   return 1
 }
 
@@ -640,7 +626,7 @@ function toFormValues(record) {
     quantity: String(record.quantity ?? 100),
     unit: record.unit || 'quintal',
     rate: String(record.rate ?? 2500),
-    directAmount: String(record.netAmount || record.grossAmount || ''),
+    directAmount: String(record.grossAmount ?? record.netAmount ?? ''),
     discount: String(record.discount ?? 0),
     otherCharges: String(record.otherCharges ?? 0),
     buyer: record.buyer || '',
@@ -649,6 +635,8 @@ function toFormValues(record) {
     amountReceived: String(record.amountReceived ?? ''),
     paymentMode: record.paymentMode || 'Bank Transfer',
     bankCash: record.bankCash || record.bankOrCash || '',
+    bankAccountId: record.bankAccountId ?? null,
+    cashAccountId: record.cashAccountId ?? null,
     referenceNumber: record.referenceNumber || '',
     invoiceNo: record.invoiceNo || '',
     remarks: record.remarks || '',
@@ -664,7 +652,7 @@ function toRecordValues(values) {
   if (values.status !== 'Cancelled') {
     if (pendingAmount <= 0) status = 'Received'
     else if (amountReceived > 0) status = 'Partially Paid'
-    else if (values.expectedCollectionDate && values.expectedCollectionDate < localDate()) status = 'Overdue'
+    else if (values.status === 'Overdue' || (values.expectedCollectionDate && values.expectedCollectionDate < localDate())) status = 'Overdue'
     else status = 'Pending'
   }
 
@@ -719,7 +707,7 @@ export default function Income() {
   const [farmers, setFarmers] = useState([])
   const [farms, setFarms] = useState([])
   const [crops, setCrops] = useState([])
-  const safeRecords = Array.isArray(records) ? records : []
+  const safeRecords = useMemo(() => (Array.isArray(records) ? records : []), [records])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
@@ -744,6 +732,7 @@ export default function Income() {
 
   // Registry Filters
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [datePreset, setDatePreset] = useState('all_time')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
@@ -759,6 +748,10 @@ export default function Income() {
   const [pendingDelete, setPendingDelete] = useState(null)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const [buyers, setBuyers] = useState([])
+  const [bankAccounts, setBankAccounts] = useState([])
+  const [cashAccounts, setCashAccounts] = useState([])
+  const [dataVersion, setDataVersion] = useState(0)
 
   // Reports Sub-tab
   const [reportType, setReportType] = useState('summary')
@@ -772,66 +765,101 @@ export default function Income() {
     return list
   }, [categories, safeRecords])
 
-  const commonFarmersList = useMemo(() => {
-    return farmers.map(f => `${f.name} (#${f.id})`)
-  }, [farmers])
-
   const commonFarmsList = useMemo(() => {
     const fromApi = farms.map(f => f.name)
     const fromRecords = safeRecords.map(r => r.farm).filter(Boolean)
-    return [...new Set([...fromApi, ...fromRecords, 'North Field', 'Lake Farm', 'South Orchard', 'Green Valley Farm', 'East Meadow'])]
+    return [...new Set([...fromApi, ...fromRecords])]
   }, [farms, safeRecords])
 
   const commonCropsList = useMemo(() => {
     const fromApi = crops.map(c => c.name)
     const fromRecords = safeRecords.map(r => r.crop).filter(Boolean)
-    return [...new Set([...fromApi, ...fromRecords, 'Paddy', 'Wheat', 'Cotton', 'Cow Milk', 'Maize', 'Sugarcane', 'Tomatoes', 'Soybean', 'Chilli'])]
+    return [...new Set([...fromApi, ...fromRecords])]
   }, [crops, safeRecords])
 
-  // Load Data (using backend-supported query parameters on GET /api/Income)
-  const loadSeqRef = useRef(0)
+  const buyersList = useMemo(() => {
+    const fromApi = buyers.map(b => b.name)
+    const fromRecords = safeRecords.map(r => r.buyer).filter(Boolean)
+    return [...new Set([...fromApi, ...fromRecords])]
+  }, [buyers, safeRecords])
 
-  const loadData = async () => {
-    const reqId = ++loadSeqRef.current
-    setLoading(true)
-    setError('')
-    try {
-      const catMatch = categories.find(c => c.name === typeFilter)
-      const incomeParams = {}
-      if (search.trim()) incomeParams.search = search.trim()
-      if (dateFrom) incomeParams.fromDate = dateFrom
-      if (dateTo) incomeParams.toDate = dateTo
-      if (catMatch?.id != null) incomeParams.categoryId = catMatch.id
+  const allAccountsList = useMemo(() => {
+    const banks = bankAccounts.map(b => ({ key: `bank:${b.id}`, type: 'bank', id: b.id, name: b.name, label: b.accountNumber ? `${b.name} (${b.accountNumber})` : b.name }))
+    const cashes = cashAccounts.map(c => ({ key: `cash:${c.id}`, type: 'cash', id: c.id, name: c.name, label: c.name }))
+    return [...banks, ...cashes]
+  }, [bankAccounts, cashAccounts])
 
-      const [incomeRes, typesRes, farmersRes, farmsRes, cropsRes] = await Promise.allSettled([
-        listIncome(incomeParams),
-        listIncomeCategories(),
-        listIncomeFarmers(),
-        listIncomeFarms(),
-        listIncomeCrops(),
-      ])
-
-      if (reqId !== loadSeqRef.current) return
-      if (incomeRes.status === 'fulfilled') setRecords(incomeRes.value)
+  // Load static reference lists once on mount
+  useEffect(() => {
+    let active = true
+    Promise.allSettled([
+      listIncomeCategories(),
+      listIncomeFarmers(),
+      listIncomeFarms(),
+      listIncomeCrops(),
+      listIncomeBuyers(),
+      listIncomeBankAccounts(),
+      listIncomeCashAccounts(),
+    ]).then(([typesRes, farmersRes, farmsRes, cropsRes, buyersRes, banksRes, cashesRes]) => {
+      if (!active) return
       if (typesRes.status === 'fulfilled') setCategories(typesRes.value)
       if (farmersRes.status === 'fulfilled') setFarmers(farmersRes.value)
       if (farmsRes.status === 'fulfilled') setFarms(farmsRes.value)
       if (cropsRes.status === 'fulfilled') setCrops(cropsRes.value)
+      if (buyersRes.status === 'fulfilled') setBuyers(buyersRes.value)
+      if (banksRes.status === 'fulfilled') setBankAccounts(banksRes.value)
+      if (cashesRes.status === 'fulfilled') setCashAccounts(cashesRes.value)
+    })
+    return () => { active = false }
+  }, [])
 
-      if (incomeRes.status === 'rejected') {
-        const err = incomeRes.reason
-        setError(sanitizeApiError(err?.friendlyMessage || err?.message))
-      }
+  // Debounce search input (300ms)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search)
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [search])
+
+  // Load Data (using backend-supported query parameters on GET /api/Income)
+  const loadSeqRef = useRef(0)
+  const categoriesRef = useRef(categories)
+  useEffect(() => {
+    categoriesRef.current = categories
+  }, [categories])
+
+  const loadData = useCallback(async () => {
+    const reqId = ++loadSeqRef.current
+    setLoading(true)
+    setError('')
+    try {
+      const catMatch = categoriesRef.current.find(c => c.name === typeFilter)
+      const incomeParams = {}
+      if (debouncedSearch.trim()) incomeParams.search = debouncedSearch.trim()
+      if (dateFrom) incomeParams.fromDate = dateFrom
+      if (dateTo) incomeParams.toDate = dateTo
+      if (catMatch?.id != null) incomeParams.categoryId = catMatch.id
+
+      const rows = await listIncome(incomeParams)
+      if (reqId !== loadSeqRef.current) return
+      setRecords(rows)
+    } catch (err) {
+      if (reqId !== loadSeqRef.current) return
+      setError(sanitizeApiError(err?.friendlyMessage || err?.message))
     } finally {
       if (reqId === loadSeqRef.current) {
         setLoading(false)
       }
     }
-  }
+  }, [debouncedSearch, dateFrom, dateTo, typeFilter])
 
   useEffect(() => {
-    loadData()
-  }, [search, dateFrom, dateTo, typeFilter])
+    let active = true
+    Promise.resolve().then(() => {
+      if (active) loadData()
+    })
+    return () => { active = false }
+  }, [loadData])
 
   // Filtered Registry Records
   const filteredRecords = useMemo(() => {
@@ -871,18 +899,18 @@ export default function Income() {
   const totalReceived = useMemo(() => eligibleRecords.reduce((sum, r) => sum + Number(r.amountReceived || 0), 0), [eligibleRecords])
   const totalPending = useMemo(() => eligibleRecords.reduce((sum, r) => sum + Number(r.pendingAmount || 0), 0), [eligibleRecords])
 
-  const now = new Date()
-  const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  const [currentMonthStr] = useState(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  })
   const monthRecords = useMemo(() => eligibleRecords.filter(r => r.incomeDate?.startsWith(currentMonthStr)), [eligibleRecords, currentMonthStr])
   const thisMonthIncome = useMemo(() => monthRecords.reduce((sum, r) => sum + Number(r.netAmount || 0), 0), [monthRecords])
 
   // Status counts
-  const countAll = safeRecords.length
   const countReceived = safeRecords.filter(r => r.status === 'Received').length
   const countPartially = safeRecords.filter(r => r.status === 'Partially Paid').length
   const countPending = safeRecords.filter(r => r.status === 'Pending').length
   const countOverdue = safeRecords.filter(r => r.status === 'Overdue').length
-  const countCancelled = safeRecords.filter(r => r.status === 'Cancelled').length
 
   // Pagination
   const pageCount = Math.max(1, Math.ceil(filteredRecords.length / pageSize))
@@ -991,9 +1019,13 @@ export default function Income() {
     const { name, value } = e.target
     setFormValues(curr => {
       const next = { ...curr, [name]: value }
-      // Auto-update amountReceived if status is switched manually
-      if (name === 'status' && value === 'Received') {
-        next.amountReceived = ''
+      // Auto-sync amountReceived when status is switched manually
+      if (name === 'status') {
+        if (value === 'Cancelled' || value === 'Pending' || value === 'Overdue') {
+          next.amountReceived = '0'
+        } else if (value === 'Received' || value === 'Paid' || value === 'Completed') {
+          next.amountReceived = ''
+        }
       }
       return next
     })
@@ -1015,10 +1047,12 @@ export default function Income() {
       const recordPayload = toRecordValues(formValues)
       if (screen === 'edit' && selectedRecord) {
         await updateIncome(selectedRecord.id, recordPayload, categories, farmers, selectedRecord)
+        setDataVersion(v => v + 1)
         await loadData()
         returnToList('Income record updated successfully.')
       } else {
         await createIncome(recordPayload, categories, farmers)
+        setDataVersion(v => v + 1)
         await loadData()
         returnToList('Income record registered successfully.')
       }
@@ -1036,6 +1070,7 @@ export default function Income() {
     setBusy(true)
     try {
       await deleteIncome(pendingDelete.id)
+      setDataVersion(v => v + 1)
       await loadData()
       returnToList(`Income record ${pendingDelete.incomeNo} was deleted.`)
     } catch (err) {
@@ -1048,6 +1083,7 @@ export default function Income() {
 
   // Quick Collection Modal Handlers
   function openCollectionModal(record) {
+    setError('')
     setCollectionModal(record)
     setCollectionForm({
       date: localDate(),
@@ -1062,8 +1098,9 @@ export default function Income() {
   async function submitQuickCollection(e) {
     e.preventDefault()
     if (!collectionModal || busyRef.current) return
+    setError('')
     const collAmt = Number(collectionForm.amount)
-    if (!collAmt || collAmt <= 0) {
+    if (!collAmt || !Number.isFinite(collAmt) || collAmt <= 0) {
       setError('Please enter a collection amount greater than ₹0.')
       return
     }
@@ -1071,10 +1108,21 @@ export default function Income() {
     busyRef.current = true
     setBusy(true)
     try {
-      const detail = await getIncomeById(collectionModal.id).catch(() => collectionModal)
+      const detail = await getIncomeById(collectionModal.id).catch(() => ({
+        ...collectionModal,
+        quantity: collectionModal.quantity ?? 1,
+        unit: collectionModal.unit || 'lump sum',
+        rate: collectionModal.rate ?? collectionModal.netAmount ?? collectionModal.amount ?? 0,
+        grossAmount: collectionModal.grossAmount ?? collectionModal.netAmount ?? collectionModal.amount ?? 0,
+      }))
       const prevRcvd = Number(detail.amountReceived || 0)
       const netAmount = Number(detail.netAmount || collectionModal.netAmount || 0)
       const newRcvd = Math.min(netAmount, prevRcvd + collAmt)
+      const actualCollected = Math.max(0, Math.round((newRcvd - prevRcvd + Number.EPSILON) * 100) / 100)
+      if (actualCollected <= 0) {
+        setError('This record is already fully collected.')
+        return
+      }
       const newPending = Math.max(0, netAmount - newRcvd)
       const newStatus = newPending <= 0 ? 'Received' : 'Partially Paid'
 
@@ -1083,15 +1131,18 @@ export default function Income() {
         amountReceived: String(newRcvd),
         paymentMode: collectionForm.mode,
         bankCash: collectionForm.bank,
+        bankAccountId: collectionForm.bankAccountId ?? detail.bankAccountId ?? null,
+        cashAccountId: collectionForm.cashAccountId ?? detail.cashAccountId ?? null,
         referenceNumber: collectionForm.ref || detail.referenceNumber,
-        remarks: `${detail.remarks ? detail.remarks + '. ' : ''}Collected ${formatCurrency(collAmt)} on ${formatDate(collectionForm.date)}. ${collectionForm.notes}`.trim(),
+        remarks: `${detail.remarks ? detail.remarks + '. ' : ''}Collected ${formatCurrency(actualCollected)} on ${formatDate(collectionForm.date)}. ${collectionForm.notes}`.trim(),
         status: newStatus,
       }
 
       await updateIncome(collectionModal.id, toRecordValues(updatedValues), categories, farmers, detail)
+      setDataVersion(v => v + 1)
       await loadData()
       setCollectionModal(null)
-      setNotice(`Recorded collection of ${formatCurrency(collAmt)} for ${collectionModal.incomeNo}.`)
+      setNotice(`Recorded collection of ${formatCurrency(actualCollected)} for ${collectionModal.incomeNo}.`)
     } catch (err) {
       setError(err.friendlyMessage || err.message || 'Failed to record collection.')
     } finally {
@@ -1631,18 +1682,14 @@ export default function Income() {
           ) : (
             /* Tab 2: Reports & Analytics */
             <IncomeReportsSection
-              records={safeRecords}
               reportType={reportType}
               setReportType={setReportType}
-              loading={loading}
-              error={error}
-              onRetry={loadData}
+              refreshTrigger={dataVersion}
               datePreset={datePreset}
               onDatePresetChange={handleDatePresetChange}
               onApplyCustomRange={handleApplyCustomRange}
               dateFrom={dateFrom}
               dateTo={dateTo}
-              selectedPeriodLabel={selectedPeriodLabel}
             />
           )}
         </>
@@ -1948,7 +1995,7 @@ export default function Income() {
                                 id="rate"
                                 name="rate"
                                 type="number"
-                                min="0"
+                                min="0.01"
                                 step="any"
                                 placeholder="Rate in ₹"
                                 value={formValues.rate}
@@ -2005,18 +2052,19 @@ export default function Income() {
                   {/* STEP 4: COLLECTION & SETTLEMENT */}
                   {formStep === 4 && (
                     <div className="income-form-grid">
-                      <FormField label="Customer / Buyer" name="buyer" hint="Purchaser, merchant, agency, or mandi">
+                      <FormField label="Customer / Buyer" name="buyer" error={formErrors.buyer} required hint="Purchaser, merchant, agency, or mandi">
                         <select
                           id="buyer"
                           name="buyer"
                           value={formValues.buyer}
                           onChange={updateField}
+                          aria-invalid={Boolean(formErrors.buyer)}
                         >
                           <option value="">Select buyer / customer</option>
-                          {commonBuyers.map((b) => (
+                          {buyersList.map((b) => (
                             <option key={b} value={b}>{b}</option>
                           ))}
-                          {formValues.buyer && !commonBuyers.includes(formValues.buyer) && (
+                          {formValues.buyer && !buyersList.includes(formValues.buyer) && (
                             <option value={formValues.buyer}>{formValues.buyer}</option>
                           )}
                         </select>
@@ -2077,14 +2125,38 @@ export default function Income() {
                         <select
                           id="bankCash"
                           name="bankCash"
-                          value={formValues.bankCash}
-                          onChange={updateField}
+                          value={
+                            formValues.bankAccountId != null
+                              ? `bank:${formValues.bankAccountId}`
+                              : formValues.cashAccountId != null
+                                ? `cash:${formValues.cashAccountId}`
+                                : formValues.bankCash
+                          }
+                          onChange={(e) => {
+                            const val = e.target.value
+                            const matched = allAccountsList.find((a) => a.key === val)
+                            if (matched) {
+                              setFormValues((prev) => ({
+                                ...prev,
+                                bankCash: matched.name,
+                                bankAccountId: matched.type === 'bank' ? matched.id : null,
+                                cashAccountId: matched.type === 'cash' ? matched.id : null,
+                              }))
+                            } else {
+                              setFormValues((prev) => ({
+                                ...prev,
+                                bankCash: val,
+                                bankAccountId: null,
+                                cashAccountId: null,
+                              }))
+                            }
+                          }}
                         >
                           <option value="">Select bank / cash account</option>
-                          {commonBankCash.map((b) => (
-                            <option key={b} value={b}>{b}</option>
+                          {allAccountsList.map((a) => (
+                            <option key={a.key} value={a.key}>{a.label}</option>
                           ))}
-                          {formValues.bankCash && !commonBankCash.includes(formValues.bankCash) && (
+                          {formValues.bankCash && !allAccountsList.some((a) => a.name === formValues.bankCash || a.key === `bank:${formValues.bankAccountId}` || a.key === `cash:${formValues.cashAccountId}`) && (
                             <option value={formValues.bankCash}>{formValues.bankCash}</option>
                           )}
                         </select>
@@ -2354,11 +2426,14 @@ export default function Income() {
                   <p>Audit receipt and transaction particulars recorded for {selectedRecord.incomeNo}.</p>
                 </div>
                 <div className="income-header-actions">
-                  <button className="income-secondary-button" type="button" onClick={() => openEdit(selectedRecord)}>
+                  <button className="income-secondary-button" type="button" onClick={() => window.print()}>
+                    Print / Download Receipt
+                  </button>
+                  <button className="income-secondary-button" type="button" disabled={busy} onClick={() => openEdit(selectedRecord)}>
                     Edit Record
                   </button>
                   {selectedRecord.pendingAmount > 0 && selectedRecord.status !== 'Cancelled' && (
-                    <button className="income-primary-button" type="button" onClick={() => openCollectionModal(selectedRecord)}>
+                    <button className="income-primary-button" type="button" disabled={busy} onClick={() => openCollectionModal(selectedRecord)}>
                       Record Collection
                     </button>
                   )}
@@ -2451,6 +2526,24 @@ export default function Income() {
                   <DetailItem label="Remarks &amp; Audit Notes" value={selectedRecord.remarks || 'No notes provided.'} full />
                 </dl>
               </section>
+
+              <section className="income-detail-card" style={{ marginTop: '16px' }}>
+                <div className="income-detail-card-heading">
+                  <div>
+                    <h2>Collection / Payment History</h2>
+                    <p>Settlement summary and collection tracking for {selectedRecord.incomeNo}.</p>
+                  </div>
+                  <StatusBadge status={selectedRecord.status} />
+                </div>
+                <dl className="income-detail-grid">
+                  <DetailItem label="Amount Received" value={selectedRecord.amountReceived == null ? '—' : formatCurrency(selectedRecord.amountReceived)} />
+                  <DetailItem label="Pending Balance" value={selectedRecord.pendingAmount == null ? '—' : formatCurrency(selectedRecord.pendingAmount)} />
+                  <DetailItem label="Payment Mode" value={selectedRecord.paymentMode || '—'} />
+                  <DetailItem label="Bank / Cash Account" value={selectedRecord.bankCash || selectedRecord.bankOrCash || '—'} />
+                  <DetailItem label="Reference / UTR" value={selectedRecord.referenceNumber || '—'} />
+                  <DetailItem label="Expected Collection Date" value={formatDate(selectedRecord.expectedCollectionDate)} />
+                </dl>
+              </section>
             </>
           )}
         </section>
@@ -2465,8 +2558,13 @@ export default function Income() {
                 <h2>Record Payment Collection</h2>
                 <p>Record receipt against {collectionModal.incomeNo} (Pending: {formatCurrency(collectionModal.pendingAmount)})</p>
               </div>
-              <button type="button" className="modal-close" onClick={() => setCollectionModal(null)}>×</button>
+              <button type="button" className="modal-close" disabled={busy} onClick={() => { setCollectionModal(null); setError('') }}>×</button>
             </div>
+            {error && (
+              <div className="income-error" role="alert" style={{ margin: '12px 16px 0' }}>
+                {error}
+              </div>
+            )}
             <form onSubmit={submitQuickCollection}>
               <div className="income-form-grid" style={{ padding: '16px', gridTemplateColumns: '1fr' }}>
                 <FormField label="Collection Date" name="date" required>
@@ -2480,7 +2578,7 @@ export default function Income() {
                 <FormField label="Amount Received (₹)" name="amount" required>
                   <input
                     type="number"
-                    min="1"
+                    min="0.01"
                     max={collectionModal.pendingAmount}
                     step="any"
                     value={collectionForm.amount}
@@ -2498,14 +2596,33 @@ export default function Income() {
                 </FormField>
                 <FormField label="Bank / Cash Account" name="bank">
                   <select
-                    value={collectionForm.bank}
-                    onChange={(e) => setCollectionForm(c => ({ ...c, bank: e.target.value }))}
+                    value={
+                      collectionForm.bankAccountId != null
+                        ? `bank:${collectionForm.bankAccountId}`
+                        : collectionForm.cashAccountId != null
+                          ? `cash:${collectionForm.cashAccountId}`
+                          : collectionForm.bank
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value
+                      const matched = allAccountsList.find((a) => a.key === val)
+                      if (matched) {
+                        setCollectionForm(c => ({
+                          ...c,
+                          bank: matched.name,
+                          bankAccountId: matched.type === 'bank' ? matched.id : null,
+                          cashAccountId: matched.type === 'cash' ? matched.id : null,
+                        }))
+                      } else {
+                        setCollectionForm(c => ({ ...c, bank: val, bankAccountId: null, cashAccountId: null }))
+                      }
+                    }}
                   >
                     <option value="">Select bank / cash account</option>
-                    {commonBankCash.map((b) => (
-                      <option key={b} value={b}>{b}</option>
+                    {allAccountsList.map((a) => (
+                      <option key={a.key} value={a.key}>{a.label}</option>
                     ))}
-                    {collectionForm.bank && !commonBankCash.includes(collectionForm.bank) && (
+                    {collectionForm.bank && !allAccountsList.some((a) => a.name === collectionForm.bank || a.key === `bank:${collectionForm.bankAccountId}` || a.key === `cash:${collectionForm.cashAccountId}`) && (
                       <option value={collectionForm.bank}>{collectionForm.bank}</option>
                     )}
                   </select>
@@ -2528,7 +2645,7 @@ export default function Income() {
               <div className="income-form-footer">
                 <span />
                 <div>
-                  <button className="income-secondary-button" type="button" onClick={() => setCollectionModal(null)}>
+                  <button className="income-secondary-button" type="button" disabled={busy} onClick={() => { setCollectionModal(null); setError('') }}>
                     Cancel
                   </button>
                   <button className="income-primary-button" type="submit" disabled={busy}>
@@ -2546,7 +2663,7 @@ export default function Income() {
         <div
           className="income-dialog-backdrop"
           role="presentation"
-          onMouseDown={(e) => { if (e.target === e.currentTarget) setPendingDelete(null) }}
+          onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) { setPendingDelete(null); setError('') } }}
         >
           <div className="income-delete-dialog" role="alertdialog">
             <span className="income-delete-icon">
@@ -2772,42 +2889,78 @@ function HorizontalBarList({ items, totalSum, emptyText = 'No breakdown data ava
 
 // In-module Reports & Analytics Section (Tab 2)
 function IncomeReportsSection({
-  records,
   reportType,
   setReportType,
-  loading,
-  error,
-  onRetry,
+  refreshTrigger = 0,
   datePreset,
   onDatePresetChange,
   onApplyCustomRange,
   dateFrom,
   dateTo,
-  selectedPeriodLabel,
 }) {
   const [reportSeasonFilter, setReportSeasonFilter] = useState('')
   const [farmCropView, setFarmCropView] = useState('farm')
-  const [allReportRecords, setAllReportRecords] = useState(null)
+  const [allReportRecords, setAllReportRecords] = useState([])
+  const [reportLoading, setReportLoading] = useState(true)
+  const [reportError, setReportError] = useState('')
+  const [cropDetailsMap, setCropDetailsMap] = useState({})
+  const reportSeqRef = useRef(0)
+
+  const loadReportRecords = useCallback(() => {
+    const reqId = ++reportSeqRef.current
+    setReportLoading(true)
+    setReportError('')
+    listIncome({})
+      .then((rows) => {
+        if (reqId !== reportSeqRef.current) return
+        setAllReportRecords(Array.isArray(rows) ? rows : [])
+      })
+      .catch((err) => {
+        if (reqId !== reportSeqRef.current) return
+        setReportError(sanitizeApiError(err?.friendlyMessage || err?.message))
+      })
+      .finally(() => {
+        if (reqId === reportSeqRef.current) setReportLoading(false)
+      })
+  }, [])
 
   useEffect(() => {
     let active = true
-    listIncome({})
-      .then((rows) => { if (active && Array.isArray(rows)) setAllReportRecords(rows) })
-      .catch(() => {})
+    Promise.resolve().then(() => {
+      if (active) loadReportRecords()
+    })
     return () => { active = false }
-  }, [])
-
-  const sourceRecords = allReportRecords ?? records
+  }, [loadReportRecords, refreshTrigger])
 
   const activeRecords = useMemo(() => {
-    const nonCancelled = sourceRecords.filter(r => r.status !== 'Cancelled')
+    const nonCancelled = allReportRecords.filter(r => r.status !== 'Cancelled')
     return nonCancelled.filter(r => {
       if (reportSeasonFilter && r.season !== reportSeasonFilter) return false
       if (dateFrom && (!r.incomeDate || r.incomeDate < dateFrom)) return false
       if (dateTo && (!r.incomeDate || r.incomeDate > dateTo)) return false
       return true
     })
-  }, [sourceRecords, dateFrom, dateTo, reportSeasonFilter])
+  }, [allReportRecords, dateFrom, dateTo, reportSeasonFilter])
+
+  useEffect(() => {
+    if (reportType !== 'crop') return
+    const missing = activeRecords.filter(r => r.quantity == null && !cropDetailsMap[r.id])
+    if (missing.length === 0) return
+    let active = true
+    Promise.allSettled(missing.map(r => getIncomeById(r.id))).then((results) => {
+      if (!active) return
+      const next = {}
+      results.forEach((res, idx) => {
+        if (res.status === 'fulfilled' && res.value) {
+          next[missing[idx].id] = res.value
+        }
+      })
+      if (Object.keys(next).length > 0) {
+        setCropDetailsMap(curr => ({ ...curr, ...next }))
+      }
+    })
+    return () => { active = false }
+  }, [reportType, activeRecords, cropDetailsMap])
 
   const totalEarned = useMemo(
     () => activeRecords.reduce((s, r) => s + Number(r.netAmount || 0), 0),
@@ -2856,14 +3009,21 @@ function IncomeReportsSection({
   const cropSummary = useMemo(() => {
     const map = {}
     activeRecords.forEach(r => {
+      const detail = cropDetailsMap[r.id]
+      const qty = r.quantity ?? detail?.quantity ?? null
+      const unit = r.unit ?? detail?.unit ?? ''
       const c = r.crop || 'Non-Crop / General'
-      if (!map[c]) map[c] = { name: c, count: 0, total: 0, quantity: 0, unit: r.unit || 'unit' }
+      if (!map[c]) map[c] = { name: c, count: 0, total: 0, quantity: 0, hasQuantity: false, unit: unit || 'unit' }
       map[c].count++
       map[c].total += Number(r.netAmount || 0)
-      map[c].quantity += Number(r.quantity || 0)
+      if (qty != null && Number.isFinite(Number(qty))) {
+        map[c].quantity += Number(qty)
+        map[c].hasQuantity = true
+        if (unit && map[c].unit === 'unit') map[c].unit = unit
+      }
     })
     return Object.values(map).sort((a, b) => b.total - a.total)
-  }, [activeRecords])
+  }, [activeRecords, cropDetailsMap])
 
   // Group by Month
   const monthSummary = useMemo(() => {
@@ -2937,7 +3097,7 @@ function IncomeReportsSection({
       rows = farmSummary.map(f => [f.name, f.count, f.total, f.received, f.pending])
     } else if (reportType === 'crop') {
       headers = ['Crop / Produce', 'Transactions', 'Total Quantity', 'Unit', 'Total Revenue']
-      rows = cropSummary.map(c => [c.name, c.count, c.quantity, c.unit, c.total])
+      rows = cropSummary.map(c => [c.name, c.count, c.hasQuantity ? c.quantity : '—', c.hasQuantity ? c.unit : '', c.total])
     } else if (reportType === 'monthly') {
       headers = ['Month', 'Transactions', 'Total Income', 'Received Amount', 'Pending Amount']
       rows = monthSummary.map(m => [m.month, m.count, m.total, m.received, m.pending])
@@ -2972,7 +3132,6 @@ function IncomeReportsSection({
     }
 
     const csvContent = [
-      `# Period: ${selectedPeriodLabel}${reportSeasonFilter ? ` | Season: ${reportSeasonFilter}` : ''}`,
       headers.map(escapeCsvCell).join(','),
       ...rows.map(row => row.map(escapeCsvCell).join(',')),
     ].join('\n')
@@ -3041,7 +3200,7 @@ function IncomeReportsSection({
             className="income-secondary-button"
             type="button"
             onClick={exportReportCSV}
-            disabled={loading || activeRecords.length === 0}
+            disabled={reportLoading || activeRecords.length === 0}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -3054,7 +3213,7 @@ function IncomeReportsSection({
             className="income-secondary-button"
             type="button"
             onClick={handlePrint}
-            disabled={loading || activeRecords.length === 0}
+            disabled={reportLoading || activeRecords.length === 0}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
               <polyline points="6 9 6 2 18 2 18 9" />
@@ -3068,29 +3227,27 @@ function IncomeReportsSection({
 
       {/* Report Render Area */}
       <div className="income-report-sheet">
-        {loading ? (
+        {reportLoading ? (
           <div className="income-report-state" role="status">
             <div className="income-report-spinner" aria-hidden="true" />
             <strong>Loading Income Analytics...</strong>
             <p>Fetching live income transactions and preparing financial summaries.</p>
           </div>
-        ) : error && records.length === 0 ? (
+        ) : reportError && allReportRecords.length === 0 ? (
           <div className="income-report-state is-error" role="alert">
             <span className="income-empty-icon is-error" aria-hidden="true">!</span>
             <strong>Unable to load report data</strong>
-            <p>{error}</p>
-            {onRetry && (
-              <button className="income-secondary-button" type="button" onClick={onRetry}>
-                Retry Connection
-              </button>
-            )}
+            <p>{reportError}</p>
+            <button className="income-secondary-button" type="button" onClick={loadReportRecords}>
+              Retry Connection
+            </button>
           </div>
         ) : activeRecords.length === 0 ? (
           <div className="income-report-state">
             <span className="income-empty-icon" aria-hidden="true">₹</span>
             <strong>No income data available</strong>
             <p>
-              {records.length > 0
+              {allReportRecords.length > 0
                 ? 'No active income transactions match the selected reporting period or season.'
                 : 'No income transactions have been recorded yet for reporting.'}
             </p>
@@ -3106,12 +3263,12 @@ function IncomeReportsSection({
           </div>
         ) : (
           <>
-            {error && (
+            {reportError && (
               <div className="income-error" role="alert" style={{ margin: '0 0 16px' }}>
                 <div className="income-error-content">
-                  <span>{error}</span>
+                  <span>{reportError}</span>
                 </div>
-                {onRetry && <button type="button" onClick={onRetry}>Retry</button>}
+                <button type="button" onClick={loadReportRecords}>Retry</button>
               </div>
             )}
 
@@ -3396,7 +3553,7 @@ function IncomeReportsSection({
                         <tr key={c.name}>
                           <td><strong>{c.name}</strong></td>
                           <td>{c.count}</td>
-                          <td>{c.quantity} {c.unit}</td>
+                          <td>{c.hasQuantity ? `${c.quantity} ${c.unit}` : '—'}</td>
                           <td className="income-number-cell">{formatCurrency(c.total)}</td>
                         </tr>
                       ))}

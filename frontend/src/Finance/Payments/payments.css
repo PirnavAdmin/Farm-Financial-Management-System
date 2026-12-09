@@ -37,6 +37,7 @@
   max-width: 100%;
   margin: 0;
   box-sizing: border-box;
+  overflow-x: hidden;
   font-family: var(--sans, 'Inter', system-ui, sans-serif);
   color: var(--pay-text);
   background: var(--pay-bg-page);
@@ -719,6 +720,16 @@ textarea.pay-input {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  max-width: 165px;
+}
+.pay-purpose-cell strong,
+.payee-cell strong,
+.pay-mode-cell small,
+.pay-ref-cell span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .pay-purpose-cell small, .payee-cell small, .pay-mode-cell small, .pay-ref-cell small {
   font-size: 12px;
@@ -727,6 +738,10 @@ textarea.pay-input {
 
 .pay-ref-pill {
   display: inline-block;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 2px 7px;
   border-radius: 4px;
   background: #f0f4f1;
@@ -997,22 +1012,6 @@ textarea.pay-input {
   font-weight: 500;
 }
 
-.pay-combined-input {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.pay-quick-select {
-  font-size: 11.5px;
-  padding: 4px 6px;
-  border-radius: 4px;
-  border: 1px dashed var(--pay-primary-border);
-  background: var(--pay-primary-bg);
-  color: var(--pay-primary);
-  cursor: pointer;
-}
-
 .pay-total-computed-box {
   min-height: 38px;
   height: auto;
@@ -1251,6 +1250,11 @@ textarea.pay-input {
   color: #1d7a3b;
   border: 1px solid #c5dece;
 }
+.pay-voucher-badge-completed { background: #e8f7ee; color: #1d7a3b; border-color: #c5dece; }
+.pay-voucher-badge-pending { background: #fff7ed; color: #b45309; border-color: #fed7aa; }
+.pay-voucher-badge-processing { background: #eff6ff; color: #1a5eb8; border-color: #bfdbfe; }
+.pay-voucher-badge-failed { background: #fef2f2; color: #c0392b; border-color: #fecaca; }
+.pay-voucher-badge-cancelled { background: #f3f4f6; color: #6b7280; border-color: #d1d5db; }
 
 .pay-voucher-meta-grid {
   display: grid;
@@ -1493,6 +1497,24 @@ textarea.pay-input {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
+}
+
+.pay-report-summary-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--pay-bg-card);
+  border: 1px solid var(--pay-border);
+  border-radius: var(--pay-radius);
+  font-size: 13px;
+  color: var(--pay-text-muted);
+}
+.pay-report-summary-strip strong {
+  color: var(--pay-text);
 }
 
 .pay-report-top {
@@ -1663,4 +1685,41 @@ textarea.pay-input {
 [data-theme="dark"] .pay-voucher-paper {
   background: #ffffff;
   color: #111827;
+}
+
+[data-theme="dark"] .pay-cheque-highlight {
+  background: rgba(180, 83, 9, 0.14);
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+[data-theme="dark"] .pay-view-breakdown-card,
+[data-theme="dark"] .pay-view-remarks {
+  background: #151d17;
+  border-color: #29382e;
+}
+
+[data-theme="dark"] .pay-voucher-actions-bar {
+  background: #1a221d;
+  color: #e2e8e4;
+  border: 1px solid #29382e;
+}
+
+.pay-col-span-full {
+  grid-column: 1 / -1;
+}
+
+.pay-attachment-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pay-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--pay-primary, #1f6f4a);
+  cursor: pointer;
+  text-decoration: underline;
+  font-size: inherit;
 }

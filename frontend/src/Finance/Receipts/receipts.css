@@ -997,22 +997,6 @@ textarea.rec-input {
   font-weight: 500;
 }
 
-.rec-combined-input {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.rec-quick-select {
-  font-size: 11.5px;
-  padding: 4px 6px;
-  border-radius: 4px;
-  border: 1px dashed var(--rec-primary-border);
-  background: var(--rec-primary-bg);
-  color: var(--rec-primary);
-  cursor: pointer;
-}
-
 .rec-total-computed-box {
   min-height: 38px;
   height: auto;
@@ -1251,6 +1235,11 @@ textarea.rec-input {
   color: #1d7a3b;
   border: 1px solid #c5dece;
 }
+.rec-voucher-badge-completed { background: #e8f7ee; color: #1d7a3b; border-color: #c5dece; }
+.rec-voucher-badge-pending { background: #fff7ed; color: #b45309; border-color: #fed7aa; }
+.rec-voucher-badge-processing { background: #eff6ff; color: #1a5eb8; border-color: #bfdbfe; }
+.rec-voucher-badge-failed { background: #fef2f2; color: #c0392b; border-color: #fecaca; }
+.rec-voucher-badge-cancelled { background: #f3f4f6; color: #6b7280; border-color: #d1d5db; }
 
 .rec-voucher-meta-grid {
   display: grid;
@@ -1493,6 +1482,24 @@ textarea.rec-input {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
+}
+
+.rec-report-summary-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--rec-bg-card);
+  border: 1px solid var(--rec-border);
+  border-radius: var(--rec-radius);
+  font-size: 13px;
+  color: var(--rec-text-muted);
+}
+.rec-report-summary-strip strong {
+  color: var(--rec-text);
 }
 
 .rec-report-top {
@@ -1663,4 +1670,21 @@ textarea.rec-input {
 [data-theme="dark"] .rec-voucher-paper {
   background: #ffffff;
   color: #111827;
+}
+
+[data-theme="dark"] .rec-cheque-highlight {
+  background: rgba(180, 83, 9, 0.14);
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+[data-theme="dark"] .rec-view-breakdown-card,
+[data-theme="dark"] .rec-view-remarks {
+  background: #151d17;
+  border-color: #29382e;
+}
+
+[data-theme="dark"] .rec-voucher-actions-bar {
+  background: #1a221d;
+  color: #e2e8e4;
+  border: 1px solid #29382e;
 }

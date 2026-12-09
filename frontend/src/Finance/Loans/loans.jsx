@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import TableActionMenu from '../../TableActionMenu'
 import './loans.css'
 import { loanService } from './loanService'
@@ -11,14 +11,11 @@ import {
   CalendarIcon,
   FileTextIcon,
   CheckCircleIcon,
-  AlertCircleIcon,
-  ClockIcon,
   CoinsIcon,
   ShieldCheckIcon,
   DownloadIcon,
   PlusIcon,
   SearchIcon,
-  EyeIcon,
   PrinterIcon,
 } from './LoanIcons'
 
@@ -121,18 +118,30 @@ function todayDate() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+function uniqueSuffix() {
+  return `${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`
+}
+
 function normalizeLoan(raw) {
   const id = raw.loanId ?? raw.id
+  const sanction = Number(raw.sanctionAmount ?? 0)
+  const disbursed = Number(raw.disbursedAmount ?? 0)
+  const outAmount = Number(raw.outstandingAmount ?? raw.outstandingPrincipal ?? 0)
+  const outPrincipal = Number(raw.outstandingPrincipal ?? raw.outstandingAmount ?? 0)
   return {
     ...raw,
     id,
     loanId: id,
+    loanNo: raw.loanNo || '',
+    loanType: raw.loanType || '',
+    loanPurpose: raw.loanPurpose || '',
+    remarks: raw.remarks || '',
     bankName: raw.bankLender || raw.bankName || '',
-    sanctionAmount: Number(raw.sanctionAmount) || 0,
-    disbursedAmount: Number(raw.disbursedAmount) || Number(raw.sanctionAmount) || 0,
-    outstandingAmount: Number(raw.outstandingAmount !== undefined ? raw.outstandingAmount : (raw.outstandingPrincipal ?? raw.sanctionAmount)) || 0,
-    outstandingPrincipal: Number(raw.outstandingPrincipal !== undefined ? raw.outstandingPrincipal : (raw.outstandingAmount ?? raw.sanctionAmount)) || 0,
-    emi: Number(raw.emi || raw.emiAmount) || 0,
+    sanctionAmount: Number.isFinite(sanction) ? sanction : 0,
+    disbursedAmount: Number.isFinite(disbursed) ? disbursed : 0,
+    outstandingAmount: Number.isFinite(outAmount) ? outAmount : 0,
+    outstandingPrincipal: Number.isFinite(outPrincipal) ? outPrincipal : 0,
+    emi: Number(raw.emi ?? raw.emiAmount ?? 0) || 0,
     startDate: raw.startDate?.slice(0, 10) || '',
     endDate: raw.endDate?.slice(0, 10) || '',
     nextEmiDueDate: raw.nextEmiDueDate?.slice(0, 10) || '',
@@ -142,12 +151,14 @@ function normalizeLoan(raw) {
 function normalizePayment(raw) {
   return {
     ...raw,
-    id: raw.voucherNo || String(raw.paymentId || raw.id),
+    id: raw.voucherNo || String(raw.paymentId ?? raw.id ?? ''),
+    loanNo: raw.loanNo || '',
+    paymentMode: raw.paymentMode || '',
     paymentDate: raw.paymentDate?.slice(0, 10) || '',
-    principal: Number(raw.principal) || 0,
-    interest: Number(raw.interest) || 0,
-    penalty: Number(raw.penalty) || 0,
-    totalPayment: Number(raw.totalPayment) || 0,
+    principal: Number(raw.principal ?? 0) || 0,
+    interest: Number(raw.interest ?? 0) || 0,
+    penalty: Number(raw.penalty ?? 0) || 0,
+    totalPayment: Number(raw.totalPayment ?? 0) || 0,
   }
 }
 
@@ -162,19 +173,25 @@ export default function Loans() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [apiError, setApiError] = useState('')
+  const [modalError, setModalError] = useState('')
   const [toast, setToast] = useState('')
 
   // Modals state
   const [loanModal, setLoanModal] = useState(null) // null | { isEdit: boolean, data: object }
   const [paymentModal, setPaymentModal] = useState(null) // null | { isEdit: boolean, data: object }
   const [disbursementModal, setDisbursementModal] = useState(null) // null | { loanId: number, loanNo: string, ... }
+  const [bankAccountsList, setBankAccountsList] = useState([])
+
+  useEffect(() => {
+    loanService.bankAccounts().then(setBankAccountsList).catch(() => {})
+  }, [])
   const [closeModal, setCloseModal] = useState(null) // null | { loan: object }
   const [viewLoanDetails, setViewLoanDetails] = useState(null) // null | detailed loan object
   const [detailTab, setDetailTab] = useState('overview') // 'overview' | 'schedule' | 'disbursements' | 'payments' | 'documents' | 'settlement'
   const [deleteConfirm, setDeleteConfirm] = useState(null) // null | { type: 'loan', item: object }
 
   // Schedules View state
-  const [scheduleLoanNo, setScheduleLoanNo] = useState('All')
+  const [scheduleLoanNo, setScheduleLoanNo] = useState('')
   const [activeLoanSchedule, setActiveLoanSchedule] = useState([])
   const [loadingSchedule, setLoadingSchedule] = useState(false)
 
@@ -199,12 +216,32 @@ export default function Loans() {
   const [bankFilter, setBankFilter] = useState('All')
   const [paymentModeFilter, setPaymentModeFilter] = useState('All')
   const [selectedLoanFilter, setSelectedLoanFilter] = useState('All')
+  const [disbursementQuery, setDisbursementQuery] = useState('')
   const [page, setPage] = useState(1)
   const pageSize = 8
 
   const toastTimerRef = useRef(null)
+  const reportReqIdRef = useRef(0)
 
   useEffect(() => () => clearTimeout(toastTimerRef.current), [])
+
+  // Close topmost modal on Escape
+  useEffect(() => {
+    const hasModal = Boolean(deleteConfirm || viewLoanDetails || closeModal || disbursementModal || paymentModal || loanModal)
+    if (!hasModal) return undefined
+    const handleEsc = (e) => {
+      if (e.key !== 'Escape' || saving) return
+      if (deleteConfirm) setDeleteConfirm(null)
+      else if (viewLoanDetails) setViewLoanDetails(null)
+      else if (closeModal) setCloseModal(null)
+      else if (disbursementModal) setDisbursementModal(null)
+      else if (paymentModal) setPaymentModal(null)
+      else if (loanModal) setLoanModal(null)
+      setModalError('')
+    }
+    document.addEventListener('keydown', handleEsc)
+    return () => document.removeEventListener('keydown', handleEsc)
+  }, [deleteConfirm, viewLoanDetails, closeModal, disbursementModal, paymentModal, loanModal, saving])
 
   const showToast = (msg) => {
     clearTimeout(toastTimerRef.current)
@@ -212,51 +249,12 @@ export default function Loans() {
     toastTimerRef.current = setTimeout(() => setToast(''), 3500)
   }
 
-  // Load Main Data
-  const loadData = async () => {
-    try {
-      const [records, paid, totals, paidTotals] = await Promise.all([
-        loanService.list(),
-        loanService.payments(),
-        loanService.summary().catch(err => { console.warn('Loan summary notice:', err); return null; }),
-        loanService.paymentSummary().catch(err => { console.warn('Payment summary notice:', err); return null; }),
-      ])
-      setLoans((records || []).map(normalizeLoan))
-      setPayments((paid || []).map(normalizePayment))
-      setSummary(totals || null)
-      setPaymentSummary(paidTotals || null)
-      setApiError('')
-    } catch (error) {
-      console.warn('[Loans loadData notice]:', error)
-      setApiError(error.friendlyMessage || error.message)
-    }
-  }
-
-  useEffect(() => {
-    setLoading(true)
-    loadData().finally(() => setLoading(false))
-  }, [])
-
-  // Action mutation runner
-  const mutate = async (action, closeCallback, successMessage) => {
-    if (saving) return
-    setSaving(true)
-    setApiError('')
-    try {
-      await action()
-      if (closeCallback) closeCallback()
-      if (successMessage) showToast(successMessage)
-      await loadData()
-    } catch (error) {
-      setApiError(error.friendlyMessage || error.message)
-    } finally {
-      setSaving(false)
-    }
-  }
-
   // Load schedule for specific loan
-  const loadLoanSchedule = async (loanId) => {
-    if (!loanId) return
+  const loadLoanSchedule = useCallback(async (loanId) => {
+    if (!loanId) {
+      setActiveLoanSchedule([])
+      return
+    }
     setLoadingSchedule(true)
     try {
       const schedule = await loanService.schedule(loanId)
@@ -267,10 +265,77 @@ export default function Loans() {
     } finally {
       setLoadingSchedule(false)
     }
+  }, [])
+
+  // Load Main Data
+  const loadData = useCallback(async (isActive = () => true) => {
+    try {
+      const [records, paid, totals, paidTotals] = await Promise.all([
+        loanService.list(),
+        loanService.payments(),
+        loanService.summary().catch(err => { console.warn('Loan summary notice:', err); return null; }),
+        loanService.paymentSummary().catch(err => { console.warn('Payment summary notice:', err); return null; }),
+      ])
+      if (!isActive()) return
+      const normalizedLoans = (records || []).map(normalizeLoan)
+      setLoans(normalizedLoans)
+      setPayments((paid || []).map(normalizePayment))
+      setSummary(totals || null)
+      setPaymentSummary(paidTotals || null)
+      setApiError('')
+      setScheduleLoanNo((prev) => {
+        if (prev && normalizedLoans.some((l) => l.loanNo === prev)) return prev
+        return normalizedLoans[0]?.loanNo || ''
+      })
+    } catch (error) {
+      if (!isActive()) return
+      console.warn('[Loans loadData notice]:', error)
+      setApiError(error.friendlyMessage || error.message)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    const init = async () => {
+      await loadData(() => active)
+      if (active) setLoading(false)
+    }
+    init()
+    return () => { active = false }
+  }, [loadData])
+
+  // Action mutation runner
+  const mutate = async (action, closeCallback, successMessage, { insideModal = false } = {}) => {
+    if (saving) return
+    setSaving(true)
+    setApiError('')
+    setModalError('')
+    try {
+      await action()
+      if (closeCallback) closeCallback()
+      if (successMessage) showToast(successMessage)
+      await loadData()
+      if (view === 'schedules' && scheduleLoanNo) {
+        const currentTarget = loans.find((l) => l.loanNo === scheduleLoanNo)
+        if (currentTarget) await loadLoanSchedule(currentTarget.loanId)
+      }
+    } catch (error) {
+      const msg = error.friendlyMessage || error.message || 'Operation failed.'
+      if (insideModal) setModalError(msg)
+      else setApiError(msg)
+    } finally {
+      setSaving(false)
+    }
   }
 
-  // Load report data
-  const loadReportData = async () => {
+  // Load report data with race guard & date validation
+  const loadReportData = useCallback(async () => {
+    if (reportFromDate && reportToDate && reportFromDate > reportToDate) {
+      setApiError('Report "From" date cannot be later than "To" date.')
+      setReportData([])
+      return
+    }
+    const reqId = ++reportReqIdRef.current
     setLoadingReport(true)
     try {
       const params = {}
@@ -281,20 +346,26 @@ export default function Loans() {
       if (reportStatusFilter !== 'All') params.status = reportStatusFilter
 
       const data = await loanService.report(activeReportId, params)
-      setReportData(data || [])
+      if (reqId !== reportReqIdRef.current) return
+      setReportData(Array.isArray(data) ? data : [])
+      setApiError('')
     } catch (error) {
+      if (reqId !== reportReqIdRef.current) return
       console.error('[Error loading report]:', error)
       setApiError(error.friendlyMessage || error.message || 'Unable to load loan report.')
     } finally {
-      setLoadingReport(false)
+      if (reqId === reportReqIdRef.current) setLoadingReport(false)
     }
-  }
+  }, [activeReportId, reportFromDate, reportToDate, reportBankFilter, reportTypeFilter, reportStatusFilter])
 
   useEffect(() => {
-    if (view === 'reports') {
-      loadReportData()
-    }
-  }, [view, activeReportId, reportFromDate, reportToDate, reportBankFilter, reportTypeFilter, reportStatusFilter])
+    if (view !== 'reports') return undefined
+    let cancelled = false
+    Promise.resolve().then(() => {
+      if (!cancelled) loadReportData()
+    })
+    return () => { cancelled = true }
+  }, [view, loadReportData])
 
   // Recalculate schedule handler
   const handleRecalculateSchedule = async (loanId) => {
@@ -304,11 +375,6 @@ export default function Loans() {
       'Repayment schedule recalculated based on current outstanding principal.'
     )
   }
-
-  // Reset pagination on filter or view changes
-  useEffect(() => {
-    setPage(1)
-  }, [query, statusFilter, typeFilter, bankFilter, paymentModeFilter, selectedLoanFilter, view])
 
   // Authoritative Backend KPI Figures (from GET /api/Loan/summary & /api/Loan/payment-summary)
   const totalSanctioned = Number(summary?.totalSanctioned ?? 0)
@@ -320,8 +386,6 @@ export default function Loans() {
   const totalAmountPaid = Number(paymentSummary?.totalAmountPaid ?? 0)
   const totalPrincipalPaid = Number(paymentSummary?.principalReductions ?? 0)
   const totalInterestPaid = Number(paymentSummary?.interestAndCharges ?? 0)
-  const upcomingPaymentsCount = Number(summary?.upcomingPaymentsCount ?? 0)
-  const overdueInstallmentsCount = Number(summary?.overdueInstallmentsCount ?? 0)
 
   const totalRepaidPct = totalSanctioned > 0 ? (totalPrincipalPaid / totalSanctioned) * 100 : 0
 
@@ -330,10 +394,10 @@ export default function Loans() {
     const q = query.trim().toLowerCase()
     return loans.filter((loan) => {
       const matchText = !q ||
-        loan.loanNo.toLowerCase().includes(q) ||
+        (loan.loanNo || '').toLowerCase().includes(q) ||
         (loan.loanAccountNo && loan.loanAccountNo.toLowerCase().includes(q)) ||
-        loan.bankName.toLowerCase().includes(q) ||
-        loan.loanType.toLowerCase().includes(q) ||
+        (loan.bankName || '').toLowerCase().includes(q) ||
+        (loan.loanType || '').toLowerCase().includes(q) ||
         (loan.remarks && loan.remarks.toLowerCase().includes(q))
 
       const matchStatus = statusFilter === 'All' || loan.status === statusFilter
@@ -348,9 +412,9 @@ export default function Loans() {
     const q = query.trim().toLowerCase()
     return payments.filter((p) => {
       const matchText = !q ||
-        p.loanNo.toLowerCase().includes(q) ||
-        p.id.toLowerCase().includes(q) ||
-        p.paymentMode.toLowerCase().includes(q) ||
+        (p.loanNo || '').toLowerCase().includes(q) ||
+        (p.id || '').toLowerCase().includes(q) ||
+        (p.paymentMode || '').toLowerCase().includes(q) ||
         (p.referenceNo && p.referenceNo.toLowerCase().includes(q)) ||
         (p.remarks && p.remarks.toLowerCase().includes(q))
 
@@ -368,34 +432,47 @@ export default function Loans() {
         l.disbursements.forEach(d => {
           list.push({ ...d, loanNo: l.loanNo, bankName: l.bankName, loanType: l.loanType })
         })
-      } else if (l.disbursedAmount > 0) {
-        const loanCode = l.loanNo || `LN-${l.loanId}`
-        list.push({
-          id: `DSB-${l.loanId}-INIT`,
-          disbursementNo: `DSB-${loanCode}-001`,
-          disbursementDate: l.startDate,
-          disbursedAmount: l.disbursedAmount,
-          bankAccount: l.bankName,
-          referenceNo: 'INITIAL-DISBURSAL',
-          remarks: 'Initial loan sanction disbursement',
-          loanNo: l.loanNo,
-          bankName: l.bankName,
-          loanType: l.loanType
-        })
       }
     })
     return list.sort((a, b) => new Date(b.disbursementDate) - new Date(a.disbursementDate))
   }, [loans])
 
+  const filteredDisbursements = useMemo(() => {
+    const q = disbursementQuery.trim().toLowerCase()
+    return allDisbursements.filter((d) => {
+      if (!q) return true
+      return (
+        (d.disbursementNo || '').toLowerCase().includes(q) ||
+        (d.loanNo || '').toLowerCase().includes(q) ||
+        (d.bankName || '').toLowerCase().includes(q) ||
+        (d.bankAccount || '').toLowerCase().includes(q) ||
+        (d.referenceNo || '').toLowerCase().includes(q)
+      )
+    })
+  }, [allDisbursements, disbursementQuery])
+
+  const eligiblePaymentLoans = useMemo(
+    () => loans.filter((l) => l.status !== 'Closed'),
+    [loans]
+  )
+
+  const eligibleDisbursementLoan = useMemo(
+    () => loans.find((l) => l.status !== 'Closed' && l.disbursedAmount < l.sanctionAmount),
+    [loans]
+  )
+
   // Pagination for Active View
-  const activeList = view === 'loans' ? filteredLoans : (view === 'payments' ? filteredPayments : (view === 'disbursements' ? allDisbursements : []))
+  const activeList = view === 'loans'
+    ? filteredLoans
+    : (view === 'payments' ? filteredPayments : (view === 'disbursements' ? filteredDisbursements : []))
   const pageCount = Math.max(1, Math.ceil(activeList.length / pageSize))
   const currentPage = Math.min(page, pageCount)
   const pagedRecords = activeList.slice((currentPage - 1) * pageSize, currentPage * pageSize)
 
   // Open Add Loan
   const handleOpenAddLoan = () => {
-    const nextNum = Math.max(0, ...loans.map((loan) => Number(loan.loanNo.split('-').at(-1)) || 0)) + 1
+    setModalError('')
+    const nextNum = Math.max(0, ...loans.map((loan) => Number((loan.loanNo || '').split('-').at(-1)) || 0)) + 1
     const generatedCode = `LOAN-${new Date().getFullYear()}-${String(nextNum).padStart(3, '0')}`
     setLoanModal({
       isEdit: false,
@@ -424,11 +501,12 @@ export default function Loans() {
 
   // Open Edit Loan
   const handleOpenEditLoan = (loan) => {
+    setModalError('')
     setLoanModal({
       isEdit: true,
       data: {
         ...loan,
-        bankName: loan.bankName || loan.bankLender,
+        bankName: loan.bankName || loan.bankLender || '',
         tenureMonths: loan.tenureMonths || 12,
         repaymentFrequency: loan.repaymentFrequency || 'Monthly',
         interestType: loan.interestType || 'Fixed',
@@ -439,37 +517,65 @@ export default function Loans() {
   // Save Loan
   const handleSaveLoan = (e) => {
     e.preventDefault()
+    setModalError('')
     const form = e.currentTarget
     const formData = new FormData(form)
 
     const sanction = parseAmount(formData.get('sanctionAmount'))
     if (sanction <= 0) {
-      alert('Please enter a valid sanction amount greater than ₹0.')
+      setModalError('Please enter a valid sanction amount greater than ₹0.')
       return
     }
 
     const rate = parseRate(formData.get('interestRate'))
     if (rate < 0 || rate > 100) {
-      alert('Interest rate must be between 0% and 100%.')
+      setModalError('Interest rate must be between 0% and 100%.')
       return
     }
-    const tenure = parseInt(formData.get('tenureMonths'), 10) || 12
+    const tenureRaw = Number(formData.get('tenureMonths'))
+    if (!Number.isFinite(tenureRaw) || tenureRaw < 1) {
+      setModalError('Loan tenure must be at least 1 month.')
+      return
+    }
+    const tenure = Math.round(tenureRaw)
     const frequency = formData.get('repaymentFrequency') || 'Monthly'
-    const disbursed = formData.get('disbursedAmount') !== '' ? parseAmount(formData.get('disbursedAmount')) : sanction
+    const disbursedRaw = formData.get('disbursedAmount')
+    const statusVal = formData.get('status') || 'Active'
+    const disbursed = disbursedRaw !== '' ? parseAmount(disbursedRaw) : (statusVal === 'Pending' ? 0 : sanction)
 
+    if (disbursed < 0) {
+      setModalError('Disbursed amount cannot be negative.')
+      return
+    }
     if (disbursed > sanction) {
-      alert('Disbursed amount cannot exceed the sanctioned amount without an authorized revision.')
+      setModalError('Disbursed amount cannot exceed the sanctioned amount without an authorized revision.')
       return
     }
 
-    const emiVal = formData.get('emi') !== '' ? parseAmount(formData.get('emi')) : undefined
+    const emiRaw = formData.get('emi')
+    const emiVal = emiRaw !== '' ? parseAmount(emiRaw) : undefined
+    if (emiVal !== undefined && emiVal < 0) {
+      setModalError('Scheduled EMI cannot be negative.')
+      return
+    }
+    const processingFees = parseAmount(formData.get('processingFees'))
+    if (processingFees < 0) {
+      setModalError('Processing fees cannot be negative.')
+      return
+    }
+
     const startDate = formData.get('startDate') || todayDate()
     const endDateStr = formData.get('endDate') || undefined
     if (endDateStr && endDateStr < startDate) {
-      alert('Loan End Date cannot be earlier than Start Date.')
+      setModalError('Loan End Date cannot be earlier than Start Date.')
       return
     }
-    const outVal = formData.get('outstandingAmount') !== '' ? parseAmount(formData.get('outstandingAmount')) : undefined
+    const outRaw = formData.get('outstandingAmount')
+    const outVal = outRaw !== '' ? parseAmount(outRaw) : undefined
+    if (outVal !== undefined && outVal < 0) {
+      setModalError('Current outstanding principal cannot be negative.')
+      return
+    }
 
     const newLoanObj = {
       loanNo: formData.get('loanNo')?.trim() || undefined,
@@ -487,20 +593,28 @@ export default function Loans() {
       endDate: endDateStr,
       emi: emiVal,
       outstandingAmount: outVal,
-      processingFees: parseAmount(formData.get('processingFees')),
-      status: formData.get('status') || 'Active',
+      processingFees,
+      status: statusVal,
       remarks: formData.get('remarks')?.trim() || '',
     }
 
-    if (!loanModal.isEdit && loans.some((l) => l.loanNo === newLoanObj.loanNo)) {
-      setApiError('This loan number already exists.')
+    if (
+      newLoanObj.loanNo &&
+      loans.some(
+        (l) =>
+          (l.loanNo || '').toLowerCase() === newLoanObj.loanNo.toLowerCase() &&
+          (!loanModal.isEdit || l.loanId !== loanModal.data.loanId)
+      )
+    ) {
+      setModalError('This loan number already exists.')
       return
     }
 
     mutate(
       () => loanService.save(newLoanObj, loanModal.isEdit ? loanModal.data.loanId : undefined),
       () => setLoanModal(null),
-      `Loan ${newLoanObj.loanNo} successfully saved with complete amortization schedule.`
+      `Loan ${newLoanObj.loanNo} successfully saved with complete amortization schedule.`,
+      { insideModal: true }
     )
   }
 
@@ -511,15 +625,25 @@ export default function Loans() {
     mutate(
       () => loanService.remove(target.loanId ?? target.id),
       () => setDeleteConfirm(null),
-      `Loan ${target.loanNo} deleted.`
+      `Loan ${target.loanNo} deleted.`,
+      { insideModal: true }
     )
   }
 
   // Open Payment Modal
   const handleOpenAddPayment = (preselectedLoanNo = '', installmentNo = null) => {
-    const nextPayId = `VCH-LN-${new Date().getFullYear()}-${String(payments.length + 1).padStart(3, '0')}`
-    const defaultLoan = preselectedLoanNo || (loans.find((l) => l.status === 'Active')?.loanNo || loans[0]?.loanNo || '')
-    const targetLoan = loans.find((l) => l.loanNo === defaultLoan)
+    setModalError('')
+    const nonClosed = loans.filter((l) => l.status !== 'Closed')
+    if (nonClosed.length === 0) {
+      setApiError('No open loans are available for recording payments.')
+      return
+    }
+    const year = new Date().getFullYear()
+    const suffix = String(Date.now()).slice(-4)
+    const nextPayId = `VCH-LN-${year}-${String(payments.length + 1).padStart(3, '0')}-${suffix}`
+    const preselectedValid = preselectedLoanNo && nonClosed.some((l) => l.loanNo === preselectedLoanNo)
+    const defaultLoan = preselectedValid ? preselectedLoanNo : (nonClosed.find((l) => l.status === 'Active')?.loanNo || nonClosed[0]?.loanNo || '')
+    const targetLoan = nonClosed.find((l) => l.loanNo === defaultLoan)
 
     let defPrincipal = ''
     let defInterest = ''
@@ -531,7 +655,8 @@ export default function Loans() {
         : (targetLoan.repaymentFrequency === 'Annual' || targetLoan.repaymentFrequency === 'Yearly') ? 1
         : 12
       const periodRate = (targetLoan.interestRate / 100) / periods
-      const estInterest = Math.round(((targetLoan.outstandingPrincipal || targetLoan.sanctionAmount) * periodRate) * 100) / 100
+      const principalBase = targetLoan.outstandingPrincipal ?? targetLoan.sanctionAmount
+      const estInterest = Math.round((principalBase * periodRate) * 100) / 100
       defInterest = Math.min(targetLoan.emi, estInterest)
       defPrincipal = Math.round(Math.max(0, targetLoan.emi - defInterest) * 100) / 100
     }
@@ -558,6 +683,7 @@ export default function Loans() {
   // Save Payment
   const handleSavePayment = (e) => {
     e.preventDefault()
+    setModalError('')
     const form = e.currentTarget
     const formData = new FormData(form)
 
@@ -565,35 +691,47 @@ export default function Loans() {
     const principal = parseAmount(formData.get('principal'))
     const interest = parseAmount(formData.get('interest'))
     const penalty = parseAmount(formData.get('penalty'))
+    if (principal < 0 || interest < 0 || penalty < 0) {
+      setModalError('Principal, interest, and penalty amounts cannot be negative.')
+      return
+    }
     const totalPayment = principal + interest + penalty
 
     if (totalPayment <= 0) {
-      alert('Total payment amount must be greater than ₹0.')
+      setModalError('Total payment amount must be greater than ₹0.')
       return
     }
 
     const targetLoan = loans.find((l) => l.loanNo === loanNo)
-    if (!targetLoan) {
-      alert('Selected loan was not found.')
+    if (!targetLoan || targetLoan.status === 'Closed') {
+      setModalError('Selected loan is closed or was not found.')
       return
     }
 
-    if (principal > (targetLoan.outstandingPrincipal || targetLoan.outstandingAmount)) {
-      alert(`Principal payment (₹${principal.toLocaleString('en-IN')}) cannot exceed the current outstanding principal (₹${(targetLoan.outstandingPrincipal || targetLoan.outstandingAmount).toLocaleString('en-IN')}).`)
+    const maxPrincipal = targetLoan.outstandingPrincipal ?? targetLoan.outstandingAmount ?? 0
+    if (principal > maxPrincipal) {
+      setModalError(`Principal payment (₹${principal.toLocaleString('en-IN')}) cannot exceed the current outstanding principal (₹${maxPrincipal.toLocaleString('en-IN')}).`)
+      return
+    }
+
+    const instRaw = formData.get('installmentNumber')
+    const instNum = instRaw ? parseInt(instRaw, 10) : undefined
+    if (instNum !== undefined && (!Number.isFinite(instNum) || instNum < 1)) {
+      setModalError('Installment number must be a positive integer.')
       return
     }
 
     const paymentObj = {
-      voucherNo: formData.get('voucherNo')?.trim() || `VCH-LN-${Date.now().toString().slice(-4)}`,
+      voucherNo: formData.get('voucherNo')?.trim() || undefined,
       loanNo,
-      installmentNumber: formData.get('installmentNumber') ? parseInt(formData.get('installmentNumber'), 10) : undefined,
+      installmentNumber: instNum,
       paymentDate: formData.get('paymentDate') || todayDate(),
       principal,
       interest,
       penalty,
       totalPayment,
       paymentMode: formData.get('paymentMode') || 'Bank Transfer / NEFT / RTGS',
-      referenceNo: formData.get('referenceNo')?.trim() || '',
+      referenceNo: formData.get('referenceNo')?.trim() || undefined,
       remarks: formData.get('remarks')?.trim() || '',
       paymentType: formData.get('paymentType') || 'Regular EMI',
     }
@@ -601,12 +739,14 @@ export default function Loans() {
     mutate(
       () => loanService.recordPayment(targetLoan.loanId, paymentObj),
       () => setPaymentModal(null),
-      `Payment voucher ${paymentObj.voucherNo} recorded for loan ${loanNo}.`
+      `Payment voucher ${paymentObj.voucherNo} recorded for loan ${loanNo}.`,
+      { insideModal: true }
     )
   }
 
   // Open Disbursement Modal
   const handleOpenDisbursement = (loan) => {
+    setModalError('')
     const year = new Date().getFullYear()
     const prefix = `DSB-${year}-`
     let maxSeq = Number(loan.disbursementsCount ?? loan.disbursements?.length ?? 0)
@@ -617,15 +757,15 @@ export default function Loans() {
         if (!Number.isNaN(n) && n > maxSeq) maxSeq = n
       }
     })
-    const nextDsbNo = `${prefix}${String(maxSeq + 1).padStart(3, '0')}`
-    const availableToDisburse = Math.max(0, loan.sanctionAmount - (loan.disbursedAmount || 0))
+    const nextDsbNo = `${prefix}${String(maxSeq + 1).padStart(3, '0')}-${String(Date.now()).slice(-3)}`
+    const availableToDisburse = Math.max(0, loan.sanctionAmount - (loan.disbursedAmount ?? 0))
 
     setDisbursementModal({
       loanId: loan.loanId,
       loanNo: loan.loanNo,
       bankName: loan.bankName,
       sanctionAmount: loan.sanctionAmount,
-      disbursedAmount: loan.disbursedAmount,
+      disbursedAmount: loan.disbursedAmount ?? 0,
       availableToDisburse,
       disbursementNo: nextDsbNo,
       disbursementDate: todayDate(),
@@ -639,23 +779,24 @@ export default function Loans() {
   // Save Disbursement
   const handleSaveDisbursement = (e) => {
     e.preventDefault()
+    setModalError('')
     const form = e.currentTarget
     const formData = new FormData(form)
 
     const amount = parseAmount(formData.get('disbursedAmount'))
     if (amount <= 0) {
-      alert('Please enter a valid disbursement amount.')
+      setModalError('Please enter a valid disbursement amount greater than ₹0.')
       return
     }
 
     if (amount > disbursementModal.availableToDisburse) {
-      alert(`Disbursement amount (₹${amount.toLocaleString('en-IN')}) exceeds remaining sanctioned limit (₹${disbursementModal.availableToDisburse.toLocaleString('en-IN')}).`)
+      setModalError(`Disbursement amount (₹${amount.toLocaleString('en-IN')}) exceeds remaining sanctioned limit (₹${disbursementModal.availableToDisburse.toLocaleString('en-IN')}).`)
       return
     }
 
     const dsbNo = formData.get('disbursementNo')?.trim()
     if (dsbNo && allDisbursements.some((d) => String(d.disbursementNo || '').toLowerCase() === dsbNo.toLowerCase())) {
-      alert(`Disbursement number "${dsbNo}" already exists. Please use a unique disbursement number.`)
+      setModalError(`Disbursement number "${dsbNo}" already exists. Please use a unique disbursement number.`)
       return
     }
 
@@ -664,23 +805,25 @@ export default function Loans() {
       disbursementDate: formData.get('disbursementDate') || todayDate(),
       disbursedAmount: amount,
       bankAccount: formData.get('bankAccount')?.trim() || disbursementModal.bankName,
-      referenceNo: formData.get('referenceNo')?.trim() || '',
+      referenceNo: formData.get('referenceNo')?.trim() || undefined,
       remarks: formData.get('remarks')?.trim() || '',
     }
 
     mutate(
       () => loanService.recordDisbursement(disbursementModal.loanId, dsbObj),
       () => setDisbursementModal(null),
-      `Disbursement ${dsbObj.disbursementNo} of ${formatCurrency(amount)} recorded.`
+      `Disbursement ${dsbObj.disbursementNo} of ${formatCurrency(amount)} recorded.`,
+      { insideModal: true }
     )
   }
 
   // Open Loan Closure Modal
   const handleOpenCloseLoan = (loan) => {
+    setModalError('')
     setCloseModal({
       loan,
       closedDate: todayDate(),
-      settlementAmount: loan.outstandingPrincipal || loan.outstandingAmount || 0,
+      settlementAmount: loan.outstandingPrincipal ?? loan.outstandingAmount ?? 0,
       paymentMode: 'Bank Transfer / NEFT / RTGS',
       referenceNo: '',
       remarks: 'Full loan payoff, settlement and account closure',
@@ -690,14 +833,21 @@ export default function Loans() {
   // Save Loan Closure
   const handleSaveCloseLoan = (e) => {
     e.preventDefault()
+    setModalError('')
     const form = e.currentTarget
     const formData = new FormData(form)
 
+    const finalSettlementAmount = parseAmount(formData.get('finalSettlementAmount'))
+    if (finalSettlementAmount < 0) {
+      setModalError('Final settlement amount cannot be negative.')
+      return
+    }
+
     const closureObj = {
       closedDate: formData.get('closedDate') || todayDate(),
-      finalSettlementAmount: parseAmount(formData.get('finalSettlementAmount')),
+      finalSettlementAmount,
       paymentMode: formData.get('paymentMode') || 'Bank Transfer / NEFT / RTGS',
-      referenceNo: formData.get('referenceNo')?.trim() || 'NOC-SETTLEMENT',
+      referenceNo: formData.get('referenceNo')?.trim() || `NOC-${uniqueSuffix()}`,
       remarks: formData.get('remarks')?.trim() || 'Loan closed in full.',
       closureCertificateUrl: formData.get('closureCertificateUrl')?.trim() || '',
     }
@@ -705,12 +855,14 @@ export default function Loans() {
     mutate(
       () => loanService.closeLoan(closeModal.loan.loanId, closureObj),
       () => setCloseModal(null),
-      `Loan ${closeModal.loan.loanNo} successfully settled and marked as Closed.`
+      `Loan ${closeModal.loan.loanNo} successfully settled and marked as Closed.`,
+      { insideModal: true }
     )
   }
 
   // Open Full Loan Details
   const openLoanDetails = async (loan) => {
+    setModalError('')
     try {
       const detailed = await loanService.detail(loan.loanId)
       setViewLoanDetails(normalizeLoan(detailed))
@@ -722,19 +874,33 @@ export default function Loans() {
 
   // Document Upload Handler
   const handleUploadDoc = async (e) => {
-    const file = e.target.files?.[0]
+    const inputEl = e.target
+    const file = inputEl.files?.[0]
     if (!file || !viewLoanDetails) return
+    setModalError('')
+    const maxBytes = 10 * 1024 * 1024
+    const allowedExt = /\.(pdf|jpg|jpeg|png|doc|docx|xls|xlsx)$/i
+    if (!allowedExt.test(file.name)) {
+      setModalError('Unsupported file type. Please upload PDF, JPG, PNG, DOC/DOCX, or XLS/XLSX.')
+      inputEl.value = ''
+      return
+    }
+    if (file.size > maxBytes) {
+      setModalError('File size exceeds the 10 MB limit.')
+      inputEl.value = ''
+      return
+    }
     setUploadingDoc(true)
     try {
       await loanService.uploadDocument(viewLoanDetails.loanId, file, uploadDocType)
       showToast(`Document "${file.name}" uploaded successfully.`)
-      // Refresh details
       const detailed = await loanService.detail(viewLoanDetails.loanId)
       setViewLoanDetails(normalizeLoan(detailed))
     } catch (err) {
-      alert(err.friendlyMessage || err.message)
+      setModalError(err.friendlyMessage || err.message || 'Unable to upload document.')
     } finally {
       setUploadingDoc(false)
+      inputEl.value = ''
     }
   }
 
@@ -746,9 +912,14 @@ export default function Loans() {
     }
 
     const keys = Object.keys(reportData[0])
-    const headerRow = keys.map(escapeCsvCell).join(',')
+    const formatHeader = (col) => col.replace(/([A-Z])/g, ' $1').trim().toUpperCase()
+    const headerRow = keys.map((k) => escapeCsvCell(formatHeader(k))).join(',')
     const dataRows = reportData.map((row) =>
-      keys.map((k) => escapeCsvCell(row[k] ?? '')).join(',')
+      keys.map((k) => {
+        const val = row[k]
+        const isDate = typeof val === 'string' && /^\d{4}-\d{2}-\d{2}/.test(val)
+        return escapeCsvCell(isDate ? formatDate(val) : (val ?? ''))
+      }).join(',')
     )
 
     const csvContent = [headerRow, ...dataRows].join('\n')
@@ -803,17 +974,17 @@ export default function Loans() {
               </button>
             )}
             {view === 'payments' && (
-              <button className="fin-btn-primary" type="button" onClick={() => handleOpenAddPayment()} disabled={loading || saving || !loans.length}>
+              <button className="fin-btn-primary" type="button" onClick={() => handleOpenAddPayment()} disabled={loading || saving || !eligiblePaymentLoans.length}>
                 <PlusSvgIcon /> Record Loan Payment
               </button>
             )}
             {view === 'disbursements' && (
-              <button className="fin-btn-primary" type="button" onClick={() => loans.length && handleOpenDisbursement(loans[0])} disabled={loading || saving || !loans.length}>
+              <button className="fin-btn-primary" type="button" onClick={() => eligibleDisbursementLoan && handleOpenDisbursement(eligibleDisbursementLoan)} disabled={loading || saving || !eligibleDisbursementLoan}>
                 <PlusSvgIcon /> Record Disbursement
               </button>
             )}
             {view === 'reports' && (
-              <button className="fin-btn-secondary" type="button" onClick={handleExportCSV}>
+              <button className="fin-btn-secondary" type="button" onClick={handleExportCSV} disabled={loadingReport || reportData.length === 0}>
                 <DownloadSvgIcon /> Export Report (CSV)
               </button>
             )}
@@ -826,7 +997,7 @@ export default function Loans() {
         <button
           className={view === 'loans' ? 'selected' : ''}
           type="button"
-          onClick={() => setView('loans')}
+          onClick={() => { setView('loans'); setPage(1) }}
         >
           <LandmarkIcon size={15} />
           Loan Registry
@@ -836,7 +1007,7 @@ export default function Loans() {
         <button
           className={view === 'payments' ? 'selected' : ''}
           type="button"
-          onClick={() => setView('payments')}
+          onClick={() => { setView('payments'); setPage(1) }}
         >
           <ReceiptTextIcon size={15} />
           Payment Vouchers
@@ -848,9 +1019,11 @@ export default function Loans() {
           type="button"
           onClick={() => {
             setView('schedules')
-            if (loans.length > 0 && (!activeLoanSchedule || activeLoanSchedule.length === 0)) {
-              setScheduleLoanNo(loans[0].loanNo)
-              loadLoanSchedule(loans[0].loanId)
+            setPage(1)
+            const target = loans.find((l) => l.loanNo === scheduleLoanNo) || loans[0]
+            if (target) {
+              setScheduleLoanNo(target.loanNo)
+              loadLoanSchedule(target.loanId)
             }
           }}
         >
@@ -861,7 +1034,7 @@ export default function Loans() {
         <button
           className={view === 'disbursements' ? 'selected' : ''}
           type="button"
-          onClick={() => setView('disbursements')}
+          onClick={() => { setView('disbursements'); setPage(1) }}
         >
           <CoinsIcon size={15} />
           Disbursements
@@ -871,7 +1044,7 @@ export default function Loans() {
         <button
           className={view === 'reports' ? 'selected' : ''}
           type="button"
-          onClick={() => setView('reports')}
+          onClick={() => { setView('reports'); setPage(1) }}
         >
           <FileTextIcon size={15} />
           Loan Reports &amp; Analytics
@@ -988,11 +1161,11 @@ export default function Loans() {
                 type="text"
                 placeholder="Search by loan no, account no, bank / lender, loan type..."
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => { setQuery(e.target.value); setPage(1) }}
               />
             </div>
 
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}>
               <option value="All">All Statuses</option>
               <option value="Active">Active</option>
               <option value="Closed">Closed</option>
@@ -1000,12 +1173,12 @@ export default function Loans() {
               <option value="Pending">Pending</option>
             </select>
 
-            <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+            <select value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setPage(1) }}>
               <option value="All">All Loan Types</option>
               {LOAN_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
             </select>
 
-            <select value={bankFilter} onChange={(e) => setBankFilter(e.target.value)}>
+            <select value={bankFilter} onChange={(e) => { setBankFilter(e.target.value); setPage(1) }}>
               <option value="All">All Lenders</option>
               {Array.from(new Set(loans.map(l => l.bankName).filter(Boolean))).map(b => (
                 <option key={b} value={b}>{b}</option>
@@ -1021,6 +1194,7 @@ export default function Loans() {
                   setStatusFilter('All')
                   setTypeFilter('All')
                   setBankFilter('All')
+                  setPage(1)
                 }}
               >
                 Reset Filters
@@ -1133,17 +1307,27 @@ export default function Loans() {
                         )}
                       </td>
                       <td>
-                        <strong style={{ color: (loan.outstandingPrincipal || loan.outstandingAmount) > 0 ? '#b45309' : '#15803d', fontSize: '13px' }}>
-                          {formatCurrency(loan.outstandingPrincipal || loan.outstandingAmount)}
-                        </strong>
-                        <div className="loan-progress-wrap" style={{ marginTop: '3px' }}>
-                          <div className="loan-progress-bar">
-                            <div
-                              className="loan-progress-fill"
-                              style={{ width: `${Math.min(100, loan.sanctionAmount > 0 ? ((loan.sanctionAmount - (loan.outstandingPrincipal || loan.outstandingAmount)) / loan.sanctionAmount) * 100 : 0)}%` }}
-                            />
-                          </div>
-                        </div>
+                        {(() => {
+                          const outstanding = loan.outstandingPrincipal ?? loan.outstandingAmount ?? 0
+                          const repaidPct = loan.disbursedAmount > 0
+                            ? Math.max(0, Math.min(100, ((loan.disbursedAmount - outstanding) / loan.disbursedAmount) * 100))
+                            : 0
+                          return (
+                            <>
+                              <strong style={{ color: outstanding > 0 ? '#b45309' : '#15803d', fontSize: '13px' }}>
+                                {formatCurrency(outstanding)}
+                              </strong>
+                              <div className="loan-progress-wrap" style={{ marginTop: '3px' }}>
+                                <div className="loan-progress-bar">
+                                  <div
+                                    className="loan-progress-fill"
+                                    style={{ width: `${repaidPct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            </>
+                          )
+                        })()}
                       </td>
                       <td>
                         <span className={`loan-status-badge loan-status-${(loan.status || 'Active').toLowerCase()}`}>
@@ -1202,17 +1386,23 @@ export default function Loans() {
             <span className="users-counter">
               Showing {activeList.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, activeList.length)} of {activeList.length} loans
             </span>
-            <div style={{ display: 'flex', gap: '4px' }}>
+            <div className="pagination">
+              <button type="button" aria-label="Previous page" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>
+                ‹
+              </button>
               {Array.from({ length: pageCount }, (_, i) => (
                 <button
                   key={i + 1}
-                  className={`users-page-button ${currentPage === i + 1 ? 'active' : ''}`}
+                  className={currentPage === i + 1 ? 'current' : ''}
                   type="button"
                   onClick={() => setPage(i + 1)}
                 >
                   {i + 1}
                 </button>
               ))}
+              <button type="button" aria-label="Next page" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>
+                ›
+              </button>
             </div>
           </div>
         </div>
@@ -1228,16 +1418,16 @@ export default function Loans() {
                 type="text"
                 placeholder="Search by voucher no, loan no, payment mode, reference..."
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => { setQuery(e.target.value); setPage(1) }}
               />
             </div>
 
-            <select value={selectedLoanFilter} onChange={(e) => setSelectedLoanFilter(e.target.value)}>
+            <select value={selectedLoanFilter} onChange={(e) => { setSelectedLoanFilter(e.target.value); setPage(1) }}>
               <option value="All">All Loan Numbers</option>
               {loans.map(l => <option key={l.loanNo} value={l.loanNo}>{l.loanNo} - {l.bankName}</option>)}
             </select>
 
-            <select value={paymentModeFilter} onChange={(e) => setPaymentModeFilter(e.target.value)}>
+            <select value={paymentModeFilter} onChange={(e) => { setPaymentModeFilter(e.target.value); setPage(1) }}>
               <option value="All">All Payment Modes</option>
               {PAYMENT_MODES.map(m => <option key={m} value={m}>{m}</option>)}
             </select>
@@ -1250,6 +1440,7 @@ export default function Loans() {
                   setQuery('')
                   setSelectedLoanFilter('All')
                   setPaymentModeFilter('All')
+                  setPage(1)
                 }}
               >
                 Reset Filters
@@ -1276,14 +1467,44 @@ export default function Loans() {
                 </tr>
               </thead>
               <tbody>
-{pagedRecords.length === 0 ? (
+                {loading && pagedRecords.length === 0 ? (
+                  <tr>
+                    <td colSpan={12} style={{ textAlign: 'center', padding: '40px 16px', color: '#64748b', fontSize: '13px' }}>
+                      Loading payment vouchers…
+                    </td>
+                  </tr>
+                ) : apiError && pagedRecords.length === 0 ? (
+                  <tr>
+                    <td colSpan={12} style={{ textAlign: 'center', padding: '44px 16px' }}>
+                      <div style={{ color: '#b91c1c', fontSize: '13px' }}>
+                        <strong>Unable to load payment vouchers</strong>
+                        <p style={{ margin: '4px 0 12px', fontSize: '12px', color: '#64748b' }}>
+                          {/ERR_NGROK|ngrok|Failed to fetch|NetworkError|ECONNREFUSED|502|503/i.test(apiError)
+                            ? 'Unable to connect to the Loan & Finance service right now.'
+                            : apiError}
+                        </p>
+                        <button
+                          type="button"
+                          className="loan-btn-action"
+                          onClick={async () => {
+                            setLoading(true)
+                            await loadData()
+                            setLoading(false)
+                          }}
+                        >
+                          Retry Connection
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ) : pagedRecords.length === 0 ? (
                   <tr>
                     <td colSpan={12} style={{ textAlign: 'center', padding: '48px 16px' }}>
                       <div style={{ color: '#64748b', fontSize: '13px' }}>
                         <ReceiptTextIcon size={32} style={{ margin: '0 auto 8px', display: 'block', opacity: 0.5 }} />
                         <strong>No loan payments recorded</strong>
                         <p style={{ margin: '4px 0 12px', fontSize: '11.5px' }}>Record a new installment or loan settlement payment voucher.</p>
-                        <button type="button" className="loan-btn-action" onClick={() => handleOpenAddPayment()} disabled={!loans.length}>
+                        <button type="button" className="loan-btn-action" onClick={() => handleOpenAddPayment()} disabled={!eligiblePaymentLoans.length}>
                           <PlusIcon size={14} /> Record Payment
                         </button>
                       </div>
@@ -1301,7 +1522,7 @@ export default function Loans() {
                       </td>
                       <td>{formatDate(p.paymentDate)}</td>
                       <td>
-                        <span style={{ fontSize: '10px', background: '#f1f5f9', padding: '2px 6px', borderRadius: '4px', fontWeight: 600 }}>
+                        <span className="loan-type-chip-sm">
                           {p.paymentType || 'Regular EMI'}
                         </span>
                       </td>
@@ -1315,11 +1536,11 @@ export default function Loans() {
                       <td style={{ textAlign: 'right', color: p.penalty > 0 ? '#dc2626' : '#64748b' }}>
                         {formatCurrency(p.penalty)}
                       </td>
-                      <td style={{ textAlign: 'right', fontWeight: 800, color: '#0f172a', fontSize: '12.5px' }}>
+                      <td className="loan-payment-total-cell">
                         {formatCurrency(p.totalPayment)}
                       </td>
                       <td>
-                        <span style={{ fontSize: '11px', color: '#334155' }}>{p.paymentMode}</span>
+                        <span className="loan-payment-mode-text">{p.paymentMode}</span>
                       </td>
                       <td>
                         <span style={{ fontFamily: 'monospace', fontSize: '10.5px' }}>{p.referenceNo || '—'}</span>
@@ -1338,17 +1559,23 @@ export default function Loans() {
             <span className="users-counter">
               Showing {activeList.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, activeList.length)} of {activeList.length} vouchers
             </span>
-            <div style={{ display: 'flex', gap: '4px' }}>
+            <div className="pagination">
+              <button type="button" aria-label="Previous page" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>
+                ‹
+              </button>
               {Array.from({ length: pageCount }, (_, i) => (
                 <button
                   key={i + 1}
-                  className={`users-page-button ${currentPage === i + 1 ? 'active' : ''}`}
+                  className={currentPage === i + 1 ? 'current' : ''}
                   type="button"
                   onClick={() => setPage(i + 1)}
                 >
                   {i + 1}
                 </button>
               ))}
+              <button type="button" aria-label="Next page" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>
+                ›
+              </button>
             </div>
           </div>
         </div>
@@ -1359,7 +1586,7 @@ export default function Loans() {
         <div className="users-panel">
           <div className="users-toolbar" style={{ justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-              <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155' }}>Select Farm Loan:</label>
+              <label className="loan-field-label">Select Farm Loan:</label>
               <select
                 value={scheduleLoanNo}
                 onChange={(e) => {
@@ -1369,35 +1596,41 @@ export default function Loans() {
                 }}
                 style={{ height: '36px', minWidth: '220px' }}
               >
+                {loans.length === 0 && <option value="">No loans available</option>}
                 {loans.map(l => (
                   <option key={l.loanNo} value={l.loanNo}>
-                    {l.loanNo} – {l.bankName} (Bal: {formatCurrency(l.outstandingPrincipal || l.outstandingAmount)})
+                    {l.loanNo} – {l.bankName} (Bal: {formatCurrency(l.outstandingPrincipal ?? l.outstandingAmount ?? 0)})
                   </option>
                 ))}
               </select>
             </div>
 
-            {scheduleLoanNo && (
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <button
-                  type="button"
-                  className="loan-btn-action"
-                  onClick={() => {
-                    const target = loans.find(l => l.loanNo === scheduleLoanNo)
-                    if (target) handleRecalculateSchedule(target.loanId)
-                  }}
-                >
-                  Recalculate Schedule
-                </button>
-                <button
-                  type="button"
-                  className="loan-btn-action loan-btn-pay"
-                  onClick={() => handleOpenAddPayment(scheduleLoanNo)}
-                >
-                  <ReceiptTextIcon size={14} /> Record Payment
-                </button>
-              </div>
-            )}
+            {scheduleLoanNo && (() => {
+              const selectedScheduleLoan = loans.find(l => l.loanNo === scheduleLoanNo)
+              const isClosed = selectedScheduleLoan?.status === 'Closed'
+              return (
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    className="loan-btn-action"
+                    disabled={saving || loadingSchedule || !selectedScheduleLoan}
+                    onClick={() => {
+                      if (selectedScheduleLoan) handleRecalculateSchedule(selectedScheduleLoan.loanId)
+                    }}
+                  >
+                    {saving ? 'Recalculating...' : 'Recalculate Schedule'}
+                  </button>
+                  <button
+                    type="button"
+                    className="loan-btn-action loan-btn-pay"
+                    disabled={saving || loadingSchedule || isClosed}
+                    onClick={() => handleOpenAddPayment(scheduleLoanNo)}
+                  >
+                    <ReceiptTextIcon size={14} /> Record Payment
+                  </button>
+                </div>
+              )
+            })()}
           </div>
 
           {/* Schedule Table */}
@@ -1432,6 +1665,7 @@ export default function Loans() {
                       <button
                         type="button"
                         className="loan-btn-action"
+                        disabled={saving || loadingSchedule || !scheduleLoanNo}
                         onClick={() => {
                           const target = loans.find(l => l.loanNo === scheduleLoanNo)
                           if (target) handleRecalculateSchedule(target.loanId)
@@ -1442,38 +1676,43 @@ export default function Loans() {
                     </td>
                   </tr>
                 ) : (
-                  activeLoanSchedule.map((inst) => (
-                    <tr key={inst.id || inst.installmentNumber}>
-                      <td style={{ fontWeight: 700 }}>#{inst.installmentNumber}</td>
-                      <td>{formatDate(inst.dueDate)}</td>
-                      <td style={{ textAlign: 'right' }}>{formatCurrency(inst.openingPrincipal)}</td>
-                      <td style={{ textAlign: 'right', color: '#15803d', fontWeight: 600 }}>{formatCurrency(inst.principalAmount)}</td>
-                      <td style={{ textAlign: 'right', color: '#b45309' }}>{formatCurrency(inst.interestAmount)}</td>
-                      <td style={{ textAlign: 'right', fontWeight: 750 }}>{formatCurrency(inst.emiAmount)}</td>
-                      <td style={{ textAlign: 'right', color: '#2563eb' }}>{formatCurrency(inst.paidAmount)}</td>
-                      <td style={{ textAlign: 'right', color: inst.remainingAmount > 0 ? '#dc2626' : '#15803d', fontWeight: 600 }}>
-                        {formatCurrency(inst.remainingAmount)}
-                      </td>
-                      <td style={{ textAlign: 'right' }}>{formatCurrency(inst.closingPrincipal)}</td>
-                      <td>
-                        <span className={`inst-pill ${(inst.status || 'Pending').toLowerCase().replace(' ', '-')}`}>
-                          {inst.status}
-                        </span>
-                      </td>
-                      <td style={{ textAlign: 'center' }}>
-                        {inst.status !== 'Paid' && (
-                          <button
-                            type="button"
-                            className="loan-btn-action loan-btn-pay"
-                            style={{ padding: '2px 6px', fontSize: '9.5px' }}
-                            onClick={() => handleOpenAddPayment(scheduleLoanNo, inst.installmentNumber)}
-                          >
-                            Pay Inst #{inst.installmentNumber}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))
+                  activeLoanSchedule.map((inst) => {
+                    const selectedScheduleLoan = loans.find(l => l.loanNo === scheduleLoanNo)
+                    const isClosed = selectedScheduleLoan?.status === 'Closed'
+                    return (
+                      <tr key={inst.id || inst.installmentNumber}>
+                        <td style={{ fontWeight: 700 }}>#{inst.installmentNumber}</td>
+                        <td>{formatDate(inst.dueDate)}</td>
+                        <td style={{ textAlign: 'right' }}>{formatCurrency(inst.openingPrincipal)}</td>
+                        <td style={{ textAlign: 'right', color: '#15803d', fontWeight: 600 }}>{formatCurrency(inst.principalAmount)}</td>
+                        <td style={{ textAlign: 'right', color: '#b45309' }}>{formatCurrency(inst.interestAmount)}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 750 }}>{formatCurrency(inst.emiAmount)}</td>
+                        <td style={{ textAlign: 'right', color: '#2563eb' }}>{formatCurrency(inst.paidAmount)}</td>
+                        <td style={{ textAlign: 'right', color: inst.remainingAmount > 0 ? '#dc2626' : '#15803d', fontWeight: 600 }}>
+                          {formatCurrency(inst.remainingAmount)}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>{formatCurrency(inst.closingPrincipal)}</td>
+                        <td>
+                          <span className={`inst-pill ${(inst.status || 'Pending').toLowerCase().replace(' ', '-')}`}>
+                            {inst.status}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          {inst.status !== 'Paid' && !isClosed && (
+                            <button
+                              type="button"
+                              className="loan-btn-action loan-btn-pay"
+                              style={{ padding: '2px 6px', fontSize: '9.5px' }}
+                              disabled={saving || loadingSchedule}
+                              onClick={() => handleOpenAddPayment(scheduleLoanNo, inst.installmentNumber)}
+                            >
+                              Pay Inst #{inst.installmentNumber}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })
                 )}
               </tbody>
             </table>
@@ -1484,11 +1723,22 @@ export default function Loans() {
       {/* VIEW D: DISBURSEMENTS */}
       {view === 'disbursements' && (
         <div className="users-panel">
-          <div className="users-toolbar">
-            <strong style={{ fontSize: '13px', color: '#0f172a' }}>Multi-Tranche Loan Disbursements</strong>
-            <span style={{ fontSize: '11px', color: '#64748b' }}>
-              Track all credit tranches drawn against sanctioned agricultural facilities.
-            </span>
+          <div className="users-toolbar" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+            <div>
+              <strong className="loan-toolbar-title">Multi-Tranche Loan Disbursements</strong>
+              <span style={{ display: 'block', fontSize: '11px', color: '#64748b' }}>
+                Track all credit tranches drawn against sanctioned agricultural facilities.
+              </span>
+            </div>
+            <div className="user-search" style={{ maxWidth: '320px' }}>
+              <SearchIcon size={16} />
+              <input
+                type="text"
+                placeholder="Search disbursement, loan no, lender, ref..."
+                value={disbursementQuery}
+                onChange={(e) => { setDisbursementQuery(e.target.value); setPage(1) }}
+              />
+            </div>
           </div>
 
           <div className="users-table-wrap">
@@ -1507,12 +1757,42 @@ export default function Loans() {
                 </tr>
               </thead>
               <tbody>
-                {pagedRecords.length === 0 ? (
+                {loading && pagedRecords.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} style={{ textAlign: 'center', padding: '40px 16px', color: '#64748b', fontSize: '13px' }}>
+                      Loading disbursements…
+                    </td>
+                  </tr>
+                ) : apiError && pagedRecords.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} style={{ textAlign: 'center', padding: '44px 16px' }}>
+                      <div style={{ color: '#b91c1c', fontSize: '13px' }}>
+                        <strong>Unable to load disbursements</strong>
+                        <p style={{ margin: '4px 0 12px', fontSize: '12px', color: '#64748b' }}>
+                          {/ERR_NGROK|ngrok|Failed to fetch|NetworkError|ECONNREFUSED|502|503/i.test(apiError)
+                            ? 'Unable to connect to the Loan & Finance service right now.'
+                            : apiError}
+                        </p>
+                        <button
+                          type="button"
+                          className="loan-btn-action"
+                          onClick={async () => {
+                            setLoading(true)
+                            await loadData()
+                            setLoading(false)
+                          }}
+                        >
+                          Retry Connection
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ) : pagedRecords.length === 0 ? (
                   <tr>
                     <td colSpan={9} style={{ textAlign: 'center', padding: '48px 16px' }}>
                       <CoinsIcon size={32} style={{ margin: '0 auto 8px', display: 'block', opacity: 0.5 }} />
                       <strong>No disbursements recorded</strong>
-                      <p style={{ margin: '4px 0 12px', fontSize: '11.5px' }}>Record a new loan tranche disbursement.</p>
+                      <p style={{ margin: '4px 0 12px', fontSize: '11.5px' }}>Record a new loan tranche disbursement or adjust your search filter.</p>
                     </td>
                   </tr>
                 ) : (
@@ -1542,17 +1822,23 @@ export default function Loans() {
             <span className="users-counter">
               Showing {activeList.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, activeList.length)} of {activeList.length} disbursements
             </span>
-            <div style={{ display: 'flex', gap: '4px' }}>
+            <div className="pagination">
+              <button type="button" aria-label="Previous page" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>
+                ‹
+              </button>
               {Array.from({ length: pageCount }, (_, i) => (
                 <button
                   key={i + 1}
-                  className={`users-page-button ${currentPage === i + 1 ? 'active' : ''}`}
+                  className={currentPage === i + 1 ? 'current' : ''}
                   type="button"
                   onClick={() => setPage(i + 1)}
                 >
                   {i + 1}
                 </button>
               ))}
+              <button type="button" aria-label="Next page" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>
+                ›
+              </button>
             </div>
           </div>
         </div>
@@ -1563,11 +1849,11 @@ export default function Loans() {
         <div className="users-panel">
           <div className="loan-reports-toolbar">
             <div className="loan-reports-filters">
-              <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155' }}>Report:</label>
+              <label className="loan-field-label">Report:</label>
               <select
                 value={activeReportId}
                 onChange={(e) => setActiveReportId(e.target.value)}
-                style={{ height: '34px', minWidth: '240px', fontWeight: 600 }}
+                style={{ height: '34px', minWidth: '220px', fontWeight: 600 }}
               >
                 {REPORT_TYPES.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
               </select>
@@ -1598,10 +1884,33 @@ export default function Loans() {
                   <option key={b} value={b}>{b}</option>
                 ))}
               </select>
+
+              <select
+                value={reportTypeFilter}
+                onChange={(e) => setReportTypeFilter(e.target.value)}
+                style={{ height: '34px' }}
+              >
+                <option value="All">All Loan Types</option>
+                {LOAN_TYPES.map(t => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+
+              <select
+                value={reportStatusFilter}
+                onChange={(e) => setReportStatusFilter(e.target.value)}
+                style={{ height: '34px' }}
+              >
+                <option value="All">All Statuses</option>
+                <option value="Active">Active</option>
+                <option value="Pending">Pending</option>
+                <option value="Overdue">Overdue</option>
+                <option value="Closed">Closed</option>
+              </select>
             </div>
 
             <div className="loan-reports-actions">
-              <button type="button" className="loan-export-btn" onClick={handleExportCSV}>
+              <button type="button" className="loan-export-btn" onClick={handleExportCSV} disabled={loadingReport || reportData.length === 0}>
                 <DownloadIcon size={14} /> Export CSV / Excel
               </button>
               <button type="button" className="loan-print-btn" onClick={() => window.print()}>
@@ -1634,11 +1943,13 @@ export default function Loans() {
                     <tr key={rIdx}>
                       {Object.keys(row).map(col => {
                         const val = row[col]
-                        const isDate = typeof val === 'string' && val.includes('T') && val.length >= 10
-                        const isAmount = typeof val === 'number' && (col.toLowerCase().includes('amount') || col.toLowerCase().includes('principal') || col.toLowerCase().includes('interest') || col.toLowerCase().includes('paid') || col.toLowerCase().includes('emi'))
+                        const lowerCol = col.toLowerCase()
+                        const isDate = typeof val === 'string' && /^\d{4}-\d{2}-\d{2}/.test(val)
+                        const isRate = typeof val === 'number' && lowerCol.includes('rate')
+                        const isAmount = !isRate && typeof val === 'number' && (lowerCol.includes('amount') || lowerCol.includes('principal') || lowerCol.includes('interest') || lowerCol.includes('paid') || lowerCol.includes('emi') || lowerCol.includes('penalty') || lowerCol.includes('balance') || lowerCol.includes('sanction') || lowerCol.includes('disburs') || lowerCol.includes('outstand') || lowerCol.includes('fee') || lowerCol.includes('settlement'))
                         return (
                           <td key={col}>
-                            {isDate ? formatDate(val) : (isAmount ? formatCurrency(val) : String(val ?? '—'))}
+                            {isDate ? formatDate(val) : (isRate ? `${val}%` : (isAmount ? formatCurrency(val) : String(val ?? '—')))}
                           </td>
                         )
                       })}
@@ -1655,15 +1966,21 @@ export default function Loans() {
       {/* MODAL 1: ADD / EDIT LOAN                                                  */}
       {/* ========================================================================= */}
       {loanModal && (
-        <div className="dialog-backdrop" onClick={(e) => e.target === e.currentTarget && setLoanModal(null)}>
+        <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !saving && setLoanModal(null)}>
           <div className="user-modal user-modal-card" style={{ maxWidth: '720px' }}>
             <div className="modal-header">
               <div>
                 <h2>{loanModal.isEdit ? 'Edit Loan Facility' : 'Register New Farm Loan'}</h2>
                 <p>Configure sanction credit terms, interest calculation method, and repayment schedule.</p>
               </div>
-              <button type="button" className="modal-close" onClick={() => setLoanModal(null)}>×</button>
+              <button type="button" className="modal-close" onClick={() => !saving && setLoanModal(null)}>×</button>
             </div>
+
+            {modalError && (
+              <div className="loan-error-banner" role="alert" style={{ margin: '12px 24px 0' }}>
+                <div><strong>Error:</strong> {modalError}</div>
+              </div>
+            )}
 
             <form onSubmit={handleSaveLoan}>
               <div className="modal-body" style={{ maxHeight: '72vh', overflowY: 'auto' }}>
@@ -1723,6 +2040,7 @@ export default function Loans() {
                       <input
                         type="number"
                         step="0.01"
+                        min="0.01"
                         name="sanctionAmount"
                         defaultValue={loanModal.data.sanctionAmount}
                         required
@@ -1735,6 +2053,7 @@ export default function Loans() {
                       <input
                         type="number"
                         step="0.01"
+                        min="0"
                         name="disbursedAmount"
                         defaultValue={loanModal.data.disbursedAmount}
                         placeholder="Defaults to sanction amount"
@@ -1746,6 +2065,8 @@ export default function Loans() {
                       <input
                         type="number"
                         step="0.01"
+                        min="0"
+                        max="100"
                         name="interestRate"
                         defaultValue={loanModal.data.interestRate}
                         required
@@ -1765,6 +2086,8 @@ export default function Loans() {
                       Loan Tenure (Months) <em>*</em>
                       <input
                         type="number"
+                        min="1"
+                        step="1"
                         name="tenureMonths"
                         defaultValue={loanModal.data.tenureMonths || 12}
                         required
@@ -1784,6 +2107,7 @@ export default function Loans() {
                       <input
                         type="number"
                         step="0.01"
+                        min="0"
                         name="emi"
                         defaultValue={loanModal.data.emi}
                         placeholder="Auto-calculated from terms"
@@ -1795,8 +2119,9 @@ export default function Loans() {
                       <input
                         type="number"
                         step="0.01"
+                        min="0"
                         name="processingFees"
-                        defaultValue={loanModal.data.processingFees || 0}
+                        defaultValue={loanModal.data.processingFees ?? 0}
                         placeholder="e.g. 2500"
                       />
                     </label>
@@ -1825,6 +2150,7 @@ export default function Loans() {
                       <input
                         type="number"
                         step="0.01"
+                        min="0"
                         name="outstandingAmount"
                         defaultValue={loanModal.data.outstandingAmount}
                         placeholder="Leave blank to match disbursed"
@@ -1842,12 +2168,22 @@ export default function Loans() {
                     </label>
 
                     <label className="field-wide">
-                      Loan Purpose &amp; Remarks
+                      Loan Purpose
+                      <input
+                        type="text"
+                        name="loanPurpose"
+                        defaultValue={loanModal.data.loanPurpose}
+                        placeholder="e.g. Seasonal agricultural cultivation & farm inputs financing"
+                      />
+                    </label>
+
+                    <label className="field-wide">
+                      Remarks &amp; Operational Notes
                       <textarea
                         name="remarks"
                         rows={2}
-                        defaultValue={loanModal.data.remarks || loanModal.data.loanPurpose}
-                        placeholder="e.g. Paddy cultivation seasonal working capital, subsidised interest rate under government scheme"
+                        defaultValue={loanModal.data.remarks}
+                        placeholder="e.g. Subsidised interest rate under government scheme"
                       />
                     </label>
                   </div>
@@ -1872,28 +2208,33 @@ export default function Loans() {
       {/* MODAL 2: RECORD PAYMENT                                                   */}
       {/* ========================================================================= */}
       {paymentModal && (
-        <div className="dialog-backdrop" onClick={(e) => e.target === e.currentTarget && setPaymentModal(null)}>
+        <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !saving && setPaymentModal(null)}>
           <div className="user-modal user-modal-card" style={{ maxWidth: '620px' }}>
             <div className="modal-header">
               <div>
                 <h2>Record Loan Payment Voucher</h2>
                 <p>Record installment repayment, separate principal vs interest, and update balance.</p>
               </div>
-              <button type="button" className="modal-close" onClick={() => setPaymentModal(null)}>×</button>
+              <button type="button" className="modal-close" onClick={() => !saving && setPaymentModal(null)}>×</button>
             </div>
+
+            {modalError && (
+              <div className="loan-error-banner" role="alert" style={{ margin: '12px 24px 0' }}>
+                <div><strong>Error:</strong> {modalError}</div>
+              </div>
+            )}
 
             <form onSubmit={handleSavePayment}>
               <div className="modal-body" style={{ maxHeight: '72vh', overflowY: 'auto' }}>
                 <div className="form-section">
                   <div className="form-grid">
                     <label>
-                      Voucher Number <em>*</em>
+                      Voucher Number (Optional)
                       <input
                         type="text"
                         name="voucherNo"
-                        defaultValue={paymentModal.data.voucherNo}
-                        required
-                        placeholder="e.g. VCH-LN-2026-001"
+                        defaultValue=""
+                        placeholder="Auto-generated if left blank"
                       />
                     </label>
 
@@ -1904,13 +2245,14 @@ export default function Loans() {
                         value={paymentModal.data.loanNo}
                         onChange={(e) => {
                           const selectedNo = e.target.value
-                          const target = loans.find((l) => l.loanNo === selectedNo)
+                          const target = eligiblePaymentLoans.find((l) => l.loanNo === selectedNo)
                           let defPrincipal = ''
                           let defInterest = ''
                           if (target && target.emi > 0) {
                             const periodsPerYear = target.repaymentFrequency === 'Quarterly' ? 4 : target.repaymentFrequency === 'Half-Yearly' ? 2 : target.repaymentFrequency === 'Yearly' ? 1 : 12
                             const periodicRate = (target.interestRate / 100) / periodsPerYear
-                            const estInterest = Math.round(((target.outstandingPrincipal || target.sanctionAmount) * periodicRate + Number.EPSILON) * 100) / 100
+                            const principalBase = target.outstandingPrincipal ?? target.sanctionAmount
+                            const estInterest = Math.round((principalBase * periodicRate + Number.EPSILON) * 100) / 100
                             defInterest = Math.min(target.emi, estInterest)
                             defPrincipal = Math.round((Math.max(0, target.emi - defInterest) + Number.EPSILON) * 100) / 100
                           }
@@ -1919,6 +2261,7 @@ export default function Loans() {
                             data: {
                               ...prev.data,
                               loanNo: selectedNo,
+                              installmentNumber: '',
                               principal: defPrincipal,
                               interest: defInterest,
                               totalPayment: Math.round(((Number(defPrincipal || 0) + Number(defInterest || 0) + Number(prev.data.penalty || 0)) + Number.EPSILON) * 100) / 100,
@@ -1927,9 +2270,9 @@ export default function Loans() {
                         }}
                         required
                       >
-                        {loans.map(l => (
+                        {eligiblePaymentLoans.map(l => (
                           <option key={l.loanNo} value={l.loanNo}>
-                            {l.loanNo} – {l.bankName} (Bal: {formatCurrency(l.outstandingPrincipal || l.outstandingAmount)})
+                            {l.loanNo} – {l.bankName} (Bal: {formatCurrency(l.outstandingPrincipal ?? l.outstandingAmount ?? 0)})
                           </option>
                         ))}
                       </select>
@@ -1959,6 +2302,8 @@ export default function Loans() {
                       Installment Number (Optional)
                       <input
                         type="number"
+                        min="1"
+                        step="1"
                         name="installmentNumber"
                         defaultValue={paymentModal.data.installmentNumber || ''}
                         placeholder="e.g. 1 (auto-allocates if empty)"
@@ -2053,8 +2398,8 @@ export default function Loans() {
                       <input
                         type="text"
                         readOnly
+                        className="loan-readonly-input"
                         value={formatCurrency((parseAmount(paymentModal.data.principal) + parseAmount(paymentModal.data.interest) + parseAmount(paymentModal.data.penalty)))}
-                        style={{ background: '#f8fafc', fontWeight: 700, color: '#0f172a' }}
                       />
                     </label>
 
@@ -2099,15 +2444,21 @@ export default function Loans() {
       {/* MODAL 3: RECORD DISBURSEMENT                                              */}
       {/* ========================================================================= */}
       {disbursementModal && (
-        <div className="dialog-backdrop" onClick={(e) => e.target === e.currentTarget && setDisbursementModal(null)}>
+        <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !saving && setDisbursementModal(null)}>
           <div className="user-modal user-modal-card" style={{ maxWidth: '580px' }}>
             <div className="modal-header">
               <div>
                 <h2>Record Loan Disbursement</h2>
                 <p>Record additional credit tranche for Loan {disbursementModal.loanNo}.</p>
               </div>
-              <button type="button" className="modal-close" onClick={() => setDisbursementModal(null)}>×</button>
+              <button type="button" className="modal-close" onClick={() => !saving && setDisbursementModal(null)}>×</button>
             </div>
+
+            {modalError && (
+              <div className="loan-error-banner" role="alert" style={{ margin: '12px 24px 0' }}>
+                <div><strong>Error:</strong> {modalError}</div>
+              </div>
+            )}
 
             <form onSubmit={handleSaveDisbursement}>
               <div className="modal-body">
@@ -2152,6 +2503,7 @@ export default function Loans() {
                     <input
                       type="number"
                       step="0.01"
+                      min="0.01"
                       name="disbursedAmount"
                       defaultValue={disbursementModal.amount}
                       max={disbursementModal.availableToDisburse}
@@ -2159,14 +2511,57 @@ export default function Loans() {
                     />
                   </label>
 
+                  <label className="field-wide">
+                    Select Eligible Loan *
+                    <select
+                      value={disbursementModal.loanId}
+                      onChange={(e) => {
+                        const chosen = loans.find((l) => String(l.loanId) === String(e.target.value))
+                        if (chosen) {
+                          const avail = Math.max(0, (Number(chosen.sanctionAmount) || 0) - (Number(chosen.disbursedAmount) || 0))
+                          setDisbursementModal((prev) => ({
+                            ...prev,
+                            loanId: chosen.loanId,
+                            loanNo: chosen.loanNo,
+                            bankName: chosen.bankName,
+                            sanctionAmount: chosen.sanctionAmount,
+                            disbursedAmount: chosen.disbursedAmount,
+                            availableToDisburse: avail,
+                            amount: avail > 0 ? String(avail) : '',
+                            bankAccount: chosen.bankName || prev.bankAccount,
+                          }))
+                        }
+                      }}
+                    >
+                      {loans
+                        .filter((l) => l.status === 'Active' && ((Number(l.sanctionAmount) || 0) - (Number(l.disbursedAmount) || 0)) > 0)
+                        .map((l) => (
+                          <option key={l.loanId} value={l.loanId}>
+                            {l.loanNo} — {l.bankName} (Avail: {formatCurrency((Number(l.sanctionAmount) || 0) - (Number(l.disbursedAmount) || 0))})
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+
                   <label>
                     Destination Bank Account
-                    <input
-                      type="text"
-                      name="bankAccount"
-                      defaultValue={disbursementModal.bankAccount}
-                      placeholder="e.g. Farm Operations SBI Current A/c"
-                    />
+                    {bankAccountsList.length > 0 ? (
+                      <select name="bankAccount" defaultValue={disbursementModal.bankAccount}>
+                        <option value="">Select Bank Account...</option>
+                        {bankAccountsList.map((ba) => (
+                          <option key={ba.id || ba.accountNumber} value={`${ba.bankName} - ${ba.accountName} (${ba.accountNumber})`}>
+                            {ba.bankName} - {ba.accountName} ({ba.accountNumber})
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        name="bankAccount"
+                        defaultValue={disbursementModal.bankAccount}
+                        placeholder="e.g. Farm Operations SBI Current A/c"
+                      />
+                    )}
                   </label>
 
                   <label className="field-wide">
@@ -2208,15 +2603,21 @@ export default function Loans() {
       {/* MODAL 4: LOAN SETTLEMENT & CLOSURE                                        */}
       {/* ========================================================================= */}
       {closeModal && (
-        <div className="dialog-backdrop" onClick={(e) => e.target === e.currentTarget && setCloseModal(null)}>
+        <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !saving && setCloseModal(null)}>
           <div className="user-modal user-modal-card" style={{ maxWidth: '580px' }}>
             <div className="modal-header">
               <div>
                 <h2>Loan Settlement &amp; Account Closure</h2>
                 <p>Final payoff calculation, closure certificate attachment, and account status update.</p>
               </div>
-              <button type="button" className="modal-close" onClick={() => setCloseModal(null)}>×</button>
+              <button type="button" className="modal-close" onClick={() => !saving && setCloseModal(null)}>×</button>
             </div>
+
+            {modalError && (
+              <div className="loan-error-banner" role="alert" style={{ margin: '12px 24px 0' }}>
+                <div><strong>Error:</strong> {modalError}</div>
+              </div>
+            )}
 
             <form onSubmit={handleSaveCloseLoan}>
               <div className="modal-body">
@@ -2228,7 +2629,7 @@ export default function Loans() {
                   <div className="loan-payoff-row">
                     <span>Current Outstanding Principal:</span>
                     <strong style={{ color: '#b45309' }}>
-                      {formatCurrency(closeModal.loan.outstandingPrincipal || closeModal.loan.outstandingAmount)}
+                      {formatCurrency(closeModal.loan.outstandingPrincipal ?? closeModal.loan.outstandingAmount ?? 0)}
                     </strong>
                   </div>
                   <div className="loan-payoff-row total">
@@ -2255,6 +2656,7 @@ export default function Loans() {
                     <input
                       type="number"
                       step="0.01"
+                      min="0"
                       name="finalSettlementAmount"
                       defaultValue={closeModal.settlementAmount}
                       required
@@ -2316,7 +2718,7 @@ export default function Loans() {
       {/* MODAL 5: DETAILED VIEW DIALOG WITH TABS                                   */}
       {/* ========================================================================= */}
       {viewLoanDetails && (
-        <div className="dialog-backdrop" onClick={(e) => e.target === e.currentTarget && setViewLoanDetails(null)}>
+        <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setViewLoanDetails(null)}>
           <div className="user-modal user-modal-card loan-view-dialog">
             <div className="modal-header">
               <div>
@@ -2325,6 +2727,12 @@ export default function Loans() {
               </div>
               <button type="button" className="modal-close" onClick={() => setViewLoanDetails(null)}>×</button>
             </div>
+
+            {modalError && (
+              <div className="loan-error-banner" role="alert" style={{ margin: '12px 24px 0' }}>
+                <div><strong>Error:</strong> {modalError}</div>
+              </div>
+            )}
 
             {/* Sub-Tabs Navigation */}
             <div className="loan-tabs-subnav">
@@ -2374,8 +2782,8 @@ export default function Loans() {
                       <small style={{ color: '#64748b', fontSize: '10px', textTransform: 'uppercase', fontWeight: 700 }}>
                         Current Outstanding Principal
                       </small>
-                      <div style={{ fontSize: '24px', fontWeight: 800, color: (viewLoanDetails.outstandingPrincipal || viewLoanDetails.outstandingAmount) > 0 ? '#b45309' : '#15803d' }}>
-                        {formatCurrency(viewLoanDetails.outstandingPrincipal || viewLoanDetails.outstandingAmount)}
+                      <div style={{ fontSize: '24px', fontWeight: 800, color: (viewLoanDetails.outstandingPrincipal ?? viewLoanDetails.outstandingAmount ?? 0) > 0 ? '#b45309' : '#15803d' }}>
+                        {formatCurrency(viewLoanDetails.outstandingPrincipal ?? viewLoanDetails.outstandingAmount ?? 0)}
                       </div>
                       <span style={{ fontSize: '11px', color: '#64748b' }}>
                         Sanctioned: {formatCurrency(viewLoanDetails.sanctionAmount)} | Disbursed: {formatCurrency(viewLoanDetails.disbursedAmount)}
@@ -2451,9 +2859,18 @@ export default function Loans() {
                     </div>
                   </div>
 
-                  {viewLoanDetails.remarks && (
-                    <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '6px', fontSize: '11.5px', color: '#334155' }}>
-                      <strong>Purpose &amp; Notes:</strong> {viewLoanDetails.remarks}
+                  {(viewLoanDetails.loanPurpose || viewLoanDetails.remarks) && (
+                    <div className="loan-remarks-box">
+                      {viewLoanDetails.loanPurpose && (
+                        <div style={{ marginBottom: viewLoanDetails.remarks ? '4px' : 0 }}>
+                          <strong>Loan Purpose:</strong> {viewLoanDetails.loanPurpose}
+                        </div>
+                      )}
+                      {viewLoanDetails.remarks && (
+                        <div>
+                          <strong>Notes:</strong> {viewLoanDetails.remarks}
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -2468,7 +2885,7 @@ export default function Loans() {
 
               {/* TAB 2: SCHEDULE */}
               {detailTab === 'schedule' && (
-                <div>
+                <div className="users-table-wrap">
                   <table className="loan-sub-table">
                     <thead>
                       <tr>
@@ -2508,7 +2925,7 @@ export default function Loans() {
 
               {/* TAB 3: DISBURSEMENTS */}
               {detailTab === 'disbursements' && (
-                <div>
+                <div className="users-table-wrap">
                   <table className="loan-sub-table">
                     <thead>
                       <tr>
@@ -2540,7 +2957,7 @@ export default function Loans() {
 
               {/* TAB 4: PAYMENTS */}
               {detailTab === 'payments' && (
-                <div>
+                <div className="users-table-wrap">
                   <table className="loan-sub-table">
                     <thead>
                       <tr>
@@ -2592,50 +3009,77 @@ export default function Loans() {
 
                     <label className="loan-btn-action" style={{ cursor: 'pointer' }}>
                       <PlusIcon size={14} /> Choose File to Upload
-                      <input type="file" onChange={handleUploadDoc} disabled={uploadingDoc} />
+                      <input type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx" onChange={handleUploadDoc} disabled={uploadingDoc} />
                     </label>
 
                     {uploadingDoc && <span style={{ fontSize: '11px', color: '#2563eb' }}>Uploading...</span>}
                   </div>
 
-                  <table className="loan-sub-table">
-                    <thead>
-                      <tr>
-                        <th>DOCUMENT NAME</th>
-                        <th>TYPE</th>
-                        <th>UPLOADED ON</th>
-                        <th>LINK / ACTION</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {viewLoanDetails.documents?.length === 0 ? (
+                  <div className="users-table-wrap">
+                    <table className="loan-sub-table">
+                      <thead>
                         <tr>
-                          <td colSpan={4} style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>
-                            No documents attached yet.
-                          </td>
+                          <th>DOCUMENT NAME</th>
+                          <th>TYPE</th>
+                          <th>UPLOADED ON</th>
+                          <th>LINK / ACTION</th>
                         </tr>
-                      ) : (
-                        viewLoanDetails.documents?.map(doc => (
-                          <tr key={doc.id}>
-                            <td><strong>{doc.documentName}</strong></td>
-                            <td><span className="loan-type-pill">{doc.documentType}</span></td>
-                            <td>{formatDate(doc.uploadedAt)}</td>
-                            <td>
-                              <a
-                                href={doc.fileUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="loan-btn-action"
-                                style={{ textDecoration: 'none' }}
-                              >
-                                View File
-                              </a>
+                      </thead>
+                      <tbody>
+                        {viewLoanDetails.documents?.length === 0 ? (
+                          <tr>
+                            <td colSpan={4} style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>
+                              No documents attached yet.
                             </td>
                           </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
+                        ) : (
+                          viewLoanDetails.documents?.map(doc => (
+                              <tr key={doc.id}>
+                                <td><strong>{doc.documentName}</strong></td>
+                                <td><span className="loan-type-pill">{doc.documentType}</span></td>
+                                <td>{formatDate(doc.uploadedAt)}</td>
+                                <td>
+                                  <div style={{ display: 'flex', gap: 8 }}>
+                                    <button
+                                      type="button"
+                                      className="loan-btn-action"
+                                      onClick={async () => {
+                                        try {
+                                          const blob = await loanService.downloadDocumentBlob(viewLoanDetails.loanId, doc.id)
+                                          const url = URL.createObjectURL(blob)
+                                          window.open(url, '_blank', 'noopener,noreferrer')
+                                          setTimeout(() => URL.revokeObjectURL(url), 60000)
+                                        } catch (err) {
+                                          setErrorMsg(err?.friendlyMessage || err?.message || 'Unable to download document.')
+                                        }
+                                      }}
+                                    >
+                                      View File
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="loan-btn-action"
+                                      onClick={async () => {
+                                        try {
+                                          await loanService.deleteDocument(viewLoanDetails.loanId, doc.id)
+                                          const refreshed = await loanService.detail(viewLoanDetails.loanId)
+                                          setViewLoanDetails(refreshed)
+                                          setToastMsg('Document deleted.')
+                                        } catch (err) {
+                                          setErrorMsg(err?.friendlyMessage || err?.message || 'Unable to delete document.')
+                                        }
+                                      }}
+                                    >
+                                      Delete
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
             </div>
@@ -2652,7 +3096,7 @@ export default function Loans() {
       {/* CONFIRM DELETE DIALOG                                                     */}
       {/* ========================================================================= */}
       {deleteConfirm && (
-        <div className="dialog-backdrop">
+        <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !saving && setDeleteConfirm(null)}>
           <div className="user-modal confirm-dialog">
             <div className="delete-symbol">!</div>
             <h2>Delete Loan Facility?</h2>
@@ -2660,6 +3104,11 @@ export default function Loans() {
               Are you sure you want to delete loan <strong>{deleteConfirm.item.loanNo}</strong> from <strong>{deleteConfirm.item.bankName}</strong>?
               This action cannot be undone. Loans with recorded financial payment transactions are permanently protected from deletion.
             </p>
+            {modalError && (
+              <div className="loan-error-banner" role="alert" style={{ margin: '10px 0' }}>
+                <div><strong>Error:</strong> {modalError}</div>
+              </div>
+            )}
             <div className="dialog-actions">
               <button type="button" onClick={() => setDeleteConfirm(null)} disabled={saving}>Cancel</button>
               <button type="button" className="delete-button" onClick={handleDeleteLoan} disabled={saving}>

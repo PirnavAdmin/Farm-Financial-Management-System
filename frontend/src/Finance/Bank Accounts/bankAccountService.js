@@ -46,7 +46,9 @@ export const bankAccountService = {
       openingBalance: Number(b.openingBalance) || 0,
       currentBalance: Number(b.currentBalance ?? b.openingBalance) || 0,
       backendCurrentBalance: Number(b.currentBalance ?? b.openingBalance) || 0,
-      openingBalanceDate: b.openingBalanceDate || (b.createdAt ? String(b.createdAt).slice(0, 10) : ''),
+      openingBalanceDate: b.openingBalanceDate
+        ? String(b.openingBalanceDate).slice(0, 10)
+        : (b.createdAt ? String(b.createdAt).slice(0, 10) : ''),
       minimumBalance: Number(b.minimumBalance) || 0,
       status: b.status || 'Active',
       remarks: b.remarks || '',
@@ -56,7 +58,7 @@ export const bankAccountService = {
       id: `cash:${c.id}`,
       apiId: Number(c.id),
       accountKind: 'Cash',
-      farmerId: null,
+      farmerId: c.farmerId ?? null,
       accountHolderName: c.custodian || 'Farm Custodian',
       accountName: c.accountName || 'Cash Account',
       bankName: 'Cash Account',
@@ -78,19 +80,6 @@ export const bankAccountService = {
   },
 
   /**
-   * Fetch single bank account by ID from backend /api/BankAccounts/{id} or /api/CashAccounts/{id}
-   */
-  async getBankAccountById(id) {
-    const { isCash, apiId } = parseAccountIdentity(id);
-    if (isCash) {
-      const res = await api.get(`/api/CashAccounts/${encodeURIComponent(apiId)}`);
-      return res.data?.data || res.data || null;
-    }
-    const res = await api.get(`/api/BankAccounts/${encodeURIComponent(apiId)}`);
-    return res.data?.data || res.data || null;
-  },
-
-  /**
    * Create a new Bank Account (/api/BankAccounts) or Cash Account (/api/CashAccounts).
    */
   async createBankAccount(data) {
@@ -99,6 +88,7 @@ export const bankAccountService = {
 
     if (isCash) {
       const res = await api.post('/api/CashAccounts', {
+        farmerId: data.farmerId ?? undefined,
         accountCode: String(data.accountNumber || '').trim() || undefined,
         accountName: String(data.accountName || 'Cash Account').trim(),
         location: String(data.branch || 'Main Farm Office').trim(),
@@ -113,6 +103,7 @@ export const bankAccountService = {
         id: `cash:${c.id}`,
         apiId: Number(c.id),
         accountKind: 'Cash',
+        farmerId: c.farmerId ?? null,
         accountName: c.accountName,
         bankName: 'Cash Account',
         accountNumber: c.accountCode,
@@ -132,14 +123,17 @@ export const bankAccountService = {
     if (!accountNumber) throw new Error('Account number is required.');
 
     const payload = {
+      farmerId: data.farmerId ?? undefined,
       accountName: data.accountName || `${bankName} Account`,
       accountHolderName: data.accountHolderName || '',
       bankName,
       accountNumber,
       ifsc: String(data.ifsc || '').trim().toUpperCase(),
       branch: data.branch || '',
+      branchAddress: data.branchAddress || '',
       accountType: data.accountType || 'Current Account',
       openingBalance,
+      openingBalanceDate: data.openingBalanceDate ? String(data.openingBalanceDate).slice(0, 10) : undefined,
       currentBalance: openingBalance,
       minimumBalance: Number(data.minimumBalance) || 0,
       status: data.status || 'Active',
@@ -165,6 +159,7 @@ export const bankAccountService = {
     if (isCash) {
       const res = await api.put(`/api/CashAccounts/${encodeURIComponent(apiId)}`, {
         id: apiId,
+        farmerId: data.farmerId ?? undefined,
         accountCode: String(data.accountNumber || '').trim(),
         accountName: String(data.accountName || '').trim(),
         location: String(data.branch || 'Main Farm Office').trim(),
@@ -181,6 +176,7 @@ export const bankAccountService = {
     const accountNumber = String(data.accountNumber || '').trim();
     const payload = {
       id: apiId,
+      farmerId: data.farmerId ?? undefined,
       accountName: data.accountName || `${bankName} Account`,
       accountHolderName: data.accountHolderName || '',
       bankName,
@@ -190,7 +186,8 @@ export const bankAccountService = {
       branchAddress: data.branchAddress || '',
       accountType: data.accountType || 'Current Account',
       openingBalance: Number(data.openingBalance) || 0,
-      currentBalance: Number(data.currentBalance ?? data.openingBalance) || 0,
+      openingBalanceDate: data.openingBalanceDate ? String(data.openingBalanceDate).slice(0, 10) : undefined,
+      ...(data.currentBalance !== undefined ? { currentBalance: Number(data.currentBalance) || 0 } : {}),
       minimumBalance: Number(data.minimumBalance) || 0,
       status: data.status || 'Active',
       remarks: data.remarks || '',
@@ -264,16 +261,36 @@ export const bankAccountService = {
       deposit.accountId,
       (deposit.bankName === 'Cash Account' || deposit.accountKind === 'Cash') ? 'Cash' : 'Bank'
     );
+    const idempotencyKey = deposit.idempotencyKey || (
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `idem-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    );
+
+    if (parsed.kind === 'Cash') {
+      const res = await api.post(`/api/CashAccounts/${encodeURIComponent(parsed.apiId)}/adjust`, {
+        adjustmentType: 'Credit',
+        amount,
+        transactionDate: deposit.depositDate || undefined,
+        description: deposit.description || 'Direct Farm Deposit',
+        referenceNo: deposit.referenceNo || undefined,
+        remarks: deposit.remarks || undefined,
+        idempotencyKey,
+      });
+      return res.data?.transaction || res.data;
+    }
 
     const res = await api.post('/api/BankAccounts/deposit', {
       accountKind: parsed.kind,
       accountId: parsed.apiId,
       amount,
+      mode: deposit.mode || undefined,
       transactionDate: deposit.depositDate || undefined,
       category: deposit.category || 'Direct Deposit',
       description: deposit.description || 'Direct Farm Deposit',
       referenceNo: deposit.referenceNo || undefined,
       remarks: deposit.remarks || undefined,
+      idempotencyKey,
     });
     return res.data?.transaction || res.data;
   },
@@ -289,16 +306,36 @@ export const bankAccountService = {
       withdrawal.accountId,
       (withdrawal.bankName === 'Cash Account' || withdrawal.accountKind === 'Cash') ? 'Cash' : 'Bank'
     );
+    const idempotencyKey = withdrawal.idempotencyKey || (
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `idem-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    );
+
+    if (parsed.kind === 'Cash') {
+      const res = await api.post(`/api/CashAccounts/${encodeURIComponent(parsed.apiId)}/adjust`, {
+        adjustmentType: 'Debit',
+        amount,
+        transactionDate: withdrawal.withdrawalDate || undefined,
+        description: withdrawal.description || 'Direct Farm Cash Withdrawal',
+        referenceNo: withdrawal.referenceNo || undefined,
+        remarks: withdrawal.remarks || undefined,
+        idempotencyKey,
+      });
+      return res.data?.transaction || res.data;
+    }
 
     const res = await api.post('/api/BankAccounts/withdraw', {
       accountKind: parsed.kind,
       accountId: parsed.apiId,
       amount,
+      mode: withdrawal.mode || undefined,
       transactionDate: withdrawal.withdrawalDate || undefined,
       category: withdrawal.category || 'Cash Withdrawal',
       description: withdrawal.description || 'Direct Farm Cash Withdrawal',
       referenceNo: withdrawal.referenceNo || undefined,
       remarks: withdrawal.remarks || undefined,
+      idempotencyKey,
     });
     return res.data?.transaction || res.data;
   },
@@ -315,6 +352,11 @@ export const bankAccountService = {
 
     const fromParsed = parseAccountIdentity(transfer.fromAccountId, transfer.fromBankName === 'Cash Account' ? 'Cash' : 'Bank');
     const toParsed = parseAccountIdentity(transfer.toAccountId, transfer.toBankName === 'Cash Account' ? 'Cash' : 'Bank');
+    const idempotencyKey = transfer.idempotencyKey || (
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `idem-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    );
 
     const res = await api.post('/api/BankAccounts/transfer', {
       fromKind: fromParsed.kind,
@@ -325,6 +367,7 @@ export const bankAccountService = {
       transactionDate: transfer.transferDate || undefined,
       description: transfer.description || 'Internal transfer',
       referenceNo: transfer.referenceNo || undefined,
+      idempotencyKey,
     });
     return res.data;
   },
@@ -377,18 +420,30 @@ export const bankAccountService = {
     return res.data?.data || res.data || null;
   },
 
-  /**
-   * Export all bank accounts as CSV via GET /api/BankAccounts/export/csv
-   */
-  async exportAccountsCsv() {
-    const res = await api.get('/api/BankAccounts/export/csv', { responseType: 'text' });
-    return typeof res.data === 'string' ? res.data : String(res.data ?? '');
-  },
-
   // ── Backend-Authoritative Balance & Summary Mappers ─────────────────────────
 
-  computeRunningBalances(transactions) {
-    return Array.isArray(transactions) ? transactions : [];
+  computeRunningBalances(transactions, openingBalance = 0) {
+    if (!Array.isArray(transactions) || transactions.length === 0) return [];
+    const indexed = transactions.map((t, idx) => ({ t, idx }));
+    const chronological = [...indexed].sort((a, b) => {
+      const dateCmp = String(a.t.date || '').localeCompare(String(b.t.date || ''));
+      if (dateCmp !== 0) return dateCmp;
+      return (Number(a.t.id) || 0) - (Number(b.t.id) || 0) || a.idx - b.idx;
+    });
+
+    let running = Number(openingBalance) || 0;
+    const balanceByIdx = new Map();
+    for (const { t, idx } of chronological) {
+      if (t.status !== 'Cancelled' && t.type !== 'Opening Balance') {
+        running += (Number(t.credit) || 0) - (Number(t.debit) || 0);
+      }
+      balanceByIdx.set(idx, running);
+    }
+
+    return transactions.map((t, idx) => ({
+      ...t,
+      runningBalance: balanceByIdx.get(idx) ?? (Number(t.runningBalance) || 0),
+    }));
   },
 
   computeAccountBalances(accounts, transactions = []) {
@@ -421,7 +476,15 @@ export const bankAccountService = {
       (sum, a) => sum + (Number(a.currentBalance) || 0),
       0
     );
-    const eligibleTxns = txList.filter((t) => t.status !== 'Cancelled' && t.type !== 'Opening Balance');
+    const INTERNAL_TRANSFER_TYPES = new Set([
+      'Transfer In',
+      'Transfer Out',
+      'Internal Transfer In',
+      'Internal Transfer Out',
+    ]);
+    const eligibleTxns = txList.filter(
+      (t) => t.status !== 'Cancelled' && t.type !== 'Opening Balance' && !INTERNAL_TRANSFER_TYPES.has(t.type)
+    );
     const computedReceived = eligibleTxns.reduce((sum, t) => sum + (Number(t.credit) || 0), 0);
     const computedPaid = eligibleTxns.reduce((sum, t) => sum + (Number(t.debit) || 0), 0);
 
@@ -472,6 +535,60 @@ export const bankAccountService = {
     const clean = String(val ?? '').replace(/[^\d.-]/g, '');
     const n = parseFloat(clean);
     return Number.isFinite(n) ? n : 0;
+  },
+
+  /**
+   * Export transactions as CSV via GET /api/BankAccounts/export/csv
+   */
+  async exportTransactionsCsv(params = {}) {
+    const res = await api.get('/api/BankAccounts/export/csv', {
+      params,
+      responseType: 'blob',
+    });
+    return res.data;
+  },
+
+  /**
+   * Fetch supported payment modes via GET /api/BankAccounts/payment-modes (with fallback)
+   */
+  async getPaymentModes() {
+    const fallback = ['NEFT', 'RTGS', 'IMPS', 'UPI', 'Cheque', 'Cash', 'Card'];
+    try {
+      const res = await api.get('/api/BankAccounts/payment-modes');
+      const rows = Array.isArray(res.data?.data) ? res.data.data : (Array.isArray(res.data) ? res.data : []);
+      return rows.length > 0 ? rows : fallback;
+    } catch {
+      return fallback;
+    }
+  },
+
+  /**
+   * Adjust Cash Account balance via POST /api/CashAccounts/{id}/adjust
+   */
+  async adjustCashAccount(id, payload) {
+    const { apiId } = parseAccountIdentity(id, 'Cash');
+    const idempotencyKey = payload.idempotencyKey || (
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `idem-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    );
+    const res = await api.post(`/api/CashAccounts/${encodeURIComponent(apiId)}/adjust`, {
+      ...payload,
+      idempotencyKey,
+    });
+    return res.data;
+  },
+
+  /**
+   * Fetch transactions for a specific Bank or Cash account
+   */
+  async getAccountTransactions(id, accountKind = 'Bank') {
+    const parsed = parseAccountIdentity(id, accountKind);
+    const endpoint = parsed.isCash
+      ? `/api/CashAccounts/${encodeURIComponent(parsed.apiId)}/transactions`
+      : `/api/BankAccounts/${encodeURIComponent(parsed.apiId)}/transactions`;
+    const res = await api.get(endpoint);
+    return Array.isArray(res.data?.data) ? res.data.data : (Array.isArray(res.data) ? res.data : []);
   },
 };
 

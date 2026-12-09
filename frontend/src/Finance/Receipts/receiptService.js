@@ -1,6 +1,5 @@
 import api from '../../services/api.js'
 import { salesService } from '../../services/salesService.js'
-import { farmerBankService } from '../../services/farmerBankService.js'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -67,20 +66,6 @@ export function isoToDisplayDate(isoStr) {
   const m = String(isoStr).match(/^(\d{4})-(\d{2})-(\d{2})/)
   if (!m) return ''
   return `${m[3]}/${m[2]}/${m[1]}`
-}
-
-export function displayDateToIso(displayStr) {
-  if (!displayStr) return ''
-  const m = String(displayStr).trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)
-  if (!m) return null
-  const day = m[1].padStart(2, '0')
-  const month = m[2].padStart(2, '0')
-  const year = m[3]
-  const dNum = parseInt(day, 10)
-  const mNum = parseInt(month, 10)
-  const yNum = parseInt(year, 10)
-  if (mNum < 1 || mNum > 12 || dNum < 1 || dNum > 31 || yNum < 1900 || yNum > 2100) return null
-  return `${year}-${month}-${day}`
 }
 
 export function formatCurrency(val) {
@@ -160,7 +145,7 @@ export function normalizeReceipt(raw) {
     finalAmount,
     finalAmountDisplay: formatCurrency(finalAmount),
     collectionMode: raw.collectionMode ?? raw.paymentMode ?? 'Bank Transfer',
-    bankAccount: raw.bankAccount ?? raw.bankOrCash ?? 'Main Farm Account',
+    bankAccount: raw.bankAccount ?? raw.bankOrCash ?? '',
     transactionRef: raw.transactionRef ?? raw.referenceNo ?? '',
     chequeNo: raw.chequeNo ?? '',
     chequeDate: raw.chequeDate ? String(raw.chequeDate).slice(0, 10) : '',
@@ -186,6 +171,7 @@ function buildReceiptQueryParams(filters = {}) {
   if (filters.season?.trim()) params.season = filters.season.trim()
   if (filters.sortBy) params.sortBy = filters.sortBy
   if (typeof filters.sortDescending === 'boolean') params.sortDescending = filters.sortDescending
+  if (filters.reportType) params.reportType = filters.reportType
   if (filters.page) params.page = filters.page
   if (filters.pageSize) params.pageSize = filters.pageSize
   return params
@@ -223,7 +209,8 @@ function buildReceiptPayload(formValues, amount, discount, otherCharges) {
     collectionMode: mode,
     paymentMode: mode,
     bankAccountId: formValues.bankAccountId ? Number(formValues.bankAccountId) : null,
-    bankAccount: formValues.bankAccount?.trim() || 'AGRIMAN Farm Account',
+    cashAccountId: formValues.cashAccountId ? Number(formValues.cashAccountId) : null,
+    bankAccount: formValues.bankAccount?.trim() || null,
     transactionRef: formValues.transactionRef?.trim() || null,
     chequeNo: formValues.chequeNo?.trim() || null,
     chequeDate: formValues.chequeDate?.trim() || null,
@@ -247,24 +234,48 @@ export async function listReceipts(filters = {}) {
   }
 }
 
-export async function getExternalReceivablesTotal() {
+export async function listReceiptsPaged(filters = {}) {
+  const params = buildReceiptQueryParams(filters)
   try {
-    const res = await api.get('/api/Sales/receivables')
-    const items = Array.isArray(res.data) ? res.data : (res.data?.data ?? res.data?.items ?? [])
-    return items.reduce((sum, item) => sum + Math.max(0, Number(item.pendingAmount ?? item.balanceDue ?? item.outstandingAmount ?? 0)), 0)
-  } catch {
-    return 0
+    const res = await api.get('/api/receipts', { params })
+    const isArray = Array.isArray(res.data)
+    const rawList = isArray ? res.data : (res.data?.data ?? res.data?.items ?? [])
+    const items = rawList.map(normalizeReceipt)
+    const totalCount = isArray
+      ? items.length
+      : Number(res.data?.totalCount ?? res.data?.total ?? items.length)
+    return {
+      items,
+      totalCount: Number.isFinite(totalCount) ? totalCount : items.length,
+      isServerPaged: !isArray && (res.data?.totalCount != null || res.data?.total != null),
+    }
+  } catch (err) {
+    throw new Error(err?.friendlyMessage || err?.message || 'Unable to connect to Receipts service.')
   }
+}
+
+export async function getReceiptById(id) {
+  const res = await api.get(`/api/receipts/${id}`)
+  return normalizeReceipt(res.data)
+}
+
+export async function updateReceiptStatus(id, status) {
+  try {
+    const res = await api.patch(`/api/receipts/${id}/status`, { status })
+    return normalizeReceipt(res.data)
+  } catch (err) {
+    throw new Error(err.friendlyMessage || err.response?.data?.message || 'Failed to update receipt status.')
+  }
+}
+
+export async function getReceiptVoucher(id) {
+  const res = await api.get(`/api/receipts/${id}/voucher`)
+  return res.data
 }
 
 export async function getReceiptSummary(filters = {}) {
   const params = buildReceiptQueryParams(filters)
   const res = await api.get('/api/receipts/summary', { params })
-  return res.data
-}
-
-export async function getReceiptVoucher(id) {
-  const res = await api.get(`/api/receipts/${id}/voucher`)
   return res.data
 }
 
@@ -300,25 +311,42 @@ export async function getNextReceiptNo(existingRecords = []) {
   return `${prefix}${String(maxNum + 1).padStart(4, '0')}`
 }
 
-export async function createReceipt(formValues, existingRecords = []) {
+function validateReceiptForm(formValues) {
   const amount = parseDecimal(formValues.amount)
   if (amount <= 0) throw new Error('Receipt amount must be greater than zero.')
   if (!formValues.receiptDate) throw new Error('Receipt date is required.')
   if (!formValues.purpose?.trim()) throw new Error('Receipt purpose is required.')
   if (!formValues.payerName?.trim()) throw new Error('Customer / Payer name is required.')
   if (!formValues.collectionMode?.trim()) throw new Error('Collection method is required.')
-
+  if (!formValues.bankAccount?.trim() && !(Number(formValues.bankAccountId) > 0) && !(Number(formValues.cashAccountId) > 0)) {
+    throw new Error('Bank / Cash account is required.')
+  }
   if (formValues.collectionMode === 'Cheque' && !formValues.chequeNo?.trim()) {
     throw new Error('Cheque number is required for Cheque payment mode.')
   }
 
-  const discount = Math.max(0, parseDecimal(formValues.discount))
-  const otherCharges = Math.max(0, parseDecimal(formValues.otherCharges))
+  const rawDiscount = parseDecimal(formValues.discount)
+  const rawOtherCharges = parseDecimal(formValues.otherCharges)
+  const rawOutstanding = parseDecimal(formValues.outstandingAmount)
+  if (rawDiscount < 0) throw new Error('Discount cannot be negative.')
+  if (rawOtherCharges < 0) throw new Error('Other charges cannot be negative.')
+  if (rawOutstanding < 0) throw new Error('Outstanding receivable cannot be negative.')
+
+  const discount = Math.max(0, rawDiscount)
+  const otherCharges = Math.max(0, rawOtherCharges)
   const finalAmount = Math.max(0, Math.round((amount + otherCharges - discount) * 100) / 100)
-  const outstanding = parseDecimal(formValues.outstandingAmount)
-  if (formValues.refType && formValues.refType !== 'None' && outstanding > 0 && finalAmount > outstanding) {
+  if (finalAmount <= 0) {
+    throw new Error('Total net collection must be greater than zero.')
+  }
+  if (formValues.refType && formValues.refType !== 'None' && rawOutstanding > 0 && finalAmount > rawOutstanding) {
     throw new Error('Receipt amount cannot exceed the outstanding receivable balance.')
   }
+
+  return { amount, discount, otherCharges }
+}
+
+export async function createReceipt(formValues, existingRecords = []) {
+  const { amount, discount, otherCharges } = validateReceiptForm(formValues)
 
   if (Array.isArray(existingRecords) && existingRecords.length > 0) {
     const rNo = formValues.receiptNo?.trim().toLowerCase()
@@ -345,14 +373,7 @@ export async function createReceipt(formValues, existingRecords = []) {
 }
 
 export async function updateReceipt(id, formValues) {
-  const amount = parseDecimal(formValues.amount)
-  if (amount <= 0) throw new Error('Receipt amount must be greater than zero.')
-  if (formValues.collectionMode === 'Cheque' && !formValues.chequeNo?.trim()) {
-    throw new Error('Cheque number is required for Cheque payment mode.')
-  }
-
-  const discount = Math.max(0, parseDecimal(formValues.discount))
-  const otherCharges = Math.max(0, parseDecimal(formValues.otherCharges))
+  const { amount, discount, otherCharges } = validateReceiptForm(formValues)
   const payload = {
     id: Number(id),
     ...buildReceiptPayload(formValues, amount, discount, otherCharges),
@@ -366,15 +387,6 @@ export async function updateReceipt(id, formValues) {
       throw new Error(err.friendlyMessage || err.response?.data?.message || 'Failed to update receipt.')
     }
     throw new Error(err.friendlyMessage || 'Unable to connect to backend API to update receipt.')
-  }
-}
-
-export async function updateReceiptStatus(id, status, reason = '') {
-  try {
-    const res = await api.patch(`/api/receipts/${id}/status`, { status, reason: reason || null })
-    return normalizeReceipt(res.data)
-  } catch (err) {
-    throw new Error(err.friendlyMessage || err.response?.data?.message || 'Failed to update receipt status.')
   }
 }
 
@@ -396,48 +408,13 @@ export async function cancelReceipt(id, reason = 'Receipt cancelled or reversed'
   }
 }
 
-// ─── Summary Calculation ──────────────────────────────────────────────────────
-
-export function computeReceiptSummaryCards(records = [], externalReceivables = 0) {
-  const today = new Date()
-  const firstOfMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`
-
-  let totalCount = 0
-  let totalReceived = 0
-  let pendingAmount = 0
-  let thisMonthAmount = 0
-
-  records.forEach((r) => {
-    const finalAmt = Number(r.finalAmount ?? r.amount ?? 0)
-
-    // Total records count all non-cancelled receipts
-    if (r.status !== 'Cancelled') {
-      totalCount += 1
-    }
-
-    // Total Received strictly includes only Completed receipts
-    if (r.status === 'Completed') {
-      totalReceived += finalAmt
-      if (r.receiptDate >= firstOfMonth) {
-        thisMonthAmount += finalAmt
-      }
-    } else if (r.status === 'Pending' || r.status === 'Processing') {
-      pendingAmount += finalAmt
-    }
-  })
-
-  // Pending receivables includes pending collections plus any known uncollected invoice balance
-  const totalPendingReceivables = Math.max(0, Math.round((pendingAmount + (Number(externalReceivables) || 0)) * 100) / 100)
-
-  return {
-    totalReceipts: totalCount,
-    totalReceived: Math.round(totalReceived * 100) / 100,
-    pendingReceivables: totalPendingReceivables,
-    thisMonthAmount: Math.round(thisMonthAmount * 100) / 100,
-  }
-}
-
 // ─── Reference Data Loaders ───────────────────────────────────────────────────
+
+const INACTIVE_ACCOUNT_STATUSES = new Set(['inactive', 'closed'])
+
+function isActiveAccount(acc) {
+  return !INACTIVE_ACCOUNT_STATUSES.has(String(acc?.status || '').trim().toLowerCase())
+}
 
 export async function listReceiptBuyers() {
   try {
@@ -447,7 +424,7 @@ export async function listReceiptBuyers() {
           id: b.id ?? b.buyerId,
           name: b.buyerName ?? b.name ?? '',
           mobile: b.mobile ?? '',
-          outstanding: Number(b.receivableBalance || 0),
+          outstanding: Number(b.outstandingBalance ?? 0),
         })).filter((b) => b.name)
       : []
   } catch {
@@ -456,32 +433,50 @@ export async function listReceiptBuyers() {
 }
 
 export async function listReceiptBankAccounts() {
-  try {
-    const res = await api.get('/api/BankAccounts')
-    const data = Array.isArray(res.data) ? res.data : (res.data?.data ?? [])
-    if (Array.isArray(data) && data.length > 0) {
-      return data.map((a) => ({
-        id: a.id,
-        name: a.accountName || a.bankName,
-        bankName: a.bankName || '',
-        currentBalance: Number(a.currentBalance ?? 0),
-      }))
+  const [bankRes, cashRes] = await Promise.allSettled([
+    api.get('/api/BankAccounts'),
+    api.get('/api/CashAccounts'),
+  ])
+
+  const accounts = []
+
+  if (bankRes.status === 'fulfilled') {
+    const bankData = Array.isArray(bankRes.value.data) ? bankRes.value.data : (bankRes.value.data?.data ?? [])
+    if (Array.isArray(bankData)) {
+      bankData.filter(isActiveAccount).forEach((a) => {
+        const name = a.accountName || a.bankName
+        if (!name) return
+        accounts.push({
+          id: a.id,
+          accountType: 'bank',
+          key: `bank:${a.id}`,
+          name,
+          bankName: a.bankName || '',
+          currentBalance: Number(a.currentBalance ?? 0),
+        })
+      })
     }
-  } catch {
-    // Fall back to farmerBankService
   }
 
-  try {
-    const list = await farmerBankService.getBankAccounts()
-    return Array.isArray(list)
-      ? list.map((b) => ({
-          id: b.id ?? b.bankAccountId,
-          name: `${b.bankName || 'Bank'}${b.accountNumber ? ' - ' + String(b.accountNumber).slice(-4) : ''}`,
-        }))
-      : []
-  } catch {
-    return []
+  if (cashRes.status === 'fulfilled') {
+    const cashData = Array.isArray(cashRes.value.data) ? cashRes.value.data : (cashRes.value.data?.data ?? [])
+    if (Array.isArray(cashData)) {
+      cashData.filter(isActiveAccount).forEach((c) => {
+        const name = c.accountName
+        if (!name) return
+        accounts.push({
+          id: c.id,
+          accountType: 'cash',
+          key: `cash:${c.id}`,
+          name,
+          bankName: '',
+          currentBalance: Number(c.currentBalance ?? 0),
+        })
+      })
+    }
   }
+
+  return accounts
 }
 
 export async function listReceiptFarms() {
@@ -504,11 +499,31 @@ export async function listReceiptCrops() {
   }
 }
 
+const SETTLED_RECEIVABLE_STATUSES = new Set(['paid', 'received', 'completed', 'settled', 'cancelled', 'canceled'])
+
+function isOutstandingReceivable(item) {
+  const s = String(item?.paymentStatus ?? item?.status ?? '').trim().toLowerCase()
+  return !SETTLED_RECEIVABLE_STATUSES.has(s)
+}
+
+export async function listCollectionModes() {
+  try {
+    const res = await api.get('/api/BankAccounts/payment-modes')
+    const data = Array.isArray(res.data) ? res.data : (res.data?.data ?? [])
+    const modes = data
+      .map((m) => (typeof m === 'string' ? m : (m?.name ?? m?.mode ?? m?.label ?? '')))
+      .filter(Boolean)
+    return modes.length > 0 ? modes : COLLECTION_MODES
+  } catch {
+    return COLLECTION_MODES
+  }
+}
+
 export async function listOutstandingSales() {
   try {
     const res = await api.get('/api/Sales?pageSize=100')
     const items = res.data?.data?.items ?? res.data?.items ?? res.data ?? []
-    return Array.isArray(items) ? items : []
+    return Array.isArray(items) ? items.filter(isOutstandingReceivable) : []
   } catch {
     return []
   }
@@ -518,8 +533,30 @@ export async function listOutstandingIncomes() {
   try {
     const res = await api.get('/api/Income')
     const items = res.data?.data ?? res.data ?? []
-    return Array.isArray(items) ? items : []
+    return Array.isArray(items) ? items.filter(isOutstandingReceivable) : []
   } catch {
     return []
   }
+}
+
+export async function getSalesReceivablesTotal() {
+  try {
+    const res = await api.get('/api/Sales/receivables')
+    const data = res.data?.data ?? res.data
+    if (typeof data === 'number') return data
+    if (data && typeof data === 'object') {
+      const val = data.totalReceivables ?? data.totalOutstanding ?? data.total ?? data.amount
+      if (val != null && Number.isFinite(Number(val))) return Number(val)
+      if (Array.isArray(data.items ?? data)) {
+        const list = data.items ?? data
+        return list.reduce((sum, x) => sum + Number(x.balanceAmount ?? x.outstandingAmount ?? x.amount ?? 0), 0)
+      }
+    }
+  } catch {
+    // Fallback to computing from outstanding Sales & Income
+  }
+  const [sales, incomes] = await Promise.all([listOutstandingSales(), listOutstandingIncomes()])
+  const salesTotal = sales.reduce((sum, s) => sum + Number(s.balanceAmount ?? s.outstandingAmount ?? s.totalAmount ?? s.amount ?? 0), 0)
+  const incomeTotal = incomes.reduce((sum, i) => sum + Number(i.balanceAmount ?? i.outstandingAmount ?? i.amount ?? 0), 0)
+  return salesTotal + incomeTotal
 }

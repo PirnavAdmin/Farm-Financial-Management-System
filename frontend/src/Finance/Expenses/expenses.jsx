@@ -1,5 +1,5 @@
 import TableActionMenu from '../../TableActionMenu'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import FinancePageHeader, { DownloadSvgIcon, PlusSvgIcon } from '../FinancePageHeader'
 import {
   buildExpensePayload,
@@ -14,6 +14,8 @@ import {
   getExpenseSummary,
   getNextExpenseNo,
   isoToDisplayDate,
+  listExpenseBankAccounts,
+  listExpenseCashAccounts,
   listExpenseCategories,
   listExpenseCrops,
   listExpenseFarmers,
@@ -167,11 +169,15 @@ function ExpenseDateRangeFilter({
   const [calError, setCalError] = useState('')
   const containerRef = useRef(null)
 
-  const today = new Date()
-  const todayIso = formatYMD(today.getFullYear(), today.getMonth(), today.getDate())
-  const initBase = dateFrom ? new Date(`${dateFrom}T00:00:00`) : today
-  const [viewYear, setViewYear] = useState(initBase.getFullYear())
-  const [viewMonth, setViewMonth] = useState(initBase.getMonth())
+  const [todayIso] = useState(() => localDate())
+  const [viewYear, setViewYear] = useState(() => {
+    const base = dateFrom ? new Date(`${dateFrom}T00:00:00`) : new Date(`${todayIso}T00:00:00`)
+    return base.getFullYear()
+  })
+  const [viewMonth, setViewMonth] = useState(() => {
+    const base = dateFrom ? new Date(`${dateFrom}T00:00:00`) : new Date(`${todayIso}T00:00:00`)
+    return base.getMonth()
+  })
 
   useEffect(() => {
     if (!menuOpen && !calOpen) return undefined
@@ -200,7 +206,7 @@ function ExpenseDateRangeFilter({
     setDraftTo(dateTo || '')
     setHoverDate('')
     setCalError('')
-    const base = dateFrom ? new Date(`${dateFrom}T00:00:00`) : new Date()
+    const base = dateFrom ? new Date(`${dateFrom}T00:00:00`) : new Date(`${todayIso}T00:00:00`)
     setViewYear(base.getFullYear())
     setViewMonth(base.getMonth())
     setMenuOpen(false)
@@ -282,7 +288,7 @@ function ExpenseDateRangeFilter({
     ? `${isoToDisplayDate(dateFrom)} – ${isoToDisplayDate(dateTo || dateFrom)}`
     : selectedPresetObj.label
 
-  const currentYear = today.getFullYear()
+  const currentYear = Number(todayIso.slice(0, 4))
   const yearOptions = Array.from({ length: 16 }, (_, idx) => currentYear - 10 + idx)
 
   return (
@@ -470,7 +476,7 @@ function CalcBanner({ qty, rate, gross, discount, taxPct, taxAmt, otherCharges, 
 
 // ─── Add / Edit Form ──────────────────────────────────────────────────────────
 
-function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, crops, onClose, onSave, busy }) {
+function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, crops, accounts = [], onClose, onSave, busy }) {
   const isEdit = Boolean(initialValues?.id)
   const [values, setValues] = useState({
     expenseDate: localDate(),
@@ -506,13 +512,36 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
     amountPaid: '0',
     paymentMode: 'Cash',
     bankCash: '',
+    bankAccountId: null,
+    cashAccountId: null,
     paymentRef: '',
     remarks: '',
     ...initialValues,
   })
   const [errors, setErrors] = useState({})
 
-  const set = (field) => (val) => setValues((v) => ({ ...v, [field]: typeof val === 'string' ? val : val?.target?.value ?? val }))
+  const set = (field) => (val) => {
+    const nextVal = typeof val === 'string' ? val : val?.target?.value ?? val
+    setValues((v) => {
+      const next = { ...v, [field]: nextVal }
+      if (field === 'status') {
+        if (nextVal === 'Pending' || nextVal === 'Overdue' || nextVal === 'Cancelled') {
+          next.amountPaid = '0'
+        } else if (nextVal === 'Paid') {
+          const q = parseDecimal(next.quantity)
+          const r = parseDecimal(next.rate)
+          const g = next.calcMode === 'rate' ? Math.round(q * r * 100) / 100 : parseDecimal(next.directAmount)
+          const d = parseDecimal(next.discount)
+          const tp = parseDecimal(next.taxPercent)
+          const ta = Math.round((g - d) * tp * 100) / 10000
+          const oc = parseDecimal(next.otherCharges)
+          const fa = Math.max(0, Math.round((g - d + ta + oc) * 100) / 100)
+          next.amountPaid = String(fa)
+        }
+      }
+      return next
+    })
+  }
 
   // Amount calculation
   const qty = parseDecimal(values.quantity)
@@ -537,8 +566,26 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
     if (!values.farm?.trim()) e.farm = 'Farm required'
     if (!values.crop?.trim()) e.crop = 'Crop required'
     if (!values.description.trim()) e.description = 'Description required'
-    if (finalAmount <= 0) e.amount = 'Amount must be greater than 0'
+    if (values.calcMode === 'rate') {
+      if (qty <= 0) e.amount = 'Quantity must be greater than 0'
+      if (rate < 0) e.amount = 'Rate cannot be negative'
+    } else {
+      if (parseDecimal(values.directAmount) <= 0) e.directAmount = 'Direct amount must be greater than 0'
+    }
+    if (discount < 0) e.discount = 'Discount cannot be negative'
+    if (taxPct < 0 || taxPct > 100) e.taxPercent = 'Tax must be between 0% and 100%'
+    if (otherCharges < 0) e.otherCharges = 'Other charges cannot be negative'
+    if (finalAmount <= 0) e.amount = 'Final amount must be greater than 0'
     if (!values.status) e.status = 'Status required'
+    if (amountPaid < 0) {
+      e.amountPaid = 'Amount paid cannot be negative'
+    } else if (amountPaid > finalAmount) {
+      e.amountPaid = 'Amount paid cannot exceed final amount'
+    } else if (values.status === 'Partially Paid' && (amountPaid <= 0 || amountPaid >= finalAmount)) {
+      e.amountPaid = 'Partially Paid requires amount paid > 0 and < final amount'
+    } else if ((values.status === 'Pending' || values.status === 'Overdue' || values.status === 'Cancelled') && amountPaid > 0) {
+      e.amountPaid = `${values.status} expenses cannot have amount paid greater than 0`
+    }
     setErrors(e)
     return Object.keys(e).length === 0
   }
@@ -551,7 +598,8 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
     try {
       const payload = buildExpensePayload(
         { ...values, amount: finalAmount },
-        categories
+        categories,
+        farmers
       )
       await onSave(payload, initialValues?.id)
     } catch (err) {
@@ -732,20 +780,23 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
                 <label className="exp-form-label">
                   Direct Amount (₹) <span className="exp-required">*</span>
                   <input className="exp-input" type="number" min="0.01" step="0.01" value={values.directAmount} onChange={set('directAmount')} placeholder="0.00" required />
-                  {errors.amount && <span className="exp-field-error">{errors.amount}</span>}
+                  {errors.directAmount && <span className="exp-field-error">{errors.directAmount}</span>}
                 </label>
               )}
               <label className="exp-form-label">
                 Discount (₹)
                 <input className="exp-input" type="number" min="0" step="0.01" value={values.discount} onChange={set('discount')} placeholder="0.00" />
+                {errors.discount && <span className="exp-field-error">{errors.discount}</span>}
               </label>
               <label className="exp-form-label">
                 Tax (%)
                 <input className="exp-input" type="number" min="0" max="100" step="0.01" value={values.taxPercent} onChange={set('taxPercent')} placeholder="0" />
+                {errors.taxPercent && <span className="exp-field-error">{errors.taxPercent}</span>}
               </label>
               <label className="exp-form-label">
                 Other Charges (₹)
                 <input className="exp-input" type="number" min="0" step="0.01" value={values.otherCharges} onChange={set('otherCharges')} placeholder="0.00" />
+                {errors.otherCharges && <span className="exp-field-error">{errors.otherCharges}</span>}
               </label>
             </div>
             <CalcBanner qty={qty} rate={rate} gross={gross} discount={discount} taxPct={taxPct} taxAmt={taxAmt} otherCharges={otherCharges} finalAmount={finalAmount} calcMode={values.calcMode} />
@@ -770,6 +821,7 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
               <label className="exp-form-label">
                 Amount Paid (₹)
                 <input className="exp-input" type="number" min="0" step="0.01" value={values.amountPaid} onChange={set('amountPaid')} placeholder="0.00" />
+                {errors.amountPaid && <span className="exp-field-error">{errors.amountPaid}</span>}
               </label>
               <label className="exp-form-label">
                 Pending Balance
@@ -783,12 +835,35 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
               </label>
               <label className="exp-form-label">
                 Bank / Cash Account
-                <select className="exp-input" value={values.bankCash} onChange={set('bankCash')}>
+                <select
+                  className="exp-input"
+                  value={
+                    values.bankAccountId != null
+                      ? `bank:${values.bankAccountId}`
+                      : values.cashAccountId != null
+                        ? `cash:${values.cashAccountId}`
+                        : values.bankCash
+                  }
+                  onChange={(e) => {
+                    const val = e.target.value
+                    const matched = accounts.find((a) => a.key === val)
+                    if (matched) {
+                      setValues((prev) => ({
+                        ...prev,
+                        bankCash: matched.name,
+                        bankAccountId: matched.type === 'bank' ? matched.id : null,
+                        cashAccountId: matched.type === 'cash' ? matched.id : null,
+                      }))
+                    } else {
+                      setValues((prev) => ({ ...prev, bankCash: val, bankAccountId: null, cashAccountId: null }))
+                    }
+                  }}
+                >
                   <option value="">— Select Account —</option>
-                  {['Cash', 'SBI Current A/c', 'HDFC A/c', 'Petty Cash', 'UPI Wallet'].map((b) => (
-                    <option key={b} value={b}>{b}</option>
+                  {accounts.map((a) => (
+                    <option key={a.key} value={a.key}>{a.label}</option>
                   ))}
-                  {values.bankCash && !['Cash', 'SBI Current A/c', 'HDFC A/c', 'Petty Cash', 'UPI Wallet'].includes(values.bankCash) && (
+                  {values.bankCash && !accounts.some((a) => a.name === values.bankCash || a.key === `bank:${values.bankAccountId}` || a.key === `cash:${values.cashAccountId}`) && (
                     <option value={values.bankCash}>{values.bankCash}</option>
                   )}
                 </select>
@@ -821,7 +896,7 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
 
 // ─── View Detail Modal ────────────────────────────────────────────────────────
 
-function ViewModal({ record, onClose, onEdit }) {
+function ViewModal({ record, onClose, onEdit, onRecordPayment }) {
   if (!record) return null
   const rows = [
     ['Expense No', record.expenseNo],
@@ -833,12 +908,20 @@ function ViewModal({ record, onClose, onEdit }) {
     ['Farm', record.farm],
     ['Crop', record.crop],
     ['Supplier', record.supplier],
+    ['Invoice No', record.invoiceNo],
+    ['Invoice Date', record.invoiceDate ? formatDate(record.invoiceDate) : ''],
+    ['Due Date', record.dueDate ? formatDate(record.dueDate) : ''],
+    ['Discount', record.discount && Number(record.discount) !== 0 ? formatCurrency(record.discount) : ''],
+    ['Tax (%)', record.taxPercent && Number(record.taxPercent) !== 0 ? `${record.taxPercent}%` : ''],
+    ['Other Charges', record.otherCharges && Number(record.otherCharges) !== 0 ? formatCurrency(record.otherCharges) : ''],
     ['Total Amount', record.amountDisplay],
     ['Amount Paid', record.amountPaidDisplay],
     ['Pending', record.pendingAmountDisplay],
     ['Status', record.status],
     ['Payment Mode', record.paymentMode],
-    ['Reference No', record.referenceNo],
+    ['Bank / Cash Account', record.bankCash],
+    ['Reference No', record.referenceNo || record.paymentRef],
+    ['Attachment', record.attachmentUrl || record.attachmentName],
     ['Remarks', record.remarks],
   ].filter(([, v]) => v)
   return (
@@ -860,6 +943,25 @@ function ViewModal({ record, onClose, onEdit }) {
               </React.Fragment>
             ))}
           </dl>
+          {record.items?.length > 0 && (
+            <>
+              <h4 className="exp-section-subheader">Line Items</h4>
+              <table className="exp-mini-table">
+                <thead><tr><th>Item</th><th>Qty</th><th>Unit</th><th>Unit Price</th><th>Total</th></tr></thead>
+                <tbody>
+                  {record.items.map((it, i) => (
+                    <tr key={it.id ?? i}>
+                      <td>{it.itemName}</td>
+                      <td>{it.quantity}</td>
+                      <td>{it.unit}</td>
+                      <td>{formatCurrency(it.unitPrice)}</td>
+                      <td>{formatCurrency(it.totalAmount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
           {record.payments?.length > 0 && (
             <>
               <h4 className="exp-section-subheader">Payment History</h4>
@@ -881,6 +983,10 @@ function ViewModal({ record, onClose, onEdit }) {
         </div>
         <div className="exp-modal-footer">
           <button type="button" className="exp-btn exp-btn-secondary" onClick={onClose}>Close</button>
+          <button type="button" className="exp-btn exp-btn-secondary" onClick={() => window.print()}>Print Voucher</button>
+          {record.pendingAmount > 0 && record.status !== 'Cancelled' && onRecordPayment && (
+            <button type="button" className="exp-btn exp-btn-primary" onClick={() => { onClose(); onRecordPayment(record) }}>Record Payment</button>
+          )}
           <button type="button" className="exp-btn exp-btn-primary" onClick={() => { onClose(); onEdit(record) }}>Edit</button>
         </div>
       </div>
@@ -897,7 +1003,7 @@ function DeleteDialog({ record, onClose, onConfirm, busy }) {
       <div className="exp-modal-box exp-confirm-box">
         <div className="exp-modal-header">
           <h3>Delete Expense</h3>
-          <button type="button" className="exp-form-close" onClick={onClose}>×</button>
+          <button type="button" className="exp-form-close" onClick={onClose} disabled={busy}>×</button>
         </div>
         <div className="exp-modal-body">
           <p>Are you sure you want to delete expense <strong>{record.expenseNo || record.id}</strong>?</p>
@@ -921,17 +1027,21 @@ function ReportsSection({ summary }) {
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
   const [reportData, setReportData] = useState(null)
-  const [loadingReport, setLoadingReport] = useState(false)
+  const [loadingReport, setLoadingReport] = useState(true)
   const [reportError, setReportError] = useState('')
 
   useEffect(() => {
     let active = true
-    setLoadingReport(true)
-    setReportError('')
     const params = {}
     if (dateFrom) params.fromDate = dateFrom
     if (dateTo) params.toDate = dateTo
-    getExpenseReport(activeReport, params)
+    Promise.resolve()
+      .then(() => {
+        if (!active) return null
+        setLoadingReport(true)
+        setReportError('')
+        return getExpenseReport(activeReport, params)
+      })
       .then((res) => {
         if (!active) return
         setReportData(res || null)
@@ -958,7 +1068,74 @@ function ReportsSection({ summary }) {
     }
   }
 
-  const rows = Array.isArray(reportData?.rows) ? reportData.rows : (Array.isArray(reportData?.items) ? reportData.items : [])
+  const rows = Array.isArray(reportData?.rows)
+    ? reportData.rows
+    : (Array.isArray(reportData?.items) ? reportData.items : (Array.isArray(reportData?.data) ? reportData.data : []))
+
+  // Compute report KPIs from filtered reportData/rows when available
+  const reportSummary = (() => {
+    if (!reportData) return summary
+    const s = reportData.summary || reportData.metrics
+    if (s && (s.totalAmount != null || s.totalExpenses != null)) {
+      const total = Number(s.totalAmount ?? s.totalExpenses ?? 0)
+      const paid = Number(s.paidAmount ?? s.paidExpenses ?? 0)
+      const pending = Number(s.pendingAmount ?? s.pendingPayables ?? Math.max(0, total - paid))
+      const month = Number(s.thisMonth ?? summary.thisMonth ?? 0)
+      return { totalExpenses: total, paidExpenses: paid, pendingPayables: pending, thisMonth: month }
+    }
+    if (rows.length === 0) {
+      return { totalExpenses: 0, paidExpenses: 0, pendingPayables: 0, thisMonth: 0 }
+    }
+    let total = 0
+    let paid = 0
+    let pending = 0
+    let thisMonthTotal = 0
+    const curMonth = localDate().slice(0, 7)
+    rows.forEach((r) => {
+      const amt = Number(r.totalAmount ?? r.amount ?? r.totalExpense ?? r.total ?? 0)
+      const amtPaid = r.amountPaid != null
+        ? Number(r.amountPaid)
+        : (r.paidAmount != null ? Number(r.paidAmount) : (String(r.status || '').toLowerCase() === 'paid' ? amt : 0))
+      const amtPending = r.pendingAmount != null
+        ? Number(r.pendingAmount)
+        : Math.max(0, amt - (Number.isFinite(amtPaid) ? amtPaid : 0))
+      if (Number.isFinite(amt)) total += amt
+      if (Number.isFinite(amtPaid)) paid += amtPaid
+      if (Number.isFinite(amtPending)) pending += amtPending
+      const d = String(r.expenseDate ?? r.date ?? r.month ?? '').slice(0, 7)
+      if (d === curMonth && Number.isFinite(amt)) thisMonthTotal += amt
+    })
+    return {
+      totalExpenses: Math.round(total * 100) / 100,
+      paidExpenses: Math.round(paid * 100) / 100,
+      pendingPayables: Math.round(pending * 100) / 100,
+      thisMonth: Math.round(thisMonthTotal * 100) / 100,
+    }
+  })()
+
+  const columns = rows.length > 0
+    ? Object.keys(rows[0]).filter((k) => {
+        const val = rows[0][k]
+        return val == null || typeof val !== 'object'
+      }).slice(0, 8)
+    : []
+
+  const formatColHeader = (key) => key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/_/g, ' ')
+    .replace(/^\w/, (c) => c.toUpperCase())
+
+  const formatCellValue = (key, val) => {
+    if (val == null || val === '') return '—'
+    const lower = key.toLowerCase()
+    if (typeof val === 'number' && /(amount|total|paid|pending|cost|price|budget|actual|variance)/i.test(lower)) {
+      return formatCurrency(val)
+    }
+    if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}/.test(val) && /date/i.test(lower)) {
+      return formatDate(val)
+    }
+    return String(val)
+  }
 
   return (
     <div className="exp-reports-wrapper">
@@ -981,39 +1158,138 @@ function ReportsSection({ summary }) {
           <div className="exp-reports-filters">
             <label>From <input type="date" className="exp-input" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} /></label>
             <label>To <input type="date" className="exp-input" value={dateTo} onChange={(e) => setDateTo(e.target.value)} /></label>
-            <button type="button" className="exp-btn exp-btn-secondary" onClick={handleCSV}>⬇ Export CSV</button>
+            <button type="button" className="exp-btn exp-btn-secondary" onClick={handleCSV} disabled={loadingReport}>⬇ Export CSV</button>
           </div>
         </div>
         <div className="exp-report-sheet">
           <div className="exp-report-kpi-grid">
             <div className="exp-report-kpi-card">
               <small>TOTAL EXPENSES</small>
-              <strong>{formatCurrency(summary.totalExpenses)}</strong>
+              <strong>{formatCurrency(reportSummary.totalExpenses)}</strong>
             </div>
             <div className="exp-report-kpi-card">
               <small>PAID</small>
-              <strong>{formatCurrency(summary.paidExpenses)}</strong>
+              <strong>{formatCurrency(reportSummary.paidExpenses)}</strong>
             </div>
             <div className="exp-report-kpi-card">
               <small>PENDING PAYABLES</small>
-              <strong>{formatCurrency(summary.pendingPayables)}</strong>
+              <strong>{formatCurrency(reportSummary.pendingPayables)}</strong>
             </div>
             <div className="exp-report-kpi-card">
               <small>THIS MONTH</small>
-              <strong>{formatCurrency(summary.thisMonth)}</strong>
+              <strong>{formatCurrency(reportSummary.thisMonth)}</strong>
             </div>
           </div>
           {reportError && <p className="exp-report-note">{reportError}</p>}
           {loadingReport ? (
             <p className="exp-report-note">Loading report from backend…</p>
-          ) : rows.length > 0 ? (
-            <p className="exp-report-note">
-              Loaded {rows.length} authoritative backend report rows from <code>/api/Reports</code>. Use <strong>Export CSV</strong> to download the full backend CSV.
-            </p>
+          ) : rows.length > 0 && columns.length > 0 ? (
+            <div className="exp-table-wrap" style={{ marginTop: '12px' }}>
+              <table className="exp-table" aria-label="Expense report data">
+                <thead>
+                  <tr>
+                    {columns.map((col) => (
+                      <th key={col}>{formatColHeader(col)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row, idx) => (
+                    <tr key={row.id ?? row.expenseNo ?? idx}>
+                      {columns.map((col) => (
+                        <td key={col}>{formatCellValue(col, row[col])}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : !reportError && (
             <p className="exp-report-note">No backend report rows returned for the selected filters.</p>
           )}
         </div>
+      </div>
+    </div>
+  )
+}
+
+function RecordPaymentModal({ record, accounts = [], busy, onClose, onSubmit }) {
+  const [amount, setAmount] = useState(String(record?.pendingAmount ?? ''))
+  const [mode, setMode] = useState(record?.paymentMode || 'Bank Transfer')
+  const [bankCash, setBankCash] = useState(record?.bankCash || '')
+  const [bankAccountId, setBankAccountId] = useState(record?.bankAccountId ?? null)
+  const [cashAccountId, setCashAccountId] = useState(record?.cashAccountId ?? null)
+  const [ref, setRef] = useState('')
+
+  return (
+    <div className="exp-modal-backdrop" role="dialog" aria-modal="true" onClick={(e) => e.target === e.currentTarget && !busy && onClose()}>
+      <div className="exp-modal-box" style={{ maxWidth: '460px' }}>
+        <div className="exp-modal-header">
+          <div>
+            <span className="exp-form-eyebrow">RECORD PAYMENT</span>
+            <h3>{record?.expenseNo || 'Expense Payment'}</h3>
+          </div>
+          <button type="button" className="exp-form-close" onClick={onClose} disabled={busy}>×</button>
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            onSubmit({ amount, mode, bankCash, bankAccountId, cashAccountId, ref })
+          }}
+        >
+          <div className="exp-modal-body" style={{ display: 'grid', gap: '12px' }}>
+            <label className="exp-form-label">
+              Payment Amount (₹) — Pending: {formatCurrency(record?.pendingAmount)}
+              <input
+                className="exp-input"
+                type="number"
+                min="0.01"
+                max={record?.pendingAmount}
+                step="any"
+                required
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+              />
+            </label>
+            <label className="exp-form-label">
+              Payment Mode
+              <select className="exp-input" value={mode} onChange={(e) => setMode(e.target.value)}>
+                {PAYMENT_MODES.map((m) => <option key={m} value={m}>{m}</option>)}
+              </select>
+            </label>
+            <label className="exp-form-label">
+              Bank / Cash Account
+              <select
+                className="exp-input"
+                value={bankAccountId != null ? `bank:${bankAccountId}` : cashAccountId != null ? `cash:${cashAccountId}` : bankCash}
+                onChange={(e) => {
+                  const val = e.target.value
+                  const matched = accounts.find((a) => a.key === val)
+                  if (matched) {
+                    setBankCash(matched.name)
+                    setBankAccountId(matched.type === 'bank' ? matched.id : null)
+                    setCashAccountId(matched.type === 'cash' ? matched.id : null)
+                  } else {
+                    setBankCash(val)
+                    setBankAccountId(null)
+                    setCashAccountId(null)
+                  }
+                }}
+              >
+                <option value="">— Select Account —</option>
+                {accounts.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
+              </select>
+            </label>
+            <label className="exp-form-label">
+              Reference / UTR No
+              <input className="exp-input" type="text" value={ref} onChange={(e) => setRef(e.target.value)} placeholder="e.g. UTR12345" />
+            </label>
+          </div>
+          <div className="exp-modal-footer">
+            <button type="button" className="exp-btn exp-btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
+            <button type="submit" className="exp-btn exp-btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save Payment'}</button>
+          </div>
+        </form>
       </div>
     </div>
   )
@@ -1029,6 +1305,7 @@ export default function Expenses() {
   const [farmers, setFarmers] = useState([])
   const [farms, setFarms] = useState([])
   const [crops, setCrops] = useState([])
+  const [accounts, setAccounts] = useState([])
   const [summary, setSummary] = useState({ totalExpenses: 0, paidExpenses: 0, pendingPayables: 0, thisMonth: 0 })
   const [totalCount, setTotalCount] = useState(0)
   const [totalPages, setTotalPages] = useState(1)
@@ -1037,6 +1314,7 @@ export default function Expenses() {
   const [activeTab, setActiveTab] = useState('registry')
   const [statusFilter, setStatusFilter] = useState('All')
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [datePreset, setDatePreset] = useState('all_time')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
@@ -1046,6 +1324,8 @@ export default function Expenses() {
   const [cropFilter, setCropFilter] = useState('')
   const [showMoreFilters, setShowMoreFilters] = useState(false)
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(PAGE_SIZE)
+  const [paymentModal, setPaymentModal] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -1078,14 +1358,28 @@ export default function Expenses() {
       listExpenseFarmers(),
       listExpenseFarms(),
       listExpenseCrops(),
-    ]).then(([cats, sups, frs, fms, crps]) => {
+      listExpenseBankAccounts(),
+      listExpenseCashAccounts(),
+    ]).then(([cats, sups, frs, fms, crps, banks, cashes]) => {
       setCategories(cats)
       setSuppliers(sups)
       setFarmers(frs)
       setFarms(fms)
       setCrops(crps)
+      setAccounts([
+        ...banks.map((b) => ({ key: `bank:${b.id}`, type: 'bank', id: b.id, name: b.name, label: b.accountNumber ? `${b.name} (${b.accountNumber})` : b.name })),
+        ...cashes.map((c) => ({ key: `cash:${c.id}`, type: 'cash', id: c.id, name: c.name, label: c.name })),
+      ])
     }).catch(() => {})
   }, [])
+
+  // Debounce search input (300ms)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search)
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [search])
 
   // ── Load expenses ────────────────────────────────────────────────────────
   const loadExpenses = useCallback(async () => {
@@ -1093,8 +1387,8 @@ export default function Expenses() {
     setLoading(true)
     setLoadError('')
     try {
-      const params = { page, pageSize: PAGE_SIZE }
-      if (search.trim()) params.search = search.trim()
+      const params = { page, pageSize }
+      if (debouncedSearch.trim()) params.search = debouncedSearch.trim()
       if (dateFrom) params.startDate = dateFrom
       if (dateTo) params.endDate = dateTo
       if (categoryFilter) params.expenseCategory = categoryFilter
@@ -1112,7 +1406,7 @@ export default function Expenses() {
         listExpenses({ status: 'Paid', pageSize: 1 }).catch(() => null),
         listExpenses({ startDate: firstOfMonth, pageSize: 1 }).catch(() => null),
         listExpenses({ status: 'Pending', pageSize: 1 }).catch(() => null),
-        listExpenses({ status: 'Partially Paid', pageSize: 1 }).catch(() => null),
+        listExpenses({ status: 'Partially Paid', pageSize: 500 }).catch(() => null),
         listExpenses({ status: 'Overdue', pageSize: 1 }).catch(() => null),
       ])
 
@@ -1122,7 +1416,7 @@ export default function Expenses() {
 
       setRecords(normalized)
       setTotalCount(Number(listData?.totalRecords ?? listData?.totalCount ?? normalized.length) || 0)
-      setTotalPages(Number(listData?.totalPages ?? listData?.pageCount) || Math.max(1, Math.ceil(normalized.length / PAGE_SIZE)))
+      setTotalPages(Number(listData?.totalPages ?? listData?.pageCount) || Math.max(1, Math.ceil(normalized.length / pageSize)))
 
       const cards = computeSummaryCards(allMetrics || listData, paidList, monthList, pendingList, partialList, overdueList)
       setSummary(cards)
@@ -1135,10 +1429,11 @@ export default function Expenses() {
         setLoading(false)
       }
     }
-  }, [page, search, dateFrom, dateTo, categoryFilter, supplierFilter, farmFilter, cropFilter, statusFilter])
+  }, [page, pageSize, debouncedSearch, dateFrom, dateTo, categoryFilter, supplierFilter, farmFilter, cropFilter, statusFilter])
 
-  useEffect(() => { loadExpenses() }, [loadExpenses])
-  useEffect(() => { setPage(1) }, [search, dateFrom, dateTo, categoryFilter, supplierFilter, farmFilter, cropFilter, statusFilter])
+  useEffect(() => {
+    void Promise.resolve().then(() => loadExpenses())
+  }, [loadExpenses])
 
   // ── Add / open form ──────────────────────────────────────────────────────
   async function handleAddClick() {
@@ -1148,16 +1443,28 @@ export default function Expenses() {
   }
 
   async function handleEditClick(record) {
+    if (busy) return
     try {
       setBusy(true)
       const full = await getExpenseById(record.id)
       const firstItem = Array.isArray(full.items) && full.items.length > 0 ? full.items[0] : null
       const restoredMode = full.calcMode || (firstItem && Number(firstItem.quantity) > 0 && Number(firstItem.unitPrice) > 0 ? 'rate' : 'direct')
+      const disc = parseDecimal(full.discount)
+      const tax = parseDecimal(full.taxPercent)
+      const other = parseDecimal(full.otherCharges)
+      const denom = 1 + tax / 100
+      const computedGross = denom > 0
+        ? Math.round((((full.amount - other) / denom) + disc) * 100) / 100
+        : full.amount
+      const directGross = (firstItem && Number(firstItem.unitPrice) > 0 && Number(firstItem.quantity) === 1)
+        ? Number(firstItem.unitPrice)
+        : (computedGross > 0 ? computedGross : full.amount)
+
       setEditRecord({
         ...full,
         expenseDate: full.expenseDate || localDate(),
         calcMode: restoredMode,
-        directAmount: String(full.amount || ''),
+        directAmount: String(directGross || ''),
         quantity: firstItem && restoredMode === 'rate' ? String(firstItem.quantity || '') : '',
         unit: firstItem?.unit || 'kg',
         rate: firstItem && restoredMode === 'rate' ? String(firstItem.unitPrice || '') : '',
@@ -1175,6 +1482,7 @@ export default function Expenses() {
   }
 
   async function handleViewClick(record) {
+    if (busy) return
     try {
       setBusy(true)
       const full = await getExpenseById(record.id)
@@ -1200,8 +1508,6 @@ export default function Expenses() {
       setScreen('list')
       setEditRecord(null)
       await loadExpenses().catch(() => {})
-    } catch (err) {
-      throw err // re-throw so ExpenseForm can show field-level error
     } finally {
       setBusy(false)
     }
@@ -1215,12 +1521,47 @@ export default function Expenses() {
       await deleteExpense(deleteTarget.id)
       showToast('Expense record deleted.')
       setDeleteTarget(null)
-      await loadExpenses()
+      if (records.length <= 1 && page > 1) {
+        setPage((p) => Math.max(1, p - 1))
+      } else {
+        await loadExpenses()
+      }
     } catch (err) {
       showToast(err.friendlyMessage || err.message || 'Unable to delete expense.', 'error')
       setDeleteTarget(null)
     } finally {
       setDeleteBusy(false)
+    }
+  }
+
+  async function handleRecordPayment(record, paymentValues) {
+    setBusy(true)
+    try {
+      const payAmt = parseDecimal(paymentValues.amount)
+      const newPaid = Math.min(record.amount, Math.round(((record.amountPaid || 0) + payAmt) * 100) / 100)
+      const newStatus = newPaid >= record.amount ? 'Paid' : 'Partially Paid'
+      const payload = buildExpensePayload(
+        {
+          ...record,
+          amountPaid: String(newPaid),
+          paymentMode: paymentValues.mode || record.paymentMode,
+          bankCash: paymentValues.bankCash || record.bankCash,
+          bankAccountId: paymentValues.bankAccountId ?? record.bankAccountId ?? null,
+          cashAccountId: paymentValues.cashAccountId ?? record.cashAccountId ?? null,
+          paymentRef: paymentValues.ref || record.paymentRef,
+          status: newStatus,
+        },
+        categories,
+        farmers
+      )
+      await updateExpense(record.id, payload)
+      showToast(`Recorded payment of ${formatCurrency(payAmt)} for ${record.expenseNo}.`)
+      setPaymentModal(null)
+      await loadExpenses()
+    } catch (err) {
+      showToast(err.friendlyMessage || err.message || 'Failed to record payment.', 'error')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -1255,7 +1596,7 @@ export default function Expenses() {
 
   const pageCount = Math.max(totalPages, 1)
   const catNames = categories.map((c) => c.name)
-  const advancedFilterCount = [supplierFilter, farmFilter].filter(Boolean).length
+  const advancedFilterCount = [supplierFilter, farmFilter, cropFilter].filter(Boolean).length
   const hasAnyFilter = Boolean(
     search.trim() ||
     dateFrom ||
@@ -1267,10 +1608,17 @@ export default function Expenses() {
     statusFilter !== 'All'
   )
   const handleExportRegistryCSV = async () => {
+    if (busy) return
     try {
       const params = {}
+      if (debouncedSearch.trim()) params.search = debouncedSearch.trim()
       if (dateFrom) params.startDate = dateFrom
       if (dateTo) params.endDate = dateTo
+      if (categoryFilter) params.expenseCategory = categoryFilter
+      if (supplierFilter) params.supplier = supplierFilter
+      if (farmFilter) params.farm = farmFilter
+      if (cropFilter) params.crop = cropFilter
+      if (statusFilter !== 'All') params.status = statusFilter
       await exportExpenseReportCsv(null, params)
     } catch (err) {
       showToast(err?.message || 'Unable to export expenses CSV from backend.', 'error')
@@ -1300,7 +1648,7 @@ export default function Expenses() {
         description="Track seed, fertilizer, labour, machinery, and all farm operational costs."
         actions={
           <>
-            <button type="button" className="fin-btn-secondary" onClick={handleExportRegistryCSV}>
+            <button type="button" className="fin-btn-secondary" onClick={handleExportRegistryCSV} disabled={busy}>
               <DownloadSvgIcon />
               Export CSV
             </button>
@@ -1454,6 +1802,19 @@ export default function Expenses() {
                   {farms.map((f) => <option key={f.id ?? f.name} value={f.name}>{f.name}</option>)}
                 </select>
               </div>
+              <div className="exp-advanced-field">
+                <label htmlFor="exp-crop-filter">Crop</label>
+                <select
+                  id="exp-crop-filter"
+                  className="exp-input exp-select"
+                  value={cropFilter}
+                  onChange={(e) => { setCropFilter(e.target.value); setPage(1) }}
+                  aria-label="Filter by crop"
+                >
+                  <option value="">All Crops</option>
+                  {crops.map((c) => <option key={c.id ?? c.name} value={c.name}>{c.name}</option>)}
+                </select>
+              </div>
             </div>
           )}
 
@@ -1479,6 +1840,18 @@ export default function Expenses() {
                     type="button"
                     onClick={() => { setFarmFilter(''); setPage(1) }}
                     aria-label="Remove farm filter"
+                  >
+                    ×
+                  </button>
+                </span>
+              )}
+              {cropFilter && (
+                <span className="exp-filter-chip">
+                  Crop: {cropFilter}
+                  <button
+                    type="button"
+                    onClick={() => { setCropFilter(''); setPage(1) }}
+                    aria-label="Remove crop filter"
                   >
                     ×
                   </button>
@@ -1570,8 +1943,9 @@ export default function Expenses() {
                           <div className="exp-actions">
                             <TableActionMenu items={[
                               { label: 'View Detail', icon: 'view', onClick: () => handleViewClick(rec) },
+                              ...(rec.pendingAmount > 0 && rec.status !== 'Cancelled' ? [{ label: 'Record Payment', icon: 'edit', onClick: () => setPaymentModal(rec) }] : []),
                               { label: 'Edit Expense', icon: 'edit', onClick: () => handleEditClick(rec) },
-                              { label: 'Delete Expense', icon: 'delete', danger: true, onClick: () => setDeleteTarget(rec) },
+                              { label: 'Delete Expense', icon: 'delete', danger: true, onClick: () => { if (!busy) setDeleteTarget(rec) } },
                             ]} />
                           </div>
                         </td>
@@ -1585,9 +1959,20 @@ export default function Expenses() {
             {/* Pagination */}
             <div className="exp-table-footer">
               <span>
-                Showing <strong>{totalCount > 0 ? (page - 1) * PAGE_SIZE + 1 : 0}–{Math.min(page * PAGE_SIZE, totalCount)}</strong> of <strong>{totalCount}</strong> records
+                Showing <strong>{totalCount > 0 ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, totalCount)}</strong> of <strong>{totalCount}</strong> records
               </span>
               <div className="exp-pagination">
+                <select
+                  className="exp-input exp-select"
+                  style={{ width: 'auto', marginRight: '8px' }}
+                  aria-label="Rows per page"
+                  value={pageSize}
+                  onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1) }}
+                >
+                  {[5, 10, 20, 50].map((sz) => (
+                    <option key={sz} value={sz}>{sz} / page</option>
+                  ))}
+                </select>
                 <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button>
                 {Array.from({ length: Math.min(pageCount, 7) }, (_, i) => {
                   const p = pageCount <= 7 ? i + 1 : Math.max(1, Math.min(pageCount - 6, page - 3)) + i
@@ -1618,6 +2003,7 @@ export default function Expenses() {
           farmers={farmers}
           farms={farms}
           crops={crops}
+          accounts={accounts}
           onClose={() => { setScreen('list'); setEditRecord(null) }}
           onSave={handleSave}
           busy={busy}
@@ -1630,6 +2016,18 @@ export default function Expenses() {
           record={viewRecord}
           onClose={() => setViewRecord(null)}
           onEdit={(rec) => handleEditClick(rec)}
+          onRecordPayment={(rec) => setPaymentModal(rec)}
+        />
+      )}
+
+      {/* Quick Record Payment Modal */}
+      {paymentModal && (
+        <RecordPaymentModal
+          record={paymentModal}
+          accounts={accounts}
+          busy={busy}
+          onClose={() => setPaymentModal(null)}
+          onSubmit={(vals) => handleRecordPayment(paymentModal, vals)}
         />
       )}
 

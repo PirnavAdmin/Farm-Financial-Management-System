@@ -424,9 +424,14 @@
 }
 
 /* ── Modal Design & Sections ── */
-.finance-screen .bank-modal-wide {
-  max-width: 680px;
-  width: 95%;
+.finance-screen .user-modal.bank-modal-wide {
+  display: flex;
+  flex-direction: column;
+  width: min(820px, 94vw);
+  max-width: 94vw;
+  max-height: 92vh;
+  overflow: hidden;
+  background: #ffffff;
 }
 
 .finance-screen .form-section-title {
@@ -783,16 +788,6 @@
   box-shadow: 0 20px 60px rgba(20, 33, 24, 0.25);
 }
 
-.finance-screen .user-modal.bank-modal-wide {
-  display: flex;
-  flex-direction: column;
-  width: min(820px, 94vw);
-  max-width: 94vw;
-  max-height: 92vh;
-  overflow: hidden;
-  background: #ffffff;
-}
-
 .finance-screen .modal-header {
   flex-shrink: 0;
   display: flex;
@@ -1086,9 +1081,148 @@
   color: #e2e8e4 !important;
 }
 
+.finance-screen .bank-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.bank-recon-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #1f3022;
+  margin: 0 0 6px;
+}
+
+.bank-recon-subtitle {
+  font-size: 12px;
+  color: #657768;
+  margin: 0;
+}
+
+.bank-recon-field-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #4a5d4e;
+  margin-bottom: 4px;
+}
+
+.bank-recon-history-title {
+  margin-bottom: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.bank-transfer-intro {
+  font-size: 12px;
+  color: #3a5040;
+}
+
+.bank-date-filter-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #55695a;
+}
+
+.bank-detail-title {
+  margin: 0 0 4px;
+  font-size: 17px;
+  color: #1a2e1d;
+}
+
+.bank-detail-subtitle {
+  color: #687b6d;
+  font-size: 12px;
+}
+
+.bank-detail-section-title {
+  margin: 14px 0 8px;
+  font-weight: 700;
+  font-size: 12px;
+  color: #273b2a;
+}
+
 [data-theme="dark"] .finance-screen .bank-filter-select option,
 [data-theme="dark"] .finance-screen .form-grid-2 select option,
 [data-theme="dark"] .finance-screen .form-grid-3 select option {
   background: #1a221d;
   color: #e2e8e4;
+}
+
+[data-theme="dark"] .finance-screen .user-modal,
+[data-theme="dark"] .finance-screen .confirm-dialog {
+  background: #1a221d;
+  border: 1px solid #29382e;
+  color: #e2e8e4;
+}
+
+[data-theme="dark"] .finance-screen .recon-summary-bar {
+  background: #161f18;
+  border-color: #29382e;
+}
+
+[data-theme="dark"] .finance-screen .recon-box small {
+  color: #8b9d90;
+}
+
+[data-theme="dark"] .finance-screen .recon-box strong {
+  color: #e2e8e4;
+}
+
+[data-theme="dark"] .finance-screen .account-detail-card {
+  background: #161f18;
+  border-color: #29382e;
+}
+
+[data-theme="dark"] .finance-screen .account-detail-meta {
+  border-top-color: #29382e;
+}
+
+[data-theme="dark"] .finance-screen .account-detail-item small {
+  color: #8b9d90;
+}
+
+[data-theme="dark"] .finance-screen .account-detail-item strong {
+  color: #e2e8e4;
+}
+
+[data-theme="dark"] .finance-screen .bank-alert-banner {
+  background: #2d1f11;
+  border-color: #5c3c16;
+  color: #fcd34d;
+}
+
+[data-theme="dark"] .finance-screen .bank-alert-banner button {
+  background: #92400e;
+  color: #ffffff;
+}
+
+[data-theme="dark"] .bank-recon-title,
+[data-theme="dark"] .bank-recon-history-title,
+[data-theme="dark"] .bank-detail-title,
+[data-theme="dark"] .bank-detail-section-title {
+  color: #e2e8e4;
+}
+
+[data-theme="dark"] .bank-recon-subtitle,
+[data-theme="dark"] .bank-recon-field-label,
+[data-theme="dark"] .bank-transfer-intro,
+[data-theme="dark"] .bank-date-filter-wrap,
+[data-theme="dark"] .bank-detail-subtitle {
+  color: #9cb0a1;
+}
+
+[data-theme="dark"] .finance-screen .pagination button {
+  background: #1a221d;
+  border-color: #29382e;
+  color: #cbd5e1;
+}
+
+[data-theme="dark"] .finance-screen .pagination button.current {
+  background: #245a36;
+  border-color: #245a36;
+  color: #ffffff;
 }
