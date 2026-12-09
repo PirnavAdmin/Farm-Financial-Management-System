@@ -36,8 +36,10 @@ import {
   ArrowRightIcon
 } from './DashboardIcons';
 import './Dashboard.css';
+import { useLocalization } from '../LocalizationContext.jsx'
 
 export default function Dashboard({ onNavigate, userName }) {
+  const { translate: t } = useLocalization()
   const [txFilter, setTxFilter] = useState('All');
   const [selectedSeason, setSelectedSeason] = useState('Kharif 2025');
   const [showSeasonDropdown, setShowSeasonDropdown] = useState(false);
@@ -158,15 +160,15 @@ export default function Dashboard({ onNavigate, userName }) {
       <div className="financial-summary-header">
         <div className="header-left-title-group">
           <div>
-            <h1 className="financial-summary-title">Financial Summary</h1>
-            <p className="financial-summary-sub">A quick look at your numbers for this season</p>
+            <h1 className="financial-summary-title">{t('Financial Summary')}</h1>
+            <p className="financial-summary-sub">{t('A quick look at your numbers for this season')}</p>
           </div>
         </div>
 
         <div className="header-right-season-group" ref={seasonDropdownRef}>
           {loading && (
             <span className="sync-status-indicator">
-              <span className="sync-dot" /> Syncing live data...
+              <span className="sync-dot" /> {t('Syncing live data...')}
             </span>
           )}
           {error && !loading && (
@@ -176,7 +178,7 @@ export default function Dashboard({ onNavigate, userName }) {
               onClick={fetchDashboardData}
               title={error}
             >
-              ⚠ Retry Sync
+              ⚠ {t('Retry Sync')}
             </button>
           )}
 
@@ -198,7 +200,7 @@ export default function Dashboard({ onNavigate, userName }) {
                 </svg>
               </span>
               <span className="season-name-label">
-                Season: <strong>{selectedSeason}</strong>
+                {t('Season:')} <strong>{selectedSeason}</strong>
               </span>
               <span className={`season-chevron ${showSeasonDropdown ? 'open' : ''}`} aria-hidden="true">
                 ⌄
@@ -247,7 +249,7 @@ export default function Dashboard({ onNavigate, userName }) {
           tabIndex={0}
         >
           <div className="net-profit-top-row">
-            <span className="net-profit-title">Net Profit</span>
+            <span className="net-profit-title">{t('Net Profit')}</span>
             <div className="net-profit-badge-btn" aria-hidden="true">
               <ChartNoAxesCombinedIcon size={18} strokeWidth={2.2} />
             </div>
@@ -274,7 +276,7 @@ export default function Dashboard({ onNavigate, userName }) {
                 </span>
               );
             })()}
-            <span className="growth-text">Compared with last season</span>
+            <span className="growth-text">{t('Compared with last season')}</span>
           </div>
 
           {/* Bottom stats row separated by a subtle divider */}
@@ -285,7 +287,7 @@ export default function Dashboard({ onNavigate, userName }) {
               </span>
               <div className="net-profit-stat-texts">
                 <strong className="net-profit-stat-val">{farmAreaWidget?.value ?? '50 Acres'}</strong>
-                <span className="net-profit-stat-label">Cultivated Land</span>
+                <span className="net-profit-stat-label">{t('Cultivated Land')}</span>
               </div>
             </div>
 
@@ -297,9 +299,9 @@ export default function Dashboard({ onNavigate, userName }) {
               </span>
               <div className="net-profit-stat-texts">
                 <strong className="net-profit-stat-val">
-                  {activeCropsWidget?.numeric ?? activeCrops.length} Crops
+                  {activeCropsWidget?.numeric ?? activeCrops.length} {t('Crops')}
                 </strong>
-                <span className="net-profit-stat-label">Active Crops</span>
+                <span className="net-profit-stat-label">{t('Active Crops')}</span>
               </div>
             </div>
           </div>
@@ -308,13 +310,13 @@ export default function Dashboard({ onNavigate, userName }) {
         {/* COLUMN 2: Income vs Expense Chart Panel */}
         <div className="income-expense-chart-card">
           <div className="chart-header-row">
-            <h3 className="chart-panel-title">Income vs Expense</h3>
+            <h3 className="chart-panel-title">{t('Income vs Expense')}</h3>
             <div className="chart-legend-pills">
               <span className="chart-legend-item green">
-                <span className="legend-dot green" /> Income
+                <span className="legend-dot green" /> {t('Income')}
               </span>
               <span className="chart-legend-item orange">
-                <span className="legend-dot orange" /> Expense
+                <span className="legend-dot orange" /> {t('Expenses')}
               </span>
             </div>
           </div>
@@ -422,7 +424,7 @@ export default function Dashboard({ onNavigate, userName }) {
             <div className="more-metric-icon-box icon-box-income" aria-hidden="true">
               <WalletIcon size={25} strokeWidth={2.2} />
             </div>
-            <span className="more-metric-name">Total Income</span>
+            <span className="more-metric-name">{t('Total Income')}</span>
             <strong className="more-metric-value">{financialCards.totalIncome}</strong>
           </div>
 
@@ -435,7 +437,7 @@ export default function Dashboard({ onNavigate, userName }) {
             <div className="more-metric-icon-box icon-box-expense" aria-hidden="true">
               <ReceiptTextIcon size={25} strokeWidth={2.2} />
             </div>
-            <span className="more-metric-name">Total Expense</span>
+            <span className="more-metric-name">{t('Total Expense')}</span>
             <strong className="more-metric-value">{financialCards.totalExpense}</strong>
           </div>
 
@@ -448,7 +450,7 @@ export default function Dashboard({ onNavigate, userName }) {
             <div className="more-metric-icon-box icon-box-sales" aria-hidden="true">
               <ShoppingCartIcon size={25} strokeWidth={2.2} />
             </div>
-            <span className="more-metric-name">Total Sales</span>
+            <span className="more-metric-name">{t('Total Sales')}</span>
             <strong className="more-metric-value">{totalSalesWidget?.value ?? '₹ 0'}</strong>
           </div>
 
@@ -461,7 +463,7 @@ export default function Dashboard({ onNavigate, userName }) {
             <div className="more-metric-icon-box icon-box-loans" aria-hidden="true">
               <LandmarkIcon size={25} strokeWidth={2.2} />
             </div>
-            <span className="more-metric-name">Loans &amp; Finance</span>
+            <span className="more-metric-name">{t('Loans & Finance')}</span>
             <strong className="more-metric-value">{loansFinanceWidget?.value ?? '₹ 0'}</strong>
           </div>
         </div>
@@ -472,8 +474,8 @@ export default function Dashboard({ onNavigate, userName }) {
             <div className="more-metric-icon-box icon-box-crops" aria-hidden="true">
               <SproutIcon size={25} strokeWidth={2.2} />
             </div>
-            <span className="more-metric-name">Active Crops</span>
-            <strong className="more-metric-value">{activeCropsWidget?.numeric ?? activeCrops.length} Crops</strong>
+            <span className="more-metric-name">{t('Active Crops')}</span>
+            <strong className="more-metric-value">{activeCropsWidget?.numeric ?? activeCrops.length} {t('Crops')}</strong>
           </div>
 
           {/* 2. Total Purchases */}
@@ -481,7 +483,7 @@ export default function Dashboard({ onNavigate, userName }) {
             <div className="more-metric-icon-box icon-box-purchases" aria-hidden="true">
               <ShoppingBagIcon size={25} strokeWidth={2.2} />
             </div>
-            <span className="more-metric-name">Total Purchases</span>
+            <span className="more-metric-name">{t('Total Purchases')}</span>
             <strong className="more-metric-value">{totalPurchasesWidget?.value ?? '₹ 0'}</strong>
           </div>
 
@@ -490,7 +492,7 @@ export default function Dashboard({ onNavigate, userName }) {
             <div className="more-metric-icon-box icon-box-receivables" aria-hidden="true">
               <WalletCardsIcon size={25} strokeWidth={2.2} />
             </div>
-            <span className="more-metric-name">Outstanding Receivables</span>
+            <span className="more-metric-name">{t('Outstanding Receivables')}</span>
             <strong className="more-metric-value text-blue">{outstandingReceivablesWidget?.value ?? '₹ 0'}</strong>
           </div>
 
@@ -499,7 +501,7 @@ export default function Dashboard({ onNavigate, userName }) {
             <div className="more-metric-icon-box icon-box-payables" aria-hidden="true">
               <ReceiptIcon size={25} strokeWidth={2.2} />
             </div>
-            <span className="more-metric-name">Outstanding Payables</span>
+            <span className="more-metric-name">{t('Outstanding Payables')}</span>
             <strong className="more-metric-value text-red">{outstandingPayablesWidget?.value ?? '₹ 0'}</strong>
           </div>
 
@@ -508,7 +510,7 @@ export default function Dashboard({ onNavigate, userName }) {
             <div className="more-metric-icon-box icon-box-labour" aria-hidden="true">
               <UsersIcon size={25} strokeWidth={2.2} />
             </div>
-            <span className="more-metric-name">Labour Cost</span>
+            <span className="more-metric-name">{t('Labour Cost')}</span>
             <strong className="more-metric-value">{labourCostWidget?.value ?? '₹ 0'}</strong>
           </div>
 
@@ -517,7 +519,7 @@ export default function Dashboard({ onNavigate, userName }) {
             <div className="more-metric-icon-box icon-box-input" aria-hidden="true">
               <PackageIcon size={25} strokeWidth={2.2} />
             </div>
-            <span className="more-metric-name">Input Cost</span>
+            <span className="more-metric-name">{t('Input Cost')}</span>
             <strong className="more-metric-value">{inputCostWidget?.value ?? '₹ 0'}</strong>
           </div>
 
@@ -526,7 +528,7 @@ export default function Dashboard({ onNavigate, userName }) {
             <div className="more-metric-icon-box icon-box-machinery" aria-hidden="true">
               <TractorIcon size={25} strokeWidth={2.2} />
             </div>
-            <span className="more-metric-name">Machinery Cost</span>
+            <span className="more-metric-name">{t('Machinery Cost')}</span>
             <strong className="more-metric-value">{machineryCostWidget?.value ?? '₹ 0'}</strong>
           </div>
 
@@ -535,7 +537,7 @@ export default function Dashboard({ onNavigate, userName }) {
             <div className="more-metric-icon-box icon-box-land" aria-hidden="true">
               <MapIcon size={25} strokeWidth={2.2} />
             </div>
-            <span className="more-metric-name">Total Farm Area</span>
+            <span className="more-metric-name">{t('Total Farm Area')}</span>
             <strong className="more-metric-value">{farmAreaWidget?.value ?? '50 Acres'}</strong>
           </div>
         </div>
@@ -550,7 +552,7 @@ export default function Dashboard({ onNavigate, userName }) {
         <div className="panel-box crop-performance-panel">
           <div className="panel-box-header">
             <div>
-              <h3 className="panel-title">Crop Performance</h3>
+              <h3 className="panel-title">{t('Crop Performance')}</h3>
               <span className="panel-sub">Cultivated area and profitability by crop.</span>
             </div>
             <div className="crop-metric-toggle">
@@ -559,14 +561,14 @@ export default function Dashboard({ onNavigate, userName }) {
                 className={`metric-toggle-btn ${cropMetric === 'area' ? 'active' : ''}`}
                 onClick={() => setCropMetric('area')}
               >
-                Area
+                {t('Area')}
               </button>
               <button
                 type="button"
                 className={`metric-toggle-btn ${cropMetric === 'profit' ? 'active' : ''}`}
                 onClick={() => setCropMetric('profit')}
               >
-                Profit
+                {t('Profit')}
               </button>
             </div>
           </div>
@@ -657,7 +659,7 @@ export default function Dashboard({ onNavigate, userName }) {
         <div className="panel-box active-crops-panel">
           <div className="panel-box-header">
             <div>
-              <h3 className="panel-title">Active Crops</h3>
+              <h3 className="panel-title">{t('Active Crops')}</h3>
               <span className="panel-sub">Current standing crop cycles.</span>
             </div>
             <button
@@ -665,7 +667,7 @@ export default function Dashboard({ onNavigate, userName }) {
               className="panel-link-btn"
               onClick={() => onNavigate && onNavigate('Crops')}
             >
-              View Crops ({activeCrops.length}) →
+              {t('View Crops')} ({activeCrops.length}) →
             </button>
           </div>
 
@@ -781,7 +783,7 @@ export default function Dashboard({ onNavigate, userName }) {
         <div className="panel-box recent-transactions-panel">
           <div className="panel-box-header">
             <div>
-              <h3 className="panel-title">Recent Transactions</h3>
+              <h3 className="panel-title">{t('Recent Transactions')}</h3>
               <span className="panel-sub">Latest cash and bank log.</span>
             </div>
             <div className="tx-filter-pills">
@@ -792,7 +794,7 @@ export default function Dashboard({ onNavigate, userName }) {
                   className={`tx-filter-btn ${txFilter === f ? 'active' : ''}`}
                   onClick={() => setTxFilter(f)}
                 >
-                  {f}
+                  {t(f === 'All' ? 'All' : f === 'Expense' ? 'Expenses' : f)}
                 </button>
               ))}
             </div>
@@ -856,7 +858,7 @@ export default function Dashboard({ onNavigate, userName }) {
         <div className="panel-box low-stock-panel">
           <div className="panel-box-header">
             <div>
-              <h3 className="panel-title">Low Stock Items</h3>
+              <h3 className="panel-title">{t('Low Stock Items')}</h3>
               <span className="panel-sub">Critical inventory replenishment alerts.</span>
             </div>
             <button

@@ -4,6 +4,7 @@ import { farmerService } from '../../services/farmerService'
 import { farmerAddressService } from '../../services/farmerAddressService'
 import { farmerBankService } from '../../services/farmerBankService'
 import api from '../../services/api'
+import { useLocalization } from '../../LocalizationContext.jsx'
 import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import './farmers.css'
 
@@ -1150,6 +1151,7 @@ function compareFarmerCodes(a, b) {
 
 // ─── Main Farmers Page ────────────────────────────────────────────────────────
 export default function Farmers({ profileEmail, profileName }) {
+  const { translate: t } = useLocalization()
   const profileStorageKey = `agriman_farmer_profile_${encodeURIComponent((profileEmail || '').trim().toLowerCase())}`
   const profileNameStorageKey = `agriman_farmer_profile_name_${encodeURIComponent((profileName || '').trim().toLowerCase())}`
   // Farmer ID 1 was explicitly confirmed for the seeded Prathap G account.
@@ -1366,6 +1368,26 @@ export default function Farmers({ profileEmail, profileName }) {
     rentalStatusFilter === 'All' || record.status === rentalStatusFilter
   )
   const rentalReadOnly = rentalModal?.mode === 'view'
+  const farmerLandTotalAcres = Number(currentFarmer?.totalLand)
+  const hasRecordedFarmerLand = String(currentFarmer?.totalLand ?? '').trim() !== ''
+    && Number.isFinite(farmerLandTotalAcres)
+    && farmerLandTotalAcres >= 0
+  const editingRentalId = rentalModal?.mode === 'edit' ? rentalModal.id : null
+  const allocatedOtherRentalAcres = rentalLands
+    .filter(record => editingRentalId == null || String(record.id) !== String(editingRentalId))
+    .reduce((total, record) => total + areaInAcres(record.landArea, record.areaUnit), 0)
+  const availableRentalAcres = hasRecordedFarmerLand
+    ? Math.max(0, farmerLandTotalAcres - allocatedOtherRentalAcres)
+    : 0
+  const currentRentalUnitAcres = areaInAcres(1, rentalForm?.areaUnit || 'Acres')
+  const maxRentalAreaInCurrentUnit = Math.floor(
+    (availableRentalAcres / currentRentalUnitAcres + Number.EPSILON) * 100
+  ) / 100
+  const totalAllocatedRentalAcres = rentalLands
+    .reduce((total, record) => total + areaInAcres(record.landArea, record.areaUnit), 0)
+  const enteredRentalAcres = areaInAcres(rentalForm?.landArea, rentalForm?.areaUnit)
+  const rentalAreaExceedsLimit = hasRecordedFarmerLand
+    && enteredRentalAcres > availableRentalAcres + 1e-8
 
   // ── Open View drawer — re-fetch fresh data for the single farmer ─────────────
   async function openView(farmer) {
@@ -1621,6 +1643,23 @@ export default function Farmers({ profileEmail, profileName }) {
       setRentalError('Link a farmer profile to this account before saving rental land.')
       return
     }
+    if (rentalLoading) {
+      setRentalError('Wait for existing rental land records to finish loading before saving.')
+      return
+    }
+    if (rentalLoadError) {
+      setRentalError('Existing rental land could not be verified. Refresh the rental land records and try again.')
+      return
+    }
+    if (!hasRecordedFarmerLand) {
+      setRentalError('Add the farmer’s total land in the profile before recording rental land.')
+      return
+    }
+    const requestedRentalAcres = areaInAcres(rentalForm.landArea, rentalForm.areaUnit)
+    if (requestedRentalAcres <= 0 || allocatedOtherRentalAcres + requestedRentalAcres > farmerLandTotalAcres + 1e-8) {
+      setRentalError(`Rental land cannot exceed the remaining ${availableRentalAcres.toFixed(2)} acres of this farmer’s ${farmerLandTotalAcres.toFixed(2)} acres.`)
+      return
+    }
 
     setSavingRental(true)
     setRentalError('')
@@ -1731,9 +1770,9 @@ export default function Farmers({ profileEmail, profileName }) {
       {/* Page Header */}
       <div className="fm-page-head">
         <div className="fm-page-title-block">
-          <div className="fm-eyebrow">MASTERS</div>
-          <h1 className="fm-title">Farmers</h1>
-          <p className="fm-subtitle">Manage all registered farmers and their details</p>
+          <div className="fm-eyebrow">{t('MASTERS')}</div>
+          <h1 className="fm-title">{t('Farmers')}</h1>
+          <p className="fm-subtitle">{t('Manage all registered farmers and their details')}</p>
         </div>
       </div>
 
@@ -1748,14 +1787,14 @@ export default function Farmers({ profileEmail, profileName }) {
             </div>
           </div>
           <button onClick={fetchFarmers} disabled={loading} className="fm-retry-btn" type="button">
-            {loading ? <><span className="fm-spinner fm-spinner-white"></span> Retrying…</> : 'Retry'}
+            {loading ? <><span className="fm-spinner fm-spinner-white"></span> {t('Retrying…')}</> : t('Retry')}
           </button>
         </div>
       )}
 
       <section className="fm-profile-card" aria-label="Main farmer profile">
         {loading && !hasLoaded ? (
-          <div className="fm-profile-message" role="status">Loading your farmer profile…</div>
+          <div className="fm-profile-message" role="status">{t('Loading your farmer profile…')}</div>
         ) : currentFarmer ? (
           <>
             <div className="fm-profile-identity">
@@ -1763,39 +1802,39 @@ export default function Farmers({ profileEmail, profileName }) {
                 {(currentFarmer.name || '').trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase() || 'F'}
               </div>
               <div className="fm-profile-name">
-                <span className="fm-profile-eyebrow">MY FARMER PROFILE</span>
+                <span className="fm-profile-eyebrow">{t('MY FARMER PROFILE')}</span>
                 <h2>{currentFarmer.name}</h2>
               </div>
             </div>
             <div className="fm-profile-summary-block">
-              <span>CONTACT</span>
-              <strong>{currentFarmer.mobile || 'Mobile not added'}</strong>
-              <small>{currentFarmer.email || profileEmail || 'Email not added'}</small>
+              <span>{t('CONTACT')}</span>
+              <strong>{currentFarmer.mobile || t('Mobile not added')}</strong>
+              <small>{currentFarmer.email || profileEmail || t('Email not added')}</small>
             </div>
             <div className="fm-profile-summary-block">
-              <span>MY FARM</span>
+              <span>{t('MY FARM')}</span>
               <strong>
                 {currentFarmer.totalLand
                   ? `${Number(currentFarmer.totalLand).toFixed(1)} acres`
-                  : 'Land details unavailable'}
+                  : t('Land details unavailable')}
               </strong>
               <small>
                 {profileFarmSummary?.farmerId === currentFarmer.id
                   ? profileFarmSummary.error
-                    ? 'Farm details unavailable'
+                    ? t('Farm details unavailable')
                     : profileFarmSummary.location
-                  : 'Loading farm details…'}
+                  : t('Loading farm details…')}
               </small>
             </div>
             <button type="button" className="fm-profile-view-button" onClick={() => openView(currentFarmer)}>
-              View full profile <span aria-hidden="true">→</span>
+              {t('View full profile')} <span aria-hidden="true">→</span>
             </button>
           </>
         ) : (
           <div className="fm-profile-message">
-            <span className="fm-profile-eyebrow">MY FARMER PROFILE</span>
-            <strong>{profileName || 'Signed-in user'}</strong>
-            <span>No farmer profile record could be matched to this account.</span>
+            <span className="fm-profile-eyebrow">{t('MY FARMER PROFILE')}</span>
+            <strong>{profileName || t('Signed-in user')}</strong>
+            <span>{t('No farmer profile record could be matched to this account.')}</span>
           </div>
         )}
       </section>
@@ -1811,7 +1850,7 @@ export default function Farmers({ profileEmail, profileName }) {
           </span>
           <input
             className="fm-search"
-            placeholder="Search tenant, survey number or location…"
+            placeholder={t('Search tenant, survey number or location…')}
             value={rentalSearch}
             onChange={event => setRentalSearch(event.target.value)}
             aria-label="Search rental land"
@@ -1821,36 +1860,67 @@ export default function Farmers({ profileEmail, profileName }) {
           )}
         </div>
         <div className="fm-filter-group">
-          {['All', 'Active', 'Inactive'].map(s => (
-            <button
-              key={s} type="button"
-              className={`fm-filter-btn${rentalStatusFilter === s ? ' active' : ''}`}
-              onClick={() => setRentalStatusFilter(s)}
-              aria-pressed={rentalStatusFilter === s}
-            >
-              {s}
-              <span className="fm-filter-count">
-                {counts[s]}
-              </span>
-            </button>
-          ))}
-          <button
-            type="button" onClick={fetchFarmers}
-            title="Refresh farmer list" aria-label="Refresh farmers"
-            disabled={loading}
-            className={`fm-refresh-btn${loading ? ' fm-spinning' : ''}`}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2" />
-            </svg>
-          </button>
+          <details className="fm-filter-dropdown">
+            <summary>{t('Filters')}</summary>
+            <div className="fm-filter-panel">
+              <span className="fm-filter-label">{t('Rental status')}</span>
+              {['All', 'Active', 'Inactive'].map(s => (
+                <button
+                  key={s} type="button"
+                  className={`fm-filter-btn${rentalStatusFilter === s ? ' active' : ''}`}
+                  onClick={event => {
+                    setRentalStatusFilter(s)
+                    event.currentTarget.closest('details').open = false
+                  }}
+                  aria-pressed={rentalStatusFilter === s}
+                >
+                  {t(s)}
+                  <span className="fm-filter-count">{counts[s]}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                className="fm-filter-reset"
+                onClick={event => {
+                  setRentalSearch('')
+                  setRentalStatusFilter('All')
+                  event.currentTarget.closest('details').open = false
+                }}
+              >
+                ↻ {t('Reset Filters')}
+              </button>
+              <button
+                type="button"
+                className="fm-filter-refresh"
+                onClick={event => {
+                  fetchRentalLands()
+                  event.currentTarget.closest('details').open = false
+                }}
+                title="Refresh rental land records"
+                aria-label="Refresh rental land records"
+                disabled={rentalLoading}
+              >
+                <svg className={rentalLoading ? 'fm-spinning' : ''} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2" />
+                </svg>
+                {t('Refresh')}
+              </button>
+            </div>
+          </details>
         </div>
       </div>
 
       <div className="fm-rental-heading">
         <div>
-          <h2>Rental Land Details</h2>
-          <p>People and plots linked to the land you leased out</p>
+          <h2>{t('Rental Land Details')}</h2>
+          <p>{t('People and plots linked to the land you leased out')}</p>
+          <span className={`fm-rental-allocation-summary${hasRecordedFarmerLand && totalAllocatedRentalAcres > farmerLandTotalAcres ? ' over-limit' : ''}`}>
+            {hasRecordedFarmerLand
+              ? totalAllocatedRentalAcres > farmerLandTotalAcres
+                ? `${totalAllocatedRentalAcres.toFixed(2)} of ${farmerLandTotalAcres.toFixed(2)} acres recorded · ${(totalAllocatedRentalAcres - farmerLandTotalAcres).toFixed(2)} acres over limit`
+                : `${totalAllocatedRentalAcres.toFixed(2)} of ${farmerLandTotalAcres.toFixed(2)} acres recorded · ${(farmerLandTotalAcres - totalAllocatedRentalAcres).toFixed(2)} acres available`
+              : 'Add the farmer’s total land to set a rental limit'}
+          </span>
         </div>
         <button
           type="button"
@@ -1858,7 +1928,7 @@ export default function Farmers({ profileEmail, profileName }) {
           onClick={openRentalLandForm}
           title="Add a rental land record"
         >
-          + Add Rental Land
+          + {t('Add Rental Land')}
         </button>
       </div>
 
@@ -1876,21 +1946,21 @@ export default function Farmers({ profileEmail, profileName }) {
           </colgroup>
           <thead>
             <tr>
-              <th className="fm-th-tenant">Tenant / Receiver</th>
-              <th className="fm-th-mobile">Mobile</th>
-              <th className="fm-th-survey">Survey No.</th>
-              <th className="fm-th-area">Land Area</th>
-              <th className="fm-th-rent">Rent</th>
-              <th className="fm-th-lease">Lease Period</th>
-              <th className="fm-th-status">Status</th>
-              <th className="fm-th-actions">Actions</th>
+              <th className="fm-th-tenant">{t('TENANT / RECEIVER')}</th>
+              <th className="fm-th-mobile">{t('MOBILE')}</th>
+              <th className="fm-th-survey">{t('SURVEY NO.')}</th>
+              <th className="fm-th-area">{t('LAND AREA')}</th>
+              <th className="fm-th-rent">{t('RENT')}</th>
+              <th className="fm-th-lease">{t('LEASE PERIOD')}</th>
+              <th className="fm-th-status">{t('STATUS')}</th>
+              <th className="fm-th-actions">{t('ACTIONS')}</th>
             </tr>
           </thead>
           <tbody>
             {loading && !hasLoaded ? (
               <tr>
                 <td colSpan={8} className="fm-state-cell">
-                  <div className="fm-loading-state"><div className="fm-loading-spinner"></div><p>Loading rental land…</p></div>
+                  <div className="fm-loading-state"><div className="fm-loading-spinner"></div><p>{t('Loading rental land…')}</p></div>
                 </td>
               </tr>
             ) : !currentFarmer ? (
@@ -1898,8 +1968,8 @@ export default function Farmers({ profileEmail, profileName }) {
                 <td colSpan={8} className="fm-state-cell">
                   <div className="fm-empty-state">
                     <div className="fm-empty-icon">⚠</div>
-                    <p>No linked land owner profile.</p>
-                    <span>Link a farmer profile to view and save rental land records.</span>
+                    <p>{t('No linked land owner profile.')}</p>
+                    <span>{t('Link a farmer profile to view and save rental land records.')}</span>
                   </div>
                 </td>
               </tr>
@@ -1908,16 +1978,16 @@ export default function Farmers({ profileEmail, profileName }) {
                 <td colSpan={8} className="fm-state-cell">
                   <div className="fm-empty-state">
                     <div className="fm-empty-icon">⚠</div>
-                    <p>Rental land could not be loaded.</p>
+                    <p>{t('Rental land could not be loaded.')}</p>
                     <span>{rentalLoadError}</span>
-                    <button className="fm-btn-secondary" type="button" onClick={fetchRentalLands}>Retry</button>
+                    <button className="fm-btn-secondary" type="button" onClick={fetchRentalLands}>{t('Retry')}</button>
                   </div>
                 </td>
               </tr>
             ) : rentalLoading ? (
               <tr>
                 <td colSpan={8} className="fm-state-cell">
-                  <div className="fm-loading-state"><div className="fm-loading-spinner"></div><p>Loading rental land…</p></div>
+                  <div className="fm-loading-state"><div className="fm-loading-spinner"></div><p>{t('Loading rental land…')}</p></div>
                 </td>
               </tr>
             ) : visibleRentalLands.length === 0 ? (
@@ -1925,7 +1995,7 @@ export default function Farmers({ profileEmail, profileName }) {
                 <td colSpan={8} className="fm-state-cell">
                   <div className="fm-empty-state">
                     <div className="fm-empty-icon">🌾</div>
-                    <p>{rentalLands.length ? 'No rental land matches your search.' : 'No rental land records to display.'}</p>
+                    <p>{rentalLands.length ? t('No rental land matches your search.') : t('No rental land records to display.')}</p>
                     <span>{rentalLands.length ? 'Try another tenant, survey number, or location.' : 'Use Add Rental Land to record tenant and lease details.'}</span>
                   </div>
                 </td>
@@ -2013,7 +2083,7 @@ export default function Farmers({ profileEmail, profileName }) {
                                 <circle cx="12" cy="12" r="3" />
                               </svg>
                             </span>
-                            View
+                            {t('View')}
                           </button>
                           <button
                             type="button"
@@ -2031,7 +2101,7 @@ export default function Farmers({ profileEmail, profileName }) {
                                 <path d="m15 5 4 4" />
                               </svg>
                             </span>
-                            Edit
+                            {t('Edit')}
                           </button>
                           <button
                             type="button"
@@ -2053,7 +2123,7 @@ export default function Farmers({ profileEmail, profileName }) {
                                 <line x1="14" x2="14" y1="11" y2="17" />
                               </svg>
                             </span>
-                            Delete
+                            {t('Delete')}
                           </button>
                         </div>,
                         document.body
@@ -2174,7 +2244,28 @@ export default function Farmers({ profileEmail, profileName }) {
                   </div>
                   <div className="fm-field">
                     <label htmlFor="rental-land-area">Land Area <span className="fm-req">*</span></label>
-                    <input id="rental-land-area" name="landArea" type="number" value={rentalForm.landArea} onChange={event => setRentalForm({ ...rentalForm, landArea: event.target.value })} required min="0.01" max="100000" step="any" disabled={rentalReadOnly} />
+                    <input
+                      id="rental-land-area"
+                      name="landArea"
+                      type="number"
+                      value={rentalForm.landArea}
+                      onChange={event => setRentalForm({ ...rentalForm, landArea: event.target.value })}
+                      required
+                      min="0.01"
+                      max={hasRecordedFarmerLand ? maxRentalAreaInCurrentUnit : undefined}
+                      step="any"
+                      aria-describedby="rental-land-area-help"
+                      disabled={rentalReadOnly}
+                    />
+                    {!rentalReadOnly && (
+                      <span id="rental-land-area-help" className={`fm-rental-area-help${rentalAreaExceedsLimit ? ' over-limit' : ''}`}>
+                        {hasRecordedFarmerLand
+                          ? rentalAreaExceedsLimit
+                            ? `This exceeds the remaining land. Maximum for this record: ${maxRentalAreaInCurrentUnit.toFixed(2)} ${rentalForm.areaUnit}.`
+                            : `Up to ${maxRentalAreaInCurrentUnit.toFixed(2)} ${rentalForm.areaUnit} can be added without exceeding the farmer’s total land.`
+                          : 'Set the farmer’s total land in the profile before adding a rental record.'}
+                      </span>
+                    )}
                   </div>
                   <div className="fm-field">
                     <label htmlFor="rental-area-unit">Area Unit <span className="fm-req">*</span></label>

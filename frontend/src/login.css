@@ -555,6 +555,33 @@
   transform: translateY(0);
 }
 
+.login-language-picker {
+  justify-content: space-between;
+  padding: 0 24px;
+  text-align: left;
+}
+
+.login-language-picker select {
+  max-width: 62%;
+  border: 0;
+  outline: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: right;
+  cursor: pointer;
+}
+
+.login-language-picker option {
+  color: #0d4624;
+  background-color: #e2eeca;
+}
+
+.login-language-picker option:checked {
+  color: #fff;
+  background-color: #0d4624;
+}
+
 .btn-user-icon {
   width: 18px;
   height: 18px;
