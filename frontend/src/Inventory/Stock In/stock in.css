@@ -1,9 +1,165 @@
+.stock-in-filter-toggle {
+  anchor-name: --stock-in-filter;
+}
+
+.stock-in-filter-toggle:has(+ .stock-in-filters:popover-open) svg {
+  transform: rotate(180deg);
+}
+
+.stock-in-filters {
+  position: fixed;
+  position-anchor: --stock-in-filter;
+  position-try-fallbacks: flip-block;
+  inset: auto;
+  top: 80px;
+  right: 16px;
+  top: anchor(bottom, 80px);
+  right: anchor(right, 16px);
+  box-sizing: border-box;
+  width: min(220px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  margin: 8px 0;
+  padding: 10px;
+  border: 1px solid var(--inv-border);
+  border-radius: 10px;
+  background: var(--inv-bg-card);
+  color: var(--inv-text-body);
+  box-shadow: 0 12px 30px rgb(15 23 42 / 14%);
+}
+
+.stock-in-filters fieldset {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.stock-in-filters legend {
+  margin-bottom: 6px;
+  color: var(--inv-text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.stock-in-filters label {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--inv-border);
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stock-in-filters label:has(input:checked) {
+  border-color: var(--inv-primary);
+  background: var(--inv-primary-light);
+  color: var(--inv-primary);
+}
+
+.stock-in-filters label:has(input:focus-visible) {
+  outline: 2px solid var(--inv-primary);
+  outline-offset: 2px;
+}
+
+.stock-in-page .stock-in-filters input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+}
+
+.stock-in-filter-count {
+  flex: none;
+  min-width: 24px;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: var(--inv-border);
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-in-page .stock-in-filter-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  margin-top: 5px;
+  padding-inline: 2px;
+  border: 0;
+  border-top: 1px solid var(--inv-border);
+  border-radius: 0;
+  color: var(--inv-text-muted);
+  cursor: pointer;
+}
+
+.stock-in-page .stock-in-filter-action:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
 /* Specific Column Formatting */
+.stock-in-table-wrap {
+  scrollbar-width: thin;
+  scrollbar-color: var(--inv-text-muted) var(--inv-bg-card);
+}
+
+.stock-in-page .stock-in-table {
+  min-width: 960px;
+}
+
+.stock-in-page .stock-in-table :is(th, td) {
+  padding-inline: 10px;
+}
+
+.stock-in-page .stock-in-table th {
+  white-space: normal;
+}
+
+.stock-in-page .stock-in-table td:not([colspan]) {
+  height: 60px;
+  padding-block: 9px;
+}
+
+.stock-in-table .inv-cat-pill {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.stock-in-table .inv-remarks {
+  display: block;
+  overflow: visible;
+  line-height: 1.4;
+}
+
 .stock-in-page .inv-inward-num {
   font-size: 13.5px;
   font-weight: 600;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.stock-in-table .stock-in-quantity {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.stock-in-quantity-unit {
+  min-width: 3.5ch;
+  text-align: left;
 }
 
 .stock-in-page .stock-in-rate {

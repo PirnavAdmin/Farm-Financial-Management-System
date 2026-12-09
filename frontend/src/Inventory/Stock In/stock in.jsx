@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  ChevronDown,
   TriangleAlert,
   ClipboardList,
   IndianRupee,
   PackageCheck,
   PackagePlus,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search
 } from 'lucide-react'
@@ -23,16 +25,19 @@ function getCategoryClass(cat = '') {
   return 'inv-cat-consumables'
 }
 
+const receivedQuantityFormat = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 20 })
+const stockInCurrencyFormat = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
+
 const STOCK_IN_COLUMNS = [
-  { key: 'receiptNo', label: 'Receipt No', width: 155, align: 'center' },
-  { key: 'purchaseDate', label: 'Purchase Date', width: 140, align: 'center' },
-  { key: 'productDetails', label: 'Product Details', width: 265, align: 'left' },
-  { key: 'category', label: 'Category', width: 170, align: 'center' },
-  { key: 'receivedQty', label: 'Received Qty', width: 140, align: 'right' },
-  { key: 'unitRate', label: 'Unit Rate', width: 125, align: 'right' },
-  { key: 'totalAmount', label: 'Total Amount', width: 140, align: 'right' },
-  { key: 'supplier', label: 'Supplier', width: 210, align: 'left' },
-  { key: 'remarks', label: 'Remarks', width: 245, align: 'left' }
+  { key: 'receiptNo', label: 'Receipt No', width: 14, align: 'center' },
+  { key: 'purchaseDate', label: 'Purchase Date', width: 10, align: 'center' },
+  { key: 'productDetails', label: 'Product Details', width: 17, align: 'left' },
+  { key: 'category', label: 'Category', width: 10, align: 'center' },
+  { key: 'receivedQty', label: 'Received Qty', width: 10, align: 'right' },
+  { key: 'unitRate', label: 'Unit Rate', width: 8, align: 'right' },
+  { key: 'totalAmount', label: 'Total Amount', width: 9, align: 'right' },
+  { key: 'supplier', label: 'Supplier', width: 11, align: 'left' },
+  { key: 'remarks', label: 'Remarks', width: 11, align: 'left' }
 ]
 
 export default function StockIn() {
@@ -51,7 +56,7 @@ export default function StockIn() {
   } = useInventoryContext()
   const stockInError = endpointErrors?.stockIn || error
   const categoryOptions = useMemo(
-    () => (categories?.length ? categories : [...new Set(stockInRecords.map((r) => r.category).filter(Boolean))]),
+    () => [...new Set([...(categories || []), ...stockInRecords.map((record) => record.category)].filter(Boolean))],
     [categories, stockInRecords]
   )
 
@@ -201,7 +206,13 @@ export default function StockIn() {
 
   // Metrics
   const totalEntries = stockInRecords.length
-  const totalUnitsReceived = stockInRecords.reduce((sum, r) => sum + (Number(r.quantity) || 0), 0)
+  const totalsByUnit = new Map()
+  for (const { quantity, unit } of stockInRecords) {
+    totalsByUnit.set(unit, (totalsByUnit.get(unit) ?? 0) + (Number(quantity) || 0))
+  }
+  const receivedTotals = Array.from(totalsByUnit, ([unit, quantity]) =>
+    receivedQuantityFormat.format(quantity) + (unit ? ' ' + unit : '')
+  )
   const totalValueReceived = stockInRecords.reduce((sum, r) => sum + (Number(r.totalAmount) || 0), 0)
 
   return (
@@ -247,9 +258,9 @@ export default function StockIn() {
             <PackageCheck size={20} strokeWidth={2} />
           </div>
           <div className="inv-stat-info">
-            <small>Total Units Received</small>
-            <strong>{totalUnitsReceived.toLocaleString('en-IN')}</strong>
-            <span>Recorded in inventory</span>
+            <small>Total Quantity Received</small>
+            <strong>{receivedTotals.join(' \u00b7 ') || '0'}</strong>
+            <span>Totals by unit of measure</span>
           </div>
         </article>
 
@@ -259,7 +270,7 @@ export default function StockIn() {
           </div>
           <div className="inv-stat-info">
             <small>Inward Stock Value</small>
-            <strong>₹{totalValueReceived.toLocaleString('en-IN')}</strong>
+            <strong>{stockInCurrencyFormat.format(totalValueReceived)}</strong>
             <span>Cumulative inward valuation</span>
           </div>
         </article>
@@ -505,25 +516,33 @@ export default function StockIn() {
             />
           </div>
 
-          <div className="inv-toolbar-controls">
-            <select
-              aria-label="Filter by category"
-              value={selectedCategory}
-              onChange={(e) => {
-                setSelectedCategory(e.target.value)
-                setPage(1)
-              }}
-            >
-              <option value="All">All Categories</option>
-              {categoryOptions.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
+          <button className="inv-reset-btn stock-in-filter-toggle" type="button" popoverTarget="stock-in-filters">
+            Filters
+            <ChevronDown size={14} aria-hidden="true" />
+          </button>
+          <div className="stock-in-filters" id="stock-in-filters" popover="auto">
+            <fieldset>
+              <legend>Category</legend>
+              {['All', ...categoryOptions].map((category) => (
+                <label key={category}>
+                  <input
+                    type="radio"
+                    name="stock-in-category"
+                    checked={selectedCategory === category}
+                    onChange={() => {
+                      setSelectedCategory(category)
+                      setPage(1)
+                    }}
+                  />
+                  <span>{category === 'All' ? 'All Categories' : category}</span>
+                  <span className="stock-in-filter-count">
+                    {category === 'All' ? stockInRecords.length : stockInRecords.filter((record) => record.category === category).length}
+                  </span>
+                </label>
               ))}
-            </select>
-
+            </fieldset>
             <button
-              className="inv-reset-btn"
+              className="stock-in-filter-action"
               type="button"
               onClick={() => {
                 setQuery('')
@@ -534,14 +553,18 @@ export default function StockIn() {
               <RotateCcw size={18} strokeWidth={2} aria-hidden="true" />
               <span>Reset Filters</span>
             </button>
+            <button className="stock-in-filter-action" type="button" onClick={refreshInventoryData} disabled={loading}>
+              <RefreshCw size={16} aria-hidden="true" />
+              Refresh
+            </button>
           </div>
         </div>
 
-        <div className="inv-table-wrap" tabIndex={0} role="region" aria-label="stock in table">
-          <table className="inv-table" style={{ minWidth: STOCK_IN_COLUMNS.reduce((width, column) => width + column.width, 0) }}>
+        <div className="inv-table-wrap stock-in-table-wrap" tabIndex={0} role="region" aria-label="stock in table">
+          <table className="inv-table stock-in-table">
             <colgroup>
               {STOCK_IN_COLUMNS.map((col) => (
-                <col key={col.key} style={{ width: `${col.width}px` }} />
+                <col key={col.key} style={{ width: `${col.width}%` }} />
               ))}
             </colgroup>
             <thead>
@@ -576,15 +599,16 @@ export default function StockIn() {
                     </span>
                   </td>
                   <td className="col-align-right cell-nowrap">
-                    <span className="inv-inward-num">
-                      +{record.quantity} {record.unit}
+                    <span className="inv-inward-num stock-in-quantity">
+                      <span>+{receivedQuantityFormat.format(record.quantity)}</span>{' '}
+                      <span className="stock-in-quantity-unit">{record.unit}</span>
                     </span>
                   </td>
                   <td className="col-align-right cell-nowrap stock-in-rate">
-                    ₹{Number(record.unitPrice).toLocaleString('en-IN')}
+                    {stockInCurrencyFormat.format(record.unitPrice)}
                   </td>
                   <td className="col-align-right cell-nowrap stock-in-total">
-                    ₹{Number(record.totalAmount).toLocaleString('en-IN')}
+                    {stockInCurrencyFormat.format(record.totalAmount)}
                   </td>
                   <td className="col-align-left">
                     <span className="stock-in-supplier">
