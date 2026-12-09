@@ -3,6 +3,9 @@ import { useMemo, useState } from 'react'
 import { useInventoryContext } from '../InventoryContext'
 import useLocationStock from '../useLocationStock.js'
 import '../inventory.css'
+import './stockTransfer.css'
+
+const transferQuantityFormat = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 20 })
 
 function getCategoryClass(cat = '') {
   const c = cat.toLowerCase()
@@ -449,6 +452,7 @@ export default function StockTransfer() {
           </div>
 
           <select
+            aria-label="Filter by location"
             value={selectedLocationFilter}
             onChange={(e) => {
               setSelectedLocationFilter(e.target.value)
@@ -476,16 +480,16 @@ export default function StockTransfer() {
           </button>
         </div>
 
-        <div className="inv-table-wrap" tabIndex={0} role="region" aria-label="Stock Transfer table">
-          <table className="inv-table" style={{ minWidth: 1465 }}>
+        <div className="inv-table-wrap stock-transfer-table-wrap" tabIndex={0} role="region" aria-label="Stock Transfer table">
+          <table className="inv-table stock-transfer-table">
             <colgroup>
-              <col style={{ width: 165 }} />
-              <col style={{ width: 140 }} />
-              <col style={{ width: 265 }} />
-              <col style={{ width: 170 }} />
-              <col style={{ width: 140 }} />
-              <col style={{ width: 340 }} />
-              <col style={{ width: 245 }} />
+              <col style={{ width: '13%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '21%' }} />
+              <col style={{ width: '12%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '21%' }} />
+              <col style={{ width: '13%' }} />
             </colgroup>
             <thead>
               <tr>
@@ -494,7 +498,7 @@ export default function StockTransfer() {
                 <th scope="col" className="col-align-left">Product Details</th>
                 <th scope="col" className="col-align-center">Category</th>
                 <th scope="col" className="col-align-right cell-nowrap">Transfer Qty</th>
-                <th scope="col" className="col-align-left">Location Route (Source ➔ Destination)</th>
+                <th scope="col" className="col-align-left" aria-label="Location route, source to destination">Location Route</th>
                 <th scope="col" className="col-align-left">Remarks</th>
               </tr>
             </thead>
@@ -506,7 +510,7 @@ export default function StockTransfer() {
                   </td>
                   <td className="col-align-center cell-nowrap">{record.transferDate}</td>
                   <td className="col-align-left">
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                    <div className="inv-product-cell">
                       <strong className="inv-product-name">
                         {record.productName}
                       </strong>
@@ -521,12 +525,12 @@ export default function StockTransfer() {
                     </span>
                   </td>
                   <td className="col-align-right cell-nowrap">
-                    <strong style={{ color: 'var(--inv-primary)', fontSize: '13px' }}>
-                      {record.quantity} {record.unit}
+                    <strong className="stock-transfer-quantity">
+                      {transferQuantityFormat.format(record.quantity)} {record.unit}
                     </strong>
                   </td>
                   <td className="col-align-left">
-                    <span className="inv-location-pill">
+                    <span className="inv-location-pill stock-transfer-route">
                       <span>{record.sourceLocation}</span>
                       <span className="inv-location-arrow"><ArrowRight size={14} aria-hidden="true" /></span>
                       <span>{record.destinationLocation}</span>

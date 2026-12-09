@@ -1266,6 +1266,19 @@
 /* --------------------------------------------------------
    SECTION 5: LOW STOCK ITEMS
    -------------------------------------------------------- */
+.low-stock-table :is(th, td):nth-child(3),
+.low-stock-table :is(th, td):nth-child(4) {
+  font-variant-numeric: tabular-nums;
+}
+
+.low-stock-table :is(th, td) {
+  text-align: center;
+}
+
+.low-stock-table :is(th, td):first-child:not([colspan]) {
+  text-align: left;
+}
+
 .stock-td-item {
   display: flex;
   align-items: center;
