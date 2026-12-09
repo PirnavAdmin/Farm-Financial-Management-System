@@ -1,13 +1,16 @@
 import TableActionMenu from '../../TableActionMenu'
 import { useEffect, useMemo, useState } from 'react'
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   EllipsisVertical,
   FileText,
+  Filter,
   Package,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   ShoppingBag,
@@ -34,20 +37,22 @@ const fields = [
   'Payment Status'
 ]
 const PURCHASE_COLUMNS = [
-  { key: 'Purchase No', label: 'PURCHASE NO', width: 150, align: 'center', nowrap: true },
-  { key: 'Purchase Date', label: 'PURCHASE DATE', width: 140, align: 'center', nowrap: true },
-  { key: 'Supplier', label: 'SUPPLIER', width: 180, align: 'left', nowrap: false },
-  { key: 'Farm', label: 'FARM', width: 195, align: 'left', nowrap: false },
-  { key: 'Crop', label: 'CROP', width: 140, align: 'left', nowrap: false },
-  { key: 'Product', label: 'PRODUCT', width: 215, align: 'left', nowrap: false },
-  { key: 'Quantity', label: 'QUANTITY', width: 105, align: 'right', nowrap: true },
-  { key: 'Rate', label: 'RATE', width: 125, align: 'right', nowrap: true },
-  { key: 'Discount', label: 'DISCOUNT', width: 105, align: 'right', nowrap: true },
-  { key: 'Tax', label: 'TAX', width: 85, align: 'right', nowrap: true },
-  { key: 'Total', label: 'TOTAL', width: 140, align: 'right', nowrap: true },
-  { key: 'Payment Status', label: 'PAYMENT STATUS', width: 150, align: 'center', nowrap: true }
+  { key: 'Purchase No', label: 'PURCHASE NO', width: 14, align: 'center' },
+  { key: 'Purchase Date', label: 'PURCHASE DATE', width: 9, align: 'center' },
+  { key: 'Supplier', label: 'SUPPLIER', width: 10, align: 'left' },
+  { key: 'Farm', label: 'FARM', width: 6, align: 'left' },
+  { key: 'Crop', label: 'CROP', width: 5, align: 'left' },
+  { key: 'Product', label: 'PRODUCT', width: 12, align: 'left' },
+  { key: 'Quantity', label: 'QUANTITY', shortLabel: 'QTY', width: 4, align: 'right' },
+  { key: 'Rate', label: 'RATE', width: 7, align: 'right' },
+  { key: 'Discount', label: 'DISCOUNT', shortLabel: 'DISC.', width: 5, align: 'right' },
+  { key: 'Tax', label: 'TAX', width: 5, align: 'right' },
+  { key: 'Total', label: 'TOTAL', width: 9, align: 'right' },
+  { key: 'Payment Status', label: 'PAYMENT STATUS', width: 9, align: 'center' }
 ]
-const ACTIONS_COLUMN_WIDTH = 96
+const ALL_PAYMENT_STATUSES = 'All payment statuses'
+const purchaseNumberFormat = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 20 })
+const purchaseCurrencyFormat = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
 const description = 'Record agricultural input purchases, quantities, costs, and payment status.'
 
 function InventoryField({ field, formValues, setFormValues, inventory, suppliers = [], farms = [], crops = [] }) {
@@ -244,7 +249,7 @@ export default function Purchases() {
   const { records, inventory, suppliers, farms, crops, loading, error, saving, save, remove, reload } = useInventory(screenName)
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
-  const [paymentStatus, setPaymentStatus] = useState('All payment statuses')
+  const [paymentStatus, setPaymentStatus] = useState(ALL_PAYMENT_STATUSES)
   const [modal, setModal] = useState(null)
   const [toast, setToast] = useState('')
 
@@ -261,9 +266,15 @@ export default function Purchases() {
         .join(' ')
         .toLowerCase()
         .includes(query.toLowerCase())
-      return matchesText && (paymentStatus === 'All payment statuses' || record['Payment Status'] === paymentStatus)
+      return matchesText && (paymentStatus === ALL_PAYMENT_STATUSES || record['Payment Status'] === paymentStatus)
     })
   }, [records, query, paymentStatus])
+
+  function resetFilters() {
+    setQuery('')
+    setPaymentStatus(ALL_PAYMENT_STATUSES)
+    setPage(1)
+  }
 
   const pageSize = 5
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
@@ -374,7 +385,7 @@ export default function Purchases() {
       </div>
 
       <section className="inv-panel">
-        <div className="inv-toolbar">
+        <div className="inv-toolbar purchases-toolbar">
           <div className="inv-search">
             <Search size={18} aria-hidden="true" />
             <input
@@ -387,66 +398,80 @@ export default function Purchases() {
               }}
             />
           </div>
-          <div className="inv-toolbar-controls">
-            {fields.includes('Payment Status') && (
-              <select
-                aria-label="Filter by payment status"
-                value={paymentStatus}
-                onChange={(event) => {
-                  setPaymentStatus(event.target.value)
-                  setPage(1)
-                }}
-              >
-                <option>All payment statuses</option>
-                {[...new Set(['Paid', 'Part Paid', 'Pending', 'Overdue', ...records.map((record) => record['Payment Status']).filter(Boolean)])].map((value) => (
-                  <option key={value}>{value}</option>
+          <button
+            className="inv-reset-btn purchases-filters-toggle"
+            type="button"
+            popoverTarget="purchase-payment-filters"
+          >
+            Filters
+            <ChevronDown size={14} className="purchases-filters-chevron" aria-hidden="true" />
+          </button>
+          <div className="purchases-filters" id="purchase-payment-filters" popover="auto">
+            <fieldset>
+              <legend>Payment status</legend>
+              <div className="purchases-filter-options">
+                {[...new Set([ALL_PAYMENT_STATUSES, 'Paid', 'Part Paid', 'Pending', 'Overdue', ...records.map((record) => record['Payment Status']).filter(Boolean)])].map((status) => (
+                  <label key={status}>
+                    <input
+                      type="radio"
+                      name="purchase-payment-status"
+                      checked={paymentStatus === status}
+                      onChange={() => {
+                        setPaymentStatus(status)
+                        setPage(1)
+                      }}
+                    />
+                    <span>{status === ALL_PAYMENT_STATUSES ? 'All' : status}</span>
+                    <span className="purchases-filter-count">
+                      {status === ALL_PAYMENT_STATUSES ? records.length : records.filter((record) => record['Payment Status'] === status).length}
+                    </span>
+                  </label>
                 ))}
-              </select>
-            )}
-            <button
-              className="inv-reset-btn"
-              type="button"
-              onClick={() => {
-                setQuery('')
-                setPaymentStatus('All payment statuses')
-                setPage(1)
-              }}
-            >
-              <RotateCcw size={18} strokeWidth={2} aria-hidden="true" />
-              <span>Reset Filters</span>
+              </div>
+            </fieldset>
+            <button className="purchases-filter-action" type="button" onClick={resetFilters}>
+              <RotateCcw size={16} aria-hidden="true" />
+              Reset Filters
+            </button>
+            <button className="purchases-filter-action" type="button" disabled={loading} onClick={() => reload().catch(() => {})}>
+              <RefreshCw size={16} aria-hidden="true" />
+              Refresh
             </button>
           </div>
         </div>
 
-        <div className="inv-table-wrap" tabIndex={0} role="region" aria-label="Purchases table">
-          <table className="inv-table purchases-table" style={{ minWidth: PURCHASE_COLUMNS.reduce((width, column) => width + column.width, ACTIONS_COLUMN_WIDTH) }}>
+        <div className="purchases-table-wrap" role="region" aria-label="Purchase records" tabIndex={0}>
+          <table className="inv-table purchases-table" aria-label="Purchases" role="table">
             <colgroup>
               {PURCHASE_COLUMNS.map((col) => (
-                <col key={col.key} style={{ width: `${col.width}px` }} />
+                <col key={col.key} style={{ width: `${col.width}%` }} />
               ))}
-              <col style={{ width: `${ACTIONS_COLUMN_WIDTH}px` }} />
+              <col style={{ width: '5%' }} />
             </colgroup>
-            <thead>
-              <tr>
+            <thead role="rowgroup">
+              <tr role="row">
                 {PURCHASE_COLUMNS.map((col) => (
-                  <th scope="col" key={col.key} className={`col-align-${col.align}`}>
-                    {col.label}
+                  <th role="columnheader" scope="col" key={col.key} className={`col-align-${col.align}`} aria-label={col.shortLabel ? col.label : undefined} title={col.shortLabel ? col.label : undefined}>
+                    {col.shortLabel || col.label}
                   </th>
                 ))}
-                <th scope="col" className="col-align-center purchases-actions-col">ACTIONS</th>
+                <th role="columnheader" scope="col" className="col-align-center purchases-actions-col">ACTIONS</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {pageRows.map((record) => {
                 const index = records.indexOf(record)
                 return (
-                  <tr key={`${screenName}-${index}`}>
+                  <tr role="row" key={`${screenName}-${index}`}>
                     {PURCHASE_COLUMNS.map((col) => {
                       const field = col.key
                       const rawCellVal = record[field]
+                      const numberFormat = field === 'Rate' || field === 'Total' ? purchaseCurrencyFormat : purchaseNumberFormat
                       const displayVal =
                         rawCellVal !== undefined && rawCellVal !== null && rawCellVal !== ''
-                          ? rawCellVal
+                          ? col.align === 'right' && Number.isFinite(Number(rawCellVal))
+                            ? numberFormat.format(Number(rawCellVal))
+                            : rawCellVal
                           : '\u2014'
                       const extraClass =
                         field === 'Purchase No'
@@ -459,10 +484,12 @@ export default function Purchases() {
 
                       return (
                         <td
+                          role="cell"
                           key={field}
-                          className={`col-align-${col.align} ${col.nowrap ? 'cell-nowrap' : ''} ${extraClass}`.trim()}
+                          className={`col-align-${col.align} ${extraClass}`.trim()}
                           title={field !== 'Payment Status' ? String(displayVal) : undefined}
                         >
+                          <span className="purchases-cell-label" aria-hidden="true">{col.label}</span>
                           {field === 'Payment Status' ? (
                             <span
                               className={`status-badge ${
@@ -479,12 +506,13 @@ export default function Purchases() {
                               {record[field] || 'Pending'}
                             </span>
                           ) : (
-                            displayVal
+                            <span className={col.align === 'left' ? undefined : 'purchases-compact-value'}>{displayVal}</span>
                           )}
                         </td>
                       )
                     })}
-                    <td className="col-align-center purchases-actions-col">
+                    <td role="cell" className="col-align-center purchases-actions-col">
+                      <span className="purchases-cell-label" aria-hidden="true">Actions</span>
                       <div className="user-actions">
                         <TableActionMenu
                           ariaLabel={`Actions for Purchase #${record['Purchase No'] || ''}`}
@@ -519,8 +547,8 @@ export default function Purchases() {
                 )
               })}
               {pageRows.length === 0 && (
-                <tr>
-                  <td colSpan={PURCHASE_COLUMNS.length + 1}>
+                <tr role="row">
+                  <td role="cell" colSpan={PURCHASE_COLUMNS.length + 1}>
                     <div className="inv-empty">
                       <span className="inv-empty-icon" aria-hidden="true">
                         <Search size={22} strokeWidth={2} />
@@ -546,11 +574,7 @@ export default function Purchases() {
                         <button
                           className="inv-secondary-btn"
                           type="button"
-                          onClick={() => {
-                            setQuery('')
-                            setPaymentStatus('All payment statuses')
-                            setPage(1)
-                          }}
+                          onClick={resetFilters}
                         >
                           Clear filters
                         </button>

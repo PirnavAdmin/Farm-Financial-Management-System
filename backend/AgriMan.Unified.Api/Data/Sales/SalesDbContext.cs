@@ -13,6 +13,7 @@ public class SalesDbContext : DbContext
     public DbSet<SalesItem> SalesItems { get; set; } = null!;
     public DbSet<SalesPayment> SalesPayments { get; set; } = null!;
     public DbSet<Buyer> Buyers { get; set; } = null!;
+    public DbSet<MarketPrice> MarketPrices { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -171,6 +172,27 @@ public class SalesDbContext : DbContext
                   .WithMany(b => b.Payments)
                   .HasForeignKey(e => e.BuyerId)
                   .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<MarketPrice>(entity =>
+        {
+            entity.ToTable("MarketPrices");
+            entity.HasKey(e => e.Id);
+
+            entity.HasIndex(e => new { e.PriceDate, e.NormalizedCropKey }).IsUnique();
+            entity.HasIndex(e => e.PriceDate);
+
+            entity.Property(e => e.PriceDate).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.CropName).IsRequired().HasMaxLength(150);
+            entity.Property(e => e.NormalizedCropKey).IsRequired().HasMaxLength(150);
+            entity.Property(e => e.Price).HasPrecision(18, 2).IsRequired();
+            entity.Property(e => e.Unit).IsRequired().HasMaxLength(30).HasDefaultValue("Quintal");
+            entity.Property(e => e.MinPrice).HasPrecision(18, 2);
+            entity.Property(e => e.MaxPrice).HasPrecision(18, 2);
+            entity.Property(e => e.Market).HasMaxLength(200);
+            entity.Property(e => e.MarketDate).HasMaxLength(50);
+            entity.Property(e => e.Source).IsRequired().HasMaxLength(60).HasDefaultValue("Daily Market Rate");
+            entity.Property(e => e.CreatedAt).IsRequired();
         });
     }
 }

@@ -1,0 +1,34 @@
+.stock-transfer-table-wrap {
+  scrollbar-width: thin;
+  scrollbar-color: var(--inv-text-muted) var(--inv-bg-card);
+}
+
+.stock-transfer-table {
+  min-width: 880px;
+}
+
+.stock-transfer-table :is(th, td) {
+  padding-inline: 10px;
+}
+
+.stock-transfer-quantity {
+  color: var(--inv-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-transfer-table .stock-transfer-route {
+  box-sizing: border-box;
+  max-width: 100%;
+  align-items: center;
+  line-height: 1.35;
+}
+
+.stock-transfer-route .inv-location-arrow {
+  flex: none;
+}
+
+.stock-transfer-table .inv-remarks {
+  display: block;
+  overflow: visible;
+  line-height: 1.45;
+}

@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react'
 import {
+  ChevronDown,
   TriangleAlert,
   ClipboardList,
   ListChecks,
   PackageMinus,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search
 } from 'lucide-react'
@@ -23,16 +25,18 @@ function getCategoryClass(cat = '') {
   return 'inv-cat-consumables'
 }
 
+const stockOutQuantityFormat = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 20 })
+
 const STOCK_OUT_COLUMNS = [
-  { key: 'voucherNo', label: 'Voucher No', width: 165, align: 'center' },
-  { key: 'issueDate', label: 'Issue Date', width: 130, align: 'center' },
-  { key: 'productDetails', label: 'Product Details', width: 265, align: 'left' },
-  { key: 'category', label: 'Category', width: 170, align: 'center' },
-  { key: 'purpose', label: 'Purpose', width: 225, align: 'center' },
-  { key: 'issuedQty', label: 'Issued Quantity', width: 145, align: 'right' },
-  { key: 'issuedTo', label: 'Issued To', width: 220, align: 'left' },
-  { key: 'reference', label: 'Reference', width: 145, align: 'left' },
-  { key: 'remarks', label: 'Remarks', width: 245, align: 'left' }
+  { key: 'voucherNo', label: 'Voucher No', width: 13, align: 'center' },
+  { key: 'issueDate', label: 'Issue Date', width: 10, align: 'center' },
+  { key: 'productDetails', label: 'Product Details', width: 15, align: 'left' },
+  { key: 'category', label: 'Category', width: 8, align: 'center' },
+  { key: 'purpose', label: 'Purpose', width: 13, align: 'right' },
+  { key: 'issuedQty', label: 'Qty Out', width: 8, align: 'right' },
+  { key: 'issuedTo', label: 'Issued To', width: 12, align: 'left' },
+  { key: 'reference', label: 'Reference', width: 12, align: 'left' },
+  { key: 'remarks', label: 'Remarks', width: 9, align: 'left' }
 ]
 
 export default function StockOut() {
@@ -50,7 +54,7 @@ export default function StockOut() {
   } = useInventoryContext()
   const stockOutError = endpointErrors?.stockOut || error
   const categoryOptions = useMemo(
-    () => (categories?.length ? categories : [...new Set(stockOutRecords.map((r) => r.category).filter(Boolean))]),
+    () => [...new Set([...(categories || []), ...stockOutRecords.map((record) => record.category)].filter(Boolean))],
     [categories, stockOutRecords]
   )
 
@@ -177,7 +181,13 @@ export default function StockOut() {
 
   // Metrics
   const totalOutwardEntries = stockOutRecords.length
-  const totalUnitsIssued = stockOutRecords.reduce((sum, r) => sum + (Number(r.quantity) || 0), 0)
+  const totalsByUnit = new Map()
+  for (const { quantity, unit } of stockOutRecords) {
+    totalsByUnit.set(unit, (totalsByUnit.get(unit) ?? 0) + quantity)
+  }
+  const issuedTotals = Array.from(totalsByUnit, ([unit, quantity]) =>
+    `${stockOutQuantityFormat.format(quantity)}${unit ? ` ${unit}` : ''}`
+  )
 
   return (
     <div className="inv-page stock-out-page">
@@ -222,9 +232,9 @@ export default function StockOut() {
             <PackageMinus size={20} strokeWidth={2} />
           </div>
           <div className="inv-stat-info">
-            <small>Total Units Issued</small>
-            <strong>{totalUnitsIssued.toLocaleString('en-IN')}</strong>
-            <span>Consumed across operations</span>
+            <small>Total Quantity Issued</small>
+            <strong className="stock-out-totals">{issuedTotals.join(' · ') || '0'}</strong>
+            <span>Totals by unit of measure</span>
           </div>
         </article>
 
@@ -473,7 +483,7 @@ export default function StockOut() {
             <input
               type="text"
               aria-label="Search stock out records"
-              placeholder="Search by product, code, issued-to or voucher..."
+              placeholder="Search product, voucher or recipient"
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value)
@@ -482,25 +492,33 @@ export default function StockOut() {
             />
           </div>
 
-          <div className="inv-toolbar-controls">
-            <select
-              aria-label="Filter by category"
-              value={selectedCategory}
-              onChange={(e) => {
-                setSelectedCategory(e.target.value)
-                setPage(1)
-              }}
-            >
-              <option value="All">All Categories</option>
-              {categoryOptions.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
+          <button className="inv-reset-btn stock-out-filter-toggle" type="button" popoverTarget="stock-out-filters">
+            Filters
+            <ChevronDown size={14} aria-hidden="true" />
+          </button>
+          <div className="stock-out-filters" id="stock-out-filters" popover="auto">
+            <fieldset>
+              <legend>Category</legend>
+              {['All', ...categoryOptions].map((category) => (
+                <label key={category}>
+                  <input
+                    type="radio"
+                    name="stock-out-category"
+                    checked={selectedCategory === category}
+                    onChange={() => {
+                      setSelectedCategory(category)
+                      setPage(1)
+                    }}
+                  />
+                  <span>{category === 'All' ? 'All Categories' : category}</span>
+                  <span className="stock-out-filter-count">
+                    {category === 'All' ? stockOutRecords.length : stockOutRecords.filter((record) => record.category === category).length}
+                  </span>
+                </label>
               ))}
-            </select>
-
+            </fieldset>
             <button
-              className="inv-reset-btn"
+              className="stock-out-filter-action"
               type="button"
               onClick={() => {
                 setQuery('')
@@ -511,35 +529,42 @@ export default function StockOut() {
               <RotateCcw size={18} strokeWidth={2} aria-hidden="true" />
               <span>Reset Filters</span>
             </button>
+            <button className="stock-out-filter-action" type="button" onClick={refreshInventoryData} disabled={loading}>
+              <RefreshCw size={16} aria-hidden="true" />
+              Refresh
+            </button>
           </div>
         </div>
 
-        <div className="inv-table-wrap" tabIndex={0} role="region" aria-label="stock out table">
-          <table className="inv-table" style={{ minWidth: STOCK_OUT_COLUMNS.reduce((width, column) => width + column.width, 0) }}>
+        <div>
+          <table className="inv-table stock-out-table" role="table" aria-label="Stock Out records">
             <colgroup>
               {STOCK_OUT_COLUMNS.map((col) => (
-                <col key={col.key} style={{ width: `${col.width}px` }} />
+                <col key={col.key} style={{ width: `${col.width}%` }} />
               ))}
             </colgroup>
-            <thead>
-              <tr>
+            <thead role="rowgroup">
+              <tr role="row">
                 {STOCK_OUT_COLUMNS.map((col) => (
-                  <th scope="col" key={col.key} className={`col-align-${col.align}`}>
+                  <th role="columnheader" scope="col" key={col.key} className={`col-align-${col.align}`}>
                     {col.label}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {pagedRecords.map((record) => (
-                <tr key={record.id}>
-                  <td className="col-align-center cell-nowrap">
+                <tr role="row" key={record.id}>
+                  <td role="cell" className="col-align-center cell-nowrap">
+                    <span className="stock-out-cell-label" aria-hidden="true">Voucher No</span>
                     <span className="inv-code-chip">{record.id}</span>
                   </td>
-                  <td className="col-align-center cell-nowrap">
+                  <td role="cell" className="col-align-center cell-nowrap">
+                    <span className="stock-out-cell-label" aria-hidden="true">Issue Date</span>
                     {record.issueDate}
                   </td>
-                  <td className="col-align-left">
+                  <td role="cell" className="col-align-left">
+                    <span className="stock-out-cell-label" aria-hidden="true">Product Details</span>
                     <div className="inv-product-cell">
                       <strong className="inv-product-name" title={record.productName}>
                         {record.productName}
@@ -547,32 +572,39 @@ export default function StockOut() {
                       <span className="inv-product-detail">{record.productCode}</span>
                     </div>
                   </td>
-                  <td className="col-align-center cell-nowrap">
+                  <td role="cell" className="col-align-center cell-nowrap">
+                    <span className="stock-out-cell-label" aria-hidden="true">Category</span>
                     <span className={`inv-cat-pill ${getCategoryClass(record.category)}`}>
                       {record.category}
                     </span>
                   </td>
-                  <td className="col-align-center">
+                  <td role="cell" className="col-align-right">
+                    <span className="stock-out-cell-label" aria-hidden="true">Purpose</span>
                     <span className="stock-out-purpose-badge" title={record.usagePurpose}>
                       {record.usagePurpose}
                     </span>
                   </td>
-                  <td className="col-align-right cell-nowrap">
-                    <span className="inv-outward-num">
-                      -{record.quantity} {record.unit}
+                  <td role="cell" className="col-align-right cell-nowrap">
+                    <span className="stock-out-cell-label" aria-hidden="true">Issued Quantity</span>
+                    <span className="inv-outward-num stock-out-quantity">
+                      <span>{stockOutQuantityFormat.format(-record.quantity)}</span>{' '}
+                      <span className="stock-out-quantity-unit">{record.unit}</span>
                     </span>
                   </td>
-                  <td className="col-align-left">
+                  <td role="cell" className="col-align-left">
+                    <span className="stock-out-cell-label" aria-hidden="true">Issued To</span>
                     <span className="stock-out-issued-to">
                       {record.issuedTo || '—'}
                     </span>
                   </td>
-                  <td className="col-align-left">
+                  <td role="cell" className="col-align-left">
+                    <span className="stock-out-cell-label" aria-hidden="true">Reference</span>
                     <span className="stock-out-reference">
                       {record.referenceNumber || '—'}
                     </span>
                   </td>
-                  <td className="col-align-left">
+                  <td role="cell" className="col-align-left">
+                    <span className="stock-out-cell-label" aria-hidden="true">Remarks</span>
                     <span
                       className="inv-remarks"
                       title={record.remarks || undefined}
@@ -586,8 +618,8 @@ export default function StockOut() {
               ))}
 
               {pagedRecords.length === 0 && (
-                <tr>
-                  <td colSpan={STOCK_OUT_COLUMNS.length}>
+                <tr role="row">
+                  <td role="cell" colSpan={STOCK_OUT_COLUMNS.length}>
                     <div className="inv-empty">
                       <span className="inv-empty-icon" aria-hidden="true">
                         {stockOutError ? <TriangleAlert size={22} strokeWidth={2} /> : <Search size={22} strokeWidth={2} />}

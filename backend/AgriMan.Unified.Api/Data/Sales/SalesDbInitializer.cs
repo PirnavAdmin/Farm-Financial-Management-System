@@ -113,10 +113,32 @@ CREATE TABLE IF NOT EXISTS `SalesPayments` (
     CONSTRAINT `fk_sales_payments_buyer` FOREIGN KEY (`BuyerId`) REFERENCES `Buyers` (`Id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
 
+        const string createMarketPricesSql = @"
+CREATE TABLE IF NOT EXISTS `MarketPrices` (
+    `Id` INT AUTO_INCREMENT PRIMARY KEY,
+    `PriceDate` VARCHAR(20) NOT NULL,
+    `CropName` VARCHAR(150) NOT NULL,
+    `NormalizedCropKey` VARCHAR(150) NOT NULL,
+    `Price` DECIMAL(18, 2) NOT NULL,
+    `Unit` VARCHAR(30) NOT NULL DEFAULT 'Quintal',
+    `MinPrice` DECIMAL(18, 2) DEFAULT NULL,
+    `MaxPrice` DECIMAL(18, 2) DEFAULT NULL,
+    `Market` VARCHAR(200) NOT NULL DEFAULT '',
+    `MarketDate` VARCHAR(50) DEFAULT NULL,
+    `Source` VARCHAR(60) NOT NULL DEFAULT 'Daily Market Rate',
+    `IsManualOverride` TINYINT(1) NOT NULL DEFAULT 0,
+    `RefreshSalt` INT NOT NULL DEFAULT 0,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `UpdatedAt` DATETIME DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY `ux_market_prices_date_crop` (`PriceDate`, `NormalizedCropKey`),
+    INDEX `idx_market_prices_date` (`PriceDate`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
+
         await context.Database.ExecuteSqlRawAsync(createBuyersSql);
         await context.Database.ExecuteSqlRawAsync(createSalesSql);
         await context.Database.ExecuteSqlRawAsync(createSalesItemsSql);
         await context.Database.ExecuteSqlRawAsync(createSalesPaymentsSql);
+        await context.Database.ExecuteSqlRawAsync(createMarketPricesSql);
 
         // Safely add new columns if older tables already existed without them
         await AddColumnIfMissingAsync(context, "Sales", "OwnerUserId", "INT NULL");

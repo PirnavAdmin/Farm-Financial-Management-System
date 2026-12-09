@@ -906,7 +906,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
           </div>
 
           <div className="panel-table-container">
-            <table className="clean-table">
+            <table className="clean-table low-stock-table">
               <thead>
                 <tr>
                   <th>Item Description</th>
@@ -930,7 +930,8 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
                   lowStockItems.map((s) => {
                     const isCritical = s.level === 'critical';
                     const isWarning = s.level === 'warning';
-                    const badgeClass = isCritical ? 'stock-critical' : isWarning ? 'stock-warning' : 'stock-normal';
+                    const isLowStock = s.status.trim().toLowerCase() === 'low stock';
+                    const badgeClass = isLowStock || isCritical ? 'stock-critical' : isWarning ? 'stock-warning' : 'stock-normal';
 
                     return (
                       <tr key={s.id}>
