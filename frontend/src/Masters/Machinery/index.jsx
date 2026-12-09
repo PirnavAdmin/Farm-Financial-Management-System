@@ -166,7 +166,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
   const [typeFilter, setTypeFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [machineryPage, setMachineryPage] = useState(1);
-  const machineryPageSize = 5;
+  const machineryPageSize = 4;
   const [sortColumn, setSortColumn] = useState('code');
   const [sortDirection, setSortDirection] = useState('asc');
 
@@ -177,7 +177,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
   const [rentalStatusFilter, setRentalStatusFilter] = useState('All');
   const [rentalMachineFilter, setRentalMachineFilter] = useState('All');
   const [rentalPage, setRentalPage] = useState(1);
-  const rentalPageSize = 5;
+  const rentalPageSize = 4;
 
   // Expenses state
   const [expensesList, setExpensesList] = useState([]);
@@ -186,7 +186,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
   const [expenseTypeFilter, setExpenseTypeFilter] = useState('All');
   const [expenseMachineFilter, setExpenseMachineFilter] = useState('All');
   const [expensePage, setExpensePage] = useState(1);
-  const expensePageSize = 5;
+  const expensePageSize = 4;
 
   // Registered Farmers & Suppliers for quick picking
   const [registeredFarmers, setRegisteredFarmers] = useState([]);
@@ -1981,27 +1981,26 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
             <table className="mch-table mch-rentals-table">
               <thead>
                 <tr>
-                  <th style={{ width: '105px' }}>Rental ID</th>
-                  <th style={{ width: '220px' }}>Farmer</th>
-                  <th style={{ width: '220px' }}>Machine</th>
-                  <th style={{ width: '220px' }}>Rental Schedule</th>
-                  <th style={{ width: '110px' }}>Land Area</th>
-                  <th style={{ width: '170px' }}>Usage Basis & Rate</th>
-                  <th style={{ width: '130px' }}>Total Charge</th>
-                  <th style={{ width: '120px' }}>Status</th>
-                  <th style={{ width: '70px' }}>Actions</th>
+                  <th>Rental ID</th>
+                  <th>Farmer</th>
+                  <th>Machine</th>
+                  <th>Rental Schedule</th>
+                  <th>Area &amp; Usage</th>
+                  <th>Total Charge</th>
+                  <th>Status</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {loadingRentals ? (
                   <tr>
-                    <td colSpan="9" style={{ textAlign: 'center', padding: '36px' }}>
+                    <td colSpan="8" style={{ textAlign: 'center', padding: '36px' }}>
                       Loading farmer machinery rentals...
                     </td>
                   </tr>
                 ) : currentRentalItems.length === 0 ? (
                   <tr>
-                    <td colSpan="9" className="mch-empty-state">
+                    <td colSpan="8" className="mch-empty-state">
                       <div className="mch-empty-icon">
                         <Calendar size={36} />
                       </div>
@@ -2016,12 +2015,12 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   currentRentalItems.map((r) => (
                     <tr key={r.id}>
                       {/* 1. Rental Code */}
-                      <td style={{ textAlign: 'center' }}>
+                      <td data-label="Rental ID">
                         <span className="mch-rental-id-badge">{r.rentalCode}</span>
                       </td>
 
                       {/* 2. Farmer */}
-                      <td style={{ textAlign: 'left' }}>
+                      <td data-label="Farmer">
                         <div className="mch-farmer-cell">
                           <span className="mch-farmer-name">{r.farmerName}</span>
                           <span className="mch-farmer-sub">
@@ -2031,7 +2030,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       </td>
 
                       {/* 3. Machine */}
-                      <td style={{ textAlign: 'left' }}>
+                      <td data-label="Machine">
                         <div className="mch-machine-cell">
                           {r.photos?.[0] && (
                             <img
@@ -2052,7 +2051,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       </td>
 
                       {/* 4. Schedule */}
-                      <td style={{ textAlign: 'left' }}>
+                      <td data-label="Rental Schedule">
                         <div className="mch-schedule-cell">
                           <div className="mch-schedule-row">
                             <span className="mch-schedule-tag from">From</span>
@@ -2065,17 +2064,15 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                         </div>
                       </td>
 
-                      {/* 5. Land Area */}
-                      <td style={{ textAlign: 'center' }}>
-                        <span className="mch-land-pill">
-                          {r.landArea || '—'} {r.landUnit}
-                        </span>
-                      </td>
-
-                      {/* 6. Usage Basis & Rate */}
-                      <td style={{ textAlign: 'center' }}>
+                      {/* 5. Area & Usage */}
+                      <td data-label="Area & Usage">
                         <div className="mch-basis-cell">
-                          <span className="mch-basis-tag">{r.usageBasis}</span>
+                          <div className="mch-basis-top">
+                            <span className="mch-land-pill">
+                              {r.landArea || '—'} {r.landUnit}
+                            </span>
+                            <span className="mch-basis-tag">{r.usageBasis}</span>
+                          </div>
                           <span className="mch-rate-sub">
                             {formatINR(r.rate)}
                             {r.usageBasis === 'Hourly' && ` / hr (${r.hourlyDuration || 0} hrs)`}
@@ -2085,22 +2082,22 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                         </div>
                       </td>
 
-                      {/* 7. Total Charge */}
-                      <td style={{ textAlign: 'right' }}>
+                      {/* 6. Total Charge */}
+                      <td data-label="Total Charge">
                         <span className="mch-total-charge-cell">
                           {formatINR(r.totalCharge)}
                         </span>
                       </td>
 
-                      {/* 8. Status */}
-                      <td style={{ textAlign: 'center' }}>
+                      {/* 7. Status */}
+                      <td data-label="Status">
                         <span className={`mch-status-pill ${r.status.toLowerCase().replace(/[^a-z]/g, '-')}`}>
                           {r.status}
                         </span>
                       </td>
 
-                      {/* 9. Actions */}
-                      <td style={{ textAlign: 'center' }}>
+                      {/* 8. Actions */}
+                      <td data-label="Actions" className="mch-td-actions-cell">
                         <div style={{ display: 'inline-flex', justifyContent: 'center' }}>
                           <TableActionMenu
                             items={[
@@ -2230,30 +2227,29 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
           </div>
 
           <div className="mch-table-responsive">
-            <table className="mch-table">
+            <table className="mch-table mch-expenses-table">
               <thead>
                 <tr>
-                  <th style={{ width: '110px', textAlign: 'center' }}>Voucher ID</th>
-                  <th style={{ width: '130px', textAlign: 'center' }}>Date</th>
-                  <th style={{ width: '220px', textAlign: 'left' }}>Machine</th>
-                  <th style={{ width: '140px', textAlign: 'center' }}>Expense Type</th>
-                  <th style={{ width: '200px', textAlign: 'left' }}>Supplier / Provider</th>
-                  <th style={{ width: '130px', textAlign: 'center' }}>Quantity & Unit</th>
-                  <th style={{ width: '130px', textAlign: 'right' }}>Amount</th>
-                  <th style={{ width: '90px', textAlign: 'center' }}>Receipt</th>
-                  <th style={{ width: '70px', textAlign: 'center' }}>Actions</th>
+                  <th>Voucher &amp; Date</th>
+                  <th>Machine</th>
+                  <th>Expense Type</th>
+                  <th>Supplier / Provider</th>
+                  <th>Quantity &amp; Unit</th>
+                  <th>Amount</th>
+                  <th>Receipt</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {loadingExpenses ? (
                   <tr>
-                    <td colSpan="9" style={{ textAlign: 'center', padding: '36px' }}>
+                    <td colSpan="8" style={{ textAlign: 'center', padding: '36px' }}>
                       Loading machinery operating expenses...
                     </td>
                   </tr>
                 ) : currentExpenseItems.length === 0 ? (
                   <tr>
-                    <td colSpan="9" className="mch-empty-state">
+                    <td colSpan="8" className="mch-empty-state">
                       <div className="mch-empty-icon">
                         <Receipt size={36} />
                       </div>
@@ -2267,26 +2263,24 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 ) : (
                   currentExpenseItems.map((e) => (
                     <tr key={e.id}>
-                      {/* 1. Code */}
-                      <td style={{ textAlign: 'center' }}>
-                        <span className="mch-code-pill">{e.expenseCode}</span>
-                      </td>
-
-                      {/* 2. Date */}
-                      <td style={{ textAlign: 'center', fontSize: '12px' }}>
-                        {formatDate(e.date)}
-                      </td>
-
-                      {/* 3. Machine */}
-                      <td style={{ textAlign: 'left' }}>
-                        <div style={{ display: 'flex', flexDirection: 'column' }}>
-                          <span style={{ fontWeight: 600, color: '#1e3325' }}>{e.machineName}</span>
-                          <span style={{ fontSize: '11px', color: '#64748b' }}>{e.machineCode}</span>
+                      {/* 1. Voucher & Date */}
+                      <td data-label="Voucher & Date">
+                        <div className="mch-stack-cell">
+                          <span className="mch-code-pill">{e.expenseCode}</span>
+                          <span className="mch-item-meta">{formatDate(e.date)}</span>
                         </div>
                       </td>
 
-                      {/* 4. Expense Type */}
-                      <td style={{ textAlign: 'center' }}>
+                      {/* 2. Machine */}
+                      <td data-label="Machine">
+                        <div className="mch-stack-cell">
+                          <span className="mch-cell-strong">{e.machineName}</span>
+                          <span className="mch-item-meta">{e.machineCode}</span>
+                        </div>
+                      </td>
+
+                      {/* 3. Expense Type */}
+                      <td data-label="Expense Type">
                         <span className="mch-fuel-badge">
                           {e.expenseType === 'Fuel' && <Fuel size={12} />}
                           {e.expenseType === 'Repair' && <Wrench size={12} />}
@@ -2296,25 +2290,25 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                         </span>
                       </td>
 
-                      {/* 5. Supplier */}
-                      <td style={{ textAlign: 'left' }}>
-                        <span style={{ fontSize: '12.5px', color: '#334155' }}>
+                      {/* 4. Supplier */}
+                      <td data-label="Supplier / Provider">
+                        <span className="mch-supplier-text">
                           {e.supplier || e.operator || 'General Farm Supplier'}
                         </span>
                       </td>
 
-                      {/* 6. Quantity & Unit */}
-                      <td style={{ textAlign: 'center', fontSize: '12px' }}>
+                      {/* 5. Quantity & Unit */}
+                      <td data-label="Quantity & Unit">
                         {e.quantity ? `${e.quantity} ${e.unit || ''}` : '—'}
                       </td>
 
-                      {/* 7. Amount */}
-                      <td style={{ textAlign: 'right', fontWeight: 700, color: '#b91c1c', fontSize: '13.5px' }}>
-                        {formatINR(e.amount)}
+                      {/* 6. Amount */}
+                      <td data-label="Amount">
+                        <span className="mch-expense-amount">{formatINR(e.amount)}</span>
                       </td>
 
-                      {/* 8. Receipt */}
-                      <td style={{ textAlign: 'center' }}>
+                      {/* 7. Receipt */}
+                      <td data-label="Receipt">
                         {e.receiptPhoto ? (
                           <img
                             src={e.receiptPhoto}
@@ -2324,12 +2318,12 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                             title="Click to view receipt bill"
                           />
                         ) : (
-                          <span style={{ color: '#94a3b8', fontSize: '11px' }}>None</span>
+                          <span className="mch-item-meta">None</span>
                         )}
                       </td>
 
-                      {/* 9. Actions */}
-                      <td style={{ textAlign: 'center' }}>
+                      {/* 8. Actions */}
+                      <td data-label="Actions" className="mch-td-actions-cell">
                         <div style={{ display: 'inline-flex', justifyContent: 'center' }}>
                           <TableActionMenu
                             items={[
@@ -2460,18 +2454,6 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
           <div className="mch-table-wrap">
             <table className="mch-table mch-fleet-table">
-              <colgroup>
-                <col style={{ width: '110px' }} />
-                <col style={{ width: '280px' }} />
-                <col style={{ width: '140px' }} />
-                <col style={{ width: '160px' }} />
-                <col style={{ width: '140px' }} />
-                <col style={{ width: '150px' }} />
-                <col style={{ width: '150px' }} />
-                <col style={{ width: '150px' }} />
-                <col style={{ width: '140px' }} />
-                <col style={{ width: '90px' }} />
-              </colgroup>
               <thead>
                 <tr>
                   <th
@@ -2490,8 +2472,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   >
                     MACHINE NAME {sortColumn === 'name' ? (sortDirection === 'asc' ? '↑' : '↓') : ''}
                   </th>
-                  <th className="mch-th-type">TYPE</th>
-                  <th className="mch-th-reg">REGISTRATION NO</th>
+                  <th className="mch-th-type">TYPE &amp; REG NO</th>
                   <th className="mch-th-date">PURCHASE DATE</th>
                   <th
                     className="mch-th-cost"
@@ -2502,15 +2483,14 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     PURCHASE COST {sortColumn === 'cost' ? (sortDirection === 'asc' ? '↑' : '↓') : ''}
                   </th>
                   <th className="mch-th-val">CURRENT VALUE</th>
-                  <th className="mch-th-fuel">FUEL TYPE</th>
-                  <th className="mch-th-status">STATUS</th>
+                  <th className="mch-th-status">FUEL &amp; STATUS</th>
                   <th className="mch-th-actions">ACTIONS</th>
                 </tr>
               </thead>
               <tbody>
                 {loadingMachinery ? (
                   <tr>
-                    <td colSpan="10" className="mch-empty-state">
+                    <td colSpan="8" className="mch-empty-state">
                       <div className="mch-empty-icon"><Tractor size={32} /></div>
                       <strong>Loading machinery directory...</strong>
                       <p>Fetching equipment fleet records...</p>
@@ -2518,7 +2498,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   </tr>
                 ) : currentMachineryItems.length === 0 ? (
                   <tr>
-                    <td colSpan="10" className="mch-empty-state">
+                    <td colSpan="8" className="mch-empty-state">
                       <div className="mch-empty-icon">
                         <Tractor size={36} />
                       </div>
@@ -2536,13 +2516,13 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                     return (
                       <tr key={m.id}>
-                        {/* 1. CODE - Center aligned */}
-                        <td className="mch-td-code">
+                        {/* 1. CODE */}
+                        <td className="mch-td-code" data-label="Code">
                           <span className="mch-code-badge">{m.machineCode}</span>
                         </td>
 
-                        {/* 2. MACHINE NAME - Heading centered, body left-aligned with 44x44 avatar */}
-                        <td className="mch-td-name">
+                        {/* 2. MACHINE NAME */}
+                        <td className="mch-td-name" data-label="Machine Name">
                           <div className="mch-name-cell">
                             <div className="mch-avatar">
                               <MachineryIcon size={20} strokeWidth={1.8} />
@@ -2556,51 +2536,47 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                           </div>
                         </td>
 
-                        {/* 3. TYPE - Center aligned */}
-                        <td className="mch-td-type">
-                          <span className="mch-type-tag">{m.machineType || 'Tractor'}</span>
+                        {/* 3. TYPE & REG NO */}
+                        <td className="mch-td-type" data-label="Type & Reg No">
+                          <div className="mch-stack-cell">
+                            <span className="mch-type-tag">{m.machineType || 'Tractor'}</span>
+                            <span className={m.registrationNo ? 'mch-reg-text' : 'mch-unregistered'}>
+                              {m.registrationNo || '—'}
+                            </span>
+                          </div>
                         </td>
 
-                        {/* 4. REGISTRATION NO - Center aligned, clean readable font */}
-                        <td className="mch-td-reg">
-                          <span className={m.registrationNo ? 'mch-reg-text' : 'mch-unregistered'}>
-                            {m.registrationNo || '—'}
-                          </span>
-                        </td>
-
-                        {/* 5. PURCHASE DATE - Center aligned */}
-                        <td className="mch-td-date">
+                        {/* 4. PURCHASE DATE */}
+                        <td className="mch-td-date" data-label="Purchase Date">
                           <span>{formatDate(m.purchaseDate)}</span>
                         </td>
 
-                        {/* 6. PURCHASE COST - Center aligned */}
-                        <td className="mch-td-cost">
+                        {/* 5. PURCHASE COST */}
+                        <td className="mch-td-cost" data-label="Purchase Cost">
                           <span className="mch-amount">{formatINR(m.purchaseCost)}</span>
                         </td>
 
-                        {/* 7. CURRENT VALUE - Center aligned */}
-                        <td className="mch-td-val">
+                        {/* 6. CURRENT VALUE */}
+                        <td className="mch-td-val" data-label="Current Value">
                           <span className="mch-amount val-amount">{formatINR(m.currentValue)}</span>
                         </td>
 
-                        {/* 8. FUEL TYPE - Center aligned with Lucide icon */}
-                        <td className="mch-td-fuel">
-                          <span className="mch-fuel-tag">
-                            <FuelIcon size={14} strokeWidth={1.8} className="mch-fuel-lucide" />
-                            <span>{m.fuelType || 'Diesel'}</span>
-                          </span>
+                        {/* 7. FUEL & STATUS */}
+                        <td className="mch-td-status" data-label="Fuel & Status">
+                          <div className="mch-stack-cell">
+                            <span className={`mch-status-pill ${String(m.status || 'available').toLowerCase().replace(/[^a-z]/g, '-')}`}>
+                              <span className="mch-status-dot" />
+                              {m.status}
+                            </span>
+                            <span className="mch-fuel-mini">
+                              <FuelIcon size={12} strokeWidth={1.8} className="mch-fuel-lucide" />
+                              <span>{m.fuelType || 'Diesel'}</span>
+                            </span>
+                          </div>
                         </td>
 
-                        {/* 9. STATUS - Center aligned */}
-                        <td className="mch-td-status">
-                          <span className={`mch-status-pill ${String(m.status || 'available').toLowerCase().replace(/[^a-z]/g, '-')}`}>
-                            <span className="mch-status-dot" />
-                            {m.status}
-                          </span>
-                        </td>
-
-                        {/* 10. ACTIONS - Center aligned */}
-                        <td className="mch-td-actions">
+                        {/* 8. ACTIONS */}
+                        <td className="mch-td-actions mch-td-actions-cell" data-label="Actions">
                           <div className="mch-actions">
                             <TableActionMenu
                               items={[

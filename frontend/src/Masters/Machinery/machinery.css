@@ -140,15 +140,11 @@
 .mch-tabs-nav {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   border-bottom: 1.5px solid #e2e8f0;
   margin-bottom: 12px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.mch-tabs-nav::-webkit-scrollbar {
-  display: none;
+  overflow: visible;
 }
 
 .mch-tab-btn {
@@ -227,17 +223,17 @@
 .mch-stat-card {
   min-width: 0;
   width: 100%;
-  min-height: 70px;
+  min-height: 60px;
   height: 100%;
   box-sizing: border-box;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 10px;
-  padding: 10px 12px;
+  padding: 8px 10px;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   position: relative;
   transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
 }
@@ -249,9 +245,9 @@
 }
 
 .mch-stat-icon {
-  width: 42px;
-  height: 42px;
-  border-radius: 10px;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -260,8 +256,8 @@
 }
 
 .mch-stat-icon svg {
-  width: 20px;
-  height: 20px;
+  width: 17px;
+  height: 17px;
   stroke-width: 1.8;
 }
 
@@ -297,28 +293,26 @@
   justify-content: center;
   min-width: 0;
   flex: 1 1 auto;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .mch-stat-label {
   font-family: var(--sans, 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif);
-  font-size: 11px;
+  font-size: 10px;
   color: #64748b;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  line-height: 1.25;
+  letter-spacing: 0.25px;
+  white-space: normal;
+  line-height: 1.2;
 }
 
 .mch-stat-val {
   font-family: var(--sans, 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif);
-  font-size: clamp(16px, 1.2vw, 20px);
+  font-size: clamp(15px, 1.15vw, 19px);
   font-weight: 700;
   color: #0f172a;
-  line-height: 1.25;
+  line-height: 1.2;
   margin-top: 2px;
   white-space: nowrap;
   letter-spacing: -0.2px;
@@ -326,12 +320,10 @@
 
 .mch-stat-hint {
   font-family: var(--sans, 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif);
-  font-size: 11px;
+  font-size: 10px;
   color: #94a3b8;
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  margin-top: 1px;
+  white-space: normal;
   line-height: 1.2;
 }
 
@@ -353,8 +345,9 @@
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+  padding: 8px 14px;
+  gap: 10px;
+  flex-wrap: nowrap;
   border-bottom: 1px solid #edf0ed;
   background: #ffffff;
   box-sizing: border-box;
@@ -364,15 +357,15 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 48px;
-  width: 520px;
-  max-width: 520px;
-  flex: 0 1 520px;
-  min-width: 260px;
-  padding: 0 14px;
+  gap: 8px;
+  height: 38px;
+  width: auto;
+  max-width: none;
+  flex: 1 1 240px;
+  min-width: 180px;
+  padding: 0 12px;
   border: 1px solid #cbd5e1;
-  border-radius: 10px;
+  border-radius: 8px;
   background: #ffffff;
   color: #64748b;
   box-sizing: border-box;
@@ -445,39 +438,39 @@
 .mch-toolbar-filters {
   display: flex;
   align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin-left: auto;
+  gap: 10px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
 }
 
 .mch-filters-wrap .mch-select-wrap,
 .mch-toolbar-filters .mch-select-wrap {
   position: relative;
-  width: 220px;
-  min-width: 190px;
-  height: 48px;
+  width: 170px;
+  min-width: 145px;
+  height: 38px;
   box-sizing: border-box;
 }
 
 .mch-filters-wrap .mch-select,
 .mch-select-filter {
   width: 100%;
-  height: 48px;
+  height: 38px;
   box-sizing: border-box;
-  padding: 0 38px 0 14px;
+  padding: 0 32px 0 12px;
   border: 1px solid #cbd5e1;
-  border-radius: 10px;
+  border-radius: 8px;
   background-color: #ffffff;
   color: #1e293b;
   font-family: var(--sans, 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif);
-  font-size: 13.5px;
+  font-size: 12.5px;
   font-weight: 500;
   outline: none;
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;
   -moz-appearance: none;
-  line-height: 46px;
+  line-height: 36px;
   vertical-align: middle;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -540,8 +533,7 @@
 /* ── Table & Table Styling ───────────────────────────────────────────────── */
 .mch-table-wrap {
   width: 100%;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+  overflow: visible;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 10px;
@@ -553,13 +545,14 @@
   border-collapse: separate;
   border-spacing: 0;
   font-family: var(--sans, 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif);
-  font-size: 13px;
+  font-size: 12.5px;
   text-align: left;
+  table-layout: fixed;
 }
 
 .mch-table.mch-fleet-table,
 .mch-table:has(.mch-th-code) {
-  min-width: 1470px;
+  min-width: 0;
   width: 100%;
   table-layout: fixed;
 }
@@ -569,15 +562,17 @@
 }
 
 .mch-table th {
-  height: 42px;
-  padding: 9px 12px;
+  height: auto;
+  min-height: 40px;
+  padding: 9px 8px;
   color: #475569;
   font-family: var(--sans, 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif);
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.45px;
-  white-space: nowrap;
+  letter-spacing: 0.35px;
+  white-space: normal;
+  line-height: 1.25;
   border-bottom: 1px solid #e2e8f0;
   vertical-align: middle;
   text-align: center !important;
@@ -586,16 +581,17 @@
 
 .mch-table td {
   height: auto;
-  min-height: 48px;
-  padding: 8px 12px;
+  min-height: 44px;
+  padding: 8px 8px;
   border-top: 1px solid #f1f5f9;
   color: #1e293b;
   vertical-align: middle;
   text-align: center !important;
   font-family: var(--sans, 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif);
   font-size: 12.5px;
-  line-height: 1.4;
-  white-space: nowrap;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: break-word;
   box-sizing: border-box;
 }
 
@@ -1090,10 +1086,10 @@ td.mch-td-actions {
   color: inherit;
 }
 
-/* ── Fleet ROI & Health Table: 100% Center Alignment (Matching Farmers Module) ── */
+/* ── Fleet ROI & Health Table ── */
 .mch-table.mch-roi-table {
   width: 100%;
-  min-width: 1430px;
+  min-width: 0;
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
@@ -1104,39 +1100,40 @@ td.mch-td-actions {
 }
 
 .mch-table.mch-roi-table th {
-  height: 48px;
-  padding: 10px 14px;
+  height: auto;
+  min-height: 40px;
+  padding: 9px 8px;
   text-align: center !important;
   vertical-align: middle;
   color: #475569;
   font-family: var(--sans, 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
-  white-space: nowrap;
+  letter-spacing: 0.35px;
+  white-space: normal;
   border-bottom: 1px solid #e2e8f0;
   box-sizing: border-box;
   line-height: 1.2;
 }
 
 .mch-table.mch-roi-table td {
-  height: 72px;
-  min-height: 72px;
-  padding: 12px 14px;
+  height: auto;
+  min-height: 44px;
+  padding: 8px 8px;
   border-top: 1px solid #f1f5f9;
   color: #1e293b;
   text-align: center !important;
   vertical-align: middle;
   font-family: var(--sans, 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif);
-  font-size: 13px;
-  line-height: 1.45;
-  white-space: nowrap;
+  font-size: 12.5px;
+  line-height: 1.35;
+  white-space: normal;
   box-sizing: border-box;
 }
 
 .mch-table.mch-roi-table tbody tr {
-  height: 72px;
+  height: auto;
 }
 
 .mch-table.mch-roi-table tbody tr:hover td {
@@ -1332,10 +1329,10 @@ td.mch-roi-td-ratio {
   text-align: center;
 }
 
-/* ── Operating Expenses Table: 100% Center Alignment (Matching Farmers Module) ── */
+/* ── Operating Expenses Table ── */
 .mch-table.mch-expenses-table {
   width: 100%;
-  min-width: 1380px;
+  min-width: 0;
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
@@ -1346,38 +1343,41 @@ td.mch-roi-td-ratio {
 }
 
 .mch-table.mch-expenses-table th {
-  height: 48px;
-  padding: 10px 14px;
+  height: auto;
+  min-height: 40px;
+  padding: 9px 6px;
   text-align: center !important;
   vertical-align: middle;
   color: #475569;
   font-family: var(--sans, 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif);
-  font-size: 11.5px;
-  font-weight: 700;
+  font-size: 10.5px;
+  font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
-  white-space: nowrap;
+  letter-spacing: 0.3px;
+  white-space: normal;
   border-bottom: 1px solid #e2e8f0;
   box-sizing: border-box;
-  line-height: 1.2;
+  line-height: 1.25;
 }
 
 .mch-table.mch-expenses-table td {
-  height: 72px;
-  min-height: 72px;
-  padding: 12px 14px;
+  height: auto;
+  min-height: 44px;
+  padding: 8px 6px;
   border-top: 1px solid #f1f5f9;
   color: #1e293b;
   text-align: center !important;
   vertical-align: middle;
   font-family: var(--sans, 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif);
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: break-word;
   box-sizing: border-box;
 }
 
 .mch-table.mch-expenses-table tbody tr {
-  height: 72px;
+  height: auto;
   transition: background-color 0.12s ease;
   cursor: pointer;
 }
@@ -1573,8 +1573,7 @@ td.mch-exp-td-remarks {
 
 .mch-table-responsive {
   width: 100%;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+  overflow: visible;
 }
 
 .mch-table tbody tr:last-child td,
@@ -2435,7 +2434,7 @@ select.mch-select::-ms-expand {
 .mch-hub-container {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   margin-top: 0;
 }
 
@@ -2443,19 +2442,19 @@ select.mch-select::-ms-expand {
   background: linear-gradient(135deg, #ffffff 0%, #f4faf6 100%);
   border: 1px solid #d4e5d7;
   border-radius: 10px;
-  padding: 10px 16px;
+  padding: 8px 14px;
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
 }
 
 .mch-hub-intro-text h2 {
-  margin: 0 0 2px 0;
+  margin: 0 0 1px 0;
   font-family: var(--sans, 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif);
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 700;
   color: #164e2a;
   letter-spacing: -0.2px;
@@ -2464,30 +2463,30 @@ select.mch-select::-ms-expand {
 .mch-hub-intro-text p {
   margin: 0;
   font-family: var(--sans, 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif);
-  font-size: 12px;
+  font-size: 11.5px;
   color: #4b6354;
-  line-height: 1.4;
+  line-height: 1.35;
   max-width: 760px;
 }
 
 .mch-hub-intro .mch-btn-primary {
-  height: 36px;
+  height: 34px;
   padding: 0 14px;
-  font-size: 12.5px;
+  font-size: 12px;
   border-radius: 8px;
 }
 
 .mch-hub-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  gap: 12px;
   align-items: stretch;
 }
 
 @media (max-width: 960px) {
   .mch-hub-grid {
     grid-template-columns: 1fr;
-    gap: 14px;
+    gap: 12px;
   }
 }
 
@@ -2495,7 +2494,7 @@ select.mch-select::-ms-expand {
   background: #ffffff;
   border: 1.5px solid #e2e8f0;
   border-radius: 12px;
-  padding: 14px 16px;
+  padding: 11px 14px;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -2516,13 +2515,13 @@ select.mch-select::-ms-expand {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .mch-hub-icon-wrap {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2569,38 +2568,38 @@ select.mch-select::-ms-expand {
 
 .mch-hub-card-title {
   font-family: var(--sans, 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif);
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 700;
   color: #1e3325;
-  margin: 0 0 4px 0;
+  margin: 0 0 3px 0;
   letter-spacing: -0.2px;
 }
 
 .mch-hub-card-desc {
   font-family: var(--sans, 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif);
-  font-size: 12px;
+  font-size: 11.5px;
   color: #64748b;
-  line-height: 1.4;
-  margin: 0 0 10px 0;
+  line-height: 1.35;
+  margin: 0 0 8px 0;
 }
 
 .mch-hub-features {
   list-style: none;
   padding: 0;
-  margin: 0 0 10px 0;
+  margin: 0 0 8px 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .mch-hub-features li {
   font-family: var(--sans, 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif);
-  font-size: 11.5px;
+  font-size: 11px;
   color: #334155;
   display: flex;
   align-items: center;
-  gap: 7px;
-  line-height: 1.35;
+  gap: 6px;
+  line-height: 1.3;
 }
 
 .mch-hub-features li svg {
@@ -2615,12 +2614,12 @@ select.mch-select::-ms-expand {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 10px;
+  padding: 5px 10px;
   background: #f8fafc;
   border: 1px solid #e2e8f0;
   border-radius: 8px;
-  margin-bottom: 10px;
-  font-size: 12px;
+  margin-bottom: 8px;
+  font-size: 11.5px;
 }
 
 .mch-hub-stat-item strong {
@@ -3668,25 +3667,273 @@ select.mch-select::-ms-expand {
   display: inline-block;
 }
 
-@media (min-width: 1024px) {
+/* Stacked table cells & helper typography */
+.mch-stack-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  max-width: 100%;
+}
+
+.mch-cell-strong {
+  font-weight: 600;
+  color: #1e3325;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.mch-item-meta {
+  font-size: 11px;
+  color: #64748b;
+  line-height: 1.25;
+}
+
+.mch-supplier-text {
+  font-size: 12px;
+  color: #334155;
+  line-height: 1.35;
+}
+
+.mch-expense-amount {
+  font-weight: 700;
+  color: #b91c1c;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.mch-fuel-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #475569;
+  font-weight: 500;
+}
+
+.mch-basis-top {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+/* Override legacy fixed pixel column widths on Fleet Details table */
+.mch-fleet-table th,
+.mch-fleet-table td {
+  min-width: 0 !important;
+  max-width: none !important;
+  padding: 7px 6px !important;
+}
+
+.mch-fleet-table .mch-avatar {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  border-radius: 8px;
+}
+
+.mch-fleet-table .mch-avatar svg {
+  width: 16px;
+  height: 16px;
+}
+
+.mch-fleet-table .mch-name-cell {
+  gap: 8px;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.mch-fleet-table td.mch-td-name,
+.mch-fleet-table .mch-name-info {
+  text-align: left !important;
+}
+
+.mch-fleet-table th:nth-child(1),
+.mch-fleet-table td:nth-child(1) { width: 10%; }
+.mch-fleet-table th:nth-child(2),
+.mch-fleet-table td:nth-child(2) { width: 23%; }
+.mch-fleet-table th:nth-child(3),
+.mch-fleet-table td:nth-child(3) { width: 16%; }
+.mch-fleet-table th:nth-child(4),
+.mch-fleet-table td:nth-child(4) { width: 11%; }
+.mch-fleet-table th:nth-child(5),
+.mch-fleet-table td:nth-child(5) { width: 11%; }
+.mch-fleet-table th:nth-child(6),
+.mch-fleet-table td:nth-child(6) { width: 11%; }
+.mch-fleet-table th:nth-child(7),
+.mch-fleet-table td:nth-child(7) { width: 12%; }
+.mch-fleet-table th:nth-child(8),
+.mch-fleet-table td:nth-child(8) { width: 6%; }
+
+/* Percentage column widths on Rentals table (8 cols) */
+.mch-rentals-table th,
+.mch-rentals-table td {
+  padding: 8px 6px;
+  min-width: 0;
+}
+
+.mch-rentals-table th:nth-child(1),
+.mch-rentals-table td:nth-child(1) { width: 9%; }
+.mch-rentals-table th:nth-child(2),
+.mch-rentals-table td:nth-child(2) { width: 16%; }
+.mch-rentals-table th:nth-child(3),
+.mch-rentals-table td:nth-child(3) { width: 17%; }
+.mch-rentals-table th:nth-child(4),
+.mch-rentals-table td:nth-child(4) { width: 18%; }
+.mch-rentals-table th:nth-child(5),
+.mch-rentals-table td:nth-child(5) { width: 15%; }
+.mch-rentals-table th:nth-child(6),
+.mch-rentals-table td:nth-child(6) { width: 10%; }
+.mch-rentals-table th:nth-child(7),
+.mch-rentals-table td:nth-child(7) { width: 9%; }
+.mch-rentals-table th:nth-child(8),
+.mch-rentals-table td:nth-child(8) { width: 6%; }
+
+/* Percentage column widths on Expenses table (8 cols) */
+.mch-expenses-table th,
+.mch-expenses-table td {
+  padding: 8px 6px;
+  min-width: 0;
+}
+
+.mch-expenses-table th:nth-child(1),
+.mch-expenses-table td:nth-child(1) { width: 14%; }
+.mch-expenses-table th:nth-child(2),
+.mch-expenses-table td:nth-child(2) { width: 18%; }
+.mch-expenses-table th:nth-child(3),
+.mch-expenses-table td:nth-child(3) { width: 13%; }
+.mch-expenses-table th:nth-child(4),
+.mch-expenses-table td:nth-child(4) { width: 19%; }
+.mch-expenses-table th:nth-child(5),
+.mch-expenses-table td:nth-child(5) { width: 11%; }
+.mch-expenses-table th:nth-child(6),
+.mch-expenses-table td:nth-child(6) { width: 11%; }
+.mch-expenses-table th:nth-child(7),
+.mch-expenses-table td:nth-child(7) { width: 8%; }
+.mch-expenses-table th:nth-child(8),
+.mch-expenses-table td:nth-child(8) { width: 6%; }
+
+.mch-table-footer {
+  min-height: 44px;
+  padding: 8px 14px;
+}
+
+/* Compact Rental Assignment Form fit */
+.mch-rental-assignment-page {
+  width: 100%;
+  max-width: 100%;
+  margin: 0 auto 12px;
+}
+
+.mch-rental-page-body {
+  padding: 18px 22px 20px;
+}
+
+.mch-rental-page-footer {
+  padding: 12px 22px;
+}
+
+@media (max-width: 900px) {
   .mch-table-wrap,
   .mch-table-responsive {
-    max-height: clamp(220px, calc(100vh - 410px), 440px);
-    overflow: auto;
-    scrollbar-gutter: stable;
+    background: transparent;
+    border: none;
+    box-shadow: none;
   }
 
-  .mch-table thead th,
-  .mch-rentals-table thead th {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    background: #f8fafc;
-    box-shadow: inset 0 -1px 0 #e2e8f0;
+  .mch-table,
+  .mch-table tbody,
+  .mch-table tr,
+  .mch-table td {
+    display: block;
+    width: 100% !important;
   }
 
-  .mch-table-footer {
-    min-height: 44px;
-    padding: 8px 16px;
+  .mch-table thead {
+    display: none;
+  }
+
+  .mch-table tbody {
+    display: grid;
+    gap: 10px;
+  }
+
+  .mch-table tbody tr {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 8px 12px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+
+  .mch-table tbody tr td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 7px 0 !important;
+    min-height: 0;
+    border-top: 1px solid #f1f5f9;
+    text-align: right !important;
+  }
+
+  .mch-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .mch-filters-wrap,
+  .mch-toolbar-filters {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .mch-tab-btn,
+  .mch-code-badge,
+  .mch-code-pill,
+  .mch-rental-id-badge {
+    white-space: normal;
+  }
+
+  .mch-table tbody tr td:first-child {
+    border-top: none;
+  }
+
+  .mch-table tbody tr td[data-label]::before {
+    content: attr(data-label);
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.35px;
+    color: #64748b;
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  .mch-table tbody tr td.mch-empty-state {
+    display: block;
+    text-align: center !important;
+    padding: 24px 12px !important;
+  }
+
+  .mch-table tbody tr td .mch-stack-cell,
+  .mch-table tbody tr td .mch-farmer-cell,
+  .mch-table tbody tr td .mch-basis-cell {
+    align-items: flex-end;
+    text-align: right;
+  }
+
+  .mch-table tbody tr td .mch-name-cell,
+  .mch-table tbody tr td .mch-machine-cell {
+    justify-content: flex-end;
+  }
+
+  .mch-table tbody tr td .mch-actions {
+    width: auto;
+    margin: 0;
+    justify-content: flex-end;
   }
 }

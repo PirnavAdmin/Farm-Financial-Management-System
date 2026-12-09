@@ -320,55 +320,43 @@
 
 .cr-table.cr-seasons-table {
   width: 100%;
-  min-width: 1960px;
+  min-width: 0;
   table-layout: fixed;
 }
 
 .cr-table.cr-seasons-table th:nth-child(1),
-.cr-table.cr-seasons-table td:nth-child(1) { width: 5.4%; }
+.cr-table.cr-seasons-table td:nth-child(1) { width: 10.2%; }
 .cr-table.cr-seasons-table th:nth-child(2),
-.cr-table.cr-seasons-table td:nth-child(2) { width: 8.0%; }
+.cr-table.cr-seasons-table td:nth-child(2) { width: 13.8%; }
 .cr-table.cr-seasons-table th:nth-child(3),
-.cr-table.cr-seasons-table td:nth-child(3) { width: 8.0%; }
+.cr-table.cr-seasons-table td:nth-child(3) { width: 9.2%; }
 .cr-table.cr-seasons-table th:nth-child(4),
-.cr-table.cr-seasons-table td:nth-child(4) { width: 6.0%; }
+.cr-table.cr-seasons-table td:nth-child(4) { width: 9.8%; }
 .cr-table.cr-seasons-table th:nth-child(5),
-.cr-table.cr-seasons-table td:nth-child(5) { width: 5.8%; }
+.cr-table.cr-seasons-table td:nth-child(5) { width: 10.6%; }
 .cr-table.cr-seasons-table th:nth-child(6),
-.cr-table.cr-seasons-table td:nth-child(6) { width: 6.2%; }
+.cr-table.cr-seasons-table td:nth-child(6) { width: 12.6%; }
 .cr-table.cr-seasons-table th:nth-child(7),
-.cr-table.cr-seasons-table td:nth-child(7) { width: 7.8%; }
+.cr-table.cr-seasons-table td:nth-child(7) { width: 9.6%; }
 .cr-table.cr-seasons-table th:nth-child(8),
-.cr-table.cr-seasons-table td:nth-child(8) { width: 11.0%; }
+.cr-table.cr-seasons-table td:nth-child(8) { width: 9.5%; }
 .cr-table.cr-seasons-table th:nth-child(9),
-.cr-table.cr-seasons-table td:nth-child(9) { width: 5.8%; }
+.cr-table.cr-seasons-table td:nth-child(9) { width: 8.1%; }
 .cr-table.cr-seasons-table th:nth-child(10),
-.cr-table.cr-seasons-table td:nth-child(10) { width: 4.5%; }
-.cr-table.cr-seasons-table th:nth-child(11),
-.cr-table.cr-seasons-table td:nth-child(11) { width: 5.6%; }
-.cr-table.cr-seasons-table th:nth-child(12),
-.cr-table.cr-seasons-table td:nth-child(12) { width: 5.3%; }
-.cr-table.cr-seasons-table th:nth-child(13),
-.cr-table.cr-seasons-table td:nth-child(13) { width: 5.8%; }
-.cr-table.cr-seasons-table th:nth-child(14),
-.cr-table.cr-seasons-table td:nth-child(14) { width: 5.6%; }
-.cr-table.cr-seasons-table th:nth-child(15),
-.cr-table.cr-seasons-table td:nth-child(15) { width: 5.8%; }
-.cr-table.cr-seasons-table th:nth-child(16),
-.cr-table.cr-seasons-table td:nth-child(16) { width: 3.4%; }
+.cr-table.cr-seasons-table td:nth-child(10) { width: 6.6%; }
 
 .cr-table.cr-seasons-table th {
-  padding: 11px 8px;
+  padding: 9px 4px;
   font-size: 10.5px;
-  letter-spacing: 0.35px;
+  letter-spacing: 0.25px;
   white-space: normal;
   line-height: 1.25;
   text-align: center;
 }
 
 .cr-table.cr-seasons-table td {
-  padding: 10px 8px;
-  font-size: 12px;
+  padding: 8px 4px;
+  font-size: 11.5px;
   line-height: 1.35;
   overflow-wrap: break-word;
   word-break: normal;
@@ -376,25 +364,39 @@
 }
 
 .cr-table.cr-seasons-table td strong {
-  font-size: 12px;
+  font-size: 11.5px;
+}
+
+.cr-stack-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cr-item-meta {
+  font-size: 10.5px;
+  color: #64748b;
+  line-height: 1.25;
+  overflow-wrap: break-word;
 }
 
 .cr-table.cr-seasons-table td:first-child .cr-code-badge {
   display: inline-block;
-  padding: 3px 6px;
+  padding: 2px 6px;
   font-size: 10.5px;
   white-space: nowrap;
   max-width: 100%;
 }
 
-.cr-table.cr-seasons-table .cr-item-cell {
-  justify-content: center;
-  min-width: 0;
-}
-
-.cr-table.cr-seasons-table .cr-item-cell > div {
-  min-width: 0;
+.cr-table.cr-seasons-table td:first-child .cr-tag-pill {
+  display: inline-block;
   max-width: 100%;
+  padding: 2px 6px;
+  font-size: 10px;
+  white-space: normal;
+  line-height: 1.2;
 }
 
 .cr-table.cr-seasons-table .cr-item-title,
@@ -405,15 +407,6 @@
 
 .cr-table.cr-seasons-table .cr-item-sub {
   font-size: 10.5px;
-}
-
-.cr-table.cr-seasons-table td:nth-child(4) .cr-tag-pill {
-  display: inline-block;
-  max-width: 100%;
-  padding: 2px 7px;
-  font-size: 10.5px;
-  white-space: normal;
-  line-height: 1.25;
 }
 
 .cr-table.cr-seasons-table .cr-season-date {
@@ -431,7 +424,7 @@
   display: inline-block;
   font-weight: 600;
   color: #1e293b;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .cr-muted-dash {
@@ -441,7 +434,7 @@
 
 .cr-remaining-badge {
   display: inline-block;
-  padding: 3px 8px;
+  padding: 3px 7px;
   border-radius: 6px;
   font-size: 11px;
   font-weight: 650;
@@ -474,22 +467,10 @@
   border: 1px solid #86efac;
 }
 
-.cr-table.cr-seasons-table td:nth-child(13),
-.cr-table.cr-seasons-table td:nth-child(14) {
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.cr-table.cr-seasons-table td:nth-child(15) .cr-status-pill {
+.cr-table.cr-seasons-table td:nth-child(9) .cr-status-pill {
   padding: 3px 8px;
   font-size: 10.5px;
   white-space: nowrap;
-}
-
-@media (max-width: 768px) {
-  .cr-table.cr-seasons-table {
-    min-width: 1960px;
-  }
 }
 
 .cr-table thead tr {
@@ -531,51 +512,52 @@
 
 .cr-activities-table {
   width: 100%;
-  min-width: 1280px;
+  min-width: 0;
   table-layout: fixed;
 }
 
+.cr-activities-table th:nth-child(1),
+.cr-activities-table td:nth-child(1) { width: 11.5%; }
+.cr-activities-table th:nth-child(2),
+.cr-activities-table td:nth-child(2) { width: 15.8%; }
+.cr-activities-table th:nth-child(3),
+.cr-activities-table td:nth-child(3) { width: 13.5%; }
+.cr-activities-table th:nth-child(4),
+.cr-activities-table td:nth-child(4) { width: 16.5%; }
+.cr-activities-table th:nth-child(5),
+.cr-activities-table td:nth-child(5) { width: 16.5%; }
+.cr-activities-table th:nth-child(6),
+.cr-activities-table td:nth-child(6) { width: 11.5%; }
+.cr-activities-table th:nth-child(7),
+.cr-activities-table td:nth-child(7) { width: 8.1%; }
+.cr-activities-table th:nth-child(8),
+.cr-activities-table td:nth-child(8) { width: 6.6%; }
+
 .cr-activities-table th {
-  padding: 10px 8px;
+  padding: 9px 5px;
+  white-space: normal;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.cr-activities-table td {
+  padding: 8px 5px;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+  text-align: center;
+}
+
+.cr-activities-table .cr-code-badge {
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+
+.cr-activities-table td:nth-child(3) .cr-tag-pill {
   white-space: normal;
   line-height: 1.25;
 }
 
-.cr-activities-table td {
-  padding: 12px 8px;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.cr-activities-table .cr-code-badge {
-  padding: 3px 5px;
-  white-space: nowrap;
-}
-
-.cr-activities-table td:nth-child(2) .cr-item-cell > div {
-  min-width: 0;
-}
-
-.cr-activities-table td:nth-child(5),
-.cr-activities-table td:nth-child(9),
-.cr-activities-table td:nth-child(12) {
-  white-space: nowrap;
-}
-
-.cr-activities-table th:nth-child(10),
-.cr-activities-table td:nth-child(10) {
-  min-width: 130px;
-  overflow-wrap: normal;
-}
-
-.cr-activities-table th:nth-child(11),
-.cr-activities-table td:nth-child(11) {
-  min-width: 110px;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.cr-activities-table td:nth-child(11) .cr-status-pill {
+.cr-activities-table td:nth-child(7) .cr-status-pill {
   padding-right: 8px;
   padding-left: 8px;
   white-space: nowrap;
@@ -2231,8 +2213,8 @@
 .cr-page.cr-agri-page {
   min-width: 0;
   max-width: 100%;
-  overflow-x: hidden;
-  gap: 12px;
+  overflow: visible;
+  gap: 10px;
 }
 
 .cr-page.cr-agri-page .cr-page-head {
@@ -2240,61 +2222,134 @@
 }
 
 .cr-page.cr-agri-page .cr-stats-grid {
-  gap: 12px;
+  gap: 10px;
 }
 
 .cr-page.cr-agri-page .cr-stat-card {
-  padding: 10px 14px;
+  padding: 9px 14px;
 }
 
 .cr-page.cr-agri-page .cr-stat-icon {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
 }
 
 .cr-page.cr-agri-page .cr-stat-value {
-  font-size: 18px;
+  font-size: 17px;
 }
 
+.cr-page.cr-agri-page .cr-table-wrap,
 .cr-table-scroll {
   width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-  -webkit-overflow-scrolling: touch;
+  overflow: visible;
 }
 
-@media (min-width: 1024px) {
-  .cr-page.cr-agri-page .cr-table-scroll {
-    max-height: clamp(230px, calc(100vh - 375px), 460px);
-    overflow-y: auto;
-    scrollbar-gutter: stable;
-  }
-
-  .cr-page.cr-agri-page .cr-table thead th {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    background: #f8fafc;
-    box-shadow: inset 0 -1px 0 #e2e8f0;
-  }
-
-  .cr-page.cr-agri-page .cr-table.cr-seasons-table td {
-    padding: 8px 8px;
-  }
-
-  .cr-page.cr-agri-page .cr-activities-table td {
-    padding: 9px 8px;
-  }
-
-  .cr-page.cr-agri-page .cr-table-footer {
-    padding: 10px 16px;
-  }
+.cr-page.cr-agri-page .cr-table-footer {
+  padding: 9px 16px;
 }
 
 @media (max-width: 960px) {
   .cr-season-form-body,
   .cr-activity-form-body {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .cr-page.cr-agri-page .cr-table-wrap {
+    border: none;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .cr-page.cr-agri-page .cr-seasons-table,
+  .cr-page.cr-agri-page .cr-activities-table {
+    display: block;
+    width: 100%;
+    table-layout: auto;
+  }
+
+  .cr-page.cr-agri-page .cr-seasons-table thead,
+  .cr-page.cr-agri-page .cr-activities-table thead {
+    display: none;
+  }
+
+  .cr-page.cr-agri-page .cr-seasons-table tbody,
+  .cr-page.cr-agri-page .cr-activities-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .cr-page.cr-agri-page .cr-seasons-table tbody tr,
+  .cr-page.cr-agri-page .cr-activities-table tbody tr {
+    display: block;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 8px 12px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+  }
+
+  .cr-page.cr-agri-page .cr-seasons-table tbody td,
+  .cr-page.cr-agri-page .cr-activities-table tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    width: 100% !important;
+    min-width: 0;
+    padding: 6px 0;
+    border-top: 1px solid #f1f5f9;
+    text-align: right !important;
+    white-space: normal;
+  }
+
+  .cr-page.cr-agri-page .cr-code-badge,
+  .cr-page.cr-agri-page .cr-tag-pill,
+  .cr-page.cr-agri-page .cr-status-pill,
+  .cr-page.cr-agri-page .cr-season-date {
+    white-space: normal;
+  }
+
+  .cr-page.cr-agri-page .cr-seasons-table tbody td:first-child,
+  .cr-page.cr-agri-page .cr-activities-table tbody td:first-child {
+    border-top: none;
+  }
+
+  .cr-page.cr-agri-page .cr-seasons-table tbody td::before,
+  .cr-page.cr-agri-page .cr-activities-table tbody td::before {
+    content: attr(data-label);
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.35px;
+    color: #64748b;
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  .cr-page.cr-agri-page .cr-seasons-table tbody td.cr-empty,
+  .cr-page.cr-agri-page .cr-activities-table tbody td.cr-empty {
+    display: block;
+    text-align: center !important;
+  }
+
+  .cr-page.cr-agri-page .cr-seasons-table tbody td.cr-empty::before,
+  .cr-page.cr-agri-page .cr-activities-table tbody td.cr-empty::before {
+    display: none;
+  }
+
+  .cr-page.cr-agri-page .cr-stack-cell {
+    align-items: flex-end;
+    text-align: right;
+  }
+
+  .cr-page.cr-agri-page .cr-table-footer {
+    margin-top: 10px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
   }
 }
 
