@@ -1,3 +1,5 @@
+import api from './api.js';
+
 const AGMARKNET_RESOURCE_URL = 'https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070';
 const PUBLIC_SAMPLE_API_KEY = '579b464db66ec23bdd000001cdd3946e44ce4aad7209ff7b23ac571b';
 
@@ -205,6 +207,53 @@ export async function getTodaysCropPrices({ crops = [], sales = [], forceRefresh
       uniqueCrops.push(name);
     }
   });
+
+  // Primary: unified backend MarketPrices API (/api/MarketPrices/today, alias /api/Sales/todays-price)
+  try {
+    const params = {
+      forceRefresh: Boolean(forceRefresh),
+      date: todayKey
+    };
+    if (uniqueCrops.length > 0) {
+      params.crops = uniqueCrops.join(',');
+    }
+
+    let response;
+    try {
+      response = await api.get('/api/MarketPrices/today', { params });
+    } catch (primaryErr) {
+      if (primaryErr?.response?.status === 404) {
+        response = await api.get('/api/Sales/todays-price', { params });
+      } else {
+        throw primaryErr;
+      }
+    }
+
+    const data = response?.data || {};
+    if (Array.isArray(data.rows) && data.rows.length > 0) {
+      return {
+        date: data.date || todayKey,
+        formattedDate: data.formattedDate || formatTodayDisplay(data.date || todayKey),
+        usingCustomKey,
+        apiStatus: data.apiStatus || 'ready',
+        apiMessage: '',
+        rows: data.rows.map((row) => ({
+          id: row.id,
+          crop: row.crop || '',
+          date: row.date || data.date || todayKey,
+          price: row.price !== null && row.price !== undefined ? Number(row.price) : null,
+          unit: row.unit || 'Quintal',
+          minPrice: row.minPrice !== null && row.minPrice !== undefined ? Number(row.minPrice) : null,
+          maxPrice: row.maxPrice !== null && row.maxPrice !== undefined ? Number(row.maxPrice) : null,
+          market: row.market || '',
+          marketDate: row.marketDate || '',
+          source: row.source || 'Daily Market Rate'
+        }))
+      };
+    }
+  } catch (err) {
+    console.warn('[MarketPrices] Backend /api/MarketPrices/today unavailable, using client fallback:', err?.message || err);
+  }
 
   // Read cached daily data if from today and not forcing refresh
   const cached = readJsonStorage(DAILY_CACHE_STORAGE_KEY, null);
