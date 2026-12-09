@@ -1,6 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { farmerService } from '../../services/farmerService'
+import {
+  farmerService,
+  getFarmerProfileSelectionId,
+  resolveCurrentFarmerProfile,
+} from '../../services/farmerService'
 import { farmerAddressService } from '../../services/farmerAddressService'
 import { farmerBankService } from '../../services/farmerBankService'
 import api from '../../services/api'
@@ -1152,10 +1156,6 @@ function compareFarmerCodes(a, b) {
 // ─── Main Farmers Page ────────────────────────────────────────────────────────
 export default function Farmers({ profileEmail, profileName }) {
   const { translate: t } = useLocalization()
-  const profileStorageKey = `agriman_farmer_profile_${encodeURIComponent((profileEmail || '').trim().toLowerCase())}`
-  const profileNameStorageKey = `agriman_farmer_profile_name_${encodeURIComponent((profileName || '').trim().toLowerCase())}`
-  // Farmer ID 1 was explicitly confirmed for the seeded Prathap G account.
-  const defaultProfileId = (profileName || '').trim().toLowerCase() === 'prathap g' ? '1' : ''
   const [farmers, setFarmers]             = useState([])
   const [loading, setLoading]             = useState(true)
   const [hasLoaded, setHasLoaded]         = useState(false)
@@ -1183,9 +1183,7 @@ export default function Farmers({ profileEmail, profileName }) {
   const [deletingRentalId, setDeletingRentalId] = useState(null)
   const rentalPinLookupRequest = useRef(0)
   const [profileFarmSummary, setProfileFarmSummary] = useState(null)
-  const selectedProfileId = localStorage.getItem(profileStorageKey)
-    || localStorage.getItem(profileNameStorageKey)
-    || defaultProfileId
+  const selectedProfileId = getFarmerProfileSelectionId(profileEmail, profileName)
 
   useEffect(() => {
     if (openRentalMenuId === null) return undefined
@@ -1270,20 +1268,12 @@ export default function Farmers({ profileEmail, profileName }) {
 
   useEffect(() => { fetchFarmers() }, [fetchFarmers])
 
-  const emailFarmer = profileEmail
-    ? farmers.find(f => (f.email || '').trim().toLowerCase() === profileEmail.trim().toLowerCase())
-    : null
-  const normalizedProfileName = (profileName || '').trim().toLowerCase()
-  const nameMatches = normalizedProfileName && !normalizedProfileName.includes('@') && normalizedProfileName !== 'user'
-    ? farmers.filter(f => {
-      const farmerName = (f.name || '').trim().toLowerCase()
-      return farmerName === normalizedProfileName
-        || farmerName.startsWith(`${normalizedProfileName} `)
-        || normalizedProfileName.startsWith(`${farmerName} `)
-    })
-    : []
-  const selectedProfile = farmers.find(f => String(f.id) === selectedProfileId)
-  const currentFarmer = emailFarmer || selectedProfile || (nameMatches.length === 1 ? nameMatches[0] : null)
+  const currentFarmer = resolveCurrentFarmerProfile(
+    farmers,
+    profileEmail,
+    profileName,
+    selectedProfileId
+  )
 
   useEffect(() => {
     const farmerId = currentFarmer?.id

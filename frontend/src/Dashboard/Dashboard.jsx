@@ -14,6 +14,11 @@ import {
   formatINR
 } from '../services/dashboardService';
 import {
+  farmerService,
+  getFarmerProfileSelectionId,
+  resolveCurrentFarmerProfile,
+} from '../services/farmerService'
+import {
   TrendingUpIcon,
   TrendingDownIcon,
   ChartNoAxesCombinedIcon,
@@ -38,7 +43,7 @@ import {
 import './Dashboard.css';
 import { useLocalization } from '../LocalizationContext.jsx'
 
-export default function Dashboard({ onNavigate, userName }) {
+export default function Dashboard({ onNavigate, userName, profileEmail }) {
   const { translate: t } = useLocalization()
   const [txFilter, setTxFilter] = useState('All');
   const [selectedSeason, setSelectedSeason] = useState('Kharif 2025');
@@ -75,6 +80,8 @@ export default function Dashboard({ onNavigate, userName }) {
   const [upcomingPayments, setUpcomingPayments] = useState([]);
   const [recentTransactions, setRecentTransactions] = useState([]);
   const [lowStockItems, setLowStockItems] = useState([]);
+  const [profileFarmArea, setProfileFarmArea] = useState(null)
+  const [profileFarmAreaError, setProfileFarmAreaError] = useState('')
 
   /**
    * Fetch all dashboard data from backend API
@@ -94,13 +101,34 @@ export default function Dashboard({ onNavigate, userName }) {
       setUpcomingPayments(data.upcomingPayments);
       setRecentTransactions(data.recentTransactions);
       setLowStockItems(data.lowStockItems);
+
+      try {
+        const farmers = await farmerService.getFarmers()
+        const selectedProfileId = getFarmerProfileSelectionId(profileEmail, userName)
+        const currentFarmer = resolveCurrentFarmerProfile(
+          farmers,
+          profileEmail,
+          userName,
+          selectedProfileId
+        )
+        const area = Number(currentFarmer?.totalLand ?? 0)
+        if (!Number.isFinite(area) || area < 0) {
+          throw new Error('The linked farmer profile has an invalid total land value.')
+        }
+        setProfileFarmArea(area)
+        setProfileFarmAreaError('')
+      } catch (profileError) {
+        console.error('[Dashboard] Could not load the linked farmer profile area:', profileError)
+        setProfileFarmArea(null)
+        setProfileFarmAreaError(profileError.message || 'Unable to load the linked farmer profile area.')
+      }
     } catch (err) {
       console.error('[Dashboard] Error fetching backend data:', err);
       setError(err.message || 'Unable to load real-time dashboard data');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [profileEmail, userName]);
 
   useEffect(() => {
     fetchDashboardData();
@@ -533,12 +561,19 @@ export default function Dashboard({ onNavigate, userName }) {
           </div>
 
           {/* 8. Total Farm Area */}
-          <div className="more-metric-card" onClick={() => onNavigate && onNavigate('Farms')}>
+          <div className="more-metric-card" onClick={() => onNavigate && onNavigate('Farmers')}>
             <div className="more-metric-icon-box icon-box-land" aria-hidden="true">
               <MapIcon size={25} strokeWidth={2.2} />
             </div>
             <span className="more-metric-name">{t('Total Farm Area')}</span>
-            <strong className="more-metric-value">{farmAreaWidget?.value ?? '50 Acres'}</strong>
+            <strong
+              className="more-metric-value"
+              title={profileFarmAreaError || undefined}
+            >
+              {profileFarmArea == null
+                ? '—'
+                : `${profileFarmArea.toLocaleString('en-IN', { maximumFractionDigits: 2 })} Acres`}
+            </strong>
           </div>
         </div>
 
