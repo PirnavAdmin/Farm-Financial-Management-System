@@ -1,7 +1,14 @@
 import TableActionMenu from '../../TableActionMenu';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { labourService } from '../../services/labourService';
+import {
+  formatDateDDMMYYYY,
+  formatDateInputYYYYMMDD,
+  compareCalendarDates
+} from '../../utils/cropSeasonTimeline';
 import './labour.css';
+
+const LABOUR_PAGE_SIZE = 6;
 
 // Currency formatter for Indian Rupees
 const formatCurrency = (val) => {
@@ -25,12 +32,19 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [labourFilter, setLabourFilter] = useState('All');
+  const [currentPage, setCurrentPage] = useState(1);
 
   // Modals
   const [modalType, setModalType] = useState(null); // 'labour' | 'attendance' | 'workType' | 'payment' | null
   const [editingItem, setEditingItem] = useState(null);
   const [viewItem, setViewItem] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null); // { type, item }
+
+  // Form Inline Validation Errors
+  const [labourFormErrors, setLabourFormErrors] = useState({});
+  const [attendanceFormErrors, setAttendanceFormErrors] = useState({});
+  const [workTypeFormErrors, setWorkTypeFormErrors] = useState({});
+  const [paymentFormErrors, setPaymentFormErrors] = useState({});
 
   // Forms
   const [labourForm, setLabourForm] = useState({
@@ -313,6 +327,11 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     if (initialTab) setActiveTab(initialTab);
   }, [initialTab]);
 
+  // Reset pagination when tab or filters change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [activeTab, searchQuery, statusFilter, labourFilter]);
+
   // Load all module data
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -388,6 +407,16 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
       return updated;
     });
+
+    setAttendanceFormErrors((prev) => {
+      if (!prev[field] && !(field === 'labourId' || field === 'rate' || field === 'unitsWorked')) return prev;
+      const next = { ...prev };
+      delete next[field];
+      if (field === 'labourId' || field === 'rate' || field === 'unitsWorked') {
+        delete next.amount;
+      }
+      return next;
+    });
   };
 
   // ── Open Modals ─────────────────────────────────────────────────────────────
@@ -395,6 +424,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     const nextId = laboursList.reduce((max, l) => Math.max(max, Number(l.id) || 0), 0) + 1;
     setEditingItem(null);
     setCameraError(null);
+    setLabourFormErrors({});
     setLabourForm({
       labourCode: `LBR-${String(nextId).padStart(3, '0')}`,
       labourName: '',
@@ -414,6 +444,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     const defaultLabour = preselectedLabour || activeLabourers[0] || laboursList[0];
     const defaultRate = defaultLabour?.dailyRate || 450;
     setEditingItem(null);
+    setAttendanceFormErrors({});
     setAttendanceForm({
       attendanceCode: `ATT-${String(nextId).padStart(3, '0')}`,
       date: getTodayDate(),
@@ -438,6 +469,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     } else if (activeTab === 'workTypes') {
       const nextId = workTypesList.reduce((max, w) => Math.max(max, Number(w.id) || 0), 0) + 1;
       setEditingItem(null);
+      setWorkTypeFormErrors({});
       setWorkTypeForm({
         code: `LWT-${String(nextId).padStart(3, '0')}`,
         workTypeName: '',
@@ -454,6 +486,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       const suggestedAmount = balanceObj && balanceObj.outstandingBalance > 0 ? balanceObj.outstandingBalance : '';
 
       setEditingItem(null);
+      setPaymentFormErrors({});
       setPaymentForm({
         paymentCode: `LPY-${String(nextId).padStart(3, '0')}`,
         paymentDate: getTodayDate(),
@@ -475,6 +508,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     const suggestedAmount = balanceObj && balanceObj.outstandingBalance > 0 ? balanceObj.outstandingBalance : labour.dailyRate;
 
     setEditingItem(null);
+    setPaymentFormErrors({});
     setPaymentForm({
       paymentCode: `LPY-${String(nextId).padStart(3, '0')}`,
       paymentDate: getTodayDate(),
@@ -493,6 +527,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     setEditingItem(item);
     setCameraError(null);
     if (type === 'labour') {
+      setLabourFormErrors({});
       setLabourForm({
         labourCode: item.labourCode,
         labourName: item.labourName,
@@ -506,9 +541,10 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       });
       setModalType('labour');
     } else if (type === 'attendance') {
+      setAttendanceFormErrors({});
       setAttendanceForm({
         attendanceCode: item.attendanceCode,
-        date: item.date,
+        date: formatDateInputYYYYMMDD(item.date) || getTodayDate(),
         labourId: String(item.labourId),
         farmName: item.farmName,
         cropName: item.cropName,
@@ -521,6 +557,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       });
       setModalType('attendance');
     } else if (type === 'workType') {
+      setWorkTypeFormErrors({});
       setWorkTypeForm({
         code: item.code,
         workTypeName: item.workTypeName,
@@ -531,15 +568,16 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       });
       setModalType('workType');
     } else if (type === 'payment') {
+      setPaymentFormErrors({});
       setPaymentForm({
         paymentCode: item.paymentCode,
-        paymentDate: item.paymentDate,
+        paymentDate: formatDateInputYYYYMMDD(item.paymentDate) || getTodayDate(),
         labourId: String(item.labourId),
         amountPaid: item.amountPaid,
         paymentMode: item.paymentMode,
         referenceNo: item.referenceNo || '',
-        periodStart: item.periodStart || '',
-        periodEnd: item.periodEnd || '',
+        periodStart: formatDateInputYYYYMMDD(item.periodStart),
+        periodEnd: formatDateInputYYYYMMDD(item.periodEnd),
         notes: item.notes || ''
       });
       setModalType('payment');
@@ -549,30 +587,35 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
   // ── Save Form Handlers ──────────────────────────────────────────────────────
   const handleSaveLabour = async (e) => {
     e.preventDefault();
-    if (!labourForm.labourName.trim()) {
-      showToast('Labourer name is required', 'error');
-      return;
+    const errors = {};
+    if (!labourForm.labourName.trim() || labourForm.labourName.trim().length < 2) {
+      errors.labourName = 'Labourer name is required (min 2 characters).';
     }
     if (!labourForm.mobile.trim() || !/^\d{10}$/.test(labourForm.mobile.trim())) {
-      showToast('Enter a valid 10-digit mobile number', 'error');
+      errors.mobile = 'Enter a valid 10-digit mobile number.';
+    }
+    if (!labourForm.village.trim() || labourForm.village.trim().length < 2) {
+      errors.village = 'Village / native place is required.';
+    }
+    const rateNum = Number(labourForm.dailyRate);
+    if (labourForm.dailyRate === '' || !Number.isFinite(rateNum) || rateNum <= 0) {
+      errors.dailyRate = 'Daily wage rate must be greater than zero.';
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setLabourFormErrors(errors);
+      showToast('Please fix the highlighted fields before saving.', 'error');
       return;
     }
-    if (!labourForm.village.trim()) {
-      showToast('Village is required', 'error');
-      return;
-    }
-    if (Number(labourForm.dailyRate) <= 0) {
-      showToast('Daily rate must be greater than zero', 'error');
-      return;
-    }
+    setLabourFormErrors({});
 
     try {
       if (editingItem) {
         await labourService.updateLabour(editingItem.id, labourForm);
-        showToast('Labourer updated successfully');
+        showToast(`Labourer "${labourForm.labourName}" updated successfully.`);
       } else {
         await labourService.createLabour(labourForm);
-        showToast('Labourer registered successfully');
+        showToast(`Labourer "${labourForm.labourName}" registered successfully.`);
       }
       setModalType(null);
       loadData();
@@ -583,18 +626,35 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
   const handleSaveAttendance = async (e) => {
     e.preventDefault();
+    const errors = {};
+    if (!attendanceForm.date) {
+      errors.date = 'Work date is required.';
+    }
     if (!attendanceForm.labourId) {
-      showToast('Please select a labourer', 'error');
+      errors.labourId = 'Please select a labourer.';
+    }
+    if (!attendanceForm.workType) {
+      errors.workType = 'Please select a work type.';
+    }
+    const unitsNum = Number(attendanceForm.unitsWorked);
+    if (attendanceForm.unitsWorked === '' || !Number.isFinite(unitsNum) || unitsNum <= 0) {
+      errors.unitsWorked = `${attendanceForm.workBasis === 'Days' ? 'Days' : 'Hours'} worked must be greater than zero.`;
+    }
+    const rateNum = Number(attendanceForm.rate);
+    if (attendanceForm.rate === '' || !Number.isFinite(rateNum) || rateNum <= 0) {
+      errors.rate = 'Applicable rate must be greater than zero.';
+    }
+    const amtNum = Number(attendanceForm.amount);
+    if (attendanceForm.amount === '' || !Number.isFinite(amtNum) || amtNum < 0) {
+      errors.amount = 'Payable amount cannot be negative.';
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setAttendanceFormErrors(errors);
+      showToast('Please fix the highlighted fields before saving.', 'error');
       return;
     }
-    if (Number(attendanceForm.unitsWorked) <= 0) {
-      showToast('Hours or Days worked must be greater than zero', 'error');
-      return;
-    }
-    if (Number(attendanceForm.rate) <= 0) {
-      showToast('Rate must be greater than zero', 'error');
-      return;
-    }
+    setAttendanceFormErrors({});
 
     const worker = laboursList.find((l) => String(l.id) === String(attendanceForm.labourId));
     const payload = {
@@ -605,10 +665,10 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     try {
       if (editingItem) {
         await labourService.updateAttendance(editingItem.id, payload);
-        showToast('Attendance updated successfully');
+        showToast('Attendance updated successfully.');
       } else {
         await labourService.createAttendance(payload);
-        showToast('Attendance recorded successfully');
+        showToast('Attendance recorded successfully.');
       }
       setModalType(null);
       loadData();
@@ -619,22 +679,29 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
   const handleSaveWorkType = async (e) => {
     e.preventDefault();
-    if (!workTypeForm.workTypeName.trim()) {
-      showToast('Work type name is required', 'error');
+    const errors = {};
+    if (!workTypeForm.workTypeName.trim() || workTypeForm.workTypeName.trim().length < 2) {
+      errors.workTypeName = 'Work type name is required (min 2 characters).';
+    }
+    const defaultRateNum = Number(workTypeForm.defaultRate);
+    if (workTypeForm.defaultRate === '' || !Number.isFinite(defaultRateNum) || defaultRateNum <= 0) {
+      errors.defaultRate = 'Default rate must be greater than zero.';
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setWorkTypeFormErrors(errors);
+      showToast('Please fix the highlighted fields before saving.', 'error');
       return;
     }
-    if (Number(workTypeForm.defaultRate) <= 0) {
-      showToast('Default rate must be greater than zero', 'error');
-      return;
-    }
+    setWorkTypeFormErrors({});
 
     try {
       if (editingItem) {
         await labourService.updateWorkType(editingItem.id, workTypeForm);
-        showToast('Work type updated successfully');
+        showToast(`Work type "${workTypeForm.workTypeName}" updated successfully.`);
       } else {
         await labourService.createWorkType(workTypeForm);
-        showToast('Work type added successfully');
+        showToast(`Work type "${workTypeForm.workTypeName}" added successfully.`);
       }
       setModalType(null);
       loadData();
@@ -645,14 +712,32 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
   const handleSavePayment = async (e) => {
     e.preventDefault();
+    const errors = {};
+    if (!paymentForm.paymentDate) {
+      errors.paymentDate = 'Payment date is required.';
+    }
     if (!paymentForm.labourId) {
-      showToast('Please select a labourer', 'error');
+      errors.labourId = 'Please select a labourer.';
+    }
+    const paidNum = Number(paymentForm.amountPaid);
+    if (paymentForm.amountPaid === '' || !Number.isFinite(paidNum) || paidNum <= 0) {
+      errors.amountPaid = 'Payment amount must be greater than zero.';
+    }
+    if (paymentForm.periodStart && paymentForm.periodEnd) {
+      const cmp = compareCalendarDates(paymentForm.periodEnd, paymentForm.periodStart);
+      if (cmp === null) {
+        errors.period = 'Please enter valid settlement period dates.';
+      } else if (cmp < 0) {
+        errors.period = 'Settlement end date cannot be earlier than start date.';
+      }
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setPaymentFormErrors(errors);
+      showToast('Please fix the highlighted fields before saving.', 'error');
       return;
     }
-    if (Number(paymentForm.amountPaid) <= 0) {
-      showToast('Payment amount must be greater than zero', 'error');
-      return;
-    }
+    setPaymentFormErrors({});
 
     const worker = laboursList.find((l) => String(l.id) === String(paymentForm.labourId));
     const payload = {
@@ -663,10 +748,10 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     try {
       if (editingItem) {
         await labourService.updatePayment(editingItem.id, payload);
-        showToast('Payment updated successfully');
+        showToast('Payment updated successfully.');
       } else {
         await labourService.createPayment(payload);
-        showToast('Payment recorded successfully');
+        showToast('Payment recorded successfully.');
       }
       setModalType(null);
       loadData();
@@ -798,6 +883,57 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     if (!paymentForm.labourId) return null;
     return labourBalances.find((b) => String(b.id) === String(paymentForm.labourId));
   }, [paymentForm.labourId, labourBalances]);
+
+  const activeListLength =
+    activeTab === 'labourers' ? filteredLabours.length :
+    activeTab === 'attendance' ? filteredAttendance.length :
+    activeTab === 'workTypes' ? filteredWorkTypes.length :
+    activeTab === 'payments' ? filteredPayments.length :
+    filteredBalances.length;
+
+  const totalPages = Math.max(1, Math.ceil(activeListLength / LABOUR_PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const pageStart = (safePage - 1) * LABOUR_PAGE_SIZE;
+
+  const pagedLabours = filteredLabours.slice(pageStart, pageStart + LABOUR_PAGE_SIZE);
+  const pagedAttendance = filteredAttendance.slice(pageStart, pageStart + LABOUR_PAGE_SIZE);
+  const pagedWorkTypes = filteredWorkTypes.slice(pageStart, pageStart + LABOUR_PAGE_SIZE);
+  const pagedPayments = filteredPayments.slice(pageStart, pageStart + LABOUR_PAGE_SIZE);
+  const pagedBalances = filteredBalances.slice(pageStart, pageStart + LABOUR_PAGE_SIZE);
+
+  const renderPagination = (totalCount) => {
+    if (totalCount === 0 || totalPages <= 1) return null;
+    return (
+      <div className="lb-pagination">
+        <button
+          type="button"
+          className="lb-page-nav"
+          disabled={safePage <= 1}
+          onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+        >
+          Previous
+        </button>
+        {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
+          <button
+            key={page}
+            type="button"
+            className={`lb-page-num ${page === safePage ? 'active' : ''}`}
+            onClick={() => setCurrentPage(page)}
+          >
+            {page}
+          </button>
+        ))}
+        <button
+          type="button"
+          className="lb-page-nav"
+          disabled={safePage >= totalPages}
+          onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+        >
+          Next
+        </button>
+      </div>
+    );
+  };
 
   return (
     <div className="lb-page">
@@ -1003,6 +1139,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       {/* ── Tab Content: 1. Labour Master ────────────────────────────────────── */}
       {activeTab === 'labourers' && (
         <div className="lb-table-wrap">
+          <div className="lb-table-scroll">
           <table className="lb-table">
             <thead>
               <tr>
@@ -1037,7 +1174,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   </td>
                 </tr>
               ) : (
-                filteredLabours.map((l) => (
+                pagedLabours.map((l) => (
                   <tr key={l.id}>
                     <td><span className="lb-code-badge">{l.labourCode}</span></td>
                     <td>
@@ -1097,10 +1234,12 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               )}
             </tbody>
           </table>
+          </div>
           <div className="lb-table-footer">
             <span>
-              Showing <strong>{filteredLabours.length}</strong> of <strong>{laboursList.length}</strong> registered labourers
+              Showing <strong>{filteredLabours.length === 0 ? 0 : pageStart + 1}</strong> to <strong>{Math.min(pageStart + LABOUR_PAGE_SIZE, filteredLabours.length)}</strong> of <strong>{filteredLabours.length}</strong> labourers
             </span>
+            {renderPagination(filteredLabours.length)}
           </div>
         </div>
       )}
@@ -1108,6 +1247,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       {/* ── Tab Content: 2. Labour Attendance ────────────────────────────────── */}
       {activeTab === 'attendance' && (
         <div className="lb-table-wrap">
+          <div className="lb-table-scroll">
           <table className="lb-table">
             <thead>
               <tr>
@@ -1145,12 +1285,12 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   </td>
                 </tr>
               ) : (
-                filteredAttendance.map((a) => {
+                pagedAttendance.map((a) => {
                   const worker = laboursList.find((l) => String(l.id) === String(a.labourId));
                   return (
                   <tr key={a.id}>
                     <td><span className="lb-code-badge">{a.attendanceCode}</span></td>
-                    <td>{a.date}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{formatDateDDMMYYYY(a.date)}</td>
                     <td>
                       <div className="lb-item-cell">
                         {worker?.photo ? (
@@ -1195,13 +1335,12 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               )}
             </tbody>
           </table>
+          </div>
           <div className="lb-table-footer">
             <span>
-              Showing <strong>{filteredAttendance.length}</strong> of <strong>{attendanceList.length}</strong> attendance entries
+              Showing <strong>{filteredAttendance.length === 0 ? 0 : pageStart + 1}</strong> to <strong>{Math.min(pageStart + LABOUR_PAGE_SIZE, filteredAttendance.length)}</strong> of <strong>{filteredAttendance.length}</strong> entries · Total Cost: <strong>{formatCurrency(filteredAttendance.reduce((s, a) => s + (Number(a.amount) || 0), 0))}</strong>
             </span>
-            <span>
-              Total Labour Expenditure: <strong>{formatCurrency(filteredAttendance.reduce((s, a) => s + (Number(a.amount) || 0), 0))}</strong>
-            </span>
+            {renderPagination(filteredAttendance.length)}
           </div>
         </div>
       )}
@@ -1209,6 +1348,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       {/* ── Tab Content: 3. Work Types ───────────────────────────────────────── */}
       {activeTab === 'workTypes' && (
         <div className="lb-table-wrap">
+          <div className="lb-table-scroll">
           <table className="lb-table">
             <thead>
               <tr>
@@ -1242,7 +1382,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   </td>
                 </tr>
               ) : (
-                filteredWorkTypes.map((w) => (
+                pagedWorkTypes.map((w) => (
                   <tr key={w.id}>
                     <td><span className="lb-code-badge">{w.code}</span></td>
                     <td><strong>{w.workTypeName}</strong></td>
@@ -1275,10 +1415,12 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               )}
             </tbody>
           </table>
+          </div>
           <div className="lb-table-footer">
             <span>
-              Configured Work Types: <strong>{filteredWorkTypes.length}</strong> (Default activities: Land Prep, Planting, Weeding, Spraying, Harvesting, Loading, Unloading)
+              Showing <strong>{filteredWorkTypes.length === 0 ? 0 : pageStart + 1}</strong> to <strong>{Math.min(pageStart + LABOUR_PAGE_SIZE, filteredWorkTypes.length)}</strong> of <strong>{filteredWorkTypes.length}</strong> work types
             </span>
+            {renderPagination(filteredWorkTypes.length)}
           </div>
         </div>
       )}
@@ -1286,6 +1428,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       {/* ── Tab Content: 4. Labour Payments ──────────────────────────────────── */}
       {activeTab === 'payments' && (
         <div className="lb-table-wrap">
+          <div className="lb-table-scroll">
           <table className="lb-table">
             <thead>
               <tr>
@@ -1321,10 +1464,10 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   </td>
                 </tr>
               ) : (
-                filteredPayments.map((p) => (
+                pagedPayments.map((p) => (
                   <tr key={p.id}>
                     <td><span className="lb-code-badge">{p.paymentCode}</span></td>
-                    <td>{p.paymentDate}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{formatDateDDMMYYYY(p.paymentDate)}</td>
                     <td>
                       <div className="lb-item-cell">
                         <div className="lb-avatar">{p.labourName?.charAt(0) || 'L'}</div>
@@ -1340,7 +1483,9 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                       </span>
                     </td>
                     <td>{p.referenceNo || '—'}</td>
-                    <td>{p.periodStart ? `${p.periodStart} to ${p.periodEnd || p.periodStart}` : 'Wage Settlement'}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      {p.periodStart ? `${formatDateDDMMYYYY(p.periodStart)} to ${formatDateDDMMYYYY(p.periodEnd || p.periodStart)}` : 'Wage Settlement'}
+                    </td>
                     <td style={{ color: '#64748b' }}>{p.notes || '—'}</td>
                     <td>
                       <div className="lb-actions" style={{ justifyContent: 'center' }}>
@@ -1358,9 +1503,12 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               )}
             </tbody>
           </table>
+          </div>
           <div className="lb-table-footer">
-            <span>Showing <strong>{filteredPayments.length}</strong> wage payment disbursements</span>
-            <span>Total Disbursed: <strong>{formatCurrency(filteredPayments.reduce((s, p) => s + (Number(p.amountPaid) || 0), 0))}</strong></span>
+            <span>
+              Showing <strong>{filteredPayments.length === 0 ? 0 : pageStart + 1}</strong> to <strong>{Math.min(pageStart + LABOUR_PAGE_SIZE, filteredPayments.length)}</strong> of <strong>{filteredPayments.length}</strong> payments · Disbursed: <strong>{formatCurrency(filteredPayments.reduce((s, p) => s + (Number(p.amountPaid) || 0), 0))}</strong>
+            </span>
+            {renderPagination(filteredPayments.length)}
           </div>
         </div>
       )}
@@ -1368,6 +1516,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       {/* ── Tab Content: 5. Labour Balances & Statement ──────────────────────── */}
       {activeTab === 'balances' && (
         <div className="lb-table-wrap">
+          <div className="lb-table-scroll">
           <table className="lb-table">
             <thead>
               <tr>
@@ -1402,7 +1551,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   </td>
                 </tr>
               ) : (
-                filteredBalances.map((b) => (
+                pagedBalances.map((b) => (
                   <tr key={b.id}>
                     <td><span className="lb-code-badge">{b.labourCode}</span></td>
                     <td>
@@ -1427,7 +1576,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                         <span className="lb-amount-cleared">✓ Fully Settled</span>
                       )}
                     </td>
-                    <td>{b.lastWorkedDate}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{formatDateDDMMYYYY(b.lastWorkedDate)}</td>
                     <td style={{ textAlign: 'center' }}>
                       <button
                         className="lb-btn-primary"
@@ -1443,10 +1592,12 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               )}
             </tbody>
           </table>
+          </div>
           <div className="lb-table-footer">
-            <span>Total Earned: <strong>{formatCurrency(metrics.totalLabourCost)}</strong></span>
-            <span>Total Paid: <strong>{formatCurrency(metrics.totalPaidAmount)}</strong></span>
-            <span>Net Outstanding: <strong style={{ color: metrics.totalOutstandingBalance > 0 ? '#dc2626' : '#15803d' }}>{formatCurrency(metrics.totalOutstandingBalance)}</strong></span>
+            <span>
+              Earned: <strong>{formatCurrency(metrics.totalLabourCost)}</strong> · Paid: <strong>{formatCurrency(metrics.totalPaidAmount)}</strong> · Outstanding: <strong style={{ color: metrics.totalOutstandingBalance > 0 ? '#dc2626' : '#15803d' }}>{formatCurrency(metrics.totalOutstandingBalance)}</strong>
+            </span>
+            {renderPagination(filteredBalances.length)}
           </div>
         </div>
       )}
@@ -1464,7 +1615,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               </div>
               <button className="lb-close" type="button" onClick={() => setModalType(null)}>✕</button>
             </div>
-            <form onSubmit={handleSaveLabour}>
+            <form onSubmit={handleSaveLabour} noValidate>
               <div className="lb-form-body">
                 {/* Labourer Photo Identity & Proof Section */}
                 <div className="lb-photo-card">
@@ -1558,26 +1709,34 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     </select>
                   </div>
                   <div className="lb-field">
-                    <label>Labourer Name *</label>
+                    <label>Labourer Name <span className="lb-req">*</span></label>
                     <input
+                      className={labourFormErrors.labourName ? 'lb-input-invalid' : ''}
                       placeholder="e.g. Mallaiah Goud"
                       value={labourForm.labourName}
-                      onChange={(e) => setLabourForm({ ...labourForm, labourName: e.target.value })}
-                      required
+                      onChange={(e) => {
+                        setLabourForm({ ...labourForm, labourName: e.target.value });
+                        if (labourFormErrors.labourName) setLabourFormErrors((p) => ({ ...p, labourName: null }));
+                      }}
                     />
+                    {labourFormErrors.labourName && <span className="lb-field-error">{labourFormErrors.labourName}</span>}
                   </div>
                 </div>
 
                 <div className="lb-row">
                   <div className="lb-field">
-                    <label>Mobile Number *</label>
+                    <label>Mobile Number <span className="lb-req">*</span></label>
                     <input
+                      className={labourFormErrors.mobile ? 'lb-input-invalid' : ''}
                       placeholder="10-digit mobile"
                       maxLength={10}
                       value={labourForm.mobile}
-                      onChange={(e) => setLabourForm({ ...labourForm, mobile: e.target.value.replace(/\D/g, '') })}
-                      required
+                      onChange={(e) => {
+                        setLabourForm({ ...labourForm, mobile: e.target.value.replace(/\D/g, '') });
+                        if (labourFormErrors.mobile) setLabourFormErrors((p) => ({ ...p, mobile: null }));
+                      }}
                     />
+                    {labourFormErrors.mobile && <span className="lb-field-error">{labourFormErrors.mobile}</span>}
                   </div>
                   <div className="lb-field">
                     <label>Gender</label>
@@ -1594,24 +1753,32 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
                 <div className="lb-row">
                   <div className="lb-field">
-                    <label>Village / Native Place *</label>
+                    <label>Village / Native Place <span className="lb-req">*</span></label>
                     <input
+                      className={labourFormErrors.village ? 'lb-input-invalid' : ''}
                       placeholder="e.g. Kankipadu"
                       value={labourForm.village}
-                      onChange={(e) => setLabourForm({ ...labourForm, village: e.target.value })}
-                      required
+                      onChange={(e) => {
+                        setLabourForm({ ...labourForm, village: e.target.value });
+                        if (labourFormErrors.village) setLabourFormErrors((p) => ({ ...p, village: null }));
+                      }}
                     />
+                    {labourFormErrors.village && <span className="lb-field-error">{labourFormErrors.village}</span>}
                   </div>
                   <div className="lb-field">
-                    <label>Daily Wage Rate (₹) *</label>
+                    <label>Daily Wage Rate (₹) <span className="lb-req">*</span></label>
                     <input
                       type="number"
                       min="1"
                       step="10"
+                      className={labourFormErrors.dailyRate ? 'lb-input-invalid' : ''}
                       value={labourForm.dailyRate}
-                      onChange={(e) => setLabourForm({ ...labourForm, dailyRate: e.target.value })}
-                      required
+                      onChange={(e) => {
+                        setLabourForm({ ...labourForm, dailyRate: e.target.value });
+                        if (labourFormErrors.dailyRate) setLabourFormErrors((p) => ({ ...p, dailyRate: null }));
+                      }}
                     />
+                    {labourFormErrors.dailyRate && <span className="lb-field-error">{labourFormErrors.dailyRate}</span>}
                   </div>
                 </div>
 
@@ -1650,7 +1817,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               </div>
               <button className="lb-close" type="button" onClick={() => setModalType(null)}>✕</button>
             </div>
-            <form onSubmit={handleSaveAttendance}>
+            <form onSubmit={handleSaveAttendance} noValidate>
               <div className="lb-form-body">
                 <div className="lb-row">
                   <div className="lb-field">
@@ -1658,22 +1825,23 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     <input value={attendanceForm.attendanceCode} disabled />
                   </div>
                   <div className="lb-field">
-                    <label>Work Date *</label>
+                    <label>Work Date <span className="lb-req">*</span></label>
                     <input
                       type="date"
+                      className={attendanceFormErrors.date ? 'lb-input-invalid' : ''}
                       value={attendanceForm.date}
                       onChange={(e) => handleAttendanceChange('date', e.target.value)}
-                      required
                     />
+                    {attendanceFormErrors.date && <span className="lb-field-error">{attendanceFormErrors.date}</span>}
                   </div>
                 </div>
 
                 <div className="lb-field">
-                  <label>Labourer *</label>
+                  <label>Labourer <span className="lb-req">*</span></label>
                   <select
+                    className={attendanceFormErrors.labourId ? 'lb-input-invalid' : ''}
                     value={attendanceForm.labourId}
                     onChange={(e) => handleAttendanceChange('labourId', e.target.value)}
-                    required
                   >
                     <option value="">-- Select Labourer --</option>
                     {laboursList
@@ -1684,6 +1852,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                         </option>
                       ))}
                   </select>
+                  {attendanceFormErrors.labourId && <span className="lb-field-error">{attendanceFormErrors.labourId}</span>}
                 </div>
 
                 <div className="lb-row">
@@ -1720,11 +1889,11 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
                 <div className="lb-row">
                   <div className="lb-field">
-                    <label>Labour Work Type *</label>
+                    <label>Labour Work Type <span className="lb-req">*</span></label>
                     <select
+                      className={attendanceFormErrors.workType ? 'lb-input-invalid' : ''}
                       value={attendanceForm.workType}
                       onChange={(e) => handleAttendanceChange('workType', e.target.value)}
-                      required
                     >
                       {workTypesList.map((w) => (
                         <option key={w.id} value={w.workTypeName}>
@@ -1732,6 +1901,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                         </option>
                       ))}
                     </select>
+                    {attendanceFormErrors.workType && <span className="lb-field-error">{attendanceFormErrors.workType}</span>}
                   </div>
                   <div className="lb-field">
                     <label>Work Basis</label>
@@ -1747,38 +1917,44 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
                 <div className="lb-row-3">
                   <div className="lb-field">
-                    <label>{attendanceForm.workBasis === 'Days' ? 'Days Worked *' : 'Hours Worked *'}</label>
+                    <label>{attendanceForm.workBasis === 'Days' ? 'Days Worked' : 'Hours Worked'} <span className="lb-req">*</span></label>
                     <input
                       type="number"
                       step="0.25"
                       min="0.25"
+                      className={attendanceFormErrors.unitsWorked ? 'lb-input-invalid' : ''}
                       value={attendanceForm.unitsWorked}
                       onChange={(e) => handleAttendanceChange('unitsWorked', e.target.value)}
-                      required
                     />
+                    {attendanceFormErrors.unitsWorked && <span className="lb-field-error">{attendanceFormErrors.unitsWorked}</span>}
                   </div>
                   <div className="lb-field">
-                    <label>Applicable Rate (₹) *</label>
+                    <label>Applicable Rate (₹) <span className="lb-req">*</span></label>
                     <input
                       type="number"
                       min="1"
                       step="10"
+                      className={attendanceFormErrors.rate ? 'lb-input-invalid' : ''}
                       value={attendanceForm.rate}
                       onChange={(e) => handleAttendanceChange('rate', e.target.value)}
-                      required
                     />
+                    {attendanceFormErrors.rate && <span className="lb-field-error">{attendanceFormErrors.rate}</span>}
                   </div>
                   <div className="lb-field">
-                    <label>Payable Amount (₹) *</label>
+                    <label>Payable Amount (₹) <span className="lb-req">*</span></label>
                     <input
                       type="number"
                       min="0"
                       step="5"
+                      className={attendanceFormErrors.amount ? 'lb-input-invalid' : ''}
                       value={attendanceForm.amount}
                       onChange={(e) => handleAttendanceChange('amount', e.target.value)}
-                      required
                     />
-                    <span className="lb-field-hint">Auto-calculated; editable if required</span>
+                    {attendanceFormErrors.amount ? (
+                      <span className="lb-field-error">{attendanceFormErrors.amount}</span>
+                    ) : (
+                      <span className="lb-field-hint">Auto-calculated; editable if required</span>
+                    )}
                   </div>
                 </div>
 
@@ -1828,7 +2004,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               </div>
               <button className="lb-close" type="button" onClick={() => setModalType(null)}>✕</button>
             </div>
-            <form onSubmit={handleSaveWorkType}>
+            <form onSubmit={handleSaveWorkType} noValidate>
               <div className="lb-form-body">
                 <div className="lb-row">
                   <div className="lb-field">
@@ -1848,26 +2024,34 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 </div>
 
                 <div className="lb-field">
-                  <label>Work Type Name *</label>
+                  <label>Work Type Name <span className="lb-req">*</span></label>
                   <input
+                    className={workTypeFormErrors.workTypeName ? 'lb-input-invalid' : ''}
                     placeholder="e.g. Land Preparation, Harvesting, Weeding..."
                     value={workTypeForm.workTypeName}
-                    onChange={(e) => setWorkTypeForm({ ...workTypeForm, workTypeName: e.target.value })}
-                    required
+                    onChange={(e) => {
+                      setWorkTypeForm({ ...workTypeForm, workTypeName: e.target.value });
+                      if (workTypeFormErrors.workTypeName) setWorkTypeFormErrors((p) => ({ ...p, workTypeName: null }));
+                    }}
                   />
+                  {workTypeFormErrors.workTypeName && <span className="lb-field-error">{workTypeFormErrors.workTypeName}</span>}
                 </div>
 
                 <div className="lb-row">
                   <div className="lb-field">
-                    <label>Default Wage Rate (₹) *</label>
+                    <label>Default Wage Rate (₹) <span className="lb-req">*</span></label>
                     <input
                       type="number"
                       min="1"
                       step="10"
+                      className={workTypeFormErrors.defaultRate ? 'lb-input-invalid' : ''}
                       value={workTypeForm.defaultRate}
-                      onChange={(e) => setWorkTypeForm({ ...workTypeForm, defaultRate: e.target.value })}
-                      required
+                      onChange={(e) => {
+                        setWorkTypeForm({ ...workTypeForm, defaultRate: e.target.value });
+                        if (workTypeFormErrors.defaultRate) setWorkTypeFormErrors((p) => ({ ...p, defaultRate: null }));
+                      }}
                     />
+                    {workTypeFormErrors.defaultRate && <span className="lb-field-error">{workTypeFormErrors.defaultRate}</span>}
                   </div>
                   <div className="lb-field">
                     <label>Unit of Work</label>
@@ -1917,7 +2101,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               </div>
               <button className="lb-close" type="button" onClick={() => setModalType(null)}>✕</button>
             </div>
-            <form onSubmit={handleSavePayment}>
+            <form onSubmit={handleSavePayment} noValidate>
               <div className="lb-form-body">
                 <div className="lb-row">
                   <div className="lb-field">
@@ -1925,19 +2109,24 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     <input value={paymentForm.paymentCode} disabled />
                   </div>
                   <div className="lb-field">
-                    <label>Payment Date *</label>
+                    <label>Payment Date <span className="lb-req">*</span></label>
                     <input
                       type="date"
+                      className={paymentFormErrors.paymentDate ? 'lb-input-invalid' : ''}
                       value={paymentForm.paymentDate}
-                      onChange={(e) => setPaymentForm({ ...paymentForm, paymentDate: e.target.value })}
-                      required
+                      onChange={(e) => {
+                        setPaymentForm({ ...paymentForm, paymentDate: e.target.value });
+                        if (paymentFormErrors.paymentDate) setPaymentFormErrors((p) => ({ ...p, paymentDate: null }));
+                      }}
                     />
+                    {paymentFormErrors.paymentDate && <span className="lb-field-error">{paymentFormErrors.paymentDate}</span>}
                   </div>
                 </div>
 
                 <div className="lb-field">
-                  <label>Labourer *</label>
+                  <label>Labourer <span className="lb-req">*</span></label>
                   <select
+                    className={paymentFormErrors.labourId ? 'lb-input-invalid' : ''}
                     value={paymentForm.labourId}
                     onChange={(e) => {
                       const lId = e.target.value;
@@ -1947,8 +2136,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                         labourId: lId,
                         amountPaid: balObj && balObj.outstandingBalance > 0 ? balObj.outstandingBalance : paymentForm.amountPaid
                       });
+                      setPaymentFormErrors((p) => ({ ...p, labourId: null, amountPaid: null }));
                     }}
-                    required
                   >
                     <option value="">-- Select Labourer --</option>
                     {laboursList.map((l) => {
@@ -1960,6 +2149,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                       );
                     })}
                   </select>
+                  {paymentFormErrors.labourId && <span className="lb-field-error">{paymentFormErrors.labourId}</span>}
                 </div>
 
                 {selectedPaymentWorker && (
@@ -1986,16 +2176,20 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
                 <div className="lb-row">
                   <div className="lb-field">
-                    <label>Amount Paid (₹) *</label>
+                    <label>Amount Paid (₹) <span className="lb-req">*</span></label>
                     <input
                       type="number"
                       min="1"
                       step="10"
                       placeholder="e.g. 500"
+                      className={paymentFormErrors.amountPaid ? 'lb-input-invalid' : ''}
                       value={paymentForm.amountPaid}
-                      onChange={(e) => setPaymentForm({ ...paymentForm, amountPaid: e.target.value })}
-                      required
+                      onChange={(e) => {
+                        setPaymentForm({ ...paymentForm, amountPaid: e.target.value });
+                        if (paymentFormErrors.amountPaid) setPaymentFormErrors((p) => ({ ...p, amountPaid: null }));
+                      }}
                     />
+                    {paymentFormErrors.amountPaid && <span className="lb-field-error">{paymentFormErrors.amountPaid}</span>}
                   </div>
                   <div className="lb-field">
                     <label>Payment Mode</label>
@@ -2026,16 +2220,25 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                       <input
                         type="date"
                         title="Start Date"
+                        className={paymentFormErrors.period ? 'lb-input-invalid' : ''}
                         value={paymentForm.periodStart}
-                        onChange={(e) => setPaymentForm({ ...paymentForm, periodStart: e.target.value })}
+                        onChange={(e) => {
+                          setPaymentForm({ ...paymentForm, periodStart: e.target.value });
+                          if (paymentFormErrors.period) setPaymentFormErrors((p) => ({ ...p, period: null }));
+                        }}
                       />
                       <input
                         type="date"
                         title="End Date"
+                        className={paymentFormErrors.period ? 'lb-input-invalid' : ''}
                         value={paymentForm.periodEnd}
-                        onChange={(e) => setPaymentForm({ ...paymentForm, periodEnd: e.target.value })}
+                        onChange={(e) => {
+                          setPaymentForm({ ...paymentForm, periodEnd: e.target.value });
+                          if (paymentFormErrors.period) setPaymentFormErrors((p) => ({ ...p, period: null }));
+                        }}
                       />
                     </div>
+                    {paymentFormErrors.period && <span className="lb-field-error">{paymentFormErrors.period}</span>}
                   </div>
                 </div>
 
@@ -2161,7 +2364,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     </div>
                     <div className="lb-view-row">
                       <span className="lb-view-label">Date</span>
-                      <span className="lb-view-value">{viewItem.data.date}</span>
+                      <span className="lb-view-value">{formatDateDDMMYYYY(viewItem.data.date)}</span>
                     </div>
                     <div className="lb-view-row">
                       <span className="lb-view-label">Labourer Name</span>
@@ -2212,7 +2415,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     </div>
                     <div className="lb-view-row">
                       <span className="lb-view-label">Payment Date</span>
-                      <span className="lb-view-value">{viewItem.data.paymentDate}</span>
+                      <span className="lb-view-value">{formatDateDDMMYYYY(viewItem.data.paymentDate)}</span>
                     </div>
                     <div className="lb-view-row">
                       <span className="lb-view-label">Labourer</span>
@@ -2235,7 +2438,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     <div className="lb-view-row">
                       <span className="lb-view-label">Settlement Period</span>
                       <span className="lb-view-value">
-                        {viewItem.data.periodStart ? `${viewItem.data.periodStart} to ${viewItem.data.periodEnd || viewItem.data.periodStart}` : 'Wage Settlement'}
+                        {viewItem.data.periodStart ? `${formatDateDDMMYYYY(viewItem.data.periodStart)} to ${formatDateDDMMYYYY(viewItem.data.periodEnd || viewItem.data.periodStart)}` : 'Wage Settlement'}
                       </span>
                     </div>
                     <div className="lb-view-row">

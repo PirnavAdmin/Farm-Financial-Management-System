@@ -47,6 +47,10 @@ import {
 import { farmerService } from '../../services/farmerService.js';
 import { supplierService } from '../../services/supplierService.js';
 import TableActionMenu from '../../TableActionMenu.jsx';
+import {
+  formatDateDDMMYYYY,
+  compareCalendarDates
+} from '../../utils/cropSeasonTimeline.js';
 import './machinery.css';
 
 // ─── Formatters ─────────────────────────────────────────────────────────────
@@ -55,31 +59,21 @@ const formatINR = (val) => {
   return '₹\u00A0' + num.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 };
 
-const formatDate = (dateStr) => {
-  if (!dateStr) return '—';
-  try {
-    const d = new Date(dateStr);
-    if (isNaN(d.getTime())) return String(dateStr);
-    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-  } catch {
-    return String(dateStr);
-  }
-};
+const formatDate = (dateStr) => formatDateDDMMYYYY(dateStr);
 
 const formatDateTime = (dateTimeStr) => {
   if (!dateTimeStr) return '—';
+  const datePart = formatDateDDMMYYYY(dateTimeStr);
   try {
     const d = new Date(dateTimeStr);
-    if (isNaN(d.getTime())) return String(dateTimeStr);
-    return d.toLocaleString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
+    if (isNaN(d.getTime())) return datePart !== '—' ? datePart : String(dateTimeStr);
+    const timePart = d.toLocaleTimeString('en-IN', {
       hour: '2-digit',
       minute: '2-digit'
     });
+    return datePart !== '—' ? `${datePart}, ${timePart}` : String(dateTimeStr);
   } catch {
-    return String(dateTimeStr);
+    return datePart !== '—' ? datePart : String(dateTimeStr);
   }
 };
 
@@ -172,7 +166,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
   const [typeFilter, setTypeFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [machineryPage, setMachineryPage] = useState(1);
-  const machineryPageSize = 7;
+  const machineryPageSize = 5;
   const [sortColumn, setSortColumn] = useState('code');
   const [sortDirection, setSortDirection] = useState('asc');
 
@@ -183,7 +177,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
   const [rentalStatusFilter, setRentalStatusFilter] = useState('All');
   const [rentalMachineFilter, setRentalMachineFilter] = useState('All');
   const [rentalPage, setRentalPage] = useState(1);
-  const rentalPageSize = 7;
+  const rentalPageSize = 5;
 
   // Expenses state
   const [expensesList, setExpensesList] = useState([]);
@@ -192,7 +186,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
   const [expenseTypeFilter, setExpenseTypeFilter] = useState('All');
   const [expenseMachineFilter, setExpenseMachineFilter] = useState('All');
   const [expensePage, setExpensePage] = useState(1);
-  const expensePageSize = 8;
+  const expensePageSize = 5;
 
   // Registered Farmers & Suppliers for quick picking
   const [registeredFarmers, setRegisteredFarmers] = useState([]);
@@ -561,8 +555,13 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
     if (!machineFormData.machineType?.trim()) errors.machineType = 'Machine type is required';
     if (!machineFormData.purchaseDate) {
       errors.purchaseDate = 'Purchase date is required';
-    } else if (new Date(machineFormData.purchaseDate) > new Date()) {
-      errors.purchaseDate = 'Purchase date cannot be in the future';
+    } else {
+      const cmp = compareCalendarDates(machineFormData.purchaseDate, new Date());
+      if (cmp === null) {
+        errors.purchaseDate = 'Please enter a valid purchase date';
+      } else if (cmp > 0) {
+        errors.purchaseDate = 'Purchase date cannot be in the future';
+      }
     }
     if (machineFormData.purchaseCost === '' || isNaN(Number(machineFormData.purchaseCost)) || Number(machineFormData.purchaseCost) < 0) {
       errors.purchaseCost = 'Valid purchase cost (≥ 0) is required';
@@ -573,8 +572,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
     if (Object.keys(errors).length > 0) {
       setMachineFormErrors(errors);
+      showToast('Please fix the highlighted fields before saving.', 'error');
       return;
     }
+    setMachineFormErrors({});
 
     try {
       if (editingMachine) {
@@ -807,9 +808,12 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
       }
     }
 
-    // 7. Rate
+    // 7. Rate & Total Charge
     if (rentalFormData.rate === '' || rentalFormData.rate === null || isNaN(Number(rentalFormData.rate)) || Number(rentalFormData.rate) <= 0) {
       errors.rate = 'Rental rate is required and must be greater than ₹0';
+    }
+    if (rentalFormData.totalCharge !== '' && rentalFormData.totalCharge !== null && (isNaN(Number(rentalFormData.totalCharge)) || Number(rentalFormData.totalCharge) < 0)) {
+      errors.totalCharge = 'Total charge cannot be negative';
     }
 
     // 8. Purpose / Reason
@@ -913,8 +917,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
     if (Object.keys(errors).length > 0) {
       setExpenseFormErrors(errors);
+      showToast('Please fix the highlighted fields before saving.', 'error');
       return;
     }
+    setExpenseFormErrors({});
 
     const targetMachine = machineryList.find((m) => String(m.id) === String(expenseFormData.machineryId));
     const payload = {
@@ -1099,7 +1105,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
           <div className="mch-rental-assignment-page">
             <div className="mch-rental-page-card">
-              <form id="mch-rental-assignment-form" className="mch-rental-page-form" onSubmit={handleSaveRental}>
+              <form id="mch-rental-assignment-form" className="mch-rental-page-form" onSubmit={handleSaveRental} noValidate>
                 <div className="mch-rental-page-body">
                   {/* ── Visual Conflict Card if an Overlap exists ──────────── */}
                 {rentalConflictObj && (
@@ -1394,11 +1400,18 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     <label className="mch-label">Total Charge (₹)</label>
                     <input
                       type="number"
-                      className="mch-input"
+                      className={`mch-input ${rentalFormErrors.totalCharge ? 'mch-input-invalid' : ''}`}
                       value={rentalFormData.totalCharge}
-                      onChange={(e) => setRentalFormData({ ...rentalFormData, totalCharge: e.target.value })}
+                      onChange={(e) => {
+                        setRentalFormData({ ...rentalFormData, totalCharge: e.target.value });
+                        if (rentalFormErrors.totalCharge) setRentalFormErrors((p) => ({ ...p, totalCharge: null }));
+                      }}
                     />
-                    <span className="mch-field-hint">Calculated automatically (override if needed)</span>
+                    {rentalFormErrors.totalCharge ? (
+                      <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.totalCharge}</span>
+                    ) : (
+                      <span className="mch-field-hint">Calculated automatically (override if needed)</span>
+                    )}
                   </div>
 
                   {/* Live Calculation Display Box */}
@@ -1968,15 +1981,15 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
             <table className="mch-table mch-rentals-table">
               <thead>
                 <tr>
-                  <th style={{ width: '105px', textAlign: 'center' }}>Rental ID</th>
-                  <th style={{ width: '220px', textAlign: 'left' }}>Farmer</th>
-                  <th style={{ width: '220px', textAlign: 'left' }}>Machine</th>
-                  <th style={{ width: '220px', textAlign: 'left' }}>Rental Schedule</th>
-                  <th style={{ width: '110px', textAlign: 'center' }}>Land Area</th>
-                  <th style={{ width: '170px', textAlign: 'center' }}>Usage Basis & Rate</th>
-                  <th style={{ width: '130px', textAlign: 'right' }}>Total Charge</th>
-                  <th style={{ width: '120px', textAlign: 'center' }}>Status</th>
-                  <th style={{ width: '70px', textAlign: 'center' }}>Actions</th>
+                  <th style={{ width: '105px' }}>Rental ID</th>
+                  <th style={{ width: '220px' }}>Farmer</th>
+                  <th style={{ width: '220px' }}>Machine</th>
+                  <th style={{ width: '220px' }}>Rental Schedule</th>
+                  <th style={{ width: '110px' }}>Land Area</th>
+                  <th style={{ width: '170px' }}>Usage Basis & Rate</th>
+                  <th style={{ width: '130px' }}>Total Charge</th>
+                  <th style={{ width: '120px' }}>Status</th>
+                  <th style={{ width: '70px' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -2668,7 +2681,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
               </button>
             </div>
 
-            <form className="mch-form" onSubmit={handleSaveMachine}>
+            <form className="mch-form" onSubmit={handleSaveMachine} noValidate>
               <div className="mch-modal-body">
                 <div className="mch-form-grid">
                   {/* Machine Name */}
@@ -2707,9 +2720,12 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     {!showAddTypeInput ? (
                       <div className="mch-select-wrap">
                         <select
-                          className="mch-select"
+                          className={`mch-select ${machineFormErrors.machineType ? 'mch-input-invalid' : ''}`}
                           value={machineFormData.machineType}
-                          onChange={(e) => setMachineFormData({ ...machineFormData, machineType: e.target.value })}
+                          onChange={(e) => {
+                            setMachineFormData({ ...machineFormData, machineType: e.target.value });
+                            if (machineFormErrors.machineType) setMachineFormErrors((p) => ({ ...p, machineType: null }));
+                          }}
                         >
                           {machineTypes.map((t) => (
                             <option key={t} value={t}>
@@ -2734,7 +2750,11 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                         </button>
                       </div>
                     )}
-                    <span className="mch-field-hint">Select agriculture machinery category</span>
+                    {machineFormErrors.machineType ? (
+                      <span className="mch-field-error"><AlertTriangle size={12} /> {machineFormErrors.machineType}</span>
+                    ) : (
+                      <span className="mch-field-hint">Select agriculture machinery category</span>
+                    )}
                   </div>
 
                   {/* Registration Number */}
@@ -2833,7 +2853,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       type="number"
                       placeholder="0.00"
                       value={machineFormData.currentValue}
-                      onChange={(e) => setMachineFormData({ ...machineFormData, currentValue: e.target.value })}
+                      onChange={(e) => {
+                        setMachineFormData({ ...machineFormData, currentValue: e.target.value });
+                        if (machineFormErrors.currentValue) setMachineFormErrors((p) => ({ ...p, currentValue: null }));
+                      }}
                       className={`mch-input ${machineFormErrors.currentValue ? 'mch-input-invalid' : ''}`}
                     />
                     {machineFormErrors.currentValue && <span className="mch-field-error"><AlertTriangle size={12} /> {machineFormErrors.currentValue}</span>}
@@ -2945,7 +2968,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
               </button>
             </div>
 
-            <form className="mch-form" onSubmit={handleSaveExpense}>
+            <form className="mch-form" onSubmit={handleSaveExpense} noValidate>
               <div className="mch-modal-body">
                 <div className="mch-form-grid">
                   {/* Machine */}
@@ -2953,7 +2976,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     <label className="mch-label">Machine Linked <span className="mch-req">*</span></label>
                     <div className="mch-select-wrap">
                       <select
-                        className="mch-select"
+                        className={`mch-select ${expenseFormErrors.machineryId ? 'mch-input-invalid' : ''}`}
                         value={expenseFormData.machineryId}
                         onChange={(e) => {
                           setExpenseFormData({ ...expenseFormData, machineryId: e.target.value });
@@ -3044,8 +3067,12 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                         type="number"
                         step="0.1"
                         placeholder="Quantity"
+                        className={expenseFormErrors.quantity ? 'mch-input-invalid' : ''}
                         value={expenseFormData.quantity}
-                        onChange={(e) => setExpenseFormData({ ...expenseFormData, quantity: e.target.value })}
+                        onChange={(e) => {
+                          setExpenseFormData({ ...expenseFormData, quantity: e.target.value });
+                          if (expenseFormErrors.quantity) setExpenseFormErrors((p) => ({ ...p, quantity: null }));
+                        }}
                       />
                       <div className="mch-input-group-divider" />
                       <input

@@ -320,65 +320,69 @@
 
 .cr-table.cr-seasons-table {
   width: 100%;
-  min-width: 0;
+  min-width: 1960px;
   table-layout: fixed;
 }
 
 .cr-table.cr-seasons-table th:nth-child(1),
-.cr-table.cr-seasons-table td:nth-child(1) { width: 7.5%; }
+.cr-table.cr-seasons-table td:nth-child(1) { width: 5.4%; }
 .cr-table.cr-seasons-table th:nth-child(2),
-.cr-table.cr-seasons-table td:nth-child(2) { width: 9%; }
+.cr-table.cr-seasons-table td:nth-child(2) { width: 8.0%; }
 .cr-table.cr-seasons-table th:nth-child(3),
-.cr-table.cr-seasons-table td:nth-child(3) { width: 9%; }
+.cr-table.cr-seasons-table td:nth-child(3) { width: 8.0%; }
 .cr-table.cr-seasons-table th:nth-child(4),
-.cr-table.cr-seasons-table td:nth-child(4) { width: 7.5%; }
+.cr-table.cr-seasons-table td:nth-child(4) { width: 6.0%; }
 .cr-table.cr-seasons-table th:nth-child(5),
-.cr-table.cr-seasons-table td:nth-child(5) { width: 7%; }
+.cr-table.cr-seasons-table td:nth-child(5) { width: 5.8%; }
 .cr-table.cr-seasons-table th:nth-child(6),
-.cr-table.cr-seasons-table td:nth-child(6) { width: 7%; }
+.cr-table.cr-seasons-table td:nth-child(6) { width: 6.2%; }
 .cr-table.cr-seasons-table th:nth-child(7),
-.cr-table.cr-seasons-table td:nth-child(7) { width: 7%; }
+.cr-table.cr-seasons-table td:nth-child(7) { width: 7.8%; }
 .cr-table.cr-seasons-table th:nth-child(8),
-.cr-table.cr-seasons-table td:nth-child(8) { width: 5%; }
+.cr-table.cr-seasons-table td:nth-child(8) { width: 11.0%; }
 .cr-table.cr-seasons-table th:nth-child(9),
-.cr-table.cr-seasons-table td:nth-child(9) { width: 6.5%; }
+.cr-table.cr-seasons-table td:nth-child(9) { width: 5.8%; }
 .cr-table.cr-seasons-table th:nth-child(10),
-.cr-table.cr-seasons-table td:nth-child(10) { width: 6.5%; }
+.cr-table.cr-seasons-table td:nth-child(10) { width: 4.5%; }
 .cr-table.cr-seasons-table th:nth-child(11),
-.cr-table.cr-seasons-table td:nth-child(11) { width: 7.5%; }
+.cr-table.cr-seasons-table td:nth-child(11) { width: 5.6%; }
 .cr-table.cr-seasons-table th:nth-child(12),
-.cr-table.cr-seasons-table td:nth-child(12) { width: 7.5%; }
+.cr-table.cr-seasons-table td:nth-child(12) { width: 5.3%; }
 .cr-table.cr-seasons-table th:nth-child(13),
-.cr-table.cr-seasons-table td:nth-child(13) { width: 8%; }
+.cr-table.cr-seasons-table td:nth-child(13) { width: 5.8%; }
 .cr-table.cr-seasons-table th:nth-child(14),
-.cr-table.cr-seasons-table td:nth-child(14) { width: 5%; }
+.cr-table.cr-seasons-table td:nth-child(14) { width: 5.6%; }
+.cr-table.cr-seasons-table th:nth-child(15),
+.cr-table.cr-seasons-table td:nth-child(15) { width: 5.8%; }
+.cr-table.cr-seasons-table th:nth-child(16),
+.cr-table.cr-seasons-table td:nth-child(16) { width: 3.4%; }
 
 .cr-table.cr-seasons-table th {
-  padding: 10px 4px;
-  font-size: 9.5px;
-  letter-spacing: 0.2px;
+  padding: 11px 8px;
+  font-size: 10.5px;
+  letter-spacing: 0.35px;
   white-space: normal;
   line-height: 1.25;
   text-align: center;
 }
 
 .cr-table.cr-seasons-table td {
-  padding: 9px 4px;
-  font-size: 11px;
-  line-height: 1.3;
+  padding: 10px 8px;
+  font-size: 12px;
+  line-height: 1.35;
   overflow-wrap: break-word;
   word-break: normal;
   text-align: center;
 }
 
 .cr-table.cr-seasons-table td strong {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .cr-table.cr-seasons-table td:first-child .cr-code-badge {
   display: inline-block;
-  padding: 2px 4px;
-  font-size: 10px;
+  padding: 3px 6px;
+  font-size: 10.5px;
   white-space: nowrap;
   max-width: 100%;
 }
@@ -396,44 +400,95 @@
 .cr-table.cr-seasons-table .cr-item-title,
 .cr-table.cr-seasons-table .cr-item-sub {
   overflow-wrap: break-word;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .cr-table.cr-seasons-table .cr-item-sub {
-  font-size: 10px;
+  font-size: 10.5px;
 }
 
 .cr-table.cr-seasons-table td:nth-child(4) .cr-tag-pill {
   display: inline-block;
   max-width: 100%;
-  padding: 2px 6px;
-  font-size: 10px;
-  white-space: normal;
-  line-height: 1.2;
-}
-
-.cr-table.cr-seasons-table td:nth-child(5),
-.cr-table.cr-seasons-table td:nth-child(6),
-.cr-table.cr-seasons-table td:nth-child(7) {
+  padding: 2px 7px;
   font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
+  white-space: normal;
+  line-height: 1.25;
 }
 
-.cr-table.cr-seasons-table td:nth-child(11),
-.cr-table.cr-seasons-table td:nth-child(12) {
-  font-size: 11px;
+.cr-table.cr-seasons-table .cr-season-date {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: #1e293b;
+}
+
+.cr-table.cr-seasons-table .cr-season-duration {
+  font-size: 11.5px;
+}
+
+.cr-duration-text {
+  display: inline-block;
+  font-weight: 600;
+  color: #1e293b;
   white-space: nowrap;
 }
 
-.cr-table.cr-seasons-table td:nth-child(13) .cr-status-pill {
-  padding: 3px 6px;
-  font-size: 10px;
+.cr-muted-dash {
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.cr-remaining-badge {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.25;
+  white-space: normal;
+  text-align: center;
+}
+
+.cr-remaining-badge.is-upcoming {
+  background: #f0fdf4;
+  color: #15803d;
+  border: 1px solid #bbf7d0;
+}
+
+.cr-remaining-badge.is-due-today {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.cr-remaining-badge.is-overdue {
+  background: #fef2f2;
+  color: #dc2626;
+  border: 1px solid #fecaca;
+}
+
+.cr-remaining-badge.is-completed {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #86efac;
+}
+
+.cr-table.cr-seasons-table td:nth-child(13),
+.cr-table.cr-seasons-table td:nth-child(14) {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.cr-table.cr-seasons-table td:nth-child(15) .cr-status-pill {
+  padding: 3px 8px;
+  font-size: 10.5px;
   white-space: nowrap;
 }
 
 @media (max-width: 768px) {
   .cr-table.cr-seasons-table {
-    min-width: 960px;
+    min-width: 1960px;
   }
 }
 
@@ -1077,14 +1132,27 @@
 }
 
 .cr-field input.err,
-.cr-field select.err {
+.cr-field select.err,
+.cr-field textarea.err {
   border-color: #ef4444;
+  background: #fef2f2;
+}
+
+.cr-field input.err:focus,
+.cr-field select.err:focus,
+.cr-field textarea.err:focus {
+  border-color: #dc2626;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12);
 }
 
 .cr-err {
   color: #dc2626;
-  font-size: 10px;
-  font-weight: 500;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .cr-modal-foot {
@@ -2156,5 +2224,94 @@
 @media (max-width: 600px) {
   .cr-stats-grid.cr-stats-grid--compact {
     grid-template-columns: repeat(auto-fit, minmax(125px, 165px));
+  }
+}
+
+/* ─── Agriculture Pages (Crop Season & Crop Activities) Desktop Viewport Fit ─── */
+.cr-page.cr-agri-page {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+  gap: 12px;
+}
+
+.cr-page.cr-agri-page .cr-page-head {
+  margin-bottom: 0;
+}
+
+.cr-page.cr-agri-page .cr-stats-grid {
+  gap: 12px;
+}
+
+.cr-page.cr-agri-page .cr-stat-card {
+  padding: 10px 14px;
+}
+
+.cr-page.cr-agri-page .cr-stat-icon {
+  width: 36px;
+  height: 36px;
+}
+
+.cr-page.cr-agri-page .cr-stat-value {
+  font-size: 18px;
+}
+
+.cr-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (min-width: 1024px) {
+  .cr-page.cr-agri-page .cr-table-scroll {
+    max-height: clamp(230px, calc(100vh - 375px), 460px);
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+
+  .cr-page.cr-agri-page .cr-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #f8fafc;
+    box-shadow: inset 0 -1px 0 #e2e8f0;
+  }
+
+  .cr-page.cr-agri-page .cr-table.cr-seasons-table td {
+    padding: 8px 8px;
+  }
+
+  .cr-page.cr-agri-page .cr-activities-table td {
+    padding: 9px 8px;
+  }
+
+  .cr-page.cr-agri-page .cr-table-footer {
+    padding: 10px 16px;
+  }
+}
+
+@media (max-width: 960px) {
+  .cr-season-form-body,
+  .cr-activity-form-body {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .cr-season-form-body,
+  .cr-activity-form-body {
+    grid-template-columns: 1fr;
+    padding: 14px 16px;
+  }
+
+  .cr-page.cr-agri-page .cr-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .cr-page.cr-agri-page .cr-stats-grid {
+    grid-template-columns: 1fr;
   }
 }
