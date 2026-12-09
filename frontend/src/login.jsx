@@ -2,6 +2,7 @@ import { useState } from 'react'
 import './login.css'
 import farmBg from './assets/agriman-farm-bg.jpg'
 import { authRequest } from './auth.js'
+import { useLocalization } from './LocalizationContext.jsx'
 
 function ArrowLeft({ size = 22, className = '', ...props }) {
   return (
@@ -103,18 +104,8 @@ function ArrowRightIcon() {
   )
 }
 
-function UserPlusIcon() {
-  return (
-    <svg className="btn-user-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-      <circle cx="9" cy="7" r="4" />
-      <line x1="19" x2="19" y1="8" y2="14" />
-      <line x1="22" x2="16" y1="11" y2="11" />
-    </svg>
-  )
-}
-
 export default function Login({ onLogin, onBackToHome }) {
+  const { language, setLanguage, translate: t, languages } = useLocalization()
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -205,10 +196,6 @@ export default function Login({ onLogin, onBackToHome }) {
     setView('login')
   }
 
-  function handleRegisterClick() {
-    setNotice('New Farmer Registration will be available shortly or contact administrator.')
-  }
-
   const titles = {
     login: ['Welcome Back', 'Sign in to manage your farm with confidence.'],
     'request-otp': ['Forgot password?', 'Enter your account email to receive a verification code.'],
@@ -223,14 +210,14 @@ export default function Login({ onLogin, onBackToHome }) {
       <section className="agriman-left-intro">
         <div className="agriman-intro-content">
           <h1 className="agriman-main-heading">
-            <span className="heading-line-dark">Smart Farming.</span>
-            <span className="heading-line-green">Better Yields.</span>
+            <span className="heading-line-dark">{t('Smart Farming.')}</span>
+            <span className="heading-line-green">{t('Better Yields.')}</span>
           </h1>
 
           <div className="heading-accent-bar" aria-hidden="true" />
 
           <p className="agriman-intro-description">
-            Plan, Monitor and Manage your Farm Operations
+            {t('Plan, Monitor and Manage your Farm Operations')}
             <br />
             with AGRIMAN.
           </p>
@@ -242,21 +229,21 @@ export default function Login({ onLogin, onBackToHome }) {
             <div className="feature-icon-wrapper">
               <SproutIcon />
             </div>
-            <span className="feature-label">Crop<br />Management</span>
+            <span className="feature-label">{t('Crop Management')}</span>
           </div>
 
           <div className="feature-item">
             <div className="feature-icon-wrapper">
               <BarChartIcon />
             </div>
-            <span className="feature-label">Farm<br />Analytics</span>
+            <span className="feature-label">{t('Farm Analytics')}</span>
           </div>
 
           <div className="feature-item">
             <div className="feature-icon-wrapper">
               <LayersIcon />
             </div>
-            <span className="feature-label">Resource<br />Planning</span>
+            <span className="feature-label">{t('Resource Planning')}</span>
           </div>
         </div>
       </section>
@@ -271,8 +258,8 @@ export default function Login({ onLogin, onBackToHome }) {
                 type="button"
                 className="agriman-back-home-btn"
                 onClick={onBackToHome}
-                aria-label="Back to Home"
-                title="Back to Home"
+                aria-label={t('Back to Home')}
+                title={t('Back to Home')}
               >
                 <ArrowLeft size={22} className="back-arrow-icon" aria-hidden="true" />
               </button>
@@ -300,8 +287,8 @@ export default function Login({ onLogin, onBackToHome }) {
           </div>
 
           <div className="panel-headings">
-            <h2 className="panel-title">{titles[view][0]}</h2>
-            <p className="panel-subtitle">{titles[view][1]}</p>
+            <h2 className="panel-title">{t(titles[view][0])}</h2>
+            <p className="panel-subtitle">{t(titles[view][1])}</p>
           </div>
 
           {error && (
@@ -328,7 +315,7 @@ export default function Login({ onLogin, onBackToHome }) {
                   className="pill-input"
                   type="text"
                   autoComplete="username"
-                  placeholder="Enter your email or mobile"
+                  placeholder={t('Enter your email or mobile')}
                   value={identifier}
                   onChange={(e) => {
                     setIdentifier(e.target.value)
@@ -348,7 +335,7 @@ export default function Login({ onLogin, onBackToHome }) {
                   className="pill-input"
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
-                  placeholder="Enter your password"
+                  placeholder={t('Enter your password')}
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value)
@@ -359,7 +346,7 @@ export default function Login({ onLogin, onBackToHome }) {
                 <button
                   type="button"
                   className="input-trailing-action"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-label={t(showPassword ? 'Hide password' : 'Show password')}
                   onClick={() => setShowPassword((prev) => !prev)}
                 >
                   <EyeIcon visible={showPassword} />
@@ -375,14 +362,14 @@ export default function Login({ onLogin, onBackToHome }) {
                     checked={rememberMe}
                     onChange={(e) => setRememberMe(e.target.checked)}
                   />
-                  <span>Remember me</span>
+                  <span>{t('Remember me')}</span>
                 </label>
                 <button
                   type="button"
                   className="forgot-password-link"
                   onClick={openForgotPassword}
                 >
-                  Forgot password?
+                  {t('Forgot password?')}
                 </button>
               </div>
 
@@ -392,26 +379,23 @@ export default function Login({ onLogin, onBackToHome }) {
                 className="btn-primary-sign-in"
                 disabled={busy}
               >
-                <span>{busy ? 'Signing in...' : 'Sign In'}</span>
+                <span>{t(busy ? 'Signing in...' : 'Sign In')}</span>
                 {!busy && <ArrowRightIcon />}
               </button>
 
-              {/* Divider */}
-              <div className="or-divider">
-                <span className="divider-line" />
-                <span className="divider-text">or</span>
-                <span className="divider-line" />
-              </div>
-
-              {/* New Farmer Registration */}
-              <button
-                type="button"
-                className="btn-secondary-register"
-                onClick={handleRegisterClick}
-              >
-                <UserPlusIcon />
-                <span>New Farmer Registration</span>
-              </button>
+              <label className="btn-secondary-register login-language-picker" htmlFor="login-language">
+                <span>Language</span>
+                <select
+                  id="login-language"
+                  aria-label={t('Select language')}
+                  value={language}
+                  onChange={(event) => setLanguage(event.target.value)}
+                >
+                  {languages.map(({ code, label }) => (
+                    <option key={code} value={code}>{label}</option>
+                  ))}
+                </select>
+              </label>
             </form>
           )}
 
@@ -455,7 +439,7 @@ export default function Login({ onLogin, onBackToHome }) {
                 className="btn-primary-sign-in"
                 disabled={busy}
               >
-                <span>{busy ? 'Sending Codeâ€¦' : 'Send Verification Code'}</span>
+                <span>{busy ? 'Sending Codeâ€¦' : t('Send Verification Code')}</span>
                 <ArrowRightIcon />
               </button>
 
@@ -464,7 +448,7 @@ export default function Login({ onLogin, onBackToHome }) {
                 className="btn-back-link"
                 onClick={backToLogin}
               >
-                Back to Sign In
+                {t('Back to Sign In')}
               </button>
             </form>
           )}
@@ -504,7 +488,7 @@ export default function Login({ onLogin, onBackToHome }) {
                 className="btn-primary-sign-in"
                 disabled={busy}
               >
-                <span>{busy ? 'Verifyingâ€¦' : 'Verify Code'}</span>
+                <span>{busy ? 'Verifyingâ€¦' : t('Verify Code')}</span>
                 <ArrowRightIcon />
               </button>
 
@@ -518,7 +502,7 @@ export default function Login({ onLogin, onBackToHome }) {
                   setError('')
                 }}
               >
-                Resend code or use different email
+                {t('Resend code or use different email')}
               </button>
             </form>
           )}
@@ -599,7 +583,7 @@ export default function Login({ onLogin, onBackToHome }) {
                 className="btn-primary-sign-in"
                 disabled={busy}
               >
-                <span>{busy ? 'Updatingâ€¦' : 'Update Password'}</span>
+                <span>{busy ? 'Updatingâ€¦' : t('Update Password')}</span>
                 <ArrowRightIcon />
               </button>
             </form>
@@ -613,7 +597,7 @@ export default function Login({ onLogin, onBackToHome }) {
                 className="btn-primary-sign-in"
                 onClick={backToLogin}
               >
-                <span>Back to Sign In</span>
+                <span>{t('Back to Sign In')}</span>
                 <ArrowRightIcon />
               </button>
             </div>

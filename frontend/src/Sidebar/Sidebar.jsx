@@ -6,6 +6,7 @@ import {
   getMainIcon,
   getChildIcon
 } from './SidebarIcons'
+import { useLocalization } from '../LocalizationContext.jsx'
 
 export const defaultSidebarMenuGroups = [
   { label: 'Dashboard' },
@@ -74,6 +75,8 @@ export default function Sidebar({
   notificationCount = 3,
   menuGroups = defaultSidebarMenuGroups
 }) {
+  const { translate: t } = useLocalization()
+
   const isMatchActive = (child) => {
     if (child === active) return true
     if ((child === 'Loans & Finance' || child === 'Loans') && (active === 'Loans' || active === 'Loans & Finance')) {
@@ -95,10 +98,9 @@ export default function Sidebar({
   const handleGroupClick = (group) => {
     if (group.children && group.children.length > 0) {
       if (setExpanded) {
-        setExpanded((current) => ({
-          ...current,
-          [group.label]: !current[group.label]
-        }))
+        setExpanded((current) => (
+          current[group.label] ? {} : { [group.label]: true }
+        ))
       }
     } else {
       if (selectItem) {
@@ -144,7 +146,7 @@ export default function Sidebar({
 
       {/* 2. Workspace Label */}
       <div className="sidebar-workspace-header">
-        <span className="workspace-text">WORKSPACE</span>
+        <span className="workspace-text">{t('WORKSPACE')}</span>
       </div>
 
       {/* 3. Main Navigation List */}
@@ -191,7 +193,7 @@ export default function Sidebar({
                     <MainIcon size={18} />
                   </span>
 
-                  <span className="sidebar-item-label">{group.label}</span>
+                  <span className="sidebar-item-label">{t(group.label)}</span>
 
                   {/* Notifications Badge */}
                   {group.label === 'Notifications' && (
@@ -223,7 +225,7 @@ export default function Sidebar({
                           <span className="sidebar-submenu-icon" aria-hidden="true">
                             <ChildIcon size={18} />
                           </span>
-                          <span className="sidebar-submenu-label">{child}</span>
+                          <span className="sidebar-submenu-label">{t(child)}</span>
                         </button>
                       )
                     })}

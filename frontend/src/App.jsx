@@ -13,6 +13,7 @@ import Suppliers from './Masters/Suppliers/index.jsx'
 import Machinery from './Masters/Machinery/index.jsx'
 import Products from './Masters/Products/index.jsx'
 import { authRequest } from './auth.js'
+import { useLocalization } from './LocalizationContext.jsx'
 
 import Crops from './Masters/Crops/index.jsx'
 import Income from './Finance/Income/income.jsx'
@@ -125,7 +126,7 @@ class ModuleErrorBoundary extends Component {
               Reload View
             </button>
           </div>
-          <footer className="page-footer">© 2026 Agriman <span>Built for the people who grow our future.</span></footer>
+          <footer className="page-footer">© 2026 Agriman <span>{t('Built for the people who grow our future.')}</span></footer>
         </section>
       );
     }
@@ -134,6 +135,7 @@ class ModuleErrorBoundary extends Component {
 }
 
 function App() {
+  const { translate: t } = useLocalization()
   const [loggedIn, setLoggedIn] = useState(() => {
     return Boolean(localStorage.getItem('agriman_access_token') || sessionStorage.getItem('agriman_access_token'))
   })
@@ -288,9 +290,7 @@ function App() {
         setLabourInitialTab(resolved.labourTab)
       }
       const groupLabel = findSidebarGroupForScreen(resolved.active, defaultSidebarMenuGroups)
-      if (groupLabel) {
-        setExpanded((current) => (current[groupLabel] ? current : { ...current, [groupLabel]: true }))
-      }
+      setExpanded(groupLabel ? { [groupLabel]: true } : {})
     } else {
       syncUrl('/dashboard', { replace: true })
       setActive('Dashboard')
@@ -527,12 +527,7 @@ function App() {
     syncUrl(resolvedTarget.kind === 'app' ? resolvedTarget.canonicalPath : targetPath)
 
     const groupLabel = findSidebarGroupForScreen(canonicalActive, defaultSidebarMenuGroups)
-    if (groupLabel) {
-      setExpanded((current) => (current[groupLabel]
-        ? current
-        : { ...current, [groupLabel]: true }
-      ))
-    }
+    setExpanded(groupLabel ? { [groupLabel]: true } : {})
     setShowUserMenu(false)
   }
 
@@ -596,7 +591,7 @@ function App() {
         {active === 'Farmers' ? (
           <section className="page-content">
             <Farmers profileEmail={accountEmail} profileName={userName} />
-            <footer className="page-footer">© 2026 Agriman <span>Built for the people who grow our future.</span></footer>
+            <footer className="page-footer">© 2026 Agriman <span>{t('Built for the people who grow our future.')}</span></footer>
           </section>
         ) : active === 'Users' ? (
           <section className="page-content">
@@ -605,22 +600,22 @@ function App() {
         ) : active === 'Crop Management' || active === 'Crop Master' || active === 'Crops' || active === 'Crop Varieties' ? (
           <section className="page-content">
             <Crops initialTab="crop-management" onNavigate={selectItem} />
-            <footer className="page-footer">© 2026 Agriman <span>Built for the people who grow our future.</span></footer>
+            <footer className="page-footer">© 2026 Agriman <span>{t('Built for the people who grow our future.')}</span></footer>
           </section>
         ) : active === 'Crop Season' || active === 'Crop Seasons' ? (
           <section className="page-content">
             <Crops initialTab="seasons" onNavigate={selectItem} />
-            <footer className="page-footer">© 2026 Agriman <span>Built for the people who grow our future.</span></footer>
+            <footer className="page-footer">© 2026 Agriman <span>{t('Built for the people who grow our future.')}</span></footer>
           </section>
         ) : active === 'Labour Management' || active === 'Labour Attendance' || active === 'Labour' || active === 'Labour Master' || active === 'Labour Payments' ? (
           <section className="page-content">
             <Labour initialTab={labourInitialTab} onNavigate={selectItem} />
-            <footer className="page-footer">© 2026 Agriman <span>Built for the people who grow our future.</span></footer>
+            <footer className="page-footer">© 2026 Agriman <span>{t('Built for the people who grow our future.')}</span></footer>
           </section>
         ) : active === 'Crop Activities' ? (
           <section className="page-content">
             <Crops initialTab="activities" onNavigate={selectItem} />
-            <footer className="page-footer">© 2026 Agriman <span>Built for the people who grow our future.</span></footer>
+            <footer className="page-footer">© 2026 Agriman <span>{t('Built for the people who grow our future.')}</span></footer>
           </section>
         ) : (
           <section className="page-content">
@@ -706,7 +701,7 @@ function App() {
                 </div>
               </div>
             )}
-            <footer className="page-footer">© 2026 Agriman <span>Built for the people who grow our future.</span></footer>
+            <footer className="page-footer">© 2026 Agriman <span>{t('Built for the people who grow our future.')}</span></footer>
           </section>
         )}
         </ModuleErrorBoundary>
