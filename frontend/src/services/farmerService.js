@@ -1,5 +1,42 @@
 import api from './api';
 
+export function getFarmerProfileSelectionId(profileEmail, profileName) {
+  const normalizedEmail = (profileEmail || '').trim().toLowerCase()
+  const normalizedName = (profileName || '').trim().toLowerCase()
+  const emailStorageKey = `agriman_farmer_profile_${encodeURIComponent(normalizedEmail)}`
+  const nameStorageKey = `agriman_farmer_profile_name_${encodeURIComponent(normalizedName)}`
+
+  return localStorage.getItem(emailStorageKey)
+    || localStorage.getItem(nameStorageKey)
+    || (normalizedName === 'prathap g' ? '1' : '')
+}
+
+export function resolveCurrentFarmerProfile(farmers, profileEmail, profileName, selectedProfileId) {
+  const normalizedFarmers = farmers.map((farmer) => ({
+    ...farmer,
+    id: farmer.id ?? farmer.Id ?? farmer.farmerId ?? farmer.FarmerId,
+    name: farmer.name ?? farmer.farmerName ?? farmer.FarmerName ?? farmer.Name ?? '',
+    email: farmer.email ?? farmer.Email ?? '',
+    totalLand: farmer.totalLand ?? farmer.TotalLand ?? ''
+  }))
+  const normalizedEmail = (profileEmail || '').trim().toLowerCase()
+  const emailFarmer = normalizedEmail
+    ? normalizedFarmers.find((farmer) => farmer.email.trim().toLowerCase() === normalizedEmail)
+    : null
+  const normalizedName = (profileName || '').trim().toLowerCase()
+  const nameMatches = normalizedName && !normalizedName.includes('@') && normalizedName !== 'user'
+    ? normalizedFarmers.filter((farmer) => {
+      const farmerName = farmer.name.trim().toLowerCase()
+      return farmerName === normalizedName
+        || farmerName.startsWith(`${normalizedName} `)
+        || normalizedName.startsWith(`${farmerName} `)
+    })
+    : []
+  const selectedProfile = normalizedFarmers.find((farmer) => String(farmer.id) === selectedProfileId)
+
+  return emailFarmer || selectedProfile || (nameMatches.length === 1 ? nameMatches[0] : null)
+}
+
 export const farmerService = {
   getFarmers: async () => {
     const response = await api.get('/api/Farmers');

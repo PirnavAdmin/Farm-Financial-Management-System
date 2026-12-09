@@ -676,7 +676,7 @@ function App() {
           ) : active === 'Notifications' ? (
               <Notifications onNavigate={selectItem} />
           ) : active === 'Dashboard' ? (
-              <Dashboard onNavigate={selectItem} userName={userName} />
+              <Dashboard onNavigate={selectItem} userName={userName} profileEmail={accountEmail} />
             ) : (
               <div className="module-view-container">
                 <div className="page-heading">
