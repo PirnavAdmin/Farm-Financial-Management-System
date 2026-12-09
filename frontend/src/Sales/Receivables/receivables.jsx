@@ -512,7 +512,7 @@ export default function Receivables({ onNavigate }) {
   };
 
   return (
-    <div className="users-page sales-page-container">
+    <div className="users-page sales-page-container receivables-page-container">
       {/* Title & Header */}
       <div className="users-title-row">
         <div>
@@ -766,8 +766,8 @@ export default function Receivables({ onNavigate }) {
         {/* Dynamic Table Content */}
         {activeTab === 'receivables' ? (
           /* TAB 1: RECEIVABLES SECTION */
-          <div className="sales-table-wrap">
-            <table className="sales-table">
+          <div className="sales-table-wrap receivables-table-wrap">
+            <table className="sales-table receivables-main-table">
               <thead>
                 <tr>
                   <th>BUYER</th>
@@ -855,8 +855,8 @@ export default function Receivables({ onNavigate }) {
           </div>
         ) : (
           /* TAB 2: PAYMENTS SECTION */
-          <div className="sales-table-wrap">
-            <table className="sales-table">
+          <div className="sales-table-wrap receivables-table-wrap">
+            <table className="sales-table payments-history-table">
               <thead>
                 <tr>
                   <th>PAYMENT NUMBER</th>
@@ -940,7 +940,7 @@ export default function Receivables({ onNavigate }) {
                           '—'
                         )}
                       </td>
-                      <td title={payment.remarks} style={{ maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      <td title={payment.remarks}>
                         {payment.remarks || '—'}
                       </td>
                       <td>
@@ -998,7 +998,7 @@ export default function Receivables({ onNavigate }) {
       {/* RECORD PAYMENT / RECEIVABLE MODAL — EXACT SCREEN FIELDS */}
       {paymentModal && (
         <div
-          className="dialog-backdrop"
+          className="dialog-backdrop sales-modal-backdrop"
           onMouseDown={(e) => e.target === e.currentTarget && setPaymentModal(null)}
         >
           <form className="user-modal sales-modal-large" style={{ maxWidth: '620px' }} onSubmit={handleSavePayment}>
@@ -1305,7 +1305,7 @@ export default function Receivables({ onNavigate }) {
       {/* VIEW PAYMENT VOUCHER MODAL */}
       {viewPayment && (
         <div
-          className="dialog-backdrop"
+          className="dialog-backdrop sales-modal-backdrop"
           onMouseDown={(e) => e.target === e.currentTarget && setViewPayment(null)}
         >
           <div className="user-modal sales-modal-large" style={{ maxWidth: '540px' }}>
@@ -1399,7 +1399,7 @@ export default function Receivables({ onNavigate }) {
       {/* VIEW SALE MODAL */}
       {viewSale && (
         <div
-          className="dialog-backdrop"
+          className="dialog-backdrop sales-modal-backdrop"
           onMouseDown={(e) => e.target === e.currentTarget && setViewSale(null)}
         >
           <div className="user-modal sales-modal-large" style={{ maxWidth: '620px' }}>
@@ -1497,7 +1497,7 @@ export default function Receivables({ onNavigate }) {
       {/* DELETE CONFIRMATION MODAL */}
       {deleteConfirm && (
         <div
-          className="dialog-backdrop"
+          className="dialog-backdrop sales-modal-backdrop"
           onMouseDown={(e) => e.target === e.currentTarget && setDeleteConfirm(null)}
         >
           <div className="sales-delete-modal">
