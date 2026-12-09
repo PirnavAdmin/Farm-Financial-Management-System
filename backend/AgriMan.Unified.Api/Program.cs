@@ -102,6 +102,8 @@ builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IAuditService, AuditService>();
 builder.Services.AddScoped<ISalesService, SalesService>();
+builder.Services.AddScoped<IMarketPriceService, MarketPriceService>();
+builder.Services.AddHttpClient();
 builder.Services.AddScoped<FarmManagementApi.Services.IInventoryService, FarmManagementApi.Services.InventoryService>();
 builder.Services.AddScoped<AgriMan.Unified.Api.Services.Crops.ICropProfitabilityService, AgriMan.Unified.Api.Services.Crops.CropProfitabilityService>();
 builder.Services.AddScoped<FarmManagementApi.Services.IBankAccountService, FarmManagementApi.Services.BankAccountService>();
@@ -522,6 +524,7 @@ builder.Services.AddSwaggerGen(c =>
         // 08. Sales API
         if (controllerName.Equals("Sales", StringComparison.OrdinalIgnoreCase)) return new[] { "08. Sales - Crop Sales & Line Items (Module 8)" };
         if (controllerName.Equals("SalesPayments", StringComparison.OrdinalIgnoreCase)) return new[] { "08. Sales - Payments & Receivables (Module 8)" };
+        if (controllerName.Equals("MarketPrices", StringComparison.OrdinalIgnoreCase)) return new[] { "08. Sales - Today's Market Prices (Module 8)" };
 
         // 09. Purchases & Inward Deliveries
         if (controllerName.Equals("Purchases", StringComparison.OrdinalIgnoreCase)) return new[] { "09. Purchases - Purchase Orders & Inward Deliveries (Module 9)" };
