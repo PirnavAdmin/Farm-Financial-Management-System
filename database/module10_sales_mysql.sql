@@ -1,6 +1,6 @@
 -- ============================================================================
 -- AGRIMAN - Module 10: Sales Management (MySQL 8.0+)
--- Tables: Buyers, Sales, SalesItems, SalesPayments
+-- Tables: Buyers, Sales, SalesItems, SalesPayments, MarketPrices
 -- Target Database: agriman_db
 -- ============================================================================
 
@@ -87,6 +87,27 @@ CREATE TABLE IF NOT EXISTS `SalesPayments` (
     INDEX `idx_sales_payments_buyer` (`Buyer`),
     CONSTRAINT `fk_sales_payments_sale` FOREIGN KEY (`SaleId`) REFERENCES `Sales` (`Id`) ON DELETE CASCADE,
     CONSTRAINT `fk_sales_payments_buyer` FOREIGN KEY (`BuyerId`) REFERENCES `Buyers` (`Id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 5. Daily Market Prices Table (Today's Market Price Cache & Manual Overrides)
+CREATE TABLE IF NOT EXISTS `MarketPrices` (
+    `Id` INT AUTO_INCREMENT PRIMARY KEY,
+    `PriceDate` VARCHAR(20) NOT NULL,
+    `CropName` VARCHAR(150) NOT NULL,
+    `NormalizedCropKey` VARCHAR(150) NOT NULL,
+    `Price` DECIMAL(18, 2) NOT NULL,
+    `Unit` VARCHAR(30) NOT NULL DEFAULT 'Quintal',
+    `MinPrice` DECIMAL(18, 2) DEFAULT NULL,
+    `MaxPrice` DECIMAL(18, 2) DEFAULT NULL,
+    `Market` VARCHAR(200) NOT NULL DEFAULT '',
+    `MarketDate` VARCHAR(50) DEFAULT NULL,
+    `Source` VARCHAR(60) NOT NULL DEFAULT 'Daily Market Rate',
+    `IsManualOverride` TINYINT(1) NOT NULL DEFAULT 0,
+    `RefreshSalt` INT NOT NULL DEFAULT 0,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `UpdatedAt` DATETIME DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY `ux_market_prices_date_crop` (`PriceDate`, `NormalizedCropKey`),
+    INDEX `idx_market_prices_date` (`PriceDate`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Seed Sample Buyers

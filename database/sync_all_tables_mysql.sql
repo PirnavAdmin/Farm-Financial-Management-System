@@ -140,7 +140,9 @@ CREATE TABLE IF NOT EXISTS `farm_documents` (
     `Id` INT AUTO_INCREMENT PRIMARY KEY,
     `FarmId` INT NOT NULL,
     `DocumentType` VARCHAR(100) NOT NULL,
+    `DocumentNumber` VARCHAR(100) DEFAULT NULL,
     `FileName` VARCHAR(255) NOT NULL,
+    `FileUrl` VARCHAR(500) DEFAULT NULL,
     `FilePath` VARCHAR(500) DEFAULT NULL,
     `FileSize` BIGINT DEFAULT 0,
     `ContentType` VARCHAR(100) DEFAULT NULL,
@@ -260,6 +262,7 @@ CREATE TABLE IF NOT EXISTS `products` (
     `UnitId` INT NOT NULL,
     `ReorderLevel` DECIMAL(18, 2) NOT NULL DEFAULT 0.00,
     `StandardCost` DECIMAL(18, 2) NOT NULL DEFAULT 0.00,
+    `Description` VARCHAR(500) DEFAULT NULL,
     `IsActive` TINYINT(1) NOT NULL DEFAULT 1,
     INDEX `idx_products_category` (`CategoryId`),
     INDEX `idx_products_unit` (`UnitId`),
@@ -387,7 +390,7 @@ CREATE TABLE IF NOT EXISTS `machinery_expenses` (
     CONSTRAINT `fk_mach_exp_mach` FOREIGN KEY (`MachineryId`) REFERENCES `machinery` (`Id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 13. Module 10: Sales Management Tables (Buyers, Sales, SalesItems, SalesPayments)
+-- 13. Module 10: Sales Management Tables (Buyers, Sales, SalesItems, SalesPayments, MarketPrices)
 CREATE TABLE IF NOT EXISTS `Buyers` (
     `Id` INT AUTO_INCREMENT PRIMARY KEY,
     `BuyerCode` VARCHAR(50) NOT NULL UNIQUE,
@@ -463,6 +466,26 @@ CREATE TABLE IF NOT EXISTS `SalesPayments` (
     INDEX `idx_sales_payments_buyer` (`Buyer`),
     CONSTRAINT `fk_sales_payments_sale` FOREIGN KEY (`SaleId`) REFERENCES `Sales` (`Id`) ON DELETE CASCADE,
     CONSTRAINT `fk_sales_payments_buyer` FOREIGN KEY (`BuyerId`) REFERENCES `Buyers` (`Id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `MarketPrices` (
+    `Id` INT AUTO_INCREMENT PRIMARY KEY,
+    `PriceDate` VARCHAR(20) NOT NULL,
+    `CropName` VARCHAR(150) NOT NULL,
+    `NormalizedCropKey` VARCHAR(150) NOT NULL,
+    `Price` DECIMAL(18, 2) NOT NULL,
+    `Unit` VARCHAR(30) NOT NULL DEFAULT 'Quintal',
+    `MinPrice` DECIMAL(18, 2) DEFAULT NULL,
+    `MaxPrice` DECIMAL(18, 2) DEFAULT NULL,
+    `Market` VARCHAR(200) NOT NULL DEFAULT '',
+    `MarketDate` VARCHAR(50) DEFAULT NULL,
+    `Source` VARCHAR(60) NOT NULL DEFAULT 'Daily Market Rate',
+    `IsManualOverride` TINYINT(1) NOT NULL DEFAULT 0,
+    `RefreshSalt` INT NOT NULL DEFAULT 0,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `UpdatedAt` DATETIME DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY `ux_market_prices_date_crop` (`PriceDate`, `NormalizedCropKey`),
+    INDEX `idx_market_prices_date` (`PriceDate`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT IGNORE INTO `Buyers` (`Id`, `BuyerCode`, `BuyerName`, `Mobile`, `Address`, `BusinessName`, `Gstin`, `OpeningBalance`, `Status`) VALUES
@@ -588,5 +611,350 @@ CREATE TABLE IF NOT EXISTS `finance_receipts` (
     KEY `IX_finance_receipts_Status` (`Status`),
     KEY `IX_finance_receipts_PaymentMode` (`PaymentMode`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ----------------------------------------------------------
+-- 16. Bank Accounts, Cash Accounts, Payment Modes & Bank Ledger
+-- ----------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `bank_accounts` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `FarmerId` INT NULL,
+    `AccountHolderName` VARCHAR(150) NOT NULL DEFAULT '',
+    `BankName` VARCHAR(150) NOT NULL,
+    `AccountName` VARCHAR(150) NOT NULL,
+    `AccountNumber` VARCHAR(100) NOT NULL,
+    `Ifsc` VARCHAR(50) NOT NULL DEFAULT '',
+    `Branch` VARCHAR(150) NOT NULL DEFAULT '',
+    `BranchAddress` VARCHAR(300) NOT NULL DEFAULT '',
+    `AccountType` VARCHAR(60) NOT NULL DEFAULT 'Current',
+    `OpeningBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `OpeningBalanceDate` DATETIME NULL,
+    `CurrentBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `MinimumBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `Status` VARCHAR(30) NOT NULL DEFAULT 'Active',
+    `Remarks` VARCHAR(500) NOT NULL DEFAULT '',
+    `OwnerUserId` INT NULL,
+    `TenantId` VARCHAR(64) NULL,
+    `RowVersion` INT NOT NULL DEFAULT 1,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `UpdatedAt` DATETIME NULL,
+    PRIMARY KEY (`Id`),
+    UNIQUE KEY `UX_bank_accounts_AccountNumber` (`AccountNumber`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `cash_accounts` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `AccountCode` VARCHAR(50) NOT NULL,
+    `AccountName` VARCHAR(150) NOT NULL,
+    `Location` VARCHAR(150) NOT NULL DEFAULT 'Main Farm Office',
+    `Custodian` VARCHAR(120) NULL,
+    `OpeningBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `CurrentBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `Status` VARCHAR(30) NOT NULL DEFAULT 'Active',
+    `Remarks` VARCHAR(500) NULL,
+    `FarmerId` INT NULL,
+    `OwnerUserId` INT NULL,
+    `TenantId` VARCHAR(64) NULL,
+    `RowVersion` INT NOT NULL DEFAULT 1,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `UpdatedAt` DATETIME NULL,
+    PRIMARY KEY (`Id`),
+    UNIQUE KEY `UX_cash_accounts_AccountCode` (`AccountCode`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `payment_modes` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `Code` VARCHAR(50) NOT NULL,
+    `Name` VARCHAR(80) NOT NULL,
+    `Description` VARCHAR(250) NULL,
+    `IsBankLinked` TINYINT(1) NOT NULL DEFAULT 1,
+    `IsActive` TINYINT(1) NOT NULL DEFAULT 1,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    UNIQUE KEY `UX_payment_modes_Code` (`Code`),
+    UNIQUE KEY `UX_payment_modes_Name` (`Name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `bank_account_transactions` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `TransactionNo` VARCHAR(50) NOT NULL,
+    `AccountKind` VARCHAR(20) NOT NULL DEFAULT 'Bank',
+    `BankAccountId` INT NULL,
+    `CashAccountId` INT NULL,
+    `AccountName` VARCHAR(150) NOT NULL,
+    `AccountNumber` VARCHAR(100) NOT NULL,
+    `TransactionDate` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `TransactionType` VARCHAR(60) NOT NULL DEFAULT 'Direct Deposit',
+    `Category` VARCHAR(100) NOT NULL DEFAULT 'General',
+    `Mode` VARCHAR(60) NOT NULL DEFAULT '',
+    `Description` VARCHAR(300) NOT NULL,
+    `ReferenceNo` VARCHAR(100) NULL,
+    `LinkedRef` VARCHAR(100) NULL,
+    `Credit` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `Debit` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `RunningBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `Status` VARCHAR(30) NOT NULL DEFAULT 'Completed',
+    `Reconciled` TINYINT(1) NOT NULL DEFAULT 0,
+    `ReconciledDate` DATETIME NULL,
+    `Remarks` VARCHAR(500) NULL,
+    `IdempotencyKey` VARCHAR(120) NULL,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `UpdatedAt` DATETIME NULL,
+    PRIMARY KEY (`Id`),
+    UNIQUE KEY `UX_bank_account_transactions_TransactionNo` (`TransactionNo`),
+    KEY `IX_bat_BankAccountId` (`BankAccountId`),
+    KEY `IX_bat_CashAccountId` (`CashAccountId`),
+    KEY `IX_bat_TransactionDate` (`TransactionDate`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `bank_reconciliations` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `BankAccountId` INT NOT NULL,
+    `AccountNumber` VARCHAR(100) NOT NULL,
+    `StatementDate` DATETIME(6) NOT NULL,
+    `StatementOpeningBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `StatementClosingBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `SystemBalance` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `DifferenceAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `MatchedCount` INT NOT NULL DEFAULT 0,
+    `UnmatchedCount` INT NOT NULL DEFAULT 0,
+    `Status` VARCHAR(40) NOT NULL DEFAULT 'Reconciled',
+    `Notes` VARCHAR(500) NULL,
+    `CreatedAt` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    `UpdatedAt` DATETIME(6) NULL,
+    PRIMARY KEY (`Id`),
+    KEY `IX_bank_reconciliations_BankAccountId` (`BankAccountId`),
+    KEY `IX_bank_reconciliations_StatementDate` (`StatementDate`),
+    KEY `IX_bank_reconciliations_Status` (`Status`),
+    CONSTRAINT `FK_bank_reconciliations_bank_accounts_BankAccountId`
+        FOREIGN KEY (`BankAccountId`) REFERENCES `bank_accounts` (`Id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------
+-- 17. Loans Module (loans, loan_disbursements, loan_installments, loan_payments, loan_documents)
+-- ----------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `loans` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `LoanNo` VARCHAR(50) NOT NULL,
+    `LoanAccountNo` VARCHAR(100) NULL,
+    `BankLender` VARCHAR(150) NOT NULL,
+    `LoanType` VARCHAR(100) NOT NULL DEFAULT 'Crop Loan (KCC)',
+    `LoanPurpose` VARCHAR(500) NULL,
+    `SanctionAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `DisbursedAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `OutstandingPrincipal` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `InterestRate` DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+    `InterestType` VARCHAR(20) NOT NULL DEFAULT 'Fixed',
+    `TenureMonths` INT NOT NULL DEFAULT 12,
+    `RepaymentFrequency` VARCHAR(30) NOT NULL DEFAULT 'Monthly',
+    `EmiAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `StartDate` DATETIME NOT NULL,
+    `EndDate` DATETIME NOT NULL,
+    `NextEmiDueDate` DATETIME NULL,
+    `ProcessingFees` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `Status` VARCHAR(30) NOT NULL DEFAULT 'Active',
+    `Remarks` VARCHAR(500) NULL,
+    `ClosedDate` DATETIME NULL,
+    `ClosureCertificateUrl` VARCHAR(500) NULL,
+    `ClosureRemarks` VARCHAR(500) NULL,
+    `FarmerId` INT NULL,
+    `OwnerUserId` INT NULL,
+    `TenantId` VARCHAR(64) NULL,
+    `RowVersion` INT NOT NULL DEFAULT 1,
+    `IsDeleted` TINYINT(1) NOT NULL DEFAULT 0,
+    `DeletedAt` DATETIME NULL,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `UpdatedAt` DATETIME NULL,
+    PRIMARY KEY (`Id`),
+    UNIQUE KEY `UX_loans_LoanNo` (`LoanNo`),
+    KEY `IX_loans_Status` (`Status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `loan_disbursements` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `LoanId` INT NOT NULL,
+    `DisbursementNo` VARCHAR(50) NOT NULL,
+    `DisbursementDate` DATETIME NOT NULL,
+    `DisbursedAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `BankAccountId` INT NULL,
+    `CashAccountId` INT NULL,
+    `BankAccount` VARCHAR(150) NULL,
+    `ReferenceNo` VARCHAR(100) NULL,
+    `Remarks` VARCHAR(500) NULL,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    UNIQUE KEY `UX_loan_disbursements_DisbursementNo` (`DisbursementNo`),
+    KEY `IX_loan_disbursements_LoanId` (`LoanId`),
+    CONSTRAINT `FK_loan_disbursements_loans` FOREIGN KEY (`LoanId`) REFERENCES `loans` (`Id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `loan_installments` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `LoanId` INT NOT NULL,
+    `InstallmentNumber` INT NOT NULL,
+    `DueDate` DATETIME NOT NULL,
+    `OpeningPrincipal` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `PrincipalAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `InterestAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `EmiAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `PaidAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `RemainingAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `ClosingPrincipal` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `Status` VARCHAR(30) NOT NULL DEFAULT 'Pending',
+    `PaidDate` DATETIME NULL,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    KEY `IX_loan_installments_LoanId` (`LoanId`),
+    KEY `IX_loan_installments_DueDate` (`DueDate`),
+    KEY `IX_loan_installments_Status` (`Status`),
+    CONSTRAINT `FK_loan_installments_loans` FOREIGN KEY (`LoanId`) REFERENCES `loans` (`Id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `loan_payments` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `LoanId` INT NOT NULL,
+    `VoucherNo` VARCHAR(50) NOT NULL,
+    `PaymentDate` DATETIME NOT NULL,
+    `InstallmentNumber` INT NULL,
+    `Principal` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `Interest` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `Penalty` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `TotalPayment` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `PaymentMode` VARCHAR(50) NOT NULL DEFAULT 'Bank Transfer / NEFT / RTGS',
+    `BankAccountId` INT NULL,
+    `CashAccountId` INT NULL,
+    `ReferenceNo` VARCHAR(100) NULL,
+    `Remarks` VARCHAR(500) NULL,
+    `PaymentType` VARCHAR(50) NOT NULL DEFAULT 'Regular EMI',
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    UNIQUE KEY `UX_loan_payments_VoucherNo` (`VoucherNo`),
+    KEY `IX_loan_payments_LoanId` (`LoanId`),
+    KEY `IX_loan_payments_PaymentDate` (`PaymentDate`),
+    CONSTRAINT `FK_loan_payments_loans` FOREIGN KEY (`LoanId`) REFERENCES `loans` (`Id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `loan_documents` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `LoanId` INT NOT NULL,
+    `DocumentName` VARCHAR(200) NOT NULL,
+    `DocumentType` VARCHAR(100) NOT NULL,
+    `FileUrl` VARCHAR(500) NOT NULL,
+    `UploadedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    KEY `IX_loan_documents_LoanId` (`LoanId`),
+    CONSTRAINT `FK_loan_documents_loans` FOREIGN KEY (`LoanId`) REFERENCES `loans` (`Id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------
+-- 18. Crop Varieties & Crop Activities
+-- ----------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `crop_varieties` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `Code` VARCHAR(50) NOT NULL,
+    `CropId` INT DEFAULT NULL,
+    `CropName` VARCHAR(150) NOT NULL,
+    `VarietyName` VARCHAR(150) NOT NULL,
+    `DurationDays` INT NOT NULL DEFAULT 120,
+    `Season` VARCHAR(50) NOT NULL DEFAULT 'Kharif',
+    `ExpectedYield` VARCHAR(100) DEFAULT NULL,
+    `Status` VARCHAR(30) NOT NULL DEFAULT 'Active',
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    KEY `IX_crop_varieties_Code` (`Code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `crop_activities` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `ActivityCode` VARCHAR(50) NOT NULL,
+    `FarmId` INT DEFAULT NULL,
+    `Farm` VARCHAR(150) NOT NULL,
+    `CropId` INT DEFAULT NULL,
+    `Crop` VARCHAR(150) NOT NULL,
+    `SeasonId` INT DEFAULT NULL,
+    `Season` VARCHAR(100) NOT NULL,
+    `ActivityType` VARCHAR(100) NOT NULL,
+    `ActivityDate` DATETIME NOT NULL,
+    `LabourWorkers` VARCHAR(150) DEFAULT NULL,
+    `Machinery` VARCHAR(150) DEFAULT NULL,
+    `MaterialsUsed` VARCHAR(300) DEFAULT NULL,
+    `TotalCost` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `Status` VARCHAR(50) NOT NULL DEFAULT 'Completed',
+    `Supervisor` VARCHAR(150) DEFAULT NULL,
+    `Notes` VARCHAR(500) DEFAULT NULL,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    KEY `IX_crop_activities_ActivityCode` (`ActivityCode`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------
+-- 19. Rental Lands & Documents
+-- ----------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `rental_lands` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `FarmerId` INT DEFAULT NULL,
+    `TenantName` VARCHAR(150) NOT NULL DEFAULT '',
+    `TenantCountryCode` VARCHAR(20) NOT NULL DEFAULT '+91',
+    `TenantMobile` VARCHAR(30) NOT NULL DEFAULT '',
+    `SurveyNumber` VARCHAR(100) NOT NULL DEFAULT '',
+    `LandArea` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `AreaUnit` VARCHAR(30) NOT NULL DEFAULT 'Acres',
+    `Village` VARCHAR(120) NOT NULL DEFAULT '',
+    `Mandal` VARCHAR(120) NOT NULL DEFAULT '',
+    `District` VARCHAR(120) NOT NULL DEFAULT '',
+    `State` VARCHAR(120) NOT NULL DEFAULT '',
+    `PinCode` VARCHAR(20) NOT NULL DEFAULT '',
+    `RentAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `RentFrequency` VARCHAR(50) NOT NULL DEFAULT 'Monthly',
+    `LeaseStartDate` VARCHAR(30) NOT NULL DEFAULT '2026-06-01',
+    `LeaseEndDate` VARCHAR(30) NOT NULL DEFAULT '2027-05-31',
+    `LeasePeriod` VARCHAR(100) NOT NULL DEFAULT '1 Year (2026-2027)',
+    `Status` VARCHAR(30) NOT NULL DEFAULT 'Active',
+    `Remarks` VARCHAR(500) DEFAULT NULL,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    KEY `IX_rental_lands_FarmerId` (`FarmerId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `rental_land_documents` (
+    `Id` CHAR(36) NOT NULL,
+    `RentalLandId` INT NOT NULL,
+    `FileName` VARCHAR(255) NOT NULL DEFAULT '',
+    `FileSize` BIGINT NOT NULL DEFAULT 0,
+    `UploadedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `StorageFileName` VARCHAR(255) NOT NULL DEFAULT '',
+    PRIMARY KEY (`Id`),
+    KEY `IX_rental_land_documents_RentalLandId` (`RentalLandId`),
+    CONSTRAINT `FK_rental_land_documents_rental_lands` FOREIGN KEY (`RentalLandId`) REFERENCES `rental_lands` (`Id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------
+-- 20. Notifications (notification_states, notification_preferences)
+-- ----------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `notification_states` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `UserId` INT NOT NULL,
+    `NotificationKey` VARCHAR(150) NOT NULL,
+    `IsRead` TINYINT(1) NOT NULL DEFAULT 0,
+    `IsCleared` TINYINT(1) NOT NULL DEFAULT 0,
+    `ReadAt` DATETIME(6) DEFAULT NULL,
+    `ClearedAt` DATETIME(6) DEFAULT NULL,
+    `FirstSeenAt` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    `UpdatedAt` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (`Id`),
+    UNIQUE KEY `IX_notification_states_UserId_NotificationKey` (`UserId`, `NotificationKey`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `notification_preferences` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `UserId` INT NOT NULL,
+    `General` TINYINT(1) NOT NULL DEFAULT 1,
+    `Payments` TINYINT(1) NOT NULL DEFAULT 1,
+    `Loans` TINYINT(1) NOT NULL DEFAULT 1,
+    `LowStock` TINYINT(1) NOT NULL DEFAULT 1,
+    `Security` TINYINT(1) NOT NULL DEFAULT 1,
+    `UpdatedAt` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (`Id`),
+    UNIQUE KEY `IX_notification_preferences_UserId` (`UserId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;
