@@ -191,6 +191,33 @@ function getDailyMarketEstimate(cropName, todayKey, salt = 0) {
   };
 }
 
+function normalizeMarketPriceRow(row, fallbackDate) {
+  if (!row || typeof row !== 'object') return null;
+  return {
+    id: row.id ?? row.Id ?? null,
+    crop: row.crop ?? row.Crop ?? row.cropName ?? row.CropName ?? '',
+    date: row.date ?? row.Date ?? row.priceDate ?? row.PriceDate ?? fallbackDate,
+    price:
+      (row.price ?? row.Price) !== null && (row.price ?? row.Price) !== undefined
+        ? Number(row.price ?? row.Price)
+        : null,
+    unit: row.unit ?? row.Unit ?? 'Quintal',
+    minPrice:
+      (row.minPrice ?? row.MinPrice) !== null && (row.minPrice ?? row.MinPrice) !== undefined
+        ? Number(row.minPrice ?? row.MinPrice)
+        : null,
+    maxPrice:
+      (row.maxPrice ?? row.MaxPrice) !== null && (row.maxPrice ?? row.MaxPrice) !== undefined
+        ? Number(row.maxPrice ?? row.MaxPrice)
+        : null,
+    market: row.market ?? row.Market ?? '',
+    marketDate: row.marketDate ?? row.MarketDate ?? '',
+    source: row.source ?? row.Source ?? 'Daily Market Rate',
+    isManualOverride: Boolean(row.isManualOverride ?? row.IsManualOverride),
+    updatedAt: row.updatedAt ?? row.UpdatedAt ?? null
+  };
+}
+
 export async function getTodaysCropPrices({ crops = [], sales = [], forceRefresh = false } = {}) {
   const todayKey = getTodayLocalKey();
   const customKey = getSavedMarketApiKey();
@@ -208,10 +235,9 @@ export async function getTodaysCropPrices({ crops = [], sales = [], forceRefresh
     }
   });
 
-  // Primary: unified backend MarketPrices API (/api/MarketPrices/today, alias /api/Sales/todays-price)
+  // Primary: unified backend MarketPrices API (MarketPrices table)
   try {
     const params = {
-      forceRefresh: Boolean(forceRefresh),
       date: todayKey
     };
     if (uniqueCrops.length > 0) {
@@ -219,40 +245,57 @@ export async function getTodaysCropPrices({ crops = [], sales = [], forceRefresh
     }
 
     let response;
-    try {
-      response = await api.get('/api/MarketPrices/today', { params });
-    } catch (primaryErr) {
-      if (primaryErr?.response?.status === 404) {
-        response = await api.get('/api/Sales/todays-price', { params });
-      } else {
-        throw primaryErr;
+    if (forceRefresh) {
+      try {
+        response = await api.post('/api/MarketPrices/refresh', null, { params });
+      } catch (refreshErr) {
+        if (refreshErr?.response?.status === 404 || refreshErr?.response?.status === 405) {
+          try {
+            response = await api.post('/api/Sales/todays-price/refresh', null, { params });
+          } catch (aliasErr) {
+            if (aliasErr?.response?.status === 404 || aliasErr?.response?.status === 405) {
+              response = await api.get('/api/MarketPrices/today', {
+                params: { ...params, forceRefresh: true }
+              });
+            } else {
+              throw aliasErr;
+            }
+          }
+        } else {
+          throw refreshErr;
+        }
+      }
+    } else {
+      try {
+        response = await api.get('/api/MarketPrices/today', {
+          params: { ...params, forceRefresh: false }
+        });
+      } catch (primaryErr) {
+        if (primaryErr?.response?.status === 404) {
+          response = await api.get('/api/Sales/todays-price', {
+            params: { ...params, forceRefresh: false }
+          });
+        } else {
+          throw primaryErr;
+        }
       }
     }
 
     const data = response?.data || {};
-    if (Array.isArray(data.rows) && data.rows.length > 0) {
+    const rawRows = data.rows ?? data.Rows;
+    if (Array.isArray(rawRows) && rawRows.length > 0) {
+      const resolvedDate = data.date || data.Date || todayKey;
       return {
-        date: data.date || todayKey,
-        formattedDate: data.formattedDate || formatTodayDisplay(data.date || todayKey),
+        date: resolvedDate,
+        formattedDate: data.formattedDate || data.FormattedDate || formatTodayDisplay(resolvedDate),
         usingCustomKey,
-        apiStatus: data.apiStatus || 'ready',
+        apiStatus: data.apiStatus || data.ApiStatus || 'ready',
         apiMessage: '',
-        rows: data.rows.map((row) => ({
-          id: row.id,
-          crop: row.crop || '',
-          date: row.date || data.date || todayKey,
-          price: row.price !== null && row.price !== undefined ? Number(row.price) : null,
-          unit: row.unit || 'Quintal',
-          minPrice: row.minPrice !== null && row.minPrice !== undefined ? Number(row.minPrice) : null,
-          maxPrice: row.maxPrice !== null && row.maxPrice !== undefined ? Number(row.maxPrice) : null,
-          market: row.market || '',
-          marketDate: row.marketDate || '',
-          source: row.source || 'Daily Market Rate'
-        }))
+        rows: rawRows.map((row) => normalizeMarketPriceRow(row, resolvedDate)).filter(Boolean)
       };
     }
   } catch (err) {
-    console.warn('[MarketPrices] Backend /api/MarketPrices/today unavailable, using client fallback:', err?.message || err);
+    console.warn('[MarketPrices] Backend /api/MarketPrices unavailable, using client fallback:', err?.message || err);
   }
 
   // Read cached daily data if from today and not forcing refresh
@@ -381,4 +424,26 @@ export async function getTodaysCropPrices({ crops = [], sales = [], forceRefresh
     apiMessage: '',
     rows
   };
+}
+
+export async function upsertMarketPrice({ crop, price, unit = 'Quintal', market, date } = {}) {
+  const targetDate = date || getTodayLocalKey();
+  const res = await api.put('/api/MarketPrices', {
+    crop: String(crop || '').trim(),
+    price: Number(price),
+    unit: unit || 'Quintal',
+    market: market || undefined,
+    date: targetDate
+  });
+  return normalizeMarketPriceRow(res.data, targetDate);
+}
+
+export async function getMarketPriceHistory({ crop, fromDate, toDate } = {}) {
+  const params = {};
+  if (crop) params.crop = crop;
+  if (fromDate) params.fromDate = fromDate;
+  if (toDate) params.toDate = toDate;
+  const res = await api.get('/api/MarketPrices/history', { params });
+  const rows = Array.isArray(res.data) ? res.data : [];
+  return rows.map((row) => normalizeMarketPriceRow(row, getTodayLocalKey())).filter(Boolean);
 }

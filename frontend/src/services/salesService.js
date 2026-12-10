@@ -343,6 +343,26 @@ function toServiceError(err, fallbackMessage) {
   return wrapped;
 }
 
+function isOfflineOrGatewayError(err) {
+  const status = err?.response?.status;
+  return !err?.response || status === 502 || status === 503 || status === 504;
+}
+
+function normalizeSaleItem(item) {
+  if (!item || typeof item !== 'object') return null;
+  return {
+    id: item.id ?? item.Id,
+    saleId: item.saleId ?? item.SaleId ?? null,
+    salesNo: item.salesNo ?? item.SalesNo ?? '',
+    crop: item.crop ?? item.Crop ?? '',
+    quantity: Number(item.quantity ?? item.Quantity) || 0,
+    unit: item.unit ?? item.Unit ?? 'Quintals',
+    rate: Number(item.rate ?? item.Rate) || 0,
+    amount: Number(item.amount ?? item.Amount) || 0,
+    createdAt: item.createdAt ?? item.CreatedAt ?? new Date().toISOString()
+  };
+}
+
 function normalizeSale(s) {
   if (!s || typeof s !== 'object') return null;
   return {
@@ -364,7 +384,7 @@ function normalizeSale(s) {
     remarks: s.remarks ?? s.Remarks ?? '',
     paidAmount: Number(s.paidAmount ?? s.PaidAmount) || 0,
     balanceAmount: Number(s.balanceAmount ?? s.BalanceAmount) || 0,
-    items: Array.isArray(s.items ?? s.Items) ? (s.items ?? s.Items) : [],
+    items: Array.isArray(s.items ?? s.Items) ? (s.items ?? s.Items).map(normalizeSaleItem).filter(Boolean) : [],
     payments: Array.isArray(s.payments ?? s.Payments) ? (s.payments ?? s.Payments).map(normalizePayment).filter(Boolean) : [],
     createdAt: s.createdAt ?? s.CreatedAt ?? new Date().toISOString(),
     updatedAt: s.updatedAt ?? s.UpdatedAt ?? null
@@ -489,17 +509,50 @@ export const salesService = {
     try {
       const res = await api.get('/api/Sales', { params: { pageSize: 500 } });
       const items = extractArray(res.data);
-      if (Array.isArray(items) && items.length > 0) {
+      if (Array.isArray(items)) {
         const normalized = items.map(normalizeSale).filter(Boolean);
-        if (normalized.length > 0) {
-          writeStorage(STORAGE_KEYS.SALES, normalized);
-          return normalized;
-        }
+        writeStorage(STORAGE_KEYS.SALES, normalized);
+        return normalized;
       }
     } catch (err) {
       console.warn('[salesService] Live /api/Sales unavailable, using local cache:', err.message || err);
     }
     return localSales.map(normalizeSale).filter(Boolean);
+  },
+
+  getSaleById: async (id) => {
+    try {
+      const res = await api.get(`/api/Sales/${id}`);
+      return normalizeSale(res.data?.data ?? res.data);
+    } catch (err) {
+      if (!isOfflineOrGatewayError(err)) throw toServiceError(err, 'Failed to load sale details.');
+      const localSales = readStorage(STORAGE_KEYS.SALES, SEED_SALES);
+      const found = localSales.find((s) => String(s.id) === String(id));
+      return found ? normalizeSale(found) : null;
+    }
+  },
+
+  getSalesSummary: async () => {
+    const res = await api.get('/api/Sales/summary');
+    return res.data;
+  },
+
+  getSaleItems: async (saleId) => {
+    try {
+      const res = await api.get(`/api/Sales/${saleId}/items`);
+      const items = Array.isArray(res.data) ? res.data : extractArray(res.data) || [];
+      return items.map(normalizeSaleItem).filter(Boolean);
+    } catch (err) {
+      if (!isOfflineOrGatewayError(err)) throw toServiceError(err, 'Failed to load sales line items.');
+      const localSales = readStorage(STORAGE_KEYS.SALES, SEED_SALES);
+      const sale = localSales.find((s) => String(s.id) === String(saleId));
+      return Array.isArray(sale?.items) ? sale.items.map(normalizeSaleItem).filter(Boolean) : [];
+    }
+  },
+
+  seedSalesData: async () => {
+    const res = await api.post('/api/Sales/seed');
+    return res.data;
   },
 
   createSale: async (saleData) => {
@@ -513,6 +566,7 @@ export const salesService = {
     const payload = {
       salesNo: saleData.salesNo?.trim() || undefined,
       salesDate: saleData.salesDate || new Date().toISOString().slice(0, 10),
+      buyerId: saleData.buyerId ? Number(saleData.buyerId) : undefined,
       buyer: saleData.buyer?.trim() || '',
       farm: saleData.farm?.trim() || '',
       crop: saleData.crop?.trim() || '',
@@ -524,7 +578,8 @@ export const salesService = {
       transport,
       netAmount,
       paymentStatus: saleData.paymentStatus || 'Pending',
-      remarks: saleData.remarks?.trim() || undefined
+      remarks: saleData.remarks?.trim() || undefined,
+      items: Array.isArray(saleData.items) && saleData.items.length > 0 ? saleData.items : undefined
     };
 
     let created = null;
@@ -532,6 +587,9 @@ export const salesService = {
       const res = await api.post('/api/Sales', payload);
       created = normalizeSale(res.data?.data ?? res.data);
     } catch (err) {
+      if (!isOfflineOrGatewayError(err)) {
+        throw toServiceError(err, 'Failed to create sales record.');
+      }
       console.warn('[salesService] Live /api/Sales POST failed, saving to local cache:', err.message || err);
       created = normalizeSale({
         ...payload,
@@ -556,6 +614,7 @@ export const salesService = {
     const payload = {
       salesNo: saleData.salesNo?.trim() || undefined,
       salesDate: saleData.salesDate || undefined,
+      buyerId: saleData.buyerId ? Number(saleData.buyerId) : undefined,
       buyer: saleData.buyer?.trim() || '',
       farm: saleData.farm?.trim() || '',
       crop: saleData.crop?.trim() || '',
@@ -567,7 +626,8 @@ export const salesService = {
       transport,
       netAmount,
       paymentStatus: saleData.paymentStatus || 'Pending',
-      remarks: saleData.remarks?.trim() || undefined
+      remarks: saleData.remarks?.trim() || undefined,
+      items: Array.isArray(saleData.items) && saleData.items.length > 0 ? saleData.items : undefined
     };
 
     let updated = null;
@@ -575,6 +635,9 @@ export const salesService = {
       const res = await api.put(`/api/Sales/${id}`, payload);
       updated = normalizeSale(res.data?.data ?? res.data);
     } catch (err) {
+      if (!isOfflineOrGatewayError(err)) {
+        throw toServiceError(err, 'Failed to update sales record.');
+      }
       console.warn('[salesService] Live /api/Sales PUT failed, updating local cache:', err.message || err);
       updated = normalizeSale({ ...payload, id, updatedAt: new Date().toISOString() });
     }
@@ -592,6 +655,9 @@ export const salesService = {
     try {
       await api.delete(`/api/Sales/${id}`);
     } catch (err) {
+      if (!isOfflineOrGatewayError(err)) {
+        throw toServiceError(err, 'Failed to delete sales record.');
+      }
       console.warn('[salesService] Live /api/Sales DELETE failed, removing from local cache:', err.message || err);
     }
     const current = readStorage(STORAGE_KEYS.SALES, SEED_SALES);
@@ -605,17 +671,36 @@ export const salesService = {
     try {
       const res = await api.get('/api/Buyers');
       const items = extractArray(res.data);
-      if (Array.isArray(items) && items.length > 0) {
+      if (Array.isArray(items)) {
         const normalized = items.map(normalizeBuyer).filter(Boolean);
-        if (normalized.length > 0) {
-          writeStorage(STORAGE_KEYS.BUYERS, normalized);
-          return normalized;
-        }
+        writeStorage(STORAGE_KEYS.BUYERS, normalized);
+        return normalized;
       }
     } catch (err) {
       console.warn('[salesService] Live /api/Buyers unavailable, using local cache:', err.message || err);
     }
     return localBuyers.map(normalizeBuyer).filter(Boolean);
+  },
+
+  getBuyersSummary: async () => {
+    const res = await api.get('/api/Buyers/summary');
+    return res.data;
+  },
+
+  getBuyerLedger: async (id) => {
+    try {
+      const res = await api.get(`/api/Buyers/${id}/ledger`);
+      const data = res.data?.data ?? res.data;
+      if (!data || typeof data !== 'object') return null;
+      return {
+        buyer: normalizeBuyer(data.buyer ?? data.Buyer),
+        sales: Array.isArray(data.sales ?? data.Sales) ? (data.sales ?? data.Sales).map(normalizeSale).filter(Boolean) : [],
+        payments: Array.isArray(data.payments ?? data.Payments) ? (data.payments ?? data.Payments).map(normalizePayment).filter(Boolean) : []
+      };
+    } catch (err) {
+      if (!isOfflineOrGatewayError(err)) throw toServiceError(err, 'Failed to load buyer ledger.');
+      return null;
+    }
   },
 
   createBuyer: async (buyerData) => {
@@ -635,6 +720,9 @@ export const salesService = {
       const res = await api.post('/api/Buyers', payload);
       createdBuyer = normalizeBuyer(res.data?.data ?? res.data);
     } catch (err) {
+      if (!isOfflineOrGatewayError(err)) {
+        throw toServiceError(err, 'Failed to create buyer.');
+      }
       console.warn('[salesService] Live /api/Buyers POST failed, saving to local cache:', err.message || err);
       createdBuyer = normalizeBuyer({
         ...payload,
@@ -665,6 +753,9 @@ export const salesService = {
       const res = await api.put(`/api/Buyers/${id}`, payload);
       updatedBuyer = normalizeBuyer(res.data?.data ?? res.data);
     } catch (err) {
+      if (!isOfflineOrGatewayError(err)) {
+        throw toServiceError(err, 'Failed to update buyer.');
+      }
       console.warn('[salesService] Live /api/Buyers PUT failed, updating local cache:', err.message || err);
       updatedBuyer = normalizeBuyer({ ...payload, id, updatedAt: new Date().toISOString() });
     }
@@ -681,10 +772,25 @@ export const salesService = {
     return updatedBuyer;
   },
 
+  updateBuyerStatus: async (id, status) => {
+    const res = await api.patch(`/api/Buyers/${id}/status`, { status });
+    const updatedBuyer = normalizeBuyer(res.data?.data ?? res.data);
+    const existing = readStorage(STORAGE_KEYS.BUYERS, SEED_BUYERS);
+    const idx = existing.findIndex((b) => String(b.id) === String(id));
+    if (idx !== -1 && updatedBuyer) {
+      existing[idx] = { ...existing[idx], ...updatedBuyer };
+      writeStorage(STORAGE_KEYS.BUYERS, existing);
+    }
+    return updatedBuyer;
+  },
+
   deleteBuyer: async (id) => {
     try {
       await api.delete(`/api/Buyers/${id}`);
     } catch (err) {
+      if (!isOfflineOrGatewayError(err)) {
+        throw toServiceError(err, 'Failed to delete buyer.');
+      }
       console.warn('[salesService] Live /api/Buyers DELETE failed, removing from local cache:', err.message || err);
     }
     const existing = readStorage(STORAGE_KEYS.BUYERS, SEED_BUYERS);
@@ -698,17 +804,20 @@ export const salesService = {
     try {
       const res = await api.get('/api/SalesPayments');
       const items = extractArray(res.data);
-      if (Array.isArray(items) && items.length > 0) {
+      if (Array.isArray(items)) {
         const normalized = items.map(normalizePayment).filter(Boolean);
-        if (normalized.length > 0) {
-          writeStorage(STORAGE_KEYS.PAYMENTS, normalized);
-          return normalized;
-        }
+        writeStorage(STORAGE_KEYS.PAYMENTS, normalized);
+        return normalized;
       }
     } catch (err) {
       console.warn('[salesService] Live /api/SalesPayments unavailable, using local cache:', err.message || err);
     }
     return localPayments.map(normalizePayment).filter(Boolean);
+  },
+
+  getPaymentsSummary: async () => {
+    const res = await api.get('/api/SalesPayments/summary');
+    return res.data;
   },
 
   recordPayment: async (paymentData) => {
@@ -735,6 +844,9 @@ export const salesService = {
       const res = await api.post('/api/SalesPayments', payload);
       payment = normalizePayment(res.data?.data ?? res.data);
     } catch (err) {
+      if (!isOfflineOrGatewayError(err)) {
+        throw toServiceError(err, 'Failed to record sales payment.');
+      }
       console.warn('[salesService] Live /api/SalesPayments POST failed, saving to local cache:', err.message || err);
       payment = normalizePayment({ ...payload, id: Date.now(), createdAt: new Date().toISOString() });
     }
@@ -755,6 +867,30 @@ export const salesService = {
     }
 
     return { payment };
+  },
+
+  updatePayment: async (id, paymentData) => {
+    const amount = Number(paymentData.paymentAmount) || 0;
+    if (amount <= 0) {
+      throw new Error('Payment amount must be greater than zero.');
+    }
+    const payload = {
+      paymentDate: paymentData.paymentDate || undefined,
+      paymentAmount: amount,
+      paymentMode: paymentData.paymentMode || 'Bank',
+      referenceNo: paymentData.referenceNo?.trim() || null,
+      remarks: paymentData.remarks?.trim() || null
+    };
+
+    const res = await api.put(`/api/SalesPayments/${id}`, payload);
+    const updated = normalizePayment(res.data?.data ?? res.data);
+    const current = readStorage(STORAGE_KEYS.PAYMENTS, SEED_SALES_PAYMENTS);
+    const idx = current.findIndex((p) => String(p.id) === String(id));
+    if (idx !== -1 && updated) {
+      current[idx] = { ...current[idx], ...updated };
+      writeStorage(STORAGE_KEYS.PAYMENTS, current);
+    }
+    return updated;
   },
 
   // Direct Update / Save from the Receivables & Payment Screen
@@ -782,6 +918,9 @@ export const salesService = {
       const res = await api.put(`/api/Sales/receivables/${encodeURIComponent(data.salesNo.trim())}`, payload);
       updated = normalizeReceivable(res.data?.data ?? res.data);
     } catch (err) {
+      if (!isOfflineOrGatewayError(err)) {
+        throw toServiceError(err, 'Failed to update receivable.');
+      }
       console.warn('[salesService] Live /api/Sales/receivables PUT failed, updating local sales:', err.message || err);
       updated = normalizeReceivable({
         ...payload,
@@ -808,6 +947,9 @@ export const salesService = {
     try {
       await api.delete(`/api/SalesPayments/${paymentId}`);
     } catch (err) {
+      if (!isOfflineOrGatewayError(err)) {
+        throw toServiceError(err, 'Failed to delete payment voucher.');
+      }
       console.warn('[salesService] Live /api/SalesPayments DELETE failed, removing from local cache:', err.message || err);
     }
     const current = readStorage(STORAGE_KEYS.PAYMENTS, SEED_SALES_PAYMENTS);
@@ -815,11 +957,11 @@ export const salesService = {
     return true;
   },
 
-  getReceivables: async () => {
+  getReceivables: async (params = {}) => {
     try {
-      const res = await api.get('/api/Sales/receivables');
+      const res = await api.get('/api/Sales/receivables', { params });
       const items = extractArray(res.data);
-      if (Array.isArray(items) && items.length > 0) {
+      if (Array.isArray(items)) {
         return items.map(normalizeReceivable).filter(Boolean);
       }
     } catch (err) {

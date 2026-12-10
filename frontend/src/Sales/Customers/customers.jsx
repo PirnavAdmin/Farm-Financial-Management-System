@@ -21,6 +21,7 @@ export default function Customers({ onNavigate }) {
   // Modals
   const [buyerModal, setBuyerModal] = useState(null); // null | { isEdit: boolean, data: object }
   const [viewDetails, setViewDetails] = useState(null); // null | buyer object
+  const [viewLedgerSales, setViewLedgerSales] = useState(null); // null | array from /api/Buyers/{id}/ledger
   const [deleteConfirm, setDeleteConfirm] = useState(null); // null | buyer object
 
   // Form State
@@ -82,6 +83,26 @@ export default function Customers({ onNavigate }) {
   useEffect(() => {
     setPage(1);
   }, [query, statusFilter]);
+
+  // Open View Details with live /api/Buyers/{id}/ledger enrichment
+  const openViewDetails = async (buyer) => {
+    setViewLedgerSales(null);
+    setViewDetails(buyer);
+    if (!buyer?.id) return;
+    try {
+      const ledger = await salesService.getBuyerLedger(buyer.id);
+      if (ledger) {
+        if (ledger.buyer) {
+          setViewDetails((prev) => (prev?.id === buyer.id ? { ...prev, ...ledger.buyer } : prev));
+        }
+        if (Array.isArray(ledger.sales)) {
+          setViewLedgerSales(ledger.sales);
+        }
+      }
+    } catch {
+      // Keep client-side sales history fallback if ledger endpoint is unavailable
+    }
+  };
 
   // Open Add Modal
   const openAddModal = () => {
@@ -396,7 +417,7 @@ export default function Customers({ onNavigate }) {
                       <div className="sales-actions-cell" style={{ justifyContent: 'center' }}>
                         <TableActionMenu
                           items={[
-                            { label: 'View Details', icon: 'view', onClick: () => setViewDetails(buyer) },
+                            { label: 'View Details', icon: 'view', onClick: () => openViewDetails(buyer) },
                             { label: 'Edit Buyer', icon: 'edit', onClick: () => openEditModal(buyer) },
                             { label: 'Delete Buyer', icon: 'delete', danger: true, onClick: () => setDeleteConfirm(buyer) },
                           ]}
@@ -666,12 +687,14 @@ export default function Customers({ onNavigate }) {
                 <div style={{ marginTop: '10px' }}>
                   <div className="sales-section-title">Sales History for this Buyer</div>
                   {(() => {
-                    const buyerSales = sales.filter(
-                      (s) =>
-                        s.buyer === viewDetails.buyerName ||
-                        s.buyer === viewDetails.businessName ||
-                        (s.buyerId && s.buyerId === viewDetails.id)
-                    );
+                    const buyerSales = Array.isArray(viewLedgerSales)
+                      ? viewLedgerSales
+                      : sales.filter(
+                          (s) =>
+                            s.buyer === viewDetails.buyerName ||
+                            s.buyer === viewDetails.businessName ||
+                            (s.buyerId && s.buyerId === viewDetails.id)
+                        );
                     const totalPurchased = buyerSales.reduce((sum, s) => sum + (Number(s.netAmount) || 0), 0);
 
                     if (buyerSales.length === 0) {

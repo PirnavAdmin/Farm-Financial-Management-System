@@ -11,6 +11,7 @@ export default function Receivables({ onNavigate }) {
   const [sales, setSales] = useState([]);
   const [buyers, setBuyers] = useState([]);
   const [payments, setPayments] = useState([]);
+  const [apiReceivables, setApiReceivables] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
@@ -90,14 +91,16 @@ export default function Receivables({ onNavigate }) {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [salesList, buyersList, paymentsList] = await Promise.all([
+      const [salesList, buyersList, paymentsList, receivablesList] = await Promise.all([
         salesService.getSales(),
         salesService.getBuyers(),
-        salesService.getPayments()
+        salesService.getPayments(),
+        salesService.getReceivables().catch(() => [])
       ]);
       setSales(salesList);
       setBuyers(buyersList);
       setPayments(paymentsList);
+      setApiReceivables(Array.isArray(receivablesList) ? receivablesList : []);
     } catch (err) {
       console.error('[Receivables] Error loading data:', err);
       setToast(err.friendlyMessage || err.message || 'Failed to load receivables data.');
@@ -116,14 +119,26 @@ export default function Receivables({ onNavigate }) {
 
   // Compute Receivables mapped rows matching exact screen columns
   const receivables = useMemo(() => {
+    const apiMap = new Map(
+      (apiReceivables || []).map((r) => [String(r.salesNo || '').toLowerCase(), r])
+    );
     return sales.map((sale) => {
+      const apiRow = apiMap.get(String(sale.salesNo || '').toLowerCase());
       const related = payments.filter((p) => p.salesNo === sale.salesNo);
       const rawReceived = related.reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0);
-      const totalAmount = Number(sale.netAmount) || 0;
-      const amountReceived = sale.paymentStatus === 'Paid' ? totalAmount : Math.min(totalAmount, rawReceived);
-      const outstandingAmount = Math.max(0, Math.round((totalAmount - amountReceived) * 100) / 100);
+      const totalAmount = Number(apiRow?.totalSalesAmount ?? sale.netAmount) || 0;
+      const amountReceived =
+        apiRow && apiRow.amountReceived !== undefined
+          ? Number(apiRow.amountReceived) || 0
+          : sale.paymentStatus === 'Paid'
+          ? totalAmount
+          : Math.min(totalAmount, rawReceived);
+      const outstandingAmount =
+        apiRow && apiRow.outstandingAmount !== undefined
+          ? Math.max(0, Number(apiRow.outstandingAmount) || 0)
+          : Math.max(0, Math.round((totalAmount - amountReceived) * 100) / 100);
 
-      let status = sale.paymentStatus;
+      let status = apiRow?.paymentStatus || sale.paymentStatus;
       if (!status || status === 'Pending') {
         if (outstandingAmount <= 0 && amountReceived > 0) status = 'Paid';
         else if (amountReceived > 0) status = 'Partially Paid';
@@ -136,10 +151,10 @@ export default function Receivables({ onNavigate }) {
         amountReceived,
         outstandingAmount,
         computedStatus: status,
-        paymentsCount: related.length
+        paymentsCount: apiRow?.paymentsCount ?? related.length
       };
     });
-  }, [sales, payments]);
+  }, [sales, payments, apiReceivables]);
 
   // KPI Calculations
   const totalReceivablesInvoiced = receivables.reduce((sum, r) => sum + (Number(r.totalSalesAmount) || 0), 0);
@@ -147,44 +162,74 @@ export default function Receivables({ onNavigate }) {
   const totalOutstanding = Math.max(0, Math.round((totalReceivablesInvoiced - totalAmountReceived) * 100) / 100);
   const pendingInvoicesCount = receivables.filter((r) => r.computedStatus !== 'Paid').length;
 
+  const KNOWN_FIRM_TO_BUYER_NAME = {
+    'annapurna rice millers': 'P. Satyanarayana',
+    'annapurna grain processors ltd': 'P. Satyanarayana',
+    'sri lakshmi traders': 'K. Venkateswara Rao',
+    'sri lakshmi agri traders': 'K. Venkateswara Rao',
+    'dairy cooperative society': 'N. Sambasiva Rao',
+    'guntur milk producers union': 'N. Sambasiva Rao',
+    'hyderabad wholesale mandi': 'Rajesh Agarwal',
+    'telangana agro mandi pvt ltd': 'Rajesh Agarwal',
+    'kisan export & trading co': 'M. Srinivasa Rao',
+    'kisan export commercial ventures': 'M. Srinivasa Rao'
+  };
+
+  const getDisplayBuyerName = (buyerName) => {
+    const clean = String(buyerName || '').trim();
+    if (!clean) return '';
+    const lower = clean.toLowerCase();
+    const matched = buyers.find(
+      (b) => String(b?.businessName || '').trim().toLowerCase() === lower
+    );
+    if (matched?.buyerName) return matched.buyerName;
+    return KNOWN_FIRM_TO_BUYER_NAME[lower] || clean;
+  };
+
   // Filtered Receivables
   const filteredReceivables = useMemo(() => {
     const q = query.trim().toLowerCase();
     return receivables.filter((r) => {
+      const displayBuyer = getDisplayBuyerName(r.buyer);
       const matchSearch =
         !q ||
         (r.salesNo && r.salesNo.toLowerCase().includes(q)) ||
         (r.buyer && r.buyer.toLowerCase().includes(q)) ||
+        displayBuyer.toLowerCase().includes(q) ||
         (r.crop && r.crop.toLowerCase().includes(q));
 
-      const matchBuyer = buyerFilter === 'All' || r.buyer === buyerFilter;
+      const matchBuyer =
+        buyerFilter === 'All' || r.buyer === buyerFilter || displayBuyer === buyerFilter;
       const matchStatus =
         statusFilter === 'All' ||
         r.computedStatus.toLowerCase() === statusFilter.toLowerCase();
 
       return matchSearch && matchBuyer && matchStatus;
     });
-  }, [receivables, query, buyerFilter, statusFilter]);
+  }, [receivables, buyers, query, buyerFilter, statusFilter]);
 
   // Filtered Payments
   const filteredPayments = useMemo(() => {
     const q = query.trim().toLowerCase();
     return payments.filter((p) => {
+      const displayBuyer = getDisplayBuyerName(p.buyer);
       const matchSearch =
         !q ||
         (p.paymentNo && p.paymentNo.toLowerCase().includes(q)) ||
         (p.buyer && p.buyer.toLowerCase().includes(q)) ||
+        displayBuyer.toLowerCase().includes(q) ||
         (p.salesNo && p.salesNo.toLowerCase().includes(q)) ||
         (p.referenceNo && p.referenceNo.toLowerCase().includes(q)) ||
         (p.remarks && p.remarks.toLowerCase().includes(q));
 
-      const matchBuyer = buyerFilter === 'All' || p.buyer === buyerFilter;
+      const matchBuyer =
+        buyerFilter === 'All' || p.buyer === buyerFilter || displayBuyer === buyerFilter;
       const matchMode = modeFilter === 'All' || p.paymentMode === modeFilter;
       const matchDate = !dateFilter || (p.paymentDate || '').slice(0, 10) === dateFilter;
 
       return matchSearch && matchBuyer && matchMode && matchDate;
     });
-  }, [payments, query, buyerFilter, modeFilter, dateFilter]);
+  }, [payments, buyers, query, buyerFilter, modeFilter, dateFilter]);
 
   // Current active page list
   const currentItems = activeTab === 'receivables' ? filteredReceivables : filteredPayments;
@@ -212,9 +257,11 @@ export default function Receivables({ onNavigate }) {
   // Available sales filtered for buyer or all receivables
   const availableSalesForBuyer = useMemo(() => {
     if (!formData.buyer) return receivables;
-    const filtered = receivables.filter((r) => r.buyer === formData.buyer);
+    const filtered = receivables.filter(
+      (r) => r.buyer === formData.buyer || getDisplayBuyerName(r.buyer) === formData.buyer
+    );
     return filtered.length > 0 ? filtered : receivables;
-  }, [receivables, formData.buyer]);
+  }, [receivables, buyers, formData.buyer]);
 
   const buyerOptions = useMemo(() => {
     const map = new Map();
@@ -227,13 +274,15 @@ export default function Receivables({ onNavigate }) {
       }
     });
     receivables.forEach((r) => {
-      if (r?.buyer && !map.has(r.buyer)) {
-        map.set(r.buyer, { value: r.buyer, label: r.buyer });
+      const displayBuyer = getDisplayBuyerName(r?.buyer);
+      if (displayBuyer && !map.has(displayBuyer)) {
+        map.set(displayBuyer, { value: displayBuyer, label: displayBuyer });
       }
     });
     payments.forEach((p) => {
-      if (p?.buyer && !map.has(p.buyer)) {
-        map.set(p.buyer, { value: p.buyer, label: p.buyer });
+      const displayBuyer = getDisplayBuyerName(p?.buyer);
+      if (displayBuyer && !map.has(displayBuyer)) {
+        map.set(displayBuyer, { value: displayBuyer, label: displayBuyer });
       }
     });
     return Array.from(map.values());
@@ -243,18 +292,18 @@ export default function Receivables({ onNavigate }) {
     () =>
       availableSalesForBuyer.map((r) => ({
         value: r.salesNo,
-        label: `${r.salesNo} — ${r.buyer} (${formatCurrency(r.outstandingAmount > 0 ? r.outstandingAmount : r.totalSalesAmount)})`
+        label: `${r.salesNo} — ${getDisplayBuyerName(r.buyer)} (${formatCurrency(r.outstandingAmount > 0 ? r.outstandingAmount : r.totalSalesAmount)})`
       })),
-    [availableSalesForBuyer]
+    [availableSalesForBuyer, buyers]
   );
 
   const receivableSalesNoOptions = useMemo(
     () =>
       receivables.map((r) => ({
         value: r.salesNo,
-        label: `${r.salesNo} — ${r.buyer} (${formatCurrency(r.totalSalesAmount)})`
+        label: `${r.salesNo} — ${getDisplayBuyerName(r.buyer)} (${formatCurrency(r.totalSalesAmount)})`
       })),
-    [receivables]
+    [receivables, buyers]
   );
 
   // Open Record Payment Modal with screen-matching fields for the active tab
@@ -271,7 +320,7 @@ export default function Receivables({ onNavigate }) {
       setFormData({
         paymentNo: defaultPaymentNo,
         paymentDate: new Date().toISOString().slice(0, 10),
-        buyer: targetSale?.buyer || '',
+        buyer: getDisplayBuyerName(targetSale?.buyer),
         salesNo: targetSale?.salesNo || '',
         paymentAmount: defaultAmount,
         paymentMode: 'Bank',
@@ -285,7 +334,7 @@ export default function Receivables({ onNavigate }) {
       const status = targetSale ? targetSale.computedStatus || 'Pending' : 'Pending';
 
       setFormData({
-        buyer: targetSale?.buyer || '',
+        buyer: getDisplayBuyerName(targetSale?.buyer),
         salesNo: targetSale?.salesNo || '',
         salesDate: targetSale?.salesDate ? targetSale.salesDate.slice(0, 10) : new Date().toISOString().slice(0, 10),
         totalSalesAmount: total || '',
@@ -309,7 +358,7 @@ export default function Receivables({ onNavigate }) {
         setFormData((prev) => ({
           ...prev,
           salesNo: selectedSalesNo,
-          buyer: selected.buyer || prev.buyer,
+          buyer: getDisplayBuyerName(selected.buyer) || prev.buyer,
           paymentAmount: balance > 0 ? balance : Number(selected.totalSalesAmount) || prev.paymentAmount,
           remarks: `Payment for sale #${selectedSalesNo}`
         }));
@@ -325,7 +374,7 @@ export default function Receivables({ onNavigate }) {
         setFormData((prev) => ({
           ...prev,
           salesNo: selectedSalesNo,
-          buyer: selected.buyer || prev.buyer,
+          buyer: getDisplayBuyerName(selected.buyer) || prev.buyer,
           salesDate: (selected.salesDate || '').slice(0, 10) || prev.salesDate,
           totalSalesAmount: total,
           amountReceived: received,
@@ -342,7 +391,9 @@ export default function Receivables({ onNavigate }) {
   // When Buyer changes in modal
   const handleBuyerSelect = (e) => {
     const selectedBuyer = e.target.value;
-    const matchingSale = receivables.find((r) => r.buyer === selectedBuyer);
+    const matchingSale = receivables.find(
+      (r) => r.buyer === selectedBuyer || getDisplayBuyerName(r.buyer) === selectedBuyer
+    );
     if (activeTab === 'payments') {
       if (matchingSale) {
         const balance = Number(matchingSale.outstandingAmount) || 0;
@@ -465,9 +516,18 @@ export default function Receivables({ onNavigate }) {
     try {
       if (activeTab === 'payments') {
         const finalPaymentNo = formData.paymentNo?.trim() || generateNextPaymentNo();
+        const matchedSale = sales.find((s) => s.salesNo === formData.salesNo);
+        const buyerNeedle = String(formData.buyer || '').trim().toLowerCase();
+        const matchedBuyer = buyers.find(
+          (b) =>
+            String(b?.buyerName || '').trim().toLowerCase() === buyerNeedle ||
+            String(b?.businessName || '').trim().toLowerCase() === buyerNeedle
+        );
         await salesService.recordPayment({
           paymentNo: finalPaymentNo,
           paymentDate: formData.paymentDate,
+          saleId: matchedSale?.id,
+          buyerId: matchedSale?.buyerId || matchedBuyer?.id,
           buyer: formData.buyer,
           salesNo: formData.salesNo,
           paymentAmount: parseFloat(formData.paymentAmount),
@@ -808,7 +868,7 @@ export default function Receivables({ onNavigate }) {
                     return (
                       <tr key={item.id || item.salesNo}>
                         <td>
-                          <strong>{item.buyer}</strong>
+                          <strong>{getDisplayBuyerName(item.buyer)}</strong>
                         </td>
                         <td>
                           <span className="sales-code-badge">{item.salesNo}</span>
@@ -898,7 +958,7 @@ export default function Receivables({ onNavigate }) {
                       </td>
                       <td>{formatDate(payment.paymentDate)}</td>
                       <td>
-                        <strong>{payment.buyer}</strong>
+                        <strong>{getDisplayBuyerName(payment.buyer)}</strong>
                       </td>
                       <td>
                         <span
@@ -1344,7 +1404,7 @@ export default function Receivables({ onNavigate }) {
                 <div className="sales-detail-row">
                   <div className="sales-detail-item">
                     <small>BUYER / PAYEE</small>
-                    <strong>{viewPayment.buyer}</strong>
+                    <strong>{getDisplayBuyerName(viewPayment.buyer)}</strong>
                   </div>
                   <div className="sales-detail-item">
                     <small>REFERENCE SALE</small>
@@ -1431,7 +1491,7 @@ export default function Receivables({ onNavigate }) {
                   </div>
                   <div className="sales-detail-item">
                     <small>BUYER</small>
-                    <strong>{viewSale.buyer}</strong>
+                    <strong>{getDisplayBuyerName(viewSale.buyer)}</strong>
                   </div>
                 </div>
 
@@ -1504,7 +1564,7 @@ export default function Receivables({ onNavigate }) {
             <span className="sales-delete-icon">⚠️</span>
             <h3>Delete Payment Voucher?</h3>
             <p>
-              Are you sure you want to delete payment voucher <strong>#{deleteConfirm.paymentNo}</strong> for <strong>{deleteConfirm.buyer}</strong> ({formatCurrency(deleteConfirm.paymentAmount)})?
+              Are you sure you want to delete payment voucher <strong>#{deleteConfirm.paymentNo}</strong> for <strong>{getDisplayBuyerName(deleteConfirm.buyer)}</strong> ({formatCurrency(deleteConfirm.paymentAmount)})?
               <br />
               <span style={{ fontSize: '11px', color: '#b91c1c' }}>
                 The outstanding balance for sale #{deleteConfirm.salesNo} will be restored automatically.

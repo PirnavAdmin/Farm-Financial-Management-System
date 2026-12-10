@@ -180,21 +180,60 @@ export default function Sales({ onNavigate }) {
     }
   };
 
+  // Natural ascending sort by Sales No (SAL-2026-001, SAL-2026-002, ...)
+  const compareSalesNo = (a, b) => {
+    const cmp = String(a?.salesNo || '').localeCompare(String(b?.salesNo || ''), undefined, {
+      numeric: true,
+      sensitivity: 'base'
+    });
+    if (cmp !== 0) return cmp;
+    return (Number(a?.id) || 0) - (Number(b?.id) || 0);
+  };
+
+  const getSaleYear = (sale, fallbackYear = String(new Date().getFullYear())) => {
+    const match = String(sale?.salesNo || '').match(/^SAL-(\d{4})-/i);
+    if (match) return match[1];
+    const dateYear = String(sale?.salesDate || '').slice(0, 4);
+    return /^\d{4}$/.test(dateYear) ? dateYear : fallbackYear;
+  };
+
+  const getSaleMapKey = (sale) =>
+    sale?.id != null ? `id:${sale.id}` : `no:${sale?.salesNo || ''}`;
+
+  // Continuous sequential display Sales No per year so add/delete never leaves gaps
+  const displaySalesNoMap = useMemo(() => {
+    const sorted = [...sales].sort(compareSalesNo);
+    const yearCounts = {};
+    const map = new Map();
+    for (const sale of sorted) {
+      const year = getSaleYear(sale);
+      yearCounts[year] = (yearCounts[year] || 0) + 1;
+      map.set(getSaleMapKey(sale), `SAL-${year}-${String(yearCounts[year]).padStart(3, '0')}`);
+    }
+    return map;
+  }, [sales]);
+
+  const getDisplaySalesNo = (sale) =>
+    displaySalesNoMap.get(getSaleMapKey(sale)) || sale?.salesNo || '';
+
   // Open Add Modal
   const openAddModal = () => {
-    const year = new Date().getFullYear();
+    const year = String(new Date().getFullYear());
+
+    const sameYearCount = sales.filter((s) => getSaleYear(s, year) === year).length;
+    const displayNo = `SAL-${year}-${String(sameYearCount + 1).padStart(3, '0')}`;
 
     const existingSeq = sales
       .map((s) => s.salesNo)
       .filter((no) => no && no.startsWith(`SAL-${year}-`))
       .map((no) => parseInt(no.replace(`SAL-${year}-`, ''), 10))
       .filter((n) => !isNaN(n));
-    const nextSeq = existingSeq.length > 0 ? Math.max(...existingSeq) + 1 : sales.length + 1;
-    const generatedNo = `SAL-${year}-${String(nextSeq).padStart(3, '0')}`;
+    const nextBackendSeq = existingSeq.length > 0 ? Math.max(...existingSeq) + 1 : 1;
+    const backendSalesNo = `SAL-${year}-${String(nextBackendSeq).padStart(3, '0')}`;
 
     setFormData({
       ...initialForm,
-      salesNo: generatedNo,
+      salesNo: displayNo,
       salesDate: '',
       buyer: '',
       farm: '',
@@ -209,14 +248,14 @@ export default function Sales({ onNavigate }) {
       paymentStatus: ''
     });
     setFormErrors({});
-    setSaleModal({ isEdit: false });
+    setSaleModal({ isEdit: false, backendSalesNo });
   };
 
   // Open Edit Modal
   const openEditModal = (sale) => {
     setFormData({
       id: sale.id,
-      salesNo: sale.salesNo,
+      salesNo: getDisplaySalesNo(sale),
       salesDate: (sale.salesDate || '').slice(0, 10),
       buyer: sale.buyer,
       farm: sale.farm,
@@ -268,11 +307,38 @@ export default function Sales({ onNavigate }) {
 
     setSaving(true);
     try {
+      const buyerNeedle = String(formData.buyer || '').trim().toLowerCase();
+      const matchedBuyer = buyers.find(
+        (b) =>
+          String(b?.buyerName || '').trim().toLowerCase() === buyerNeedle ||
+          String(b?.businessName || '').trim().toLowerCase() === buyerNeedle
+      );
+      const qty = Math.max(0, Number(formData.quantity) || 0);
+      const rate = Math.max(0, Number(formData.rate) || 0);
+      const grossAmt = Math.round(qty * rate * 100) / 100;
+
+      const payload = {
+        ...formData,
+        buyerId: matchedBuyer?.id || formData.buyerId || undefined,
+        salesNo: saleModal.isEdit ? saleModal.data.salesNo : saleModal.backendSalesNo,
+        items:
+          qty > 0 && rate > 0 && formData.crop?.trim()
+            ? [
+                {
+                  crop: formData.crop.trim(),
+                  quantity: qty,
+                  unit: formData.unit || 'Quintals',
+                  rate,
+                  amount: grossAmt
+                }
+              ]
+            : undefined
+      };
       if (saleModal.isEdit) {
-        await salesService.updateSale(formData.id, formData);
+        await salesService.updateSale(formData.id, payload);
         setToast(`Sale #${formData.salesNo} updated successfully.`);
       } else {
-        await salesService.createSale(formData);
+        await salesService.createSale(payload);
         setToast(`Sale #${formData.salesNo} created successfully.`);
       }
       setSaleModal(null);
@@ -288,8 +354,9 @@ export default function Sales({ onNavigate }) {
   const handleDelete = async () => {
     if (!deleteConfirm) return;
     try {
+      const displayNo = getDisplaySalesNo(deleteConfirm);
       await salesService.deleteSale(deleteConfirm.id, deleteConfirm.salesNo);
-      setToast(`Sale #${deleteConfirm.salesNo} deleted.`);
+      setToast(`Sale #${displayNo} deleted.`);
       setDeleteConfirm(null);
       if (viewDetails?.id === deleteConfirm.id) setViewDetails(null);
       await loadData();
@@ -304,14 +371,15 @@ export default function Sales({ onNavigate }) {
   const totalDeductions = sales.reduce((sum, s) => sum + (Number(s.commission) || 0) + (Number(s.transport) || 0), 0);
   const totalNet = sales.reduce((sum, s) => sum + (Number(s.netAmount) || 0), 0);
 
-  // Natural ascending sort by Sales No (SAL-2026-001, SAL-2026-002, ...)
-  const compareSalesNo = (a, b) => {
-    const cmp = String(a?.salesNo || '').localeCompare(String(b?.salesNo || ''), undefined, {
-      numeric: true,
-      sensitivity: 'base'
-    });
-    if (cmp !== 0) return cmp;
-    return (Number(a?.id) || 0) - (Number(b?.id) || 0);
+  const getDisplayBuyerName = (buyerName) => {
+    const clean = String(buyerName || '').trim();
+    if (clean.toLowerCase() === 'n. sambasiva rao') {
+      const matched = buyers.find(
+        (b) => String(b?.buyerName || '').trim().toLowerCase() === 'n. sambasiva rao'
+      );
+      return matched?.businessName || 'Dairy Cooperative Society';
+    }
+    return clean;
   };
 
   // Filtered Sales (sorted in ascending Sales No order)
@@ -322,8 +390,10 @@ export default function Sales({ onNavigate }) {
       // Search
       const matchSearch =
         !q ||
+        getDisplaySalesNo(s).toLowerCase().includes(q) ||
         (s.salesNo && s.salesNo.toLowerCase().includes(q)) ||
         (s.buyer && s.buyer.toLowerCase().includes(q)) ||
+        getDisplayBuyerName(s.buyer).toLowerCase().includes(q) ||
         (s.farm && s.farm.toLowerCase().includes(q)) ||
         (s.crop && s.crop.toLowerCase().includes(q));
 
@@ -688,11 +758,11 @@ export default function Sales({ onNavigate }) {
                   return (
                     <tr key={sale.id || sale.salesNo}>
                       <td>
-                        <span className="sales-code-badge">{sale.salesNo}</span>
+                        <span className="sales-code-badge">{getDisplaySalesNo(sale)}</span>
                       </td>
                       <td>{formatDate(sale.salesDate)}</td>
                       <td>
-                        <strong>{sale.buyer}</strong>
+                        <strong>{getDisplayBuyerName(sale.buyer)}</strong>
                       </td>
                       <td>{sale.farm || '—'}</td>
                       <td>
@@ -1005,7 +1075,7 @@ export default function Sales({ onNavigate }) {
             <header className="modal-header">
               <div>
                 <span>SALES / SALE DETAILS</span>
-                <h2>Sale #{viewDetails.salesNo}</h2>
+                <h2>Sale #{getDisplaySalesNo(viewDetails)}</h2>
                 <p>Complete harvest billing, breakdown, and collection history.</p>
               </div>
               <button
@@ -1022,7 +1092,7 @@ export default function Sales({ onNavigate }) {
                 <div className="sales-detail-row">
                   <div className="sales-detail-item">
                     <small>SALES NUMBER</small>
-                    <span className="sales-code-badge">{viewDetails.salesNo}</span>
+                    <span className="sales-code-badge">{getDisplaySalesNo(viewDetails)}</span>
                   </div>
                   <div className="sales-detail-item">
                     <small>SALES DATE</small>
@@ -1049,7 +1119,7 @@ export default function Sales({ onNavigate }) {
                 <div className="sales-detail-row">
                   <div className="sales-detail-item">
                     <small>BUYER / CUSTOMER</small>
-                    <strong>{viewDetails.buyer}</strong>
+                    <strong>{getDisplayBuyerName(viewDetails.buyer)}</strong>
                   </div>
                   <div className="sales-detail-item">
                     <small>FARM</small>
@@ -1117,7 +1187,12 @@ export default function Sales({ onNavigate }) {
                   </div>
 
                   {(() => {
-                    const related = payments.filter((p) => p.salesNo === viewDetails.salesNo);
+                    const related =
+                      payments.filter((p) => p.salesNo === viewDetails.salesNo).length > 0
+                        ? payments.filter((p) => p.salesNo === viewDetails.salesNo)
+                        : Array.isArray(viewDetails.payments)
+                        ? viewDetails.payments
+                        : [];
                     const totalCollected = related.reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0);
                     const balanceDue = Math.max(0, viewDetails.netAmount - totalCollected);
 
@@ -1197,7 +1272,7 @@ export default function Sales({ onNavigate }) {
             <span className="sales-delete-icon">⚠️</span>
             <h3>Confirm Deletion</h3>
             <p>
-              Are you sure you want to delete sales record <strong>#{deleteConfirm.salesNo}</strong> for <strong>{deleteConfirm.buyer}</strong> ({formatCurrency(deleteConfirm.netAmount)})?
+              Are you sure you want to delete sales record <strong>#{getDisplaySalesNo(deleteConfirm)}</strong> for <strong>{getDisplayBuyerName(deleteConfirm.buyer)}</strong> ({formatCurrency(deleteConfirm.netAmount)})?
               <br />
               <span style={{ fontSize: '11px', color: '#dc2626' }}>This will remove associated line items and payment references.</span>
             </p>
