@@ -353,6 +353,65 @@ CREATE TABLE IF NOT EXISTS `expense_payments` (
                             await context.Database.ExecuteSqlRawAsync(sql);
                         }
                     }
+
+                    // Relax legacy PascalCase columns from setup_agriman_mysql.sql when co-existing with snake_case EF columns
+                    // (otherwise EF Core INSERT into expense_no/expense_date/category_id fails with "Field 'ExpenseNo' doesn't have a default value")
+                    var legacyExpTxFixes = new (string LegacyCol, string TargetCol, string AlterSql, string? BackfillSql)[]
+                    {
+                        (
+                            "ExpenseNo",
+                            "expense_no",
+                            "ALTER TABLE `expense_transactions` MODIFY COLUMN `ExpenseNo` VARCHAR(50) NULL DEFAULT NULL",
+                            "UPDATE `expense_transactions` SET `expense_no` = `ExpenseNo` WHERE (`expense_no` IS NULL OR `expense_no` = '') AND `ExpenseNo` IS NOT NULL AND `ExpenseNo` <> ''"
+                        ),
+                        (
+                            "ExpenseDate",
+                            "expense_date",
+                            "ALTER TABLE `expense_transactions` MODIFY COLUMN `ExpenseDate` DATE NULL DEFAULT NULL",
+                            null
+                        ),
+                        (
+                            "CategoryId",
+                            "category_id",
+                            "ALTER TABLE `expense_transactions` MODIFY COLUMN `CategoryId` INT NULL DEFAULT NULL",
+                            "UPDATE `expense_transactions` SET `category_id` = `CategoryId` WHERE `category_id` IS NULL AND `CategoryId` IS NOT NULL"
+                        ),
+                        (
+                            "amount",
+                            "amount",
+                            "ALTER TABLE `expense_transactions` MODIFY COLUMN `amount` DECIMAL(18,2) NOT NULL DEFAULT 0.00",
+                            null
+                        ),
+                        (
+                            "description",
+                            "description",
+                            "ALTER TABLE `expense_transactions` MODIFY COLUMN `description` VARCHAR(500) NOT NULL DEFAULT ''",
+                            null
+                        )
+                    };
+
+                    foreach (var (legacyCol, targetCol, alterSql, backfillSql) in legacyExpTxFixes)
+                    {
+                        var hasLegacy = await ColumnExistsExactAsync(context, "expense_transactions", legacyCol);
+                        var hasTarget = await ColumnExistsExactAsync(context, "expense_transactions", targetCol);
+                        if (hasLegacy && hasTarget)
+                        {
+                            try
+                            {
+#pragma warning disable EF1002 // Constant internal schema alignment DDL
+                                await context.Database.ExecuteSqlRawAsync(alterSql);
+                                if (!string.IsNullOrWhiteSpace(backfillSql))
+                                {
+                                    await context.Database.ExecuteSqlRawAsync(backfillSql);
+                                }
+#pragma warning restore EF1002
+                            }
+                            catch (Exception ex)
+                            {
+                                Console.WriteLine($"[Expense Legacy Column Relax Note ({legacyCol})]: {ex.Message}");
+                            }
+                        }
+                    }
                 }
 
                 var legacyCatRows = await context.Database

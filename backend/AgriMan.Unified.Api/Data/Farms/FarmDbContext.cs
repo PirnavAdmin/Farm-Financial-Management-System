@@ -1721,6 +1721,19 @@ WHERE `FinalAmount` = 0 AND `Amount` > 0;");
                 foreach (var (col, sql) in incTxCols)
                     await EnsureColumnExistsAsync(context, "income_transactions", col, sql);
 
+                // Relax legacy NOT NULL `Amount` column from setup_agriman_mysql.sql (EF Core maps GrossAmount/NetAmount, not Amount)
+                try
+                {
+                    if (await ColumnExistsAsync(context, "income_transactions", "Amount"))
+                    {
+                        await context.Database.ExecuteSqlRawAsync(
+                            "ALTER TABLE `income_transactions` MODIFY COLUMN `Amount` DECIMAL(18,2) NULL DEFAULT 0.00");
+                        await context.Database.ExecuteSqlRawAsync(
+                            "UPDATE `income_transactions` SET `GrossAmount` = `Amount`, `NetAmount` = `Amount` WHERE `GrossAmount` = 0 AND `NetAmount` = 0 AND `Amount` IS NOT NULL AND `Amount` > 0");
+                    }
+                }
+                catch { }
+
                 // 4. Align expense_transactions with ExpenseTransaction.cs (snake_case EF mapping)
                 var expTxCols = new (string Col, string AlterSql)[]
                 {
