@@ -800,11 +800,17 @@ export default function Loans() {
       return
     }
 
+    const selectedBankAccount = formData.get('bankAccount')?.trim() || disbursementModal.bankName
+    const matchedBankAccount = bankAccountsList.find(
+      (ba) => `${ba.bankName} - ${ba.accountName} (${ba.accountNumber})` === selectedBankAccount
+    )
+
     const dsbObj = {
       disbursementNo: dsbNo,
       disbursementDate: formData.get('disbursementDate') || todayDate(),
       disbursedAmount: amount,
-      bankAccount: formData.get('bankAccount')?.trim() || disbursementModal.bankName,
+      bankAccount: selectedBankAccount,
+      bankAccountId: matchedBankAccount?.id ?? undefined,
       referenceNo: formData.get('referenceNo')?.trim() || undefined,
       remarks: formData.get('remarks')?.trim() || '',
     }

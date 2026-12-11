@@ -186,7 +186,7 @@ export default function BankAccounts() {
       }
     } catch (err) {
       console.error('[BankAccounts] Error loading accounts data:', err);
-      setErrorBanner(err?.message || 'Unable to load bank accounts from the server. Please check your connection and retry.');
+      setErrorBanner(err?.friendlyMessage || err?.message || 'Unable to load bank accounts from the server. Please check your connection and retry.');
       setRawAccounts([]);
     } finally {
       setLoading(false);
@@ -424,7 +424,7 @@ export default function BankAccounts() {
       await loadData();
     } catch (err) {
       console.error('[BankAccounts] Error saving account:', err);
-      alert(`Failed to save account: ${err.message}`);
+      alert(`Failed to save account: ${err?.friendlyMessage || err?.message || 'Unknown error'}`);
     } finally {
       setSaving(false);
     }
@@ -446,7 +446,7 @@ export default function BankAccounts() {
       await loadData();
     } catch (err) {
       console.error('[BankAccounts] Delete failed:', err);
-      alert(`Error deleting account: ${err.message}`);
+      alert(`Error deleting account: ${err?.friendlyMessage || err?.message || 'Unknown error'}`);
     }
   };
 
@@ -512,7 +512,7 @@ export default function BankAccounts() {
       setToast(`Deposit of ${bankAccountService.formatCurrency(amount)} recorded successfully.`);
       await loadData();
     } catch (err) {
-      alert(`Deposit failed: ${err.message}`);
+      alert(`Deposit failed: ${err?.friendlyMessage || err?.message || 'Unknown error'}`);
     } finally {
       setSaving(false);
     }
@@ -584,7 +584,7 @@ export default function BankAccounts() {
       setToast(`Withdrawal of ${bankAccountService.formatCurrency(amount)} recorded.`);
       await loadData();
     } catch (err) {
-      alert(`Withdrawal failed: ${err.message}`);
+      alert(`Withdrawal failed: ${err?.friendlyMessage || err?.message || 'Unknown error'}`);
     } finally {
       setSaving(false);
     }
@@ -658,7 +658,7 @@ export default function BankAccounts() {
       setToast(`Internal transfer of ${bankAccountService.formatCurrency(amount)} completed.`);
       await loadData();
     } catch (err) {
-      alert(`Transfer failed: ${err.message}`);
+      alert(`Transfer failed: ${err?.friendlyMessage || err?.message || 'Unknown error'}`);
     } finally {
       setSaving(false);
     }
@@ -715,7 +715,7 @@ export default function BankAccounts() {
       const refreshed = await bankAccountService.getTransactions();
       setTransactions(refreshed);
     } catch (err) {
-      setErrorBanner(err?.message || 'Unable to update reconciliation status.');
+      setErrorBanner(err?.friendlyMessage || err?.message || 'Unable to update reconciliation status.');
     }
   };
 
@@ -737,7 +737,7 @@ export default function BankAccounts() {
       setToast(`Reconciliation saved: ${reconRecord.status}`);
       await loadData();
     } catch (err) {
-      alert(`Reconciliation save failed: ${err?.message || 'Unknown error'}`);
+      alert(`Reconciliation save failed: ${err?.friendlyMessage || err?.message || 'Unknown error'}`);
     }
   };
 
@@ -824,15 +824,24 @@ export default function BankAccounts() {
         downloadBlobFile(csv, `bank_accounts_${reportType}_${dateStr}.csv`);
       } else {
         try {
-          const blob = await bankAccountService.exportTransactionsCsv({
-            accountNo: reportAccountNo !== 'All' ? reportAccountNo : undefined,
-            reportType,
-            month: reportMonth || undefined,
-          });
-          if (blob && blob.size > 0) {
-            downloadBlobFile(blob, `bank_transactions_${reportType}_${dateStr}.csv`);
-            setToast('Bank accounts CSV exported successfully.');
-            return;
+          const exportParams = {
+            accountNumber: reportAccountNo !== 'All' ? reportAccountNo : undefined,
+            search: reportsSearch.trim() || undefined,
+          };
+          if (reportType === 'moneyin' || reportType === 'deposits') {
+            exportParams.direction = 'Credit';
+          } else if (reportType === 'moneyout' || reportType === 'withdrawals') {
+            exportParams.direction = 'Debit';
+          } else if (reportType === 'reconciliation') {
+            exportParams.reconciled = true;
+          }
+          if (reportType !== 'transfers') {
+            const blob = await bankAccountService.exportTransactionsCsv(exportParams);
+            if (blob && (blob.size > 0 || (typeof blob === 'string' && blob.length > 0))) {
+              downloadBlobFile(blob, `bank_transactions_${reportType}_${dateStr}.csv`);
+              setToast('Bank transactions CSV exported successfully.');
+              return;
+            }
           }
         } catch {
           // Fall back to client-side CSV generation if backend export fails
@@ -854,7 +863,7 @@ export default function BankAccounts() {
       }
       setToast('Bank accounts CSV exported successfully.');
     } catch (err) {
-      setErrorBanner(err?.message || 'Unable to export bank accounts CSV.');
+      setErrorBanner(err?.friendlyMessage || err?.message || 'Unable to export bank accounts CSV.');
     }
   };
 

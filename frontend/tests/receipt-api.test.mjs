@@ -406,4 +406,30 @@ describe('AGRIMAN Receipts Module Unit Tests', () => {
     })
   })
 
+  describe('7. Live Service Contract (Pagination Header)', () => {
+    it('reads X-Total-Count header in listReceiptsPaged so pagination works beyond page 1', async () => {
+      const { readFile } = await import('node:fs/promises')
+      globalThis.__receiptSvcTestApi = {
+        get: async (url) => {
+          if (url === '/api/receipts') {
+            return {
+              data: [{ id: 1, receiptNo: 'REC-2026-0001', receiptDate: '2026-12-01', amount: 8000, status: 'Completed' }],
+              headers: { 'x-total-count': '34' },
+            }
+          }
+          throw new Error(`Unexpected endpoint called: ${url}`)
+        },
+      }
+      const source = (await readFile(new URL('../src/Finance/Receipts/receiptService.js', import.meta.url), 'utf8'))
+        .replace("import api from '../../services/api.js'", 'const api = globalThis.__receiptSvcTestApi')
+        .replace("import { salesService } from '../../services/salesService.js'", 'const salesService = { getBuyers: async () => [] }')
+      const svc = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+
+      const paged = await svc.listReceiptsPaged({ page: 1, pageSize: 10 })
+      assert.equal(paged.items.length, 1)
+      assert.equal(paged.totalCount, 34)
+      assert.equal(paged.isServerPaged, true)
+    })
+  })
+
 })

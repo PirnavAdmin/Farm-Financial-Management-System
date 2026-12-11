@@ -106,3 +106,15 @@ test('report retains pending entries, excludes cancelled entries, and totals onl
   assert.deepEqual(report.rows.map((row) => row['Income No']), ['A', 'B'])
   assert.equal(buildReport([]).totalIncome, 0)
 })
+
+test('payload preserves linked bankAccountId, cashAccountId, and description for backend sync', () => {
+  const bankPayload = service.buildIncomePayload({ ...values, bankAccountId: 4, description: 'Paddy harvest lot 1' }, categories, farmers)
+  assert.equal(bankPayload.bankAccountId, 4)
+  assert.equal(bankPayload.cashAccountId, null)
+  assert.equal(bankPayload.description, 'Paddy harvest lot 1')
+
+  const cashPayload = service.buildIncomePayload({ ...values, cashAccountId: 2, description: 'Direct cash sale' }, categories, farmers)
+  assert.equal(cashPayload.bankAccountId, null)
+  assert.equal(cashPayload.cashAccountId, 2)
+  assert.equal(cashPayload.description, 'Direct cash sale')
+})
