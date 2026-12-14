@@ -5,7 +5,10 @@ import {
   buildExpensePayload,
   computeSummaryCards,
   createExpense,
+  createExpenseCategory,
   deleteExpense,
+  deleteExpenseCategory,
+  downloadExpenseAttachment,
   exportExpenseReportCsv,
   formatCurrency,
   formatDate,
@@ -26,8 +29,11 @@ import {
   normalizeExpense,
   parseDecimal,
   PAYMENT_MODES,
+  recordExpensePayment,
   SEASONS,
   updateExpense,
+  updateExpenseCategory,
+  uploadExpenseAttachment,
 } from './expenseService.js'
 import './expenses.css'
 
@@ -476,7 +482,7 @@ function CalcBanner({ qty, rate, gross, discount, taxPct, taxAmt, otherCharges, 
 
 // ─── Add / Edit Form ──────────────────────────────────────────────────────────
 
-function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, crops, accounts = [], onClose, onSave, busy }) {
+function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, crops, accounts = [], onClose, onSave, onManageCategories, busy }) {
   const isEdit = Boolean(initialValues?.id)
   const [values, setValues] = useState({
     expenseDate: localDate(),
@@ -519,6 +525,7 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
     ...initialValues,
   })
   const [errors, setErrors] = useState({})
+  const [attachmentFile, setAttachmentFile] = useState(null)
 
   const set = (field) => (val) => {
     const nextVal = typeof val === 'string' ? val : val?.target?.value ?? val
@@ -601,7 +608,7 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
         categories,
         farmers
       )
-      await onSave(payload, initialValues?.id)
+      await onSave(payload, initialValues?.id, attachmentFile)
     } catch (err) {
       setErrors({ _form: err.friendlyMessage || err.message })
     } finally {
@@ -643,14 +650,31 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
                 Expense No
                 <input className="exp-input" type="text" value={values.expenseNo} onChange={set('expenseNo')} placeholder="Auto-generated" readOnly={isEdit} />
               </label>
-              <label className="exp-form-label">
-                Category <span className="exp-required">*</span>
-                <select className="exp-input" value={values.expenseCategory} onChange={set('expenseCategory')} required>
+              <div className="exp-form-label">
+                <div className="exp-label-row">
+                  <label htmlFor="exp-form-category">
+                    Category <span className="exp-required">*</span>
+                  </label>
+                  {onManageCategories && (
+                    <button
+                      type="button"
+                      className="exp-manage-cat-link"
+                      onClick={onManageCategories}
+                      disabled={busy}
+                    >
+                      Manage Categories
+                    </button>
+                  )}
+                </div>
+                <select id="exp-form-category" className="exp-input" value={values.expenseCategory} onChange={set('expenseCategory')} required>
                   <option value="">— Select Category —</option>
                   {catNames.map((n) => <option key={n} value={n}>{n}</option>)}
+                  {values.expenseCategory && !catNames.includes(values.expenseCategory) && (
+                    <option value={values.expenseCategory}>{values.expenseCategory}</option>
+                  )}
                 </select>
                 {errors.expenseCategory && <span className="exp-field-error">{errors.expenseCategory}</span>}
-              </label>
+              </div>
               <label className="exp-form-label">
                 Subcategory
                 <input className="exp-input" type="text" value={values.expenseSubcategory || ''} onChange={set('expenseSubcategory')} placeholder="e.g. Hybrid, DAP, Weeding" />
@@ -876,6 +900,20 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
                 Remarks
                 <textarea className="exp-input exp-textarea" value={values.remarks} onChange={set('remarks')} placeholder="Any additional notes" rows={2} />
               </label>
+              <label className="exp-form-label exp-wide">
+                Receipt Attachment (PDF, JPG, PNG, WEBP, max 10 MB)
+                <input
+                  className="exp-input"
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,.webp"
+                  onChange={(e) => setAttachmentFile(e.target.files?.[0] || null)}
+                />
+                {(attachmentFile?.name || initialValues?.receiptAttachmentUrl) && (
+                  <span style={{ fontSize: '0.8rem', color: '#475569', marginTop: '4px', display: 'block' }}>
+                    {attachmentFile ? `Selected: ${attachmentFile.name}` : 'Existing receipt attached (uploading a new file will replace it)'}
+                  </span>
+                )}
+              </label>
             </div>
           </div>
 
@@ -921,9 +959,30 @@ function ViewModal({ record, onClose, onEdit, onRecordPayment }) {
     ['Payment Mode', record.paymentMode],
     ['Bank / Cash Account', record.bankCash],
     ['Reference No', record.referenceNo || record.paymentRef],
-    ['Attachment', record.attachmentUrl || record.attachmentName],
+    ['Attachment', record.receiptAttachmentUrl || record.attachmentUrl || record.attachmentName],
     ['Remarks', record.remarks],
   ].filter(([, v]) => v)
+
+  async function handleDownloadAttachment() {
+    try {
+      const response = await downloadExpenseAttachment(record.id)
+      const contentDisposition = response.headers?.['content-disposition'] || ''
+      const match = contentDisposition.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i)
+      const fileName = match?.[1] ? decodeURIComponent(match[1]) : `receipt_${record.expenseNo || record.id}`
+      const blob = response.data instanceof Blob ? response.data : new Blob([response.data])
+      const href = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = href
+      link.download = fileName
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(href)
+    } catch {
+      // Fallback: ignore silent failure or let user retry
+    }
+  }
+
   return (
     <div className="exp-modal-backdrop" role="dialog" aria-modal="true" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="exp-modal-box">
@@ -939,7 +998,20 @@ function ViewModal({ record, onClose, onEdit, onRecordPayment }) {
             {rows.map(([label, val]) => (
               <React.Fragment key={label}>
                 <dt>{label}</dt>
-                <dd>{label === 'Status' ? <StatusBadge status={val} /> : val}</dd>
+                <dd>
+                  {label === 'Status' ? (
+                    <StatusBadge status={val} />
+                  ) : label === 'Attachment' && record.receiptAttachmentUrl ? (
+                    <button
+                      type="button"
+                      className="exp-btn exp-btn-secondary"
+                      style={{ padding: '4px 10px', fontSize: '0.8rem' }}
+                      onClick={handleDownloadAttachment}
+                    >
+                      Download Receipt
+                    </button>
+                  ) : val}
+                </dd>
               </React.Fragment>
             ))}
           </dl>
@@ -1295,6 +1367,433 @@ function RecordPaymentModal({ record, accounts = [], busy, onClose, onSubmit }) 
   )
 }
 
+// ─── Expense Category Manager Modal ───────────────────────────────────────────
+
+function ExpenseCategoryManagerModal({ onClose, onCategoriesChanged }) {
+  const [items, setItems] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('All')
+  const [banner, setBanner] = useState({ msg: '', type: 'success' })
+  const [formOpen, setFormOpen] = useState(false)
+  const [editingItem, setEditingItem] = useState(null)
+  const [formValues, setFormValues] = useState({ code: '', name: '', description: '', isActive: true })
+  const [formError, setFormError] = useState('')
+  const [confirmDeleteItem, setConfirmDeleteItem] = useState(null)
+
+  const loadCategories = useCallback(async () => {
+    setLoading(true)
+    try {
+      const rows = await listExpenseCategories({ includeInactive: true, throwOnError: true })
+      setItems(rows)
+    } catch (err) {
+      setBanner({ msg: err?.friendlyMessage || err?.message || 'Failed to load expense categories.', type: 'error' })
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    listExpenseCategories({ includeInactive: true, throwOnError: true })
+      .then((rows) => {
+        if (active) setItems(rows)
+      })
+      .catch((err) => {
+        if (active) setBanner({ msg: err?.friendlyMessage || err?.message || 'Failed to load expense categories.', type: 'error' })
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [])
+
+  const filteredItems = items.filter((cat) => {
+    if (statusFilter === 'Active' && !cat.isActive) return false
+    if (statusFilter === 'Inactive' && cat.isActive) return false
+    const q = search.trim().toLowerCase()
+    if (!q) return true
+    return (
+      String(cat.name || '').toLowerCase().includes(q)
+      || String(cat.code || '').toLowerCase().includes(q)
+      || String(cat.description || '').toLowerCase().includes(q)
+    )
+  })
+
+  function openAddForm() {
+    setEditingItem(null)
+    setFormValues({ code: '', name: '', description: '', isActive: true })
+    setFormError('')
+    setConfirmDeleteItem(null)
+    setFormOpen(true)
+  }
+
+  function openEditForm(cat) {
+    setEditingItem(cat)
+    setFormValues({
+      code: cat.code || '',
+      name: cat.name || '',
+      description: cat.description || '',
+      isActive: cat.isActive !== false,
+    })
+    setFormError('')
+    setConfirmDeleteItem(null)
+    setFormOpen(true)
+  }
+
+  function closeForm() {
+    setFormOpen(false)
+    setEditingItem(null)
+    setFormError('')
+  }
+
+  async function handleFormSubmit(e) {
+    e.preventDefault()
+    if (busy) return
+    const trimmedName = formValues.name.trim()
+    if (!trimmedName) {
+      setFormError('Category name is required.')
+      return
+    }
+    setBusy(true)
+    setFormError('')
+    setBanner({ msg: '', type: 'success' })
+    try {
+      if (editingItem) {
+        await updateExpenseCategory(editingItem.id, {
+          code: formValues.code,
+          name: trimmedName,
+          description: formValues.description,
+          isActive: formValues.isActive,
+        })
+        setBanner({ msg: `Updated category "${trimmedName}".`, type: 'success' })
+      } else {
+        await createExpenseCategory({
+          code: formValues.code,
+          name: trimmedName,
+          description: formValues.description,
+          isActive: formValues.isActive,
+        })
+        setBanner({ msg: `Created category "${trimmedName}".`, type: 'success' })
+      }
+      setFormOpen(false)
+      setEditingItem(null)
+      await loadCategories()
+      await onCategoriesChanged?.()
+    } catch (err) {
+      setFormError(err?.friendlyMessage || err?.message || 'Failed to save category.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleToggleActive(cat) {
+    if (busy) return
+    setBusy(true)
+    setBanner({ msg: '', type: 'success' })
+    setConfirmDeleteItem(null)
+    try {
+      const nextActive = !cat.isActive
+      await updateExpenseCategory(cat.id, {
+        code: cat.code || undefined,
+        name: cat.name,
+        description: cat.description ?? '',
+        isActive: nextActive,
+      })
+      setBanner({
+        msg: `Category "${cat.name}" ${nextActive ? 'activated' : 'deactivated'}.`,
+        type: 'success',
+      })
+      await loadCategories()
+      await onCategoriesChanged?.()
+    } catch (err) {
+      setBanner({ msg: err?.friendlyMessage || err?.message || 'Failed to update category status.', type: 'error' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function handleDeleteRequest(cat) {
+    if (busy) return
+    const count = Number(cat.expenseCount ?? 0)
+    if (count > 0) {
+      setConfirmDeleteItem(null)
+      setBanner({
+        msg: `Cannot delete "${cat.name}" because it is used by ${count} expense${count === 1 ? '' : 's'}. Deactivate it instead.`,
+        type: 'error',
+      })
+      return
+    }
+    setBanner({ msg: '', type: 'success' })
+    setConfirmDeleteItem(cat)
+  }
+
+  async function handleConfirmDelete() {
+    if (!confirmDeleteItem || busy) return
+    setBusy(true)
+    setBanner({ msg: '', type: 'success' })
+    try {
+      const target = confirmDeleteItem
+      await deleteExpenseCategory(target.id)
+      setConfirmDeleteItem(null)
+      if (editingItem?.id === target.id) closeForm()
+      setBanner({ msg: `Deleted category "${target.name}".`, type: 'success' })
+      await loadCategories()
+      await onCategoriesChanged?.()
+    } catch (err) {
+      setBanner({ msg: err?.friendlyMessage || err?.message || 'Failed to delete category.', type: 'error' })
+      setConfirmDeleteItem(null)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div
+      className="exp-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Manage Expense Categories"
+      onClick={(e) => e.target === e.currentTarget && !busy && onClose()}
+    >
+      <div className="exp-modal-box exp-cat-modal-box">
+        <div className="exp-modal-header">
+          <div>
+            <h3>Manage Expense Categories</h3>
+            <p className="exp-cat-subtitle">Add, edit, activate/deactivate, or delete unused expense categories.</p>
+          </div>
+          <button type="button" className="exp-form-close" onClick={onClose} disabled={busy} aria-label="Close">×</button>
+        </div>
+
+        <div className="exp-modal-body exp-cat-modal-body">
+          {banner.msg && (
+            <div className={`exp-cat-banner ${banner.type === 'error' ? 'exp-cat-banner-error' : 'exp-cat-banner-success'}`} role="status">
+              <span>{banner.msg}</span>
+              <button
+                type="button"
+                className="exp-cat-banner-close"
+                onClick={() => setBanner({ msg: '', type: 'success' })}
+                aria-label="Dismiss message"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
+          {confirmDeleteItem && (
+            <div className="exp-cat-confirm-bar" role="alert">
+              <span>
+                Delete unused category <strong>{confirmDeleteItem.name}</strong>? This cannot be undone.
+              </span>
+              <div className="exp-cat-confirm-actions">
+                <button type="button" className="exp-btn exp-btn-secondary" onClick={() => setConfirmDeleteItem(null)} disabled={busy}>
+                  Cancel
+                </button>
+                <button type="button" className="exp-btn exp-btn-danger" onClick={handleConfirmDelete} disabled={busy}>
+                  {busy ? 'Deleting…' : 'Confirm Delete'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="exp-cat-toolbar">
+            <div className="exp-search-wrap exp-cat-search-wrap">
+              <span className="exp-search-icon" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+              </span>
+              <input
+                type="search"
+                className="exp-input exp-search-input"
+                placeholder="Search categories…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                disabled={busy}
+                aria-label="Search categories"
+              />
+            </div>
+
+            <div className="exp-select-wrap">
+              <select
+                className="exp-input exp-select"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                disabled={busy}
+                aria-label="Filter categories by status"
+              >
+                <option value="All">All Statuses</option>
+                <option value="Active">Active</option>
+                <option value="Inactive">Inactive</option>
+              </select>
+            </div>
+
+            <button
+              type="button"
+              className="exp-btn exp-btn-primary"
+              onClick={openAddForm}
+              disabled={busy}
+            >
+              + Add Category
+            </button>
+          </div>
+
+          {formOpen && (
+            <form className="exp-cat-form-card" onSubmit={handleFormSubmit} noValidate>
+              <div className="exp-cat-form-header">
+                <strong>{editingItem ? `Edit Category: ${editingItem.name}` : 'New Expense Category'}</strong>
+                <button type="button" className="exp-manage-cat-link" onClick={closeForm} disabled={busy}>
+                  Cancel
+                </button>
+              </div>
+
+              {formError && <div className="exp-form-error">{formError}</div>}
+
+              <div className="exp-cat-form-grid">
+                <label className="exp-form-label">
+                  Name <span className="exp-required">*</span>
+                  <input
+                    className="exp-input"
+                    type="text"
+                    value={formValues.name}
+                    onChange={(e) => setFormValues((v) => ({ ...v, name: e.target.value }))}
+                    placeholder="e.g. Seeds, Irrigation"
+                    disabled={busy}
+                    required
+                  />
+                </label>
+
+                <label className="exp-form-label">
+                  Code
+                  <input
+                    className="exp-input"
+                    type="text"
+                    value={formValues.code}
+                    onChange={(e) => setFormValues((v) => ({ ...v, code: e.target.value }))}
+                    placeholder={editingItem ? 'Category code' : 'Optional (auto-derived)'}
+                    disabled={busy}
+                  />
+                </label>
+
+                <label className="exp-form-label exp-wide">
+                  Description
+                  <input
+                    className="exp-input"
+                    type="text"
+                    value={formValues.description}
+                    onChange={(e) => setFormValues((v) => ({ ...v, description: e.target.value }))}
+                    placeholder="Optional short description"
+                    disabled={busy}
+                  />
+                </label>
+              </div>
+
+              <div className="exp-cat-form-footer">
+                <label className="exp-cat-checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={formValues.isActive}
+                    onChange={(e) => setFormValues((v) => ({ ...v, isActive: e.target.checked }))}
+                    disabled={busy}
+                  />
+                  <span>Active (available in expense form)</span>
+                </label>
+
+                <div className="exp-cat-form-actions">
+                  <button type="button" className="exp-btn exp-btn-secondary" onClick={closeForm} disabled={busy}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="exp-btn exp-btn-primary" disabled={busy}>
+                    {busy ? 'Saving…' : (editingItem ? 'Save Changes' : 'Create Category')}
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
+
+          <div className="exp-cat-table-wrap">
+            {loading ? (
+              <div className="exp-cat-empty">Loading categories…</div>
+            ) : filteredItems.length === 0 ? (
+              <div className="exp-cat-empty">
+                {items.length === 0 ? 'No expense categories found.' : 'No categories match your search or status filter.'}
+              </div>
+            ) : (
+              <table className="exp-mini-table exp-cat-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Name</th>
+                    <th>Description</th>
+                    <th className="exp-col-num">Usage</th>
+                    <th>Status</th>
+                    <th className="exp-col-actions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredItems.map((cat) => {
+                    const count = Number(cat.expenseCount ?? 0)
+                    return (
+                      <tr key={cat.id ?? cat.name}>
+                        <td className="exp-cat-code-cell">{cat.code || '—'}</td>
+                        <td className="exp-cat-name-cell">{cat.name}</td>
+                        <td className="exp-cat-desc-cell">{cat.description || '—'}</td>
+                        <td className="exp-col-num">{count}</td>
+                        <td>
+                          <span className={`exp-status ${cat.isActive ? 'exp-status-paid' : 'exp-status-cancelled'}`}>
+                            {cat.status}
+                          </span>
+                        </td>
+                        <td className="exp-cat-actions-cell">
+                          <div className="exp-cat-row-actions">
+                            <button
+                              type="button"
+                              className="exp-cat-action-btn"
+                              onClick={() => openEditForm(cat)}
+                              disabled={busy}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="exp-cat-action-btn"
+                              onClick={() => handleToggleActive(cat)}
+                              disabled={busy}
+                            >
+                              {cat.isActive ? 'Deactivate' : 'Activate'}
+                            </button>
+                            <button
+                              type="button"
+                              className={`exp-cat-action-btn exp-cat-action-delete${count > 0 ? ' exp-cat-action-disabled' : ''}`}
+                              onClick={() => handleDeleteRequest(cat)}
+                              disabled={busy}
+                              title={count > 0 ? 'Cannot delete: category is in use. Deactivate instead.' : 'Delete unused category'}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+
+        <div className="exp-modal-footer">
+          <button type="button" className="exp-btn exp-btn-secondary" onClick={onClose} disabled={busy}>
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function Expenses() {
@@ -1336,6 +1835,7 @@ export default function Expenses() {
   const [viewRecord, setViewRecord] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
+  const [categoryManagerOpen, setCategoryManagerOpen] = useState(false)
 
   // Notifications
   const [toast, setToast] = useState({ msg: '', type: 'success' })
@@ -1349,6 +1849,11 @@ export default function Expenses() {
     setToast({ msg, type })
     toastTimer.current = setTimeout(() => setToast({ msg: '', type: 'success' }), 3200)
   }
+
+  const refreshCategories = useCallback(async () => {
+    const cats = await listExpenseCategories()
+    setCategories(cats)
+  }, [])
 
   // ── Load reference data once ─────────────────────────────────────────────
   useEffect(() => {
@@ -1495,15 +2000,24 @@ export default function Expenses() {
   }
 
   // ── Save (create or update) ──────────────────────────────────────────────
-  async function handleSave(payload, id) {
+  async function handleSave(payload, id, attachmentFile = null) {
     setBusy(true)
     try {
+      let savedId = id
       if (id) {
         await updateExpense(id, payload)
         showToast('Expense record updated successfully.')
       } else {
-        await createExpense(payload)
+        const created = await createExpense(payload)
+        savedId = created?.id ?? created?.data?.id ?? null
         showToast('Expense record added successfully.')
+      }
+      if (attachmentFile && savedId != null) {
+        try {
+          await uploadExpenseAttachment(savedId, attachmentFile)
+        } catch (uploadErr) {
+          showToast(uploadErr.friendlyMessage || uploadErr.message || 'Expense saved, but receipt attachment upload failed.', 'error')
+        }
       }
       setScreen('list')
       setEditRecord(null)
@@ -1538,23 +2052,18 @@ export default function Expenses() {
     setBusy(true)
     try {
       const payAmt = parseDecimal(paymentValues.amount)
-      const newPaid = Math.min(record.amount, Math.round(((record.amountPaid || 0) + payAmt) * 100) / 100)
-      const newStatus = newPaid >= record.amount ? 'Paid' : 'Partially Paid'
-      const payload = buildExpensePayload(
-        {
-          ...record,
-          amountPaid: String(newPaid),
-          paymentMode: paymentValues.mode || record.paymentMode,
-          bankCash: paymentValues.bankCash || record.bankCash,
-          bankAccountId: paymentValues.bankAccountId ?? record.bankAccountId ?? null,
-          cashAccountId: paymentValues.cashAccountId ?? record.cashAccountId ?? null,
-          paymentRef: paymentValues.ref || record.paymentRef,
-          status: newStatus,
-        },
-        categories,
-        farmers
-      )
-      await updateExpense(record.id, payload)
+      const bankAccountId = paymentValues.bankAccountId ?? record.bankAccountId ?? null
+      const cashAccountId = bankAccountId == null ? (paymentValues.cashAccountId ?? record.cashAccountId ?? null) : null
+      const payload = {
+        amount: payAmt,
+        paymentDate: isoDateTime(localDate()),
+        paymentMode: paymentValues.mode || record.paymentMode || 'Cash',
+        bankAccountId,
+        cashAccountId,
+        bankOrCash: paymentValues.bankCash || record.bankCash || undefined,
+        referenceNo: (paymentValues.ref || '').trim() || undefined,
+      }
+      await recordExpensePayment(record.id, payload)
       showToast(`Recorded payment of ${formatCurrency(payAmt)} for ${record.expenseNo}.`)
       setPaymentModal(null)
       await loadExpenses()
@@ -1729,6 +2238,14 @@ export default function Expenses() {
                 {catNames.map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
             </div>
+            <button
+              type="button"
+              className="exp-btn exp-btn-secondary exp-manage-cat-btn"
+              onClick={() => setCategoryManagerOpen(true)}
+              title="Manage expense categories"
+            >
+              Manage Categories
+            </button>
 
             {/* 4. Status */}
             <div className="exp-select-wrap">
@@ -2006,6 +2523,7 @@ export default function Expenses() {
           accounts={accounts}
           onClose={() => { setScreen('list'); setEditRecord(null) }}
           onSave={handleSave}
+          onManageCategories={() => setCategoryManagerOpen(true)}
           busy={busy}
         />
       )}
@@ -2038,6 +2556,14 @@ export default function Expenses() {
           onClose={() => setDeleteTarget(null)}
           onConfirm={handleDeleteConfirm}
           busy={deleteBusy}
+        />
+      )}
+
+      {/* Category Manager Modal */}
+      {categoryManagerOpen && (
+        <ExpenseCategoryManagerModal
+          onClose={() => setCategoryManagerOpen(false)}
+          onCategoriesChanged={refreshCategories}
         />
       )}
 

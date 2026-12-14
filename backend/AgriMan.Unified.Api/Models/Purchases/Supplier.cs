@@ -100,6 +100,13 @@ namespace FarmManagementApi.Models
         [Column("status")]
         public string Status { get; set; } = "Active";
 
+        [Column("owner_user_id")]
+        public int? OwnerUserId { get; set; }
+
+        [MaxLength(64)]
+        [Column("tenant_id")]
+        public string? TenantId { get; set; }
+
         [Column("notes")]
         public string? Notes { get; set; }
 

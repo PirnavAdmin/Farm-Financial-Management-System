@@ -420,8 +420,15 @@ namespace FarmManagementApi.Services
             return await ExecuteTransactionWithRetryAsync<(BankAccount? Data, int StatusCode, string? Error)>(
                 async _ =>
                 {
-                    var dup = await _context.BankAccounts.AsNoTracking()
-                        .AnyAsync(b => b.AccountNumber.ToLower() == accNo.ToLower(), ct);
+                    var dupQuery = _context.BankAccounts.AsNoTracking()
+                        .Where(b => b.AccountNumber.ToLower() == accNo.ToLower());
+                    if (scope.IsAuthenticated)
+                    {
+                        dupQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
+                            ? dupQuery.Where(b => b.TenantId == scope.TenantId)
+                            : dupQuery.Where(b => b.TenantId == null);
+                    }
+                    var dup = await dupQuery.AnyAsync(ct);
                     if (dup)
                         return (false, (null, StatusCodes.Status409Conflict, $"A bank account with account number '{accNo}' already exists."));
 
@@ -503,8 +510,15 @@ namespace FarmManagementApi.Services
                         return (false, (null, StatusCodes.Status404NotFound, $"Bank account with ID {id} was not found."));
 
                     var accNo = dto.AccountNumber.Trim();
-                    var dup = await _context.BankAccounts.AsNoTracking()
-                        .AnyAsync(b => b.Id != id && b.AccountNumber.ToLower() == accNo.ToLower(), ct);
+                    var dupQuery = _context.BankAccounts.AsNoTracking()
+                        .Where(b => b.Id != id && b.AccountNumber.ToLower() == accNo.ToLower());
+                    if (scope.IsAuthenticated)
+                    {
+                        dupQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
+                            ? dupQuery.Where(b => b.TenantId == scope.TenantId)
+                            : dupQuery.Where(b => b.TenantId == null);
+                    }
+                    var dup = await dupQuery.AnyAsync(ct);
                     if (dup)
                         return (false, (null, StatusCodes.Status409Conflict, $"Another bank account with account number '{accNo}' already exists."));
 

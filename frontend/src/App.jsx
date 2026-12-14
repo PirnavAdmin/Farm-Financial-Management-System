@@ -7,8 +7,6 @@ import Users from './Settings/Users/Users.jsx'
 import Dashboard from './Dashboard/Dashboard.jsx'
 
 import Farms from './Masters/Farms/farms.jsx'
-import ExpenseCategories from './Masters/Expense Categories/expense categories.jsx'
-import IncomeCategories from './Masters/Income Categories/income categories.jsx'
 import Suppliers from './Masters/Suppliers/index.jsx'
 import Machinery from './Masters/Machinery/index.jsx'
 import Products from './Masters/Products/index.jsx'
@@ -653,10 +651,6 @@ function App() {
               <Customers onNavigate={selectItem} />
             ) : active === 'Payments & Receivables' || active === 'Receivables' ? (
               <Receivables onNavigate={selectItem} />
-            ) : active === 'Expense Categories' ? (
-              <ExpenseCategories />
-            ) : active === 'Income Categories' ? (
-              <IncomeCategories />
             ) : isReportScreen(active) ? (
               <Reports activeReport={active} onNavigate={selectItem} onReportChange={handleReportChange} />
             ) : active === 'Roles' ? (

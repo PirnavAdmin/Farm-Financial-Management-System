@@ -71,7 +71,7 @@ const REPORT_TYPES = [
   { id: 'summary', name: '1. Loan Summary Report' },
   { id: 'outstanding', name: '2. Loan-wise Outstanding Report' },
   { id: 'schedule', name: '3. EMI Repayment Schedule Report' },
-  { id: 'upcoming', name: '4. Upcoming EMI Report (Next 45 Days)' },
+  { id: 'upcoming', name: '4. Upcoming EMI Report (Next 30 Days)' },
   { id: 'overdue', name: '5. Overdue Installments & Penalties Report' },
   { id: 'principal-repayment', name: '6. Principal Repayment Ledger' },
   { id: 'interest-paid', name: '7. Interest & Charges Paid Report' },
@@ -311,9 +311,10 @@ export default function Loans() {
     setApiError('')
     setModalError('')
     try {
-      await action()
+      const result = await action()
       if (closeCallback) closeCallback()
-      if (successMessage) showToast(successMessage)
+      const msg = typeof successMessage === 'function' ? successMessage(result) : successMessage
+      if (msg) showToast(msg)
       await loadData()
       if (view === 'schedules' && scheduleLoanNo) {
         const currentTarget = loans.find((l) => l.loanNo === scheduleLoanNo)
@@ -514,6 +515,23 @@ export default function Loans() {
     })
   }
 
+  const resolveAccountSelection = (accountKey) => {
+    const match = bankAccountsList.find((a) => a.key === accountKey)
+    if (!match) return { bankAccountId: undefined, cashAccountId: undefined, bankAccount: undefined }
+    return {
+      bankAccountId: match.accountKind === 'Bank' ? match.apiId : undefined,
+      cashAccountId: match.accountKind === 'Cash' ? match.apiId : undefined,
+      bankAccount: match.displayName,
+    }
+  }
+
+  const getLoanAccountKey = (loan) => {
+    if (!loan) return ''
+    if (loan.bankAccountId) return `bank:${loan.bankAccountId}`
+    if (loan.cashAccountId) return `cash:${loan.cashAccountId}`
+    return ''
+  }
+
   // Save Loan
   const handleSaveLoan = (e) => {
     e.preventDefault()
@@ -577,6 +595,7 @@ export default function Loans() {
       return
     }
 
+    const { bankAccountId, cashAccountId } = resolveAccountSelection(formData.get('accountKey') || '')
     const newLoanObj = {
       loanNo: formData.get('loanNo')?.trim() || undefined,
       loanAccountNo: formData.get('loanAccountNo')?.trim() || '',
@@ -596,6 +615,8 @@ export default function Loans() {
       processingFees,
       status: statusVal,
       remarks: formData.get('remarks')?.trim() || '',
+      bankAccountId,
+      cashAccountId,
     }
 
     if (
@@ -673,6 +694,7 @@ export default function Loans() {
         penalty: 0,
         totalPayment: defEmi,
         paymentMode: 'Bank Transfer / NEFT / RTGS',
+        accountKey: getLoanAccountKey(targetLoan),
         referenceNo: '',
         remarks: '',
         paymentType: 'Regular EMI',
@@ -721,6 +743,7 @@ export default function Loans() {
       return
     }
 
+    const { bankAccountId, cashAccountId, bankAccount } = resolveAccountSelection(formData.get('accountKey') || '')
     const paymentObj = {
       voucherNo: formData.get('voucherNo')?.trim() || undefined,
       loanNo,
@@ -731,6 +754,9 @@ export default function Loans() {
       penalty,
       totalPayment,
       paymentMode: formData.get('paymentMode') || 'Bank Transfer / NEFT / RTGS',
+      bankAccountId,
+      cashAccountId,
+      bankAccount,
       referenceNo: formData.get('referenceNo')?.trim() || undefined,
       remarks: formData.get('remarks')?.trim() || '',
       paymentType: formData.get('paymentType') || 'Regular EMI',
@@ -739,7 +765,7 @@ export default function Loans() {
     mutate(
       () => loanService.recordPayment(targetLoan.loanId, paymentObj),
       () => setPaymentModal(null),
-      `Payment voucher ${paymentObj.voucherNo} recorded for loan ${loanNo}.`,
+      (saved) => `Payment voucher ${saved?.voucherNo || paymentObj.voucherNo || 'auto-generated'} recorded for loan ${loanNo}.`,
       { insideModal: true }
     )
   }
@@ -771,6 +797,7 @@ export default function Loans() {
       disbursementDate: todayDate(),
       amount: availableToDisburse,
       bankAccount: loan.bankName,
+      accountKey: getLoanAccountKey(loan),
       referenceNo: '',
       remarks: 'Subsequent tranche disbursement for crop operation',
     })
@@ -800,11 +827,14 @@ export default function Loans() {
       return
     }
 
+    const { bankAccountId, cashAccountId, bankAccount } = resolveAccountSelection(formData.get('accountKey') || disbursementModal.accountKey || '')
     const dsbObj = {
       disbursementNo: dsbNo,
       disbursementDate: formData.get('disbursementDate') || todayDate(),
       disbursedAmount: amount,
-      bankAccount: formData.get('bankAccount')?.trim() || disbursementModal.bankName,
+      bankAccount: bankAccount || formData.get('bankAccount')?.trim() || disbursementModal.bankName,
+      bankAccountId,
+      cashAccountId,
       referenceNo: formData.get('referenceNo')?.trim() || undefined,
       remarks: formData.get('remarks')?.trim() || '',
     }
@@ -825,6 +855,7 @@ export default function Loans() {
       closedDate: todayDate(),
       settlementAmount: loan.outstandingPrincipal ?? loan.outstandingAmount ?? 0,
       paymentMode: 'Bank Transfer / NEFT / RTGS',
+      accountKey: getLoanAccountKey(loan),
       referenceNo: '',
       remarks: 'Full loan payoff, settlement and account closure',
     })
@@ -843,10 +874,14 @@ export default function Loans() {
       return
     }
 
+    const { bankAccountId, cashAccountId, bankAccount } = resolveAccountSelection(formData.get('accountKey') || '')
     const closureObj = {
       closedDate: formData.get('closedDate') || todayDate(),
       finalSettlementAmount,
       paymentMode: formData.get('paymentMode') || 'Bank Transfer / NEFT / RTGS',
+      bankAccountId,
+      cashAccountId,
+      bankAccount,
       referenceNo: formData.get('referenceNo')?.trim() || `NOC-${uniqueSuffix()}`,
       remarks: formData.get('remarks')?.trim() || 'Loan closed in full.',
       closureCertificateUrl: formData.get('closureCertificateUrl')?.trim() || '',
@@ -2029,6 +2064,21 @@ export default function Loans() {
                         {LOAN_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
                       </select>
                     </label>
+
+                    <label className="field-wide">
+                      Linked Bank / Cash Account
+                      <select
+                        name="accountKey"
+                        defaultValue={getLoanAccountKey(loanModal.data)}
+                      >
+                        <option value="">Select Bank / Cash Account (Optional)...</option>
+                        {bankAccountsList.map((ba) => (
+                          <option key={ba.key} value={ba.key}>
+                            {ba.displayName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   </div>
                 </div>
 
@@ -2316,6 +2366,18 @@ export default function Loans() {
                         {PAYMENT_MODES.map(m => <option key={m} value={m}>{m}</option>)}
                       </select>
                     </label>
+
+                    <label>
+                      Paid From Bank / Cash Account
+                      <select name="accountKey" defaultValue={paymentModal.data.accountKey || ''}>
+                        <option value="">Select Bank / Cash Account...</option>
+                        {bankAccountsList.map((ba) => (
+                          <option key={ba.key} value={ba.key}>
+                            {ba.displayName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   </div>
                 </div>
 
@@ -2529,6 +2591,7 @@ export default function Loans() {
                             availableToDisburse: avail,
                             amount: avail > 0 ? String(avail) : '',
                             bankAccount: chosen.bankName || prev.bankAccount,
+                            accountKey: getLoanAccountKey(chosen),
                           }))
                         }
                       }}
@@ -2544,13 +2607,25 @@ export default function Loans() {
                   </label>
 
                   <label>
-                    Destination Bank Account
+                    Destination Bank / Cash Account
                     {bankAccountsList.length > 0 ? (
-                      <select name="bankAccount" defaultValue={disbursementModal.bankAccount}>
-                        <option value="">Select Bank Account...</option>
+                      <select
+                        name="accountKey"
+                        value={disbursementModal.accountKey || ''}
+                        onChange={(e) => {
+                          const key = e.target.value
+                          const match = bankAccountsList.find((ba) => ba.key === key)
+                          setDisbursementModal((prev) => ({
+                            ...prev,
+                            accountKey: key,
+                            bankAccount: match?.displayName || prev.bankAccount,
+                          }))
+                        }}
+                      >
+                        <option value="">Select Bank / Cash Account...</option>
                         {bankAccountsList.map((ba) => (
-                          <option key={ba.id || ba.accountNumber} value={`${ba.bankName} - ${ba.accountName} (${ba.accountNumber})`}>
-                            {ba.bankName} - {ba.accountName} ({ba.accountNumber})
+                          <option key={ba.key} value={ba.key}>
+                            {ba.displayName}
                           </option>
                         ))}
                       </select>
@@ -2667,6 +2742,18 @@ export default function Loans() {
                     Payment Mode
                     <select name="paymentMode" defaultValue={closeModal.paymentMode}>
                       {PAYMENT_MODES.map(m => <option key={m} value={m}>{m}</option>)}
+                    </select>
+                  </label>
+
+                  <label>
+                    Settlement Bank / Cash Account
+                    <select name="accountKey" defaultValue={closeModal.accountKey || ''}>
+                      <option value="">Select Bank / Cash Account...</option>
+                      {bankAccountsList.map((ba) => (
+                        <option key={ba.key} value={ba.key}>
+                          {ba.displayName}
+                        </option>
+                      ))}
                     </select>
                   </label>
 
@@ -3050,7 +3137,7 @@ export default function Loans() {
                                           window.open(url, '_blank', 'noopener,noreferrer')
                                           setTimeout(() => URL.revokeObjectURL(url), 60000)
                                         } catch (err) {
-                                          setErrorMsg(err?.friendlyMessage || err?.message || 'Unable to download document.')
+                                          setApiError(err?.friendlyMessage || err?.message || 'Unable to download document.')
                                         }
                                       }}
                                     >
@@ -3063,10 +3150,10 @@ export default function Loans() {
                                         try {
                                           await loanService.deleteDocument(viewLoanDetails.loanId, doc.id)
                                           const refreshed = await loanService.detail(viewLoanDetails.loanId)
-                                          setViewLoanDetails(refreshed)
-                                          setToastMsg('Document deleted.')
+                                          setViewLoanDetails(normalizeLoan(refreshed))
+                                          showToast('Document deleted.')
                                         } catch (err) {
-                                          setErrorMsg(err?.friendlyMessage || err?.message || 'Unable to delete document.')
+                                          setApiError(err?.friendlyMessage || err?.message || 'Unable to delete document.')
                                         }
                                       }}
                                     >

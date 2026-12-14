@@ -30,6 +30,8 @@ namespace FarmManagementApi.Models
         // Status: "Pending", "Partial", "Paid"
         public string PaymentStatus { get; set; } = "Pending";
         public string? Notes { get; set; }
+        public int? OwnerUserId { get; set; }
+        public string? TenantId { get; set; }
 
         // Navigation
         public ICollection<PurchaseItem> Items { get; set; } = new List<PurchaseItem>();

@@ -13,7 +13,7 @@ const FEATURE_CARDS = [
   {
     id: 'inventory-machinery',
     title: 'Inventory & Machinery',
-    description: 'Maintain inventory records and organize agricultural machinery details.',
+    description: 'Track seeds, fertilizers, fuel stock levels, maintenance schedules, and agricultural machinery usage in real time.',
     icon: Tractor,
     imageSrc: '/hiw-step-3.jpg',
     imageAlt: 'Green agricultural tractor in farm field',
@@ -21,7 +21,7 @@ const FEATURE_CARDS = [
   {
     id: 'farm-analytics',
     title: 'Farm Analytics',
-    description: 'Review farm performance through organized summaries, charts and reports.',
+    description: 'Review crop profitability, seasonal cash flow, and operational performance through organized summaries, charts, and reports.',
     icon: BarChart3,
     imageSrc: '/et-card-2.jpg',
     imageAlt: 'Laptop displaying farm analytics charts',
@@ -29,7 +29,7 @@ const FEATURE_CARDS = [
   {
     id: 'crop-management',
     title: 'Crop Management',
-    description: 'Manage crop details, cultivation activities and crop-related records.',
+    description: 'Plan seasonal sowing cycles, monitor growth stages, log field activities, and record harvest yields across every plot.',
     icon: Sprout,
     imageSrc: '/et-card-3.jpg',
     imageAlt: 'Fresh green crop seedling in soil',
@@ -37,7 +37,7 @@ const FEATURE_CARDS = [
   {
     id: 'farm-land',
     title: 'Farm & Land Management',
-    description: 'Maintain farm information, land details and property records.',
+    description: 'Maintain farm profiles, parcel boundaries, soil types, irrigation sources, and land ownership records in one place.',
     icon: Home,
     imageSrc: '/et-card-4.jpg',
     imageAlt: 'Aerial view of green agricultural farmland',
@@ -45,7 +45,7 @@ const FEATURE_CARDS = [
   {
     id: 'income-expenditure',
     title: 'Income & Expenditure',
-    description: 'Record farming income and expenses and monitor financial transactions.',
+    description: 'Record harvest revenue, subsidies, and daily farm expenses while monitoring payables, receivables, and bank balances.',
     icon: Wallet,
     imageSrc: '/et-card-5.jpg',
     imageAlt: 'Coins stacked in soil with sprouting plant',
@@ -53,7 +53,7 @@ const FEATURE_CARDS = [
   {
     id: 'purchase-sales',
     title: 'Purchase & Sales',
-    description: 'Organize agricultural purchases, sales and transaction records.',
+    description: 'Manage supplier purchase orders, wholesale buyer invoices, payment settlements, and complete transaction histories.',
     icon: ShoppingCart,
     imageSrc: '/hero-modern-farming.jpg',
     imageAlt: 'Agricultural produce and modern farming',

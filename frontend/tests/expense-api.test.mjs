@@ -432,3 +432,90 @@ describe('displayDateToIso (dd/mm/yyyy to YYYY-MM-DD)', () => {
     assert.equal(displayDateToIso(null), '')
   })
 })
+
+describe('expenseService integration (FIN-09, FIN-12, FIN-19)', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const requests = []
+  let mockResponse = {}
+  const api = { defaults: { baseURL: 'https://example.test' } }
+  for (const method of ['get', 'post', 'put', 'delete']) {
+    api[method] = async (...args) => {
+      requests.push({ method, args })
+      return { data: mockResponse, headers: {} }
+    }
+  }
+  globalThis.__expenseTestApi = api
+  globalThis.__expenseTestSupplierService = { getSuppliers: async () => [] }
+  const src = (await readFile(new URL('../src/Finance/Expenses/expenseService.js', import.meta.url), 'utf8'))
+    .replace("import api from '../../services/api.js'", 'const api = globalThis.__expenseTestApi')
+    .replace("import { supplierService } from '../../services/supplierService.js'", 'const supplierService = globalThis.__expenseTestSupplierService')
+    .replaceAll('import.meta.env', '({ DEV: true })')
+  const realService = await import(`data:text/javascript;base64,${Buffer.from(src).toString('base64')}`)
+
+  it('FIN-09: preserves items in Qty x Rate mode when discount, tax, and otherCharges are non-zero', () => {
+    // 10 * 100 = 1000 gross; -50 disc = 950; +10% tax = 95; +25 other = 1070 net
+    const payload = realService.buildExpensePayload(
+      {
+        expenseDate: '2026-11-10',
+        expenseCategory: 'Fertilizers',
+        description: 'Urea bags',
+        calcMode: 'rate',
+        quantity: '10',
+        unit: 'bag',
+        rate: '100',
+        discount: '50',
+        taxPercent: '10',
+        otherCharges: '25',
+        amount: 1070,
+        dueDate: '2026-11-30',
+        status: 'Pending',
+      },
+      [{ id: 3, name: 'Fertilizers' }],
+      [],
+    )
+    assert.equal(payload.discount, 50)
+    assert.equal(payload.taxPercent, 10)
+    assert.equal(payload.taxAmount, 95)
+    assert.equal(payload.otherCharges, 25)
+    assert.equal(payload.grossAmount, 1000)
+    assert.equal(payload.dueDate, '2026-11-30T00:00:00')
+    assert.equal(payload.items?.length, 1)
+    assert.equal(payload.items[0].totalAmount, 1000)
+  })
+
+  it('FIN-09 & FIN-19: normalizeExpense does not shadow meta values with backend 0s and maps receiptAttachmentUrl', () => {
+    const rec = realService.normalizeExpense({
+      id: 42,
+      amount: 1070,
+      discount: 0,
+      taxPercent: 0,
+      otherCharges: 0,
+      dueDate: '2026-11-30T00:00:00',
+      receiptAttachmentUrl: '/api/expenses/42/attachment',
+      remarks: 'Note [Meta: Disc=50 | Tax=10 | Other=25]',
+      status: 'Pending',
+    })
+    assert.equal(rec.discount, '50')
+    assert.equal(rec.taxPercent, '10')
+    assert.equal(rec.otherCharges, '25')
+    assert.equal(rec.dueDate, '2026-11-30')
+    assert.equal(rec.receiptAttachmentUrl, '/api/expenses/42/attachment')
+  })
+
+  it('FIN-12 & FIN-19: recordExpensePayment, uploadExpenseAttachment, and downloadExpenseAttachment hit expected endpoints', async () => {
+    mockResponse = { id: 1 }
+    await realService.recordExpensePayment(42, { amount: 500, paymentMode: 'Cash' })
+    assert.equal(requests.at(-1).method, 'post')
+    assert.equal(requests.at(-1).args[0], '/api/expenses/42/payments')
+
+    await realService.uploadExpenseAttachment(42, new Blob(['%PDF-1.4'], { type: 'application/pdf' }))
+    assert.equal(requests.at(-1).method, 'post')
+    assert.equal(requests.at(-1).args[0], '/api/expenses/42/attachment')
+    assert.equal(requests.at(-1).args[2].headers['Content-Type'], undefined)
+
+    await realService.downloadExpenseAttachment(42)
+    assert.equal(requests.at(-1).method, 'get')
+    assert.equal(requests.at(-1).args[0], '/api/expenses/42/attachment')
+    assert.equal(requests.at(-1).args[1].responseType, 'blob')
+  })
+})

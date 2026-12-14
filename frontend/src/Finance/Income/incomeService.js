@@ -80,13 +80,13 @@ export function normalizeIncome(row) {
   const rawRemarks = row.remarks || ''
   const { cleanRemarks, meta } = parseRemarksMetadata(rawRemarks)
 
-  const season = meta.Season || row.season || ''
-  const incomeSource = meta.Src || row.incomeSource || row.source || 'Harvest Produce'
-  const paymentTerms = meta.Terms || row.paymentTerms || 'Immediate'
-  const expectedCollectionDate = meta.Due || (row.expectedCollectionDate ? row.expectedCollectionDate.slice(0, 10) : '')
-  const invoiceNo = meta.Inv || row.invoiceNo || ''
-  const fieldParcel = meta.Parcel || row.fieldParcel || ''
-  const description = meta.Desc || row.description || ''
+  const season = row.season || meta.Season || ''
+  const incomeSource = row.incomeSource || meta.Src || row.source || 'Harvest Produce'
+  const paymentTerms = row.paymentTerms || meta.Terms || 'Immediate'
+  const expectedCollectionDate = meta.Due || (row.dueDate ? row.dueDate.slice(0, 10) : (row.expectedCollectionDate ? row.expectedCollectionDate.slice(0, 10) : ''))
+  const invoiceNo = row.invoiceNo || meta.Inv || ''
+  const fieldParcel = row.fieldParcel || meta.Parcel || ''
+  const description = row.description || meta.Desc || ''
 
   // Collection calculations (prefer backend amountReceived, fall back to metadata; never fabricate 50%)
   let amountReceived = null
@@ -164,14 +164,27 @@ export async function getIncomeById(id) {
   return normalizeIncome(unwrap(response.data))
 }
 
-export async function listIncomeCategories() {
-  const response = await api.get('/api/Income/categories', config())
-  return list(response.data, 'Income categories')
+export async function listIncomeCategories(options = {}) {
+  const { includeInactive = false } = options
+  const reqConfig = includeInactive
+    ? { ...config(), params: { activeOnly: false } }
+    : config()
+  const response = await api.get('/api/Income/categories', reqConfig)
+  const normalized = list(response.data, 'Income categories')
     .map((row) => {
       if (row.id == null || typeof row.name !== 'string') throw new Error('The category API must supply an ID and name for each category.')
-      return { ...row, code: row.code ?? '', source: row.source ?? '', description: row.description ?? '', status: row.status ?? '' }
+      const isActive = row.isActive !== false && String(row.status || '').toLowerCase() !== 'inactive'
+      const status = row.status || (isActive ? 'Active' : 'Inactive')
+      return {
+        ...row,
+        code: row.code ?? '',
+        source: row.source ?? '',
+        description: row.description ?? '',
+        isActive,
+        status,
+      }
     })
-    .filter((row) => row.isActive !== false && String(row.status || '').toLowerCase() !== 'inactive')
+  return includeInactive ? normalized : normalized.filter((row) => row.isActive)
 }
 
 export async function listIncomeFarmers() {
@@ -333,8 +346,20 @@ export function buildIncomePayload(values, categories, farmers, existing = null)
     referenceNumber: values.referenceNumber || null,
     amountReceived,
     remarks: finalRemarks || null,
+    description: values.description?.trim() || null,
+    incomeSource: values.incomeSource?.trim() || null,
+    season: values.season?.trim() || null,
+    fieldParcel: values.fieldParcel?.trim() || null,
+    paymentTerms: values.paymentTerms?.trim() || null,
+    dueDate: values.expectedCollectionDate ? `${String(values.expectedCollectionDate).slice(0, 10)}T00:00:00` : null,
+    invoiceNo: values.invoiceNo?.trim() || null,
     status,
   }
+}
+
+export async function recordIncomePayment(id, payload) {
+  const response = await api.post(`/api/Income/${encodeURIComponent(id)}/payments`, payload, config())
+  return unwrap(response.data)
 }
 
 export async function createIncome(values, categories, farmers) {
@@ -353,27 +378,31 @@ export async function deleteIncome(id) {
 }
 
 export async function createIncomeCategory(values) {
+  const trimmedCode = typeof values.code === 'string' ? values.code.trim() : ''
+  const status = values.status || 'Active'
   const payload = {
-    code: values.code,
-    name: values.name,
-    source: values.source,
-    description: values.description,
-    status: values.status || 'Active',
-    isActive: values.status !== 'Inactive'
+    ...(trimmedCode ? { code: trimmedCode } : {}),
+    name: (values.name || '').trim(),
+    source: (values.source || '').trim(),
+    description: (values.description || '').trim(),
+    status,
+    isActive: status !== 'Inactive',
   }
   const response = await api.post('/api/Income/categories', payload, config())
   return unwrap(response.data)
 }
 
 export async function updateIncomeCategory(id, values) {
+  const trimmedCode = typeof values.code === 'string' ? values.code.trim() : ''
+  const status = values.status || (values.isActive === false ? 'Inactive' : 'Active')
   const payload = {
     id,
-    code: values.code,
-    name: values.name,
-    source: values.source,
-    description: values.description,
-    status: values.status || 'Active',
-    isActive: values.status !== 'Inactive'
+    ...(trimmedCode ? { code: trimmedCode } : {}),
+    name: (values.name || '').trim(),
+    source: (values.source || '').trim(),
+    description: (values.description || '').trim(),
+    status,
+    isActive: status !== 'Inactive',
   }
   const response = await api.put(`/api/Income/categories/${encodeURIComponent(id)}`, payload, config())
   return unwrap(response.data)

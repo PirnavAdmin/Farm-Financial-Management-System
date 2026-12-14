@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text;
+using FarmManagementApi.Services.Finance;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using SalesApi.Data;
 using SalesApi.DTOs;
@@ -11,6 +13,7 @@ public class SalesService : ISalesService
 {
     private readonly SalesDbContext _context;
     private readonly ILogger<SalesService> _logger;
+    private readonly IHttpContextAccessor? _httpContextAccessor;
 
     private static readonly HashSet<string> AllowedPaymentStatuses = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -22,10 +25,97 @@ public class SalesService : ISalesService
         "Active", "Inactive"
     };
 
-    public SalesService(SalesDbContext context, ILogger<SalesService> logger)
+    public SalesService(SalesDbContext context, ILogger<SalesService> logger, IHttpContextAccessor? httpContextAccessor = null)
     {
         _context = context;
         _logger = logger;
+        _httpContextAccessor = httpContextAccessor;
+    }
+
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(_httpContextAccessor);
+
+    private static IQueryable<Sale> ApplySaleScope(IQueryable<Sale> query, FinanceCallerScope scope)
+    {
+        if (!scope.IsAuthenticated) return query;
+        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+        {
+            var tid = scope.TenantId;
+            query = query.Where(s => s.TenantId == tid);
+        }
+        else
+        {
+            query = query.Where(s => s.TenantId == null);
+        }
+
+        if (scope.RequiresOwnerFilter)
+        {
+            if (scope.UserId.HasValue)
+            {
+                var uid = scope.UserId.Value;
+                query = query.Where(s => s.OwnerUserId == uid);
+            }
+            else
+            {
+                query = query.Where(_ => false);
+            }
+        }
+        return query;
+    }
+
+    private static IQueryable<SalesPayment> ApplyPaymentScope(IQueryable<SalesPayment> query, FinanceCallerScope scope)
+    {
+        if (!scope.IsAuthenticated) return query;
+        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+        {
+            var tid = scope.TenantId;
+            query = query.Where(p => p.TenantId == tid || (p.TenantId == null && p.Sale != null && p.Sale.TenantId == tid));
+        }
+        else
+        {
+            query = query.Where(p => p.TenantId == null);
+        }
+
+        if (scope.RequiresOwnerFilter)
+        {
+            if (scope.UserId.HasValue)
+            {
+                var uid = scope.UserId.Value;
+                query = query.Where(p => p.OwnerUserId == uid || (p.OwnerUserId == null && p.Sale != null && p.Sale.OwnerUserId == uid));
+            }
+            else
+            {
+                query = query.Where(_ => false);
+            }
+        }
+        return query;
+    }
+
+    private static IQueryable<Buyer> ApplyBuyerScope(IQueryable<Buyer> query, FinanceCallerScope scope)
+    {
+        if (!scope.IsAuthenticated) return query;
+        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+        {
+            var tid = scope.TenantId;
+            query = query.Where(b => b.TenantId == tid);
+        }
+        else
+        {
+            query = query.Where(b => b.TenantId == null);
+        }
+
+        if (scope.RequiresOwnerFilter)
+        {
+            if (scope.UserId.HasValue)
+            {
+                var uid = scope.UserId.Value;
+                query = query.Where(b => b.OwnerUserId == uid);
+            }
+            else
+            {
+                query = query.Where(_ => false);
+            }
+        }
+        return query;
     }
 
     // -------------------------------------------------------------------------
@@ -63,17 +153,19 @@ public class SalesService : ISalesService
 
     private async Task<int?> ResolveBuyerIdAsync(int? buyerId, string? buyerName)
     {
+        var scope = GetScope();
+        var buyersQuery = ApplyBuyerScope(_context.Buyers.AsNoTracking(), scope);
+
         if (buyerId.HasValue)
         {
-            var exists = await _context.Buyers.AnyAsync(b => b.Id == buyerId.Value);
+            var exists = await buyersQuery.AnyAsync(b => b.Id == buyerId.Value);
             if (exists) return buyerId.Value;
         }
 
         if (!string.IsNullOrWhiteSpace(buyerName))
         {
             var normalized = buyerName.Trim().ToLower();
-            var matched = await _context.Buyers
-                .AsNoTracking()
+            var matched = await buyersQuery
                 .FirstOrDefaultAsync(b => b.BuyerName.ToLower() == normalized);
             if (matched != null) return matched.Id;
         }
@@ -297,7 +389,8 @@ public class SalesService : ISalesService
     // -------------------------------------------------------------------------
     public async Task<PagedResult<SaleResponseDto>> GetSalesAsync(SaleQueryParameters query)
     {
-        var salesQuery = ApplySalesFilters(_context.Sales.AsNoTracking().AsQueryable(), query);
+        var scope = GetScope();
+        var salesQuery = ApplySalesFilters(ApplySaleScope(_context.Sales.AsNoTracking(), scope), query);
 
         var totalCount = await salesQuery.CountAsync();
 
@@ -401,7 +494,8 @@ public class SalesService : ISalesService
 
     public async Task<SaleResponseDto?> GetSaleByIdAsync(int id)
     {
-        var sale = await _context.Sales.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id);
+        var scope = GetScope();
+        var sale = await ApplySaleScope(_context.Sales.AsNoTracking(), scope).FirstOrDefaultAsync(s => s.Id == id);
         if (sale == null) return null;
 
         var (itemsById, itemsByNo, paymentsById, paymentsByNo) = await LoadRelatedForSalesAsync(new List<Sale> { sale });
@@ -410,8 +504,9 @@ public class SalesService : ISalesService
 
     public async Task<SaleResponseDto?> GetSaleByNoAsync(string salesNo)
     {
+        var scope = GetScope();
         var normalized = salesNo.Trim().ToLower();
-        var sale = await _context.Sales.AsNoTracking().FirstOrDefaultAsync(s => s.SalesNo.ToLower() == normalized);
+        var sale = await ApplySaleScope(_context.Sales.AsNoTracking(), scope).FirstOrDefaultAsync(s => s.SalesNo.ToLower() == normalized);
         if (sale == null) return null;
 
         var (itemsById, itemsByNo, paymentsById, paymentsByNo) = await LoadRelatedForSalesAsync(new List<Sale> { sale });
@@ -420,7 +515,8 @@ public class SalesService : ISalesService
 
     public async Task<SaleSummaryDto> GetSalesSummaryAsync()
     {
-        var sales = await _context.Sales.AsNoTracking().ToListAsync();
+        var scope = GetScope();
+        var sales = await ApplySaleScope(_context.Sales.AsNoTracking(), scope).ToListAsync();
         var (_, _, paymentsById, paymentsByNo) = await LoadRelatedForSalesAsync(sales);
 
         decimal totalPaid = 0m;
@@ -461,7 +557,8 @@ public class SalesService : ISalesService
 
     public async Task<SalesAnalyticsDto> GetSalesAnalyticsAsync(DateTime? fromDate = null, DateTime? toDate = null)
     {
-        var query = _context.Sales.AsNoTracking().AsQueryable();
+        var scope = GetScope();
+        var query = ApplySaleScope(_context.Sales.AsNoTracking(), scope);
         if (fromDate.HasValue) query = query.Where(s => s.SalesDate >= fromDate.Value.Date);
         if (toDate.HasValue) query = query.Where(s => s.SalesDate <= toDate.Value.Date.AddDays(1).AddTicks(-1));
 
@@ -647,6 +744,7 @@ public class SalesService : ISalesService
             paymentStatus = NormalizePaymentStatus(dto.PaymentStatus);
         }
 
+        var scope = GetScope();
         var sale = new Sale
         {
             SalesNo = salesNo,
@@ -664,6 +762,8 @@ public class SalesService : ISalesService
             NetAmount = netAmount,
             PaymentStatus = paymentStatus,
             Remarks = dto.Remarks?.Trim(),
+            OwnerUserId = scope.IsAuthenticated ? scope.UserId : null,
+            TenantId = scope.IsAuthenticated ? scope.TenantId : null,
             CreatedAt = DateTime.UtcNow
         };
 
@@ -692,6 +792,8 @@ public class SalesService : ISalesService
                 PaymentMode = string.IsNullOrWhiteSpace(dto.PaymentMode) ? "Bank" : dto.PaymentMode.Trim(),
                 ReferenceNo = dto.ReferenceNo?.Trim(),
                 Remarks = $"Initial payment recorded with sale {sale.SalesNo}",
+                OwnerUserId = sale.OwnerUserId,
+                TenantId = sale.TenantId,
                 CreatedAt = DateTime.UtcNow
             };
             _context.SalesPayments.Add(payment);
@@ -706,7 +808,8 @@ public class SalesService : ISalesService
 
     public async Task<ServiceResult<SaleResponseDto>> UpdateSaleAsync(int id, UpdateSaleDto dto)
     {
-        var sale = await _context.Sales.FirstOrDefaultAsync(s => s.Id == id);
+        var scope = GetScope();
+        var sale = await ApplySaleScope(_context.Sales, scope).FirstOrDefaultAsync(s => s.Id == id);
         if (sale == null)
             return ServiceResult<SaleResponseDto>.Fail($"Sales record with ID {id} not found.", StatusCodes.Status404NotFound);
 
@@ -863,7 +966,8 @@ public class SalesService : ISalesService
         if (!AllowedPaymentStatuses.Contains(paymentStatus.Trim()))
             return ServiceResult<SaleResponseDto>.Fail("Invalid payment status. Allowed values: Pending, Partially Paid, Paid.");
 
-        var sale = await _context.Sales.FirstOrDefaultAsync(s => s.Id == id);
+        var scope = GetScope();
+        var sale = await ApplySaleScope(_context.Sales, scope).FirstOrDefaultAsync(s => s.Id == id);
         if (sale == null)
             return ServiceResult<SaleResponseDto>.Fail($"Sales record with ID {id} not found.", StatusCodes.Status404NotFound);
 
@@ -877,7 +981,8 @@ public class SalesService : ISalesService
 
     public async Task<ServiceResult<bool>> DeleteSaleAsync(int id)
     {
-        var sale = await _context.Sales.FirstOrDefaultAsync(s => s.Id == id);
+        var scope = GetScope();
+        var sale = await ApplySaleScope(_context.Sales, scope).FirstOrDefaultAsync(s => s.Id == id);
         if (sale == null)
             return ServiceResult<bool>.Fail($"Sales record with ID {id} not found.", StatusCodes.Status404NotFound);
 
@@ -901,7 +1006,8 @@ public class SalesService : ISalesService
 
     public async Task<string> ExportSalesCsvAsync(SaleQueryParameters query)
     {
-        var sales = await ApplySalesFilters(_context.Sales.AsNoTracking().AsQueryable(), query)
+        var scope = GetScope();
+        var sales = await ApplySalesFilters(ApplySaleScope(_context.Sales.AsNoTracking(), scope), query)
             .OrderByDescending(s => s.SalesDate)
             .ThenByDescending(s => s.Id)
             .ToListAsync();
@@ -952,7 +1058,8 @@ public class SalesService : ISalesService
     // -------------------------------------------------------------------------
     public async Task<ServiceResult<List<SalesItemDto>>> GetSaleItemsAsync(int saleId)
     {
-        var sale = await _context.Sales.AsNoTracking().FirstOrDefaultAsync(s => s.Id == saleId);
+        var scope = GetScope();
+        var sale = await ApplySaleScope(_context.Sales.AsNoTracking(), scope).FirstOrDefaultAsync(s => s.Id == saleId);
         if (sale == null)
             return ServiceResult<List<SalesItemDto>>.Fail($"Sales record with ID {saleId} not found.", StatusCodes.Status404NotFound);
 
@@ -967,7 +1074,8 @@ public class SalesService : ISalesService
 
     public async Task<ServiceResult<SaleResponseDto>> AddSaleItemAsync(int saleId, CreateSalesItemDto dto)
     {
-        var sale = await _context.Sales.FirstOrDefaultAsync(s => s.Id == saleId);
+        var scope = GetScope();
+        var sale = await ApplySaleScope(_context.Sales, scope).FirstOrDefaultAsync(s => s.Id == saleId);
         if (sale == null)
             return ServiceResult<SaleResponseDto>.Fail($"Sales record with ID {saleId} not found.", StatusCodes.Status404NotFound);
 
@@ -997,7 +1105,8 @@ public class SalesService : ISalesService
 
     public async Task<ServiceResult<SaleResponseDto>> UpdateSaleItemAsync(int saleId, int itemId, UpdateSalesItemDto dto)
     {
-        var sale = await _context.Sales.FirstOrDefaultAsync(s => s.Id == saleId);
+        var scope = GetScope();
+        var sale = await ApplySaleScope(_context.Sales, scope).FirstOrDefaultAsync(s => s.Id == saleId);
         if (sale == null)
             return ServiceResult<SaleResponseDto>.Fail($"Sales record with ID {saleId} not found.", StatusCodes.Status404NotFound);
 
@@ -1025,7 +1134,8 @@ public class SalesService : ISalesService
 
     public async Task<ServiceResult<SaleResponseDto>> DeleteSaleItemAsync(int saleId, int itemId)
     {
-        var sale = await _context.Sales.FirstOrDefaultAsync(s => s.Id == saleId);
+        var scope = GetScope();
+        var sale = await ApplySaleScope(_context.Sales, scope).FirstOrDefaultAsync(s => s.Id == saleId);
         if (sale == null)
             return ServiceResult<SaleResponseDto>.Fail($"Sales record with ID {saleId} not found.", StatusCodes.Status404NotFound);
 
@@ -1080,7 +1190,8 @@ public class SalesService : ISalesService
     public async Task<List<SalesPaymentResponseDto>> GetPaymentsAsync(
         string? search, string? buyer, string? salesNo, string? paymentMode, DateTime? fromDate, DateTime? toDate)
     {
-        var query = _context.SalesPayments.AsNoTracking().AsQueryable();
+        var scope = GetScope();
+        var query = ApplyPaymentScope(_context.SalesPayments.AsNoTracking(), scope);
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -1127,13 +1238,15 @@ public class SalesService : ISalesService
 
     public async Task<SalesPaymentResponseDto?> GetPaymentByIdAsync(int id)
     {
-        var payment = await _context.SalesPayments.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id);
+        var scope = GetScope();
+        var payment = await ApplyPaymentScope(_context.SalesPayments.AsNoTracking(), scope).FirstOrDefaultAsync(p => p.Id == id);
         return payment == null ? null : MapPayment(payment);
     }
 
     public async Task<SalesPaymentSummaryDto> GetPaymentsSummaryAsync()
     {
-        var payments = await _context.SalesPayments.AsNoTracking().ToListAsync();
+        var scope = GetScope();
+        var payments = await ApplyPaymentScope(_context.SalesPayments.AsNoTracking(), scope).ToListAsync();
         var receivables = await GetReceivablesAsync();
 
         var byMode = payments
@@ -1163,15 +1276,17 @@ public class SalesService : ISalesService
         if (dto.PaymentAmount <= 0)
             return ServiceResult<SalesPaymentResponseDto>.Fail("Payment amount must be greater than 0.");
 
+        var scope = GetScope();
+        var scopedSales = ApplySaleScope(_context.Sales, scope);
         Sale? sale = null;
         if (dto.SaleId.HasValue)
         {
-            sale = await _context.Sales.FirstOrDefaultAsync(s => s.Id == dto.SaleId.Value);
+            sale = await scopedSales.FirstOrDefaultAsync(s => s.Id == dto.SaleId.Value);
         }
         else if (!string.IsNullOrWhiteSpace(dto.SalesNo))
         {
             var sno = dto.SalesNo.Trim().ToLower();
-            sale = await _context.Sales.FirstOrDefaultAsync(s => s.SalesNo.ToLower() == sno);
+            sale = await scopedSales.FirstOrDefaultAsync(s => s.SalesNo.ToLower() == sno);
         }
 
         if (sale == null)
@@ -1217,6 +1332,8 @@ public class SalesService : ISalesService
             PaymentMode = string.IsNullOrWhiteSpace(dto.PaymentMode) ? "Bank" : dto.PaymentMode.Trim(),
             ReferenceNo = dto.ReferenceNo?.Trim(),
             Remarks = dto.Remarks?.Trim(),
+            OwnerUserId = sale.OwnerUserId ?? (scope.IsAuthenticated ? scope.UserId : null),
+            TenantId = sale.TenantId ?? (scope.IsAuthenticated ? scope.TenantId : null),
             CreatedAt = DateTime.UtcNow
         };
 
@@ -1239,7 +1356,8 @@ public class SalesService : ISalesService
 
     public async Task<ServiceResult<SalesPaymentResponseDto>> UpdatePaymentAsync(int id, UpdateSalesPaymentDto dto)
     {
-        var payment = await _context.SalesPayments.FirstOrDefaultAsync(p => p.Id == id);
+        var scope = GetScope();
+        var payment = await ApplyPaymentScope(_context.SalesPayments, scope).FirstOrDefaultAsync(p => p.Id == id);
         if (payment == null)
             return ServiceResult<SalesPaymentResponseDto>.Fail($"Payment record with ID {id} not found.", StatusCodes.Status404NotFound);
 
@@ -1294,7 +1412,8 @@ public class SalesService : ISalesService
 
     public async Task<ServiceResult<bool>> DeletePaymentAsync(int id)
     {
-        var payment = await _context.SalesPayments.FirstOrDefaultAsync(p => p.Id == id);
+        var scope = GetScope();
+        var payment = await ApplyPaymentScope(_context.SalesPayments, scope).FirstOrDefaultAsync(p => p.Id == id);
         if (payment == null)
             return ServiceResult<bool>.Fail($"Payment record with ID {id} not found.", StatusCodes.Status404NotFound);
 
@@ -1319,8 +1438,8 @@ public class SalesService : ISalesService
 
     public async Task<ReceivablesOverviewDto> GetReceivablesAsync(string? search = null, string? buyer = null, string? status = null)
     {
-        var sales = await _context.Sales
-            .AsNoTracking()
+        var scope = GetScope();
+        var sales = await ApplySaleScope(_context.Sales.AsNoTracking(), scope)
             .OrderByDescending(s => s.SalesDate)
             .ThenByDescending(s => s.Id)
             .ToListAsync();
@@ -1395,8 +1514,9 @@ public class SalesService : ISalesService
 
     public async Task<ServiceResult<ReceivableItemDto>> SyncReceivableAsync(string salesNo, SyncReceivableDto dto)
     {
+        var scope = GetScope();
         var sno = salesNo.Trim().ToLower();
-        var sale = await _context.Sales.FirstOrDefaultAsync(s => s.SalesNo.ToLower() == sno);
+        var sale = await ApplySaleScope(_context.Sales, scope).FirstOrDefaultAsync(s => s.SalesNo.ToLower() == sno);
         if (sale == null)
             return ServiceResult<ReceivableItemDto>.Fail($"Sales record '{salesNo}' not found.", StatusCodes.Status404NotFound);
 
@@ -1478,7 +1598,8 @@ public class SalesService : ISalesService
     // -------------------------------------------------------------------------
     public async Task<List<BuyerResponseDto>> GetBuyersAsync(string? search, string? status)
     {
-        var query = _context.Buyers.AsNoTracking().AsQueryable();
+        var scope = GetScope();
+        var query = ApplyBuyerScope(_context.Buyers.AsNoTracking(), scope);
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -1499,23 +1620,22 @@ public class SalesService : ISalesService
         }
 
         var buyers = await query.OrderBy(b => b.BuyerName).ToListAsync();
-        var allSales = await _context.Sales.AsNoTracking().ToListAsync();
-        var allPayments = await _context.SalesPayments.AsNoTracking().ToListAsync();
+        var allSales = await ApplySaleScope(_context.Sales.AsNoTracking(), scope).ToListAsync();
+        var allPayments = await ApplyPaymentScope(_context.SalesPayments.AsNoTracking(), scope).ToListAsync();
 
         return buyers.Select(b => BuildBuyerResponse(b, allSales, allPayments)).ToList();
     }
 
     public async Task<BuyerResponseDto?> GetBuyerByIdAsync(int id)
     {
-        var buyer = await _context.Buyers.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id);
+        var scope = GetScope();
+        var buyer = await ApplyBuyerScope(_context.Buyers.AsNoTracking(), scope).FirstOrDefaultAsync(b => b.Id == id);
         if (buyer == null) return null;
 
-        var sales = await _context.Sales
-            .AsNoTracking()
+        var sales = await ApplySaleScope(_context.Sales.AsNoTracking(), scope)
             .Where(s => s.BuyerId == buyer.Id || s.Buyer.ToLower() == buyer.BuyerName.ToLower())
             .ToListAsync();
-        var payments = await _context.SalesPayments
-            .AsNoTracking()
+        var payments = await ApplyPaymentScope(_context.SalesPayments.AsNoTracking(), scope)
             .Where(p => p.BuyerId == buyer.Id || p.Buyer.ToLower() == buyer.BuyerName.ToLower())
             .ToListAsync();
 
@@ -1540,19 +1660,18 @@ public class SalesService : ISalesService
 
     public async Task<BuyerLedgerDto?> GetBuyerLedgerAsync(int id)
     {
-        var buyer = await _context.Buyers.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id);
+        var scope = GetScope();
+        var buyer = await ApplyBuyerScope(_context.Buyers.AsNoTracking(), scope).FirstOrDefaultAsync(b => b.Id == id);
         if (buyer == null) return null;
 
         var nameLower = buyer.BuyerName.ToLower();
-        var sales = await _context.Sales
-            .AsNoTracking()
+        var sales = await ApplySaleScope(_context.Sales.AsNoTracking(), scope)
             .Where(s => s.BuyerId == buyer.Id || s.Buyer.ToLower() == nameLower)
             .OrderByDescending(s => s.SalesDate)
             .ThenByDescending(s => s.Id)
             .ToListAsync();
 
-        var payments = await _context.SalesPayments
-            .AsNoTracking()
+        var payments = await ApplyPaymentScope(_context.SalesPayments.AsNoTracking(), scope)
             .Where(p => p.BuyerId == buyer.Id || p.Buyer.ToLower() == nameLower)
             .OrderByDescending(p => p.PaymentDate)
             .ThenByDescending(p => p.Id)
@@ -1593,6 +1712,7 @@ public class SalesService : ISalesService
                 return ServiceResult<BuyerResponseDto>.Fail($"A buyer with mobile '{dto.Mobile.Trim()}' already exists.");
         }
 
+        var scope = GetScope();
         var buyer = new Buyer
         {
             BuyerCode = buyerCode,
@@ -1603,6 +1723,8 @@ public class SalesService : ISalesService
             Gstin = dto.Gstin?.Trim().ToUpperInvariant(),
             OpeningBalance = Math.Round(dto.OpeningBalance, 2),
             Status = AllowedBuyerStatuses.Contains(dto.Status?.Trim() ?? "") ? dto.Status!.Trim() : "Active",
+            OwnerUserId = scope.IsAuthenticated ? scope.UserId : null,
+            TenantId = scope.IsAuthenticated ? scope.TenantId : null,
             CreatedAt = DateTime.UtcNow
         };
 
@@ -1615,7 +1737,8 @@ public class SalesService : ISalesService
 
     public async Task<ServiceResult<BuyerResponseDto>> UpdateBuyerAsync(int id, UpdateBuyerDto dto)
     {
-        var buyer = await _context.Buyers.FirstOrDefaultAsync(b => b.Id == id);
+        var scope = GetScope();
+        var buyer = await ApplyBuyerScope(_context.Buyers, scope).FirstOrDefaultAsync(b => b.Id == id);
         if (buyer == null)
             return ServiceResult<BuyerResponseDto>.Fail($"Buyer with ID {id} not found.", StatusCodes.Status404NotFound);
 
@@ -1689,7 +1812,8 @@ public class SalesService : ISalesService
         if (!AllowedBuyerStatuses.Contains(status.Trim()))
             return ServiceResult<BuyerResponseDto>.Fail("Invalid buyer status. Allowed values: Active, Inactive.");
 
-        var buyer = await _context.Buyers.FirstOrDefaultAsync(b => b.Id == id);
+        var scope = GetScope();
+        var buyer = await ApplyBuyerScope(_context.Buyers, scope).FirstOrDefaultAsync(b => b.Id == id);
         if (buyer == null)
             return ServiceResult<BuyerResponseDto>.Fail($"Buyer with ID {id} not found.", StatusCodes.Status404NotFound);
 
@@ -1703,7 +1827,8 @@ public class SalesService : ISalesService
 
     public async Task<ServiceResult<bool>> DeleteBuyerAsync(int id)
     {
-        var buyer = await _context.Buyers.FirstOrDefaultAsync(b => b.Id == id);
+        var scope = GetScope();
+        var buyer = await ApplyBuyerScope(_context.Buyers, scope).FirstOrDefaultAsync(b => b.Id == id);
         if (buyer == null)
             return ServiceResult<bool>.Fail($"Buyer with ID {id} not found.", StatusCodes.Status404NotFound);
 

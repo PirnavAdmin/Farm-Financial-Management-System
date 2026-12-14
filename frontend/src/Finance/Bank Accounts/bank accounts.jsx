@@ -698,13 +698,20 @@ export default function BankAccounts() {
     : (reconSelectedAccount ? reconSelectedAccount.openingBalance : 0);
   const reconSystemBalance = useMemo(() => {
     if (!reconSelectedAccount) return 0;
-    const baseOpening = Number(reconSelectedAccount.openingBalance) || 0;
-    const netMovements = reconTransactions.reduce(
-      (sum, t) => sum + (Number(t.credit) || 0) - (Number(t.debit) || 0),
-      0
-    );
-    return baseOpening + netMovements;
-  }, [reconSelectedAccount, reconTransactions]);
+    const cutoff = reconStatementDate ? String(reconStatementDate).slice(0, 10) : '';
+    const postNetChange = cutoff
+      ? transactions
+          .filter(
+            (t) =>
+              (t.accountId === reconSelectedAccount.id || String(t.accountNumber) === String(reconSelectedAccount.accountNumber)) &&
+              t.status !== 'Cancelled' &&
+              t.type !== 'Opening Balance' &&
+              String(t.date || '').slice(0, 10) > cutoff
+          )
+          .reduce((sum, t) => sum + (Number(t.credit) || 0) - (Number(t.debit) || 0), 0)
+      : 0;
+    return (Number(reconSelectedAccount.currentBalance) || 0) - postNetChange;
+  }, [reconSelectedAccount, transactions, reconStatementDate]);
   const reconStatementNum = bankAccountService.parseAmount(reconClosingBal);
   const reconDifference = reconSystemBalance - reconStatementNum;
   const isReconBalanced = Math.abs(reconDifference) < 0.01;
@@ -827,7 +834,6 @@ export default function BankAccounts() {
           const blob = await bankAccountService.exportTransactionsCsv({
             accountNo: reportAccountNo !== 'All' ? reportAccountNo : undefined,
             reportType,
-            month: reportMonth || undefined,
           });
           if (blob && blob.size > 0) {
             downloadBlobFile(blob, `bank_transactions_${reportType}_${dateStr}.csv`);
@@ -1225,16 +1231,17 @@ export default function BankAccounts() {
 
             <select className="bank-filter-select" value={txnTypeFilter} onChange={(e) => setTxnTypeFilter(e.target.value)}>
               <option value="All">All Transaction Types</option>
+              <option value="Cash Deposit">Cash Deposit</option>
+              <option value="Cash Withdrawal">Cash Withdrawal</option>
+              <option value="Direct Deposit">Direct Deposit</option>
+              <option value="Direct Withdrawal">Direct Withdrawal</option>
+              <option value="Loan Disbursement">Loan Disbursement</option>
+              <option value="Loan Repayment">Loan Repayment</option>
+              <option value="Loan Closure Settlement">Loan Closure Settlement</option>
               <option value="Receipt Collection">Receipt Collection</option>
               <option value="Payment Disbursement">Payment Disbursement</option>
-              <option value="Expense Disbursement">Expense Disbursement</option>
-              <option value="Income Collection">Income Collection</option>
               <option value="Transfer In">Transfer In</option>
               <option value="Transfer Out">Transfer Out</option>
-              <option value="Cash In">Cash In</option>
-              <option value="Cash Out">Cash Out</option>
-              <option value="Receipt Reversal">Receipt Reversal</option>
-              <option value="Payment Reversal">Payment Reversal</option>
             </select>
 
             <select className="bank-filter-select" value={txnDirectionFilter} onChange={(e) => setTxnDirectionFilter(e.target.value)}>
@@ -1254,6 +1261,7 @@ export default function BankAccounts() {
               className="bank-reset-btn"
               type="button"
               onClick={() => {
+                setTxnSearch('');
                 setSelectedAccountFilter('All');
                 setTxnTypeFilter('All');
                 setTxnDirectionFilter('All');

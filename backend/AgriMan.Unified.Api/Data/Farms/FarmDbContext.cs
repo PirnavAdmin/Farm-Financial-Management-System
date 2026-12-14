@@ -685,7 +685,7 @@ namespace FarmManagementApi.Data
             {
                 entity.ToTable("loans");
                 entity.HasKey(e => e.Id);
-                entity.HasIndex(e => e.LoanNo).IsUnique();
+                entity.HasIndex(e => new { e.TenantId, e.LoanNo }).IsUnique();
                 entity.HasIndex(e => e.Status);
                 entity.HasIndex(e => e.BankLender);
                 entity.Property(e => e.RowVersion).IsConcurrencyToken().HasDefaultValue(1);
@@ -787,7 +787,7 @@ namespace FarmManagementApi.Data
                 entity.ToTable("bank_accounts");
                 entity.HasKey(e => e.Id);
                 entity.HasIndex(e => e.AccountName);
-                entity.HasIndex(e => e.AccountNumber).IsUnique();
+                entity.HasIndex(e => new { e.TenantId, e.AccountNumber }).IsUnique();
                 entity.Property(e => e.AccountHolderName).HasMaxLength(150);
                 entity.Property(e => e.BankName).HasMaxLength(150);
                 entity.Property(e => e.AccountName).HasMaxLength(150);
@@ -809,7 +809,7 @@ namespace FarmManagementApi.Data
             {
                 entity.ToTable("cash_accounts");
                 entity.HasKey(e => e.Id);
-                entity.HasIndex(e => e.AccountCode).IsUnique();
+                entity.HasIndex(e => new { e.TenantId, e.AccountCode }).IsUnique();
                 entity.HasIndex(e => e.AccountName);
                 entity.Property(e => e.OpeningBalance).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.CurrentBalance).HasColumnType("decimal(18,2)");
@@ -864,7 +864,7 @@ namespace FarmManagementApi.Data
             {
                 entity.ToTable("finance_payments");
                 entity.HasKey(e => e.Id);
-                entity.HasIndex(e => e.PaymentNo).IsUnique();
+                entity.HasIndex(e => new { e.TenantId, e.PaymentNo }).IsUnique();
                 entity.HasIndex(e => e.Date);
                 entity.HasIndex(e => e.Status);
                 entity.HasIndex(e => e.PaymentMode);
@@ -882,7 +882,7 @@ namespace FarmManagementApi.Data
             {
                 entity.ToTable("finance_receipts");
                 entity.HasKey(e => e.Id);
-                entity.HasIndex(e => e.ReceiptNo).IsUnique();
+                entity.HasIndex(e => new { e.TenantId, e.ReceiptNo }).IsUnique();
                 entity.HasIndex(e => e.Date);
                 entity.HasIndex(e => e.Status);
                 entity.HasIndex(e => e.PaymentMode);
@@ -2199,6 +2199,43 @@ CREATE TABLE IF NOT EXISTS `bank_reconciliations` (
             catch (Exception ex)
             {
                 Console.WriteLine($"[BankAccounts Unique Index Note]: {ex.Message}");
+            }
+        }
+
+        public static async Task EnsureTenantColumnsSchemaAsync(FarmDbContext context)
+        {
+            var tables = new (string Table, string OwnerCol, string TenantCol)[]
+            {
+                ("farmers", "OwnerUserId", "TenantId"),
+                ("farms", "OwnerUserId", "TenantId"),
+                ("crops", "OwnerUserId", "TenantId"),
+                ("crop_categories", "OwnerUserId", "TenantId"),
+                ("suppliers", "owner_user_id", "tenant_id"),
+                ("supplier_payments", "owner_user_id", "tenant_id"),
+                ("purchases", "OwnerUserId", "TenantId"),
+                ("labours", "owner_user_id", "tenant_id"),
+                ("labour_work_types", "owner_user_id", "tenant_id"),
+                ("labour_attendance", "owner_user_id", "tenant_id"),
+                ("labour_payments", "owner_user_id", "tenant_id"),
+                ("income_categories", "OwnerUserId", "TenantId")
+            };
+
+            foreach (var (table, ownerCol, tenantCol) in tables)
+            {
+                try
+                {
+                    var tableCount = await context.Database
+                        .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = LOWER({table})")
+                        .FirstOrDefaultAsync();
+                    if (tableCount == 0) continue;
+
+                    await EnsureColumnExistsAsync(context, table, ownerCol, $"ALTER TABLE `{table}` ADD COLUMN `{ownerCol}` INT NULL");
+                    await EnsureColumnExistsAsync(context, table, tenantCol, $"ALTER TABLE `{table}` ADD COLUMN `{tenantCol}` VARCHAR(64) NULL");
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[TenantColumns Schema Note ({table})]: {ex.Message}");
+                }
             }
         }
     }

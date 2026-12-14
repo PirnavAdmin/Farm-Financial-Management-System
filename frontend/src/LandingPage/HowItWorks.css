@@ -1,271 +1,310 @@
-/* ==========================================================================
-   HOW AGRIMAN WORKS SECTION
-   Matches the approved reference screenshot:
-   - Warm off-white background
-   - Centered leaf kicker, navy/green heading, subtitle
-   - Three equal-height/equal-width cards in one horizontal row
-   - Green circular number badges overlapping the top edge
-   - Circular arrow connectors between cards
-   - Bottom agricultural photographs with soft top blend
-   ========================================================================== */
-
-.how-it-works-section {
+/* ============================================================================
+   HOW AGRIMAN WORKS — 3D ISOMETRIC FARM PLATFORMS
+   ============================================================================ */
+.hiw-3d-section {
   position: relative;
-  width: 100%;
-  box-sizing: border-box;
+  padding: 84px 32px 92px;
+  background-size: cover;
+  background-position: center center;
+  background-repeat: no-repeat;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 0%, #FFFFFF 0%, #F7F9F4 58%, #F4F7F0 100%);
-  padding: 38px 24px 44px;
 }
 
-.hiw-container {
-  width: 100%;
-  max-width: 940px;
-  margin: 0 auto;
-  box-sizing: border-box;
-}
-
-/* --------------------------------------------------------------------------
-   Centered Heading Block
-   -------------------------------------------------------------------------- */
-.hiw-header {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  margin-bottom: 34px;
-}
-
-.hiw-top-leaf {
-  display: block;
-  margin-bottom: 6px;
-}
-
-.hiw-kicker-wrap {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-
-.hiw-kicker-line {
-  display: inline-block;
-  width: 34px;
-  height: 2px;
-  background-color: #2E6F20;
-  border-radius: 2px;
-}
-
-.hiw-kicker-text {
-  color: #2E6F20;
-  font-size: 11.5px;
-  font-weight: 800;
-  letter-spacing: 1.8px;
-  text-transform: uppercase;
-}
-
-.hiw-main-heading {
-  color: #0B1324;
-  font-size: clamp(28px, 2.7vw, 36px);
-  font-weight: 800;
-  line-height: 1.15;
-  letter-spacing: -0.5px;
-  margin: 0 0 8px 0;
-}
-
-.hiw-brand-highlight {
-  color: #16651A;
-}
-
-.hiw-description {
-  color: #475569;
-  font-size: 14.5px;
-  font-weight: 400;
-  line-height: 1.45;
-  margin: 0;
-  max-width: 540px;
-}
-
-/* --------------------------------------------------------------------------
-   Three Process Cards Row
-   -------------------------------------------------------------------------- */
-.hiw-cards-row {
-  display: flex;
-  align-items: stretch;
-  justify-content: center;
-  gap: 0;
-  padding-top: 20px;
-}
-
-.hiw-workflow-card {
-  position: relative;
-  flex: 1 1 0;
-  min-width: 0;
-  max-width: 280px;
-  min-height: 318px;
-  background: #FFFFFF;
-  border: 1.5px solid #DCEAD3;
-  border-radius: 18px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  align-items: center;
-  text-align: center;
-  box-shadow: 0 12px 26px rgba(22, 101, 26, 0.08), 0 2px 8px rgba(15, 23, 42, 0.04);
-  box-sizing: border-box;
-  overflow: visible;
-  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
-}
-
-.hiw-workflow-card:hover {
-  transform: translateY(-3px);
-  border-color: #B7D8A3;
-  box-shadow: 0 16px 32px rgba(22, 101, 26, 0.12), 0 4px 12px rgba(15, 23, 42, 0.05);
-}
-
-.hiw-card-badge {
+.hiw-3d-bg-overlay {
   position: absolute;
-  top: -21px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  background-color: #469B14;
-  color: #FFFFFF;
-  font-size: 17px;
-  font-weight: 800;
-  border: 3.5px solid #FFFFFF;
-  box-shadow: 0 4px 10px rgba(22, 101, 26, 0.24);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 4;
-}
-
-.hiw-card-top {
-  padding: 34px 18px 10px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.hiw-icon-container {
-  width: 60px;
-  height: 60px;
-  border-radius: 15px;
-  background-color: #F1F7EA;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 14px;
-}
-
-.hiw-icon-container svg {
-  width: 34px;
-  height: 34px;
-}
-
-.hiw-card-title {
-  color: #0B1324;
-  font-size: 18px;
-  font-weight: 800;
-  line-height: 1.25;
-  margin: 0 0 7px 0;
-}
-
-.hiw-card-desc {
-  color: #475569;
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.45;
-  margin: 0;
-  max-width: 230px;
-}
-
-/* Bottom Card Photograph with Soft Top Blend */
-.hiw-card-photo-wrap {
-  position: relative;
-  width: 100%;
-  height: 88px;
-  margin-top: auto;
-  border-bottom-left-radius: 16px;
-  border-bottom-right-radius: 16px;
-  overflow: hidden;
-  flex-shrink: 0;
-}
-
-.hiw-card-photo-wrap::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 36px;
+  inset: 0;
   background: linear-gradient(
-    to bottom,
-    #FFFFFF 0%,
-    rgba(255, 255, 255, 0.72) 45%,
-    rgba(255, 255, 255, 0) 100%
+    180deg,
+    rgba(255, 255, 255, 0.42) 0%,
+    rgba(255, 255, 255, 0.14) 38%,
+    rgba(255, 255, 255, 0.06) 100%
   );
-  z-index: 2;
+  z-index: 1;
   pointer-events: none;
 }
 
-.hiw-card-photo {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 48%;
+.hiw-3d-container {
+  position: relative;
+  z-index: 2;
+  max-width: 1280px;
+  margin: 0 auto;
 }
 
-/* Circular Arrow Connectors Between Cards */
-.hiw-step-connector {
+/* Header */
+.hiw-3d-header {
+  text-align: center;
+  max-width: 680px;
+  margin: 0 auto 56px;
+}
+
+.hiw-top-leaf {
+  display: inline-block;
+  margin-bottom: 10px;
+}
+
+.hiw-3d-eyebrow-row {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  flex-shrink: 0;
-  z-index: 5;
+  gap: 14px;
+  margin-bottom: 12px;
 }
 
-.hiw-connector-circle {
-  width: 32px;
-  height: 32px;
+.hiw-3d-line {
+  width: 48px;
+  height: 2px;
+  background: #4ea822;
+  border-radius: 2px;
+}
+
+.hiw-3d-eyebrow {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #166534;
+  text-transform: uppercase;
+}
+
+.hiw-3d-title {
+  font-size: clamp(2rem, 3.6vw, 2.85rem);
+  font-weight: 800;
+  color: #111827;
+  margin: 0 0 12px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.hiw-3d-title-green {
+  color: #2e7d18;
+}
+
+.hiw-3d-subtitle {
+  font-size: 16px;
+  line-height: 1.55;
+  color: #4b5563;
+  margin: 0;
+}
+
+/* Connected 3-Stage Journey */
+.hiw-3d-journey {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hiw-3d-stage {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: hiwFadeUp 0.6s ease both;
+}
+
+.hiw-3d-stage-2 {
+  animation-delay: 0.12s;
+}
+
+.hiw-3d-stage-3 {
+  animation-delay: 0.24s;
+}
+
+/* Translucent Info Card */
+.hiw-3d-card {
+  position: relative;
+  width: 92%;
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  border-radius: 20px;
+  padding: 28px 22px 34px;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
+  margin-bottom: -24px;
+  z-index: 1;
+  min-height: 152px;
+}
+
+.hiw-3d-badge {
+  position: absolute;
+  top: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  background: #FFFFFF;
-  border: 1.5px solid #D9E8CF;
-  box-shadow: 0 4px 10px rgba(22, 101, 26, 0.12);
+  background: linear-gradient(135deg, #22c55e 0%, #15803d 100%);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 800;
   display: flex;
   align-items: center;
   justify-content: center;
+  box-shadow: 0 6px 14px rgba(21, 128, 61, 0.35);
 }
 
-/* --------------------------------------------------------------------------
-   Responsive Behaviour
-   -------------------------------------------------------------------------- */
+.hiw-3d-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.hiw-3d-icon-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.hiw-3d-card-title {
+  font-size: 19px;
+  font-weight: 700;
+  color: #111827;
+  margin: 0;
+}
+
+.hiw-3d-card-desc {
+  font-size: 14px;
+  line-height: 1.5;
+  color: #4b5563;
+  margin: 0;
+}
+
+/* Floating 3D Platform */
+.hiw-3d-platform-wrap {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 370px;
+  perspective: 900px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.hiw-3d-platform-img {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 22px;
+  -webkit-mask-image: radial-gradient(ellipse 90% 88% at 50% 52%, #000 72%, transparent 100%);
+  mask-image: radial-gradient(ellipse 90% 88% at 50% 52%, #000 72%, transparent 100%);
+  animation: hiwFloat 5.5s ease-in-out infinite;
+  transition: transform 0.35s ease;
+  filter: drop-shadow(0 20px 26px rgba(15, 23, 42, 0.22));
+}
+
+.hiw-3d-stage:hover .hiw-3d-platform-img {
+  transform: translateY(-6px) rotateX(2deg) rotateY(-2deg);
+}
+
+.hiw-3d-platform-shadow {
+  width: 72%;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(15, 23, 42, 0.22) 0%, rgba(15, 23, 42, 0) 72%);
+}
+
+/* Curved Green Directional Connector */
+.hiw-connector {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 102px;
+  flex-shrink: 0;
+  width: 64px;
+  z-index: 3;
+}
+
+.hiw-connector-arc {
+  width: 64px;
+  height: 34px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #4ade80 0%, #16a34a 55%, #14532d 100%);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 18px rgba(20, 83, 45, 0.42), 0 0 14px rgba(34, 197, 94, 0.45);
+}
+
+.hiw-connector-chevrons {
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -2px;
+  animation: hiwPulseArrow 1.8s ease-in-out infinite;
+}
+
+/* Animations */
+@keyframes hiwFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes hiwPulseArrow {
+  0%, 100% {
+    transform: translateX(0px);
+    opacity: 0.9;
+  }
+  50% {
+    transform: translateX(3px);
+    opacity: 1;
+  }
+}
+
+@keyframes hiwFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hiw-3d-stage,
+  .hiw-3d-platform-img,
+  .hiw-connector-chevrons {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Tablet & Mobile */
 @media (max-width: 960px) {
-  .how-it-works-section {
-    padding: 48px 18px 56px;
+  .hiw-3d-section {
+    padding: 64px 20px 72px;
   }
 
-  .hiw-cards-row {
+  .hiw-3d-journey {
     flex-direction: column;
     align-items: center;
-    gap: 36px;
+    gap: 24px;
   }
 
-  .hiw-workflow-card {
+  .hiw-3d-stage {
     width: 100%;
-    max-width: 380px;
-    min-height: 370px;
+    max-width: 440px;
   }
 
-  .hiw-step-connector {
+  .hiw-connector {
+    padding-bottom: 0;
     width: auto;
-    height: 24px;
+  }
+
+  .hiw-connector-arc {
+    width: 34px;
+    height: 44px;
     transform: rotate(90deg);
   }
 }

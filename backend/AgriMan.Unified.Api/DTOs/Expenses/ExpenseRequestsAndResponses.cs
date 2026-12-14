@@ -273,6 +273,8 @@ public class ExpenseListItemResponse
     public string PaymentMode { get; set; } = string.Empty;
     public string? ReferenceNo { get; set; }
     public string? Remarks { get; set; }
+    public DateTime? DueDate { get; set; }
+    public bool IsOverdue { get; set; }
     public string Status { get; set; } = string.Empty;
 }
 
@@ -296,7 +298,6 @@ public class ExpenseDetailResponse : ExpenseListItemResponse
     public string? InvoiceNo { get; set; }
     public DateTime? InvoiceDate { get; set; }
     public string? SupplierRef { get; set; }
-    public DateTime? DueDate { get; set; }
     public string? ReceiptAttachmentUrl { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }

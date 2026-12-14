@@ -4,7 +4,9 @@ import { downloadBlobFile, escapeCsvCell } from '../financeCsvUtils'
 import FinancePageHeader, { DownloadSvgIcon, PlusSvgIcon } from '../FinancePageHeader'
 import {
   createIncome,
+  createIncomeCategory,
   deleteIncome,
+  deleteIncomeCategory,
   getIncomeById,
   listIncome,
   listIncomeBankAccounts,
@@ -14,7 +16,9 @@ import {
   listIncomeFarmers,
   listIncomeFarms,
   listIncomeCrops,
+  recordIncomePayment,
   updateIncome,
+  updateIncomeCategory,
 } from './incomeService.js'
 import './income.css'
 
@@ -574,6 +578,27 @@ function validateForm(values) {
   if (!values.buyer?.trim()) errors.buyer = 'Select or enter a buyer / customer.'
   if (!values.paymentMode) errors.paymentMode = 'Select a payment mode.'
 
+  const statusLower = String(values.status || '').trim().toLowerCase()
+  const hasAmountReceived = values.amountReceived !== '' && values.amountReceived != null
+  const rawReceived = hasAmountReceived ? Number(values.amountReceived) : null
+  if (hasAmountReceived && (!Number.isFinite(rawReceived) || rawReceived < 0)) {
+    errors.amountReceived = 'Amount received cannot be negative.'
+  } else if (hasAmountReceived && rawReceived > netAmount) {
+    errors.amountReceived = 'Amount received cannot exceed net income amount.'
+  } else if (statusLower === 'partially paid') {
+    if (!hasAmountReceived || rawReceived <= 0 || rawReceived >= netAmount) {
+      errors.amountReceived = 'Partially Paid status requires amount received > ₹0 and < net amount.'
+    }
+  } else if (statusLower === 'received' || statusLower === 'paid' || statusLower === 'completed') {
+    if (hasAmountReceived && Math.abs(rawReceived - netAmount) > 0.01) {
+      errors.amountReceived = 'Received status requires full net amount or leave empty.'
+    }
+  } else if (statusLower === 'pending' || statusLower === 'overdue' || statusLower === 'cancelled') {
+    if (hasAmountReceived && rawReceived > 0) {
+      errors.amountReceived = `${values.status} status requires amount received to be 0 or empty.`
+    }
+  }
+
   return errors
 }
 
@@ -591,7 +616,7 @@ function validateStep(step, values) {
     1: ['incomeDate', 'incomeType'],
     2: ['farm'],
     3: ['directAmount', 'quantity', 'unit', 'rate', 'discount', 'otherCharges'],
-    4: ['buyer', 'paymentMode'],
+    4: ['buyer', 'paymentMode', 'amountReceived'],
     5: [],
   }
   const fields = stepFields[step] || []
@@ -606,7 +631,7 @@ function getEarliestErrorStep(errors) {
   if (errors.incomeDate || errors.incomeType) return 1
   if (errors.farm) return 2
   if (errors.directAmount || errors.quantity || errors.unit || errors.rate || errors.discount || errors.otherCharges) return 3
-  if (errors.buyer || errors.paymentMode) return 4
+  if (errors.buyer || errors.paymentMode || errors.amountReceived) return 4
   return 1
 }
 
@@ -661,6 +686,7 @@ function toRecordValues(values) {
     incomeNo: values.incomeNo.trim(),
     incomeType: values.incomeType,
     incomeSource: values.incomeSource,
+    description: (values.description || '').trim(),
     farmer: values.farmer.trim(),
     farm: values.farm.trim(),
     fieldParcel: values.fieldParcel.trim(),
@@ -681,6 +707,8 @@ function toRecordValues(values) {
     expectedCollectionDate: values.expectedCollectionDate,
     paymentMode: values.paymentMode,
     bankCash: values.bankCash.trim(),
+    bankAccountId: values.bankAccountId ?? null,
+    cashAccountId: values.cashAccountId ?? null,
     referenceNumber: values.referenceNumber.trim(),
     invoiceNo: values.invoiceNo.trim(),
     remarks: values.remarks.trim(),
@@ -698,6 +726,488 @@ function getCategoryClass(type = '') {
   if (lower.includes('rental') || lower.includes('equipment')) return 'rental'
   if (lower.includes('service')) return 'service'
   return 'other'
+}
+
+function createEmptyCategoryForm() {
+  return {
+    code: '',
+    name: '',
+    source: '',
+    description: '',
+    status: 'Active',
+  }
+}
+
+function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
+  const [items, setItems] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState('All')
+  const [editingId, setEditingId] = useState(null)
+  const [form, setForm] = useState(createEmptyCategoryForm)
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+
+  const loadCategories = useCallback(async () => {
+    setError('')
+    try {
+      const rows = await listIncomeCategories({ includeInactive: true })
+      setItems(rows)
+    } catch (err) {
+      setError(sanitizeApiError(err?.response?.data?.message || err?.friendlyMessage || err?.message))
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    listIncomeCategories({ includeInactive: true })
+      .then((rows) => {
+        if (active) setItems(rows)
+      })
+      .catch((err) => {
+        if (active) setError(sanitizeApiError(err?.response?.data?.message || err?.friendlyMessage || err?.message))
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    function handleKey(e) {
+      if (e.key === 'Escape' && !saving) {
+        if (confirmDeleteId != null) {
+          setConfirmDeleteId(null)
+        } else {
+          onClose()
+        }
+      }
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => document.removeEventListener('keydown', handleKey)
+  }, [saving, confirmDeleteId, onClose])
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return items.filter((cat) => {
+      if (statusFilter === 'Active' && !cat.isActive) return false
+      if (statusFilter === 'Inactive' && cat.isActive) return false
+      if (!q) return true
+      return (
+        String(cat.code || '').toLowerCase().includes(q) ||
+        String(cat.name || '').toLowerCase().includes(q) ||
+        String(cat.source || '').toLowerCase().includes(q) ||
+        String(cat.description || '').toLowerCase().includes(q)
+      )
+    })
+  }, [items, searchQuery, statusFilter])
+
+  function startEdit(cat) {
+    setEditingId(cat.id)
+    setForm({
+      code: cat.code || '',
+      name: cat.name || '',
+      source: cat.source || '',
+      description: cat.description || '',
+      status: cat.isActive ? 'Active' : 'Inactive',
+    })
+    setConfirmDeleteId(null)
+    setError('')
+    setSuccess('')
+  }
+
+  function resetForm() {
+    setEditingId(null)
+    setForm(createEmptyCategoryForm())
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault()
+    if (saving) return
+    const trimmedName = form.name.trim()
+    if (!trimmedName) {
+      setError('Category name is required.')
+      setSuccess('')
+      return
+    }
+    setSaving(true)
+    setError('')
+    setSuccess('')
+    try {
+      if (editingId != null) {
+        await updateIncomeCategory(editingId, { ...form, name: trimmedName })
+        setSuccess(`Category "${trimmedName}" updated.`)
+      } else {
+        await createIncomeCategory({ ...form, name: trimmedName })
+        setSuccess(`Category "${trimmedName}" added.`)
+      }
+      resetForm()
+      await loadCategories()
+      await onCategoriesChanged?.()
+    } catch (err) {
+      setError(sanitizeApiError(err?.response?.data?.message || err?.friendlyMessage || err?.message))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleToggleStatus(cat) {
+    if (saving) return
+    const nextStatus = cat.isActive ? 'Inactive' : 'Active'
+    setSaving(true)
+    setError('')
+    setSuccess('')
+    setConfirmDeleteId(null)
+    try {
+      await updateIncomeCategory(cat.id, {
+        code: cat.code || '',
+        name: cat.name || '',
+        source: cat.source || '',
+        description: cat.description || '',
+        status: nextStatus,
+      })
+      setSuccess(`Category "${cat.name}" ${nextStatus === 'Active' ? 'activated' : 'deactivated'}.`)
+      await loadCategories()
+      await onCategoriesChanged?.()
+    } catch (err) {
+      setError(sanitizeApiError(err?.response?.data?.message || err?.friendlyMessage || err?.message))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleDelete(cat) {
+    if (saving) return
+    setSaving(true)
+    setError('')
+    setSuccess('')
+    try {
+      await deleteIncomeCategory(cat.id)
+      if (editingId === cat.id) resetForm()
+      setConfirmDeleteId(null)
+      setSuccess(`Category "${cat.name}" deleted.`)
+      await loadCategories()
+      await onCategoriesChanged?.()
+    } catch (err) {
+      setConfirmDeleteId(null)
+      const status = err?.response?.status
+      const apiMsg = err?.response?.data?.message || err?.friendlyMessage || err?.message
+      if (status === 409) {
+        setError(apiMsg || `Cannot delete "${cat.name}" because it is used by existing income transactions. Deactivate it instead.`)
+      } else {
+        setError(sanitizeApiError(apiMsg))
+      }
+      await loadCategories()
+      await onCategoriesChanged?.()
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div
+      className="income-dialog-backdrop"
+      role="presentation"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !saving) onClose()
+      }}
+    >
+      <div
+        className="income-modal-box income-cat-modal-box"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="income-cat-modal-title"
+      >
+        <div className="income-modal-header">
+          <div>
+            <h2 id="income-cat-modal-title">Manage Income Categories</h2>
+            <p>Add, edit, activate, deactivate, or delete income categories used across the registry.</p>
+          </div>
+          <button
+            type="button"
+            className="modal-close"
+            disabled={saving}
+            onClick={onClose}
+            aria-label="Close category manager"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="income-cat-modal-body">
+          {error && (
+            <div className="income-error income-cat-banner" role="alert">
+              <div className="income-error-content">
+                <strong>Error:</strong> {error}
+              </div>
+              <button type="button" onClick={() => setError('')} aria-label="Dismiss error">
+                ×
+              </button>
+            </div>
+          )}
+
+          {success && (
+            <div className="income-notice income-cat-banner" role="status">
+              <span>{success}</span>
+              <button
+                type="button"
+                className="income-notice-dismiss"
+                onClick={() => setSuccess('')}
+                aria-label="Dismiss notice"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
+          <form className="income-cat-form" onSubmit={handleSubmit}>
+            <div className="income-cat-form-header">
+              <strong>{editingId != null ? 'Edit Category' : 'Add New Category'}</strong>
+              {editingId != null && (
+                <button
+                  type="button"
+                  className="income-cat-link-btn"
+                  disabled={saving}
+                  onClick={resetForm}
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
+
+            <div className="income-cat-form-grid">
+              <div className="income-field">
+                <label htmlFor="catCode">Code</label>
+                <input
+                  id="catCode"
+                  name="code"
+                  maxLength={32}
+                  placeholder={editingId != null ? 'e.g. INC-01' : 'Auto-generated if blank'}
+                  value={form.code}
+                  disabled={saving}
+                  onChange={(e) => setForm(prev => ({ ...prev, code: e.target.value }))}
+                />
+              </div>
+
+              <div className="income-field">
+                <label htmlFor="catName">
+                  Name <span aria-hidden="true">*</span>
+                </label>
+                <input
+                  id="catName"
+                  name="name"
+                  maxLength={100}
+                  placeholder="e.g. Crop Sales"
+                  value={form.name}
+                  disabled={saving}
+                  required
+                  onChange={(e) => setForm(prev => ({ ...prev, name: e.target.value }))}
+                />
+              </div>
+
+              <div className="income-field">
+                <label htmlFor="catSource">Source</label>
+                <input
+                  id="catSource"
+                  name="source"
+                  list="income-category-source-list"
+                  maxLength={120}
+                  placeholder="e.g. Harvest Crop Sales"
+                  value={form.source}
+                  disabled={saving}
+                  onChange={(e) => setForm(prev => ({ ...prev, source: e.target.value }))}
+                />
+                <datalist id="income-category-source-list">
+                  {incomeSources.map(s => <option key={s} value={s} />)}
+                </datalist>
+              </div>
+
+              <div className="income-field">
+                <label htmlFor="catStatus">Status</label>
+                <select
+                  id="catStatus"
+                  name="status"
+                  value={form.status}
+                  disabled={saving}
+                  onChange={(e) => setForm(prev => ({ ...prev, status: e.target.value }))}
+                >
+                  <option value="Active">Active</option>
+                  <option value="Inactive">Inactive</option>
+                </select>
+              </div>
+
+              <div className="income-field income-field-full">
+                <label htmlFor="catDescription">Description</label>
+                <input
+                  id="catDescription"
+                  name="description"
+                  maxLength={250}
+                  placeholder="Optional description or usage notes"
+                  value={form.description}
+                  disabled={saving}
+                  onChange={(e) => setForm(prev => ({ ...prev, description: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <div className="income-cat-form-actions">
+              <button type="submit" className="income-primary-button" disabled={saving}>
+                {saving
+                  ? 'Saving...'
+                  : editingId != null
+                    ? 'Update Category'
+                    : 'Add Category'}
+              </button>
+            </div>
+          </form>
+
+          <div className="income-cat-toolbar">
+            <label className="income-search income-cat-search">
+              <span aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+              </span>
+              <input
+                aria-label="Search categories"
+                placeholder="Search by code, name, or source..."
+                value={searchQuery}
+                disabled={loading}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </label>
+
+            <div className="income-cat-status-filter" role="group" aria-label="Filter categories by status">
+              {['All', 'Active', 'Inactive'].map(statusOpt => (
+                <button
+                  key={statusOpt}
+                  type="button"
+                  className={`income-cat-filter-pill${statusFilter === statusOpt ? ' active' : ''}`}
+                  onClick={() => setStatusFilter(statusOpt)}
+                >
+                  {statusOpt}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="income-cat-table-wrap">
+            {loading ? (
+              <div className="income-cat-empty">Loading categories...</div>
+            ) : filteredItems.length === 0 ? (
+              <div className="income-cat-empty">
+                {items.length === 0 ? 'No income categories found.' : 'No categories match your search or status filter.'}
+              </div>
+            ) : (
+              <table className="income-cat-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Name</th>
+                    <th>Source</th>
+                    <th>Transactions</th>
+                    <th>Status</th>
+                    <th className="income-cat-actions-col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredItems.map((cat) => (
+                    <tr key={cat.id} className={!cat.isActive ? 'is-inactive' : ''}>
+                      <td className="income-cat-code">{cat.code || '—'}</td>
+                      <td>
+                        <div className="income-cat-name">{cat.name}</div>
+                        {cat.description && <div className="income-cat-desc">{cat.description}</div>}
+                      </td>
+                      <td>{cat.source || '—'}</td>
+                      <td>{cat.transactionCount ?? 0}</td>
+                      <td>
+                        <span className={`income-cat-status-badge ${cat.isActive ? 'is-active' : 'is-inactive'}`}>
+                          {cat.isActive ? 'Active' : 'Inactive'}
+                        </span>
+                      </td>
+                      <td className="income-cat-actions-cell">
+                        {confirmDeleteId === cat.id ? (
+                          <div className="income-cat-confirm-row">
+                            <span>Delete?</span>
+                            <button
+                              type="button"
+                              className="income-cat-btn is-danger"
+                              disabled={saving}
+                              onClick={() => handleDelete(cat)}
+                            >
+                              {saving ? '...' : 'Confirm'}
+                            </button>
+                            <button
+                              type="button"
+                              className="income-cat-btn"
+                              disabled={saving}
+                              onClick={() => setConfirmDeleteId(null)}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="income-cat-row-actions">
+                            <button
+                              type="button"
+                              className="income-cat-btn"
+                              disabled={saving}
+                              onClick={() => startEdit(cat)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className={`income-cat-btn ${cat.isActive ? 'is-warn' : 'is-activate'}`}
+                              disabled={saving}
+                              onClick={() => handleToggleStatus(cat)}
+                            >
+                              {cat.isActive ? 'Deactivate' : 'Activate'}
+                            </button>
+                            <button
+                              type="button"
+                              className="income-cat-btn is-danger"
+                              disabled={saving}
+                              onClick={() => setConfirmDeleteId(cat.id)}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+
+        <div className="income-form-footer">
+          <span className="income-cat-count-note">
+            Showing {filteredItems.length} of {items.length} {items.length === 1 ? 'category' : 'categories'}
+          </span>
+          <div>
+            <button
+              type="button"
+              className="income-secondary-button"
+              disabled={saving}
+              onClick={onClose}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export default function Income() {
@@ -721,6 +1231,7 @@ export default function Income() {
 
   // Quick Collection Modal State
   const [collectionModal, setCollectionModal] = useState(null) // null | record
+  const [categoryManagerOpen, setCategoryManagerOpen] = useState(false)
   const [collectionForm, setCollectionForm] = useState({
     date: localDate(),
     amount: '',
@@ -788,6 +1299,15 @@ export default function Income() {
     const cashes = cashAccounts.map(c => ({ key: `cash:${c.id}`, type: 'cash', id: c.id, name: c.name, label: c.name }))
     return [...banks, ...cashes]
   }, [bankAccounts, cashAccounts])
+
+  const refreshCategories = useCallback(async () => {
+    try {
+      const fresh = await listIncomeCategories()
+      setCategories(fresh)
+    } catch {
+      // Keep existing categories if background refresh fails
+    }
+  }, [])
 
   // Load static reference lists once on mount
   useEffect(() => {
@@ -1088,8 +1608,10 @@ export default function Income() {
     setCollectionForm({
       date: localDate(),
       amount: String(record.pendingAmount || record.netAmount || ''),
-      mode: 'Bank Transfer',
-      bank: record.bankCash || 'HDFC Farm Account',
+      mode: record.paymentMode || 'Bank Transfer',
+      bank: record.bankCash || '',
+      bankAccountId: record.bankAccountId ?? null,
+      cashAccountId: record.cashAccountId ?? null,
       ref: '',
       notes: `Collection for ${record.incomeNo}`,
     })
@@ -1108,41 +1630,26 @@ export default function Income() {
     busyRef.current = true
     setBusy(true)
     try {
-      const detail = await getIncomeById(collectionModal.id).catch(() => ({
-        ...collectionModal,
-        quantity: collectionModal.quantity ?? 1,
-        unit: collectionModal.unit || 'lump sum',
-        rate: collectionModal.rate ?? collectionModal.netAmount ?? collectionModal.amount ?? 0,
-        grossAmount: collectionModal.grossAmount ?? collectionModal.netAmount ?? collectionModal.amount ?? 0,
-      }))
-      const prevRcvd = Number(detail.amountReceived || 0)
-      const netAmount = Number(detail.netAmount || collectionModal.netAmount || 0)
-      const newRcvd = Math.min(netAmount, prevRcvd + collAmt)
-      const actualCollected = Math.max(0, Math.round((newRcvd - prevRcvd + Number.EPSILON) * 100) / 100)
-      if (actualCollected <= 0) {
-        setError('This record is already fully collected.')
-        return
-      }
-      const newPending = Math.max(0, netAmount - newRcvd)
-      const newStatus = newPending <= 0 ? 'Received' : 'Partially Paid'
-
-      const updatedValues = {
-        ...toFormValues(detail),
-        amountReceived: String(newRcvd),
-        paymentMode: collectionForm.mode,
-        bankCash: collectionForm.bank,
-        bankAccountId: collectionForm.bankAccountId ?? detail.bankAccountId ?? null,
-        cashAccountId: collectionForm.cashAccountId ?? detail.cashAccountId ?? null,
-        referenceNumber: collectionForm.ref || detail.referenceNumber,
-        remarks: `${detail.remarks ? detail.remarks + '. ' : ''}Collected ${formatCurrency(actualCollected)} on ${formatDate(collectionForm.date)}. ${collectionForm.notes}`.trim(),
-        status: newStatus,
+      const payload = {
+        amount: collAmt,
+        paymentDate: collectionForm.date ? `${collectionForm.date}T00:00:00` : undefined,
+        paymentMode: collectionForm.mode || 'Cash',
+        bankAccountId: collectionForm.bankAccountId ?? null,
+        cashAccountId: collectionForm.bankAccountId == null ? (collectionForm.cashAccountId ?? null) : null,
+        bankOrCash: collectionForm.bank?.trim() || null,
+        referenceNumber: collectionForm.ref?.trim() || null,
+        remarks: collectionForm.notes?.trim() || null,
       }
 
-      await updateIncome(collectionModal.id, toRecordValues(updatedValues), categories, farmers, detail)
+      await recordIncomePayment(collectionModal.id, payload)
+      if (selectedRecord?.id === collectionModal.id) {
+        const refreshed = await getIncomeById(collectionModal.id).catch(() => null)
+        if (refreshed) setSelectedRecord(refreshed)
+      }
       setDataVersion(v => v + 1)
       await loadData()
       setCollectionModal(null)
-      setNotice(`Recorded collection of ${formatCurrency(actualCollected)} for ${collectionModal.incomeNo}.`)
+      setNotice(`Recorded collection of ${formatCurrency(collAmt)} for ${collectionModal.incomeNo}.`)
     } catch (err) {
       setError(err.friendlyMessage || err.message || 'Failed to record collection.')
     } finally {
@@ -1374,15 +1881,25 @@ export default function Income() {
                       dateTo={dateTo}
                     />
 
-                    <select
-                      aria-label="Filter by category"
-                      className="income-toolbar-select"
-                      value={typeFilter}
-                      onChange={(e) => { setTypeFilter(e.target.value); setPage(1) }}
-                    >
-                      <option value="">All Categories</option>
-                      {incomeTypes.map(t => <option key={t} value={t}>{t}</option>)}
-                    </select>
+                    <div className="income-toolbar-category-group">
+                      <select
+                        aria-label="Filter by category"
+                        className="income-toolbar-select"
+                        value={typeFilter}
+                        onChange={(e) => { setTypeFilter(e.target.value); setPage(1) }}
+                      >
+                        <option value="">All Categories</option>
+                        {incomeTypes.map(t => <option key={t} value={t}>{t}</option>)}
+                      </select>
+                      <button
+                        type="button"
+                        className="income-manage-categories-btn"
+                        onClick={() => setCategoryManagerOpen(true)}
+                        title="Manage income categories"
+                      >
+                        Manage Categories
+                      </button>
+                    </div>
 
                     <select
                       aria-label="Filter by status"
@@ -1813,7 +2330,21 @@ export default function Income() {
                         />
                       </FormField>
 
-                      <FormField label="Income Category" name="incomeType" error={formErrors.incomeType} required>
+                      <FormField
+                        label="Income Category"
+                        name="incomeType"
+                        error={formErrors.incomeType}
+                        required
+                        labelAction={
+                          <button
+                            type="button"
+                            className="income-inline-manage-btn"
+                            onClick={() => setCategoryManagerOpen(true)}
+                          >
+                            Manage Categories
+                          </button>
+                        }
+                      >
                         <select
                           id="incomeType"
                           name="incomeType"
@@ -1929,6 +2460,7 @@ export default function Income() {
                           value={formValues.season}
                           onChange={updateField}
                         >
+                          <option value="">Select Season</option>
                           {seasons.map(s => <option key={s} value={s}>{s}</option>)}
                         </select>
                       </FormField>
@@ -2094,6 +2626,7 @@ export default function Income() {
                       <FormField
                         label="Amount Received (₹)"
                         name="amountReceived"
+                        error={formErrors.amountReceived}
                         hint={`Leave empty for full settlement (${formatCurrency(calculatedAmounts.netAmount)})`}
                       >
                         <input
@@ -2106,6 +2639,7 @@ export default function Income() {
                           placeholder={`e.g. ${calculatedAmounts.netAmount}`}
                           value={formValues.amountReceived}
                           onChange={updateField}
+                          aria-invalid={Boolean(formErrors.amountReceived)}
                         />
                       </FormField>
 
@@ -2543,6 +3077,37 @@ export default function Income() {
                   <DetailItem label="Reference / UTR" value={selectedRecord.referenceNumber || '—'} />
                   <DetailItem label="Expected Collection Date" value={formatDate(selectedRecord.expectedCollectionDate)} />
                 </dl>
+                {Array.isArray(selectedRecord.payments) && selectedRecord.payments.length > 0 && (
+                  <div style={{ marginTop: '16px' }}>
+                    <h3 style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: '8px' }}>
+                      Payment Receipts ({selectedRecord.payments.length})
+                    </h3>
+                    <div style={{ overflowX: 'auto' }}>
+                      <table className="income-table" style={{ fontSize: '0.85rem' }}>
+                        <thead>
+                          <tr>
+                            <th>Date</th>
+                            <th>Mode</th>
+                            <th>Account</th>
+                            <th>Reference</th>
+                            <th style={{ textAlign: 'right' }}>Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {selectedRecord.payments.map((p, idx) => (
+                            <tr key={p.id ?? idx}>
+                              <td>{formatDate(String(p.paymentDate || '').slice(0, 10))}</td>
+                              <td>{p.paymentMode || '—'}</td>
+                              <td>{p.bankOrCash || '—'}</td>
+                              <td>{p.referenceNumber || '—'}</td>
+                              <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(p.amount)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
               </section>
             </>
           )}
@@ -2658,6 +3223,13 @@ export default function Income() {
         </div>
       )}
 
+      {categoryManagerOpen && (
+        <IncomeCategoryManagerModal
+          onClose={() => setCategoryManagerOpen(false)}
+          onCategoriesChanged={refreshCategories}
+        />
+      )}
+
       {/* Delete Confirmation Dialog */}
       {pendingDelete && (
         <div
@@ -2713,13 +3285,23 @@ function StatusBadge({ status }) {
   )
 }
 
-function FormField({ label, name, error, hint, required = false, full = false, children }) {
+function FormField({ label, name, error, hint, required = false, full = false, labelAction = null, children }) {
   return (
     <div className={`income-field${full ? ' income-field-full' : ''}`}>
-      <label htmlFor={name}>
-        {label}
-        {required && <span aria-hidden="true" style={{ color: '#dc2626' }}> *</span>}
-      </label>
+      {labelAction ? (
+        <div className="income-field-label-row">
+          <label htmlFor={name}>
+            {label}
+            {required && <span aria-hidden="true" style={{ color: '#dc2626' }}> *</span>}
+          </label>
+          {labelAction}
+        </div>
+      ) : (
+        <label htmlFor={name}>
+          {label}
+          {required && <span aria-hidden="true" style={{ color: '#dc2626' }}> *</span>}
+        </label>
+      )}
       {children}
       {hint && <small className="income-field-hint">{hint}</small>}
       {error && (

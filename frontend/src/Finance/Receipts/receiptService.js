@@ -241,13 +241,15 @@ export async function listReceiptsPaged(filters = {}) {
     const isArray = Array.isArray(res.data)
     const rawList = isArray ? res.data : (res.data?.data ?? res.data?.items ?? [])
     const items = rawList.map(normalizeReceipt)
+    const hasTotalHeader = res.headers?.['x-total-count'] != null && res.headers?.['x-total-count'] !== ''
+    const headerTotal = hasTotalHeader ? Number(res.headers['x-total-count']) : NaN
     const totalCount = isArray
-      ? items.length
+      ? (Number.isFinite(headerTotal) && (headerTotal > 0 || items.length === 0) ? headerTotal : items.length)
       : Number(res.data?.totalCount ?? res.data?.total ?? items.length)
     return {
       items,
       totalCount: Number.isFinite(totalCount) ? totalCount : items.length,
-      isServerPaged: !isArray && (res.data?.totalCount != null || res.data?.total != null),
+      isServerPaged: (isArray && Number.isFinite(headerTotal)) || (!isArray && (res.data?.totalCount != null || res.data?.total != null)),
     }
   } catch (err) {
     throw new Error(err?.friendlyMessage || err?.message || 'Unable to connect to Receipts service.')

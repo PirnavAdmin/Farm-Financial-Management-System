@@ -1,11 +1,14 @@
 ﻿using FarmManagementApi.Data;
 using FarmManagementApi.DTOs;
 using FarmManagementApi.Models;
+using FarmManagementApi.Services.Finance;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace FarmManagementApi.Controllers
 {
+    [Authorize]
     [ApiController]
     [Route("api/[controller]")]
     public class PurchasesController : ControllerBase
@@ -17,6 +20,49 @@ namespace FarmManagementApi.Controllers
             _context = context;
         }
 
+        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+
+        private static IQueryable<Purchase> ApplyPurchaseScope(IQueryable<Purchase> query, FinanceCallerScope scope)
+        {
+            if (!scope.IsAuthenticated) return query;
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                var tid = scope.TenantId;
+                query = query.Where(p => p.TenantId == tid);
+            }
+            else
+            {
+                query = query.Where(p => p.TenantId == null);
+            }
+
+            if (scope.RequiresOwnerFilter)
+            {
+                var uid = scope.UserId;
+                var fid = scope.FarmerId;
+                if (uid.HasValue && fid.HasValue)
+                {
+                    var u = uid.Value;
+                    var f = fid.Value;
+                    query = query.Where(p => p.OwnerUserId == u || p.FarmerId == f);
+                }
+                else if (uid.HasValue)
+                {
+                    var u = uid.Value;
+                    query = query.Where(p => p.OwnerUserId == u);
+                }
+                else if (fid.HasValue)
+                {
+                    var f = fid.Value;
+                    query = query.Where(p => p.FarmerId == f);
+                }
+                else
+                {
+                    query = query.Where(_ => false);
+                }
+            }
+            return query;
+        }
+
         // GET: api/purchases?farmerId=1&search=&paymentStatus=
         [HttpGet]
         public async Task<IActionResult> GetPurchases(
@@ -24,11 +70,11 @@ namespace FarmManagementApi.Controllers
             [FromQuery] string? search = null,
             [FromQuery] string? paymentStatus = null)
         {
-            var query = _context.Purchases
+            var scope = GetScope();
+            var query = ApplyPurchaseScope(_context.Purchases
                 .Include(p => p.Supplier)
                 .Include(p => p.Items)
-                .Include(p => p.Payments)
-                .AsQueryable();
+                .Include(p => p.Payments), scope);
 
             if (farmerId.HasValue)
                 query = query.Where(p => p.FarmerId == farmerId.Value);
@@ -57,10 +103,11 @@ namespace FarmManagementApi.Controllers
         [HttpGet("{id:long}")]
         public async Task<IActionResult> GetPurchase(long id)
         {
-            var purchase = await _context.Purchases
+            var scope = GetScope();
+            var purchase = await ApplyPurchaseScope(_context.Purchases
                 .Include(p => p.Supplier)
                 .Include(p => p.Items)
-                .Include(p => p.Payments)
+                .Include(p => p.Payments), scope)
                 .FirstOrDefaultAsync(p => p.Id == id);
 
             if (purchase == null)
@@ -70,16 +117,18 @@ namespace FarmManagementApi.Controllers
         }
 
         // POST: api/purchases
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff,Farmer")]
         [HttpPost]
         public async Task<IActionResult> CreatePurchase([FromBody] CreatePurchaseDto dto)
         {
-            var farmerExists = await _context.Farmers.AnyAsync(f => f.Id == dto.FarmerId);
-            if (!farmerExists)
-                return BadRequest(new { message = $"Farmer with ID {dto.FarmerId} does not exist." });
+            var scope = GetScope();
+            var farmer = await _context.Farmers.AsNoTracking().FirstOrDefaultAsync(f => f.Id == dto.FarmerId);
+            if (farmer == null || !scope.CanAccessRecord(farmer.OwnerUserId, farmer.Id, farmer.TenantId, forWrite: true))
+                return BadRequest(new { message = $"Farmer with ID {dto.FarmerId} does not exist or access is denied." });
 
             var supplier = await _context.Suppliers.FirstOrDefaultAsync(s => s.Id == dto.SupplierId);
-            if (supplier == null)
-                return BadRequest(new { message = $"Supplier with ID {dto.SupplierId} does not exist." });
+            if (supplier == null || !scope.CanAccessRecord(supplier.OwnerUserId, supplier.FarmerId, supplier.TenantId, forWrite: true))
+                return BadRequest(new { message = $"Supplier with ID {dto.SupplierId} does not exist or access is denied." });
 
             // Generate unique Purchase Number (e.g., PUR-20261029-XXXX)
             var count = await _context.Purchases.CountAsync();
@@ -93,7 +142,9 @@ namespace FarmManagementApi.Controllers
                 SupplierId = dto.SupplierId,
                 FarmId = dto.FarmId,
                 CropId = dto.CropId,
-                Notes = dto.Notes
+                Notes = dto.Notes,
+                OwnerUserId = scope.IsAuthenticated ? scope.UserId : null,
+                TenantId = scope.IsAuthenticated ? scope.TenantId : null
             };
 
             decimal subTotal = 0;
@@ -223,25 +274,27 @@ namespace FarmManagementApi.Controllers
         }
 
         // PUT: api/purchases/5
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPut("{id:long}")]
         public async Task<IActionResult> UpdatePurchase(long id, [FromBody] UpdatePurchaseDto dto)
         {
-            var purchase = await _context.Purchases
+            var scope = GetScope();
+            var purchase = await ApplyPurchaseScope(_context.Purchases
                 .Include(p => p.Supplier)
                 .Include(p => p.Items)
-                .Include(p => p.Payments)
+                .Include(p => p.Payments), scope)
                 .FirstOrDefaultAsync(p => p.Id == id);
 
             if (purchase == null)
                 return NotFound(new { message = $"Purchase with ID {id} not found." });
 
-            var farmerExists = await _context.Farmers.AnyAsync(f => f.Id == dto.FarmerId);
-            if (!farmerExists)
-                return BadRequest(new { message = $"Farmer with ID {dto.FarmerId} does not exist." });
+            var farmer = await _context.Farmers.AsNoTracking().FirstOrDefaultAsync(f => f.Id == dto.FarmerId);
+            if (farmer == null || !scope.CanAccessRecord(farmer.OwnerUserId, farmer.Id, farmer.TenantId, forWrite: true))
+                return BadRequest(new { message = $"Farmer with ID {dto.FarmerId} does not exist or access is denied." });
 
             var supplier = await _context.Suppliers.FirstOrDefaultAsync(s => s.Id == dto.SupplierId);
-            if (supplier == null)
-                return BadRequest(new { message = $"Supplier with ID {dto.SupplierId} does not exist." });
+            if (supplier == null || !scope.CanAccessRecord(supplier.OwnerUserId, supplier.FarmerId, supplier.TenantId, forWrite: true))
+                return BadRequest(new { message = $"Supplier with ID {dto.SupplierId} does not exist or access is denied." });
 
             purchase.PurchaseDate = dto.PurchaseDate ?? purchase.PurchaseDate;
             purchase.FarmerId = dto.FarmerId;
@@ -333,11 +386,13 @@ namespace FarmManagementApi.Controllers
         }
 
         // POST: api/purchases/5/payments
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPost("{id:long}/payments")]
         public async Task<IActionResult> AddPayment(long id, [FromBody] AddPurchasePaymentDto dto)
         {
-            var purchase = await _context.Purchases
-                .Include(p => p.Payments)
+            var scope = GetScope();
+            var purchase = await ApplyPurchaseScope(_context.Purchases
+                .Include(p => p.Payments), scope)
                 .FirstOrDefaultAsync(p => p.Id == id);
 
             if (purchase == null)
@@ -370,10 +425,12 @@ namespace FarmManagementApi.Controllers
         }
 
         // DELETE: api/purchases/5
+        [Authorize(Roles = "Administrator,Admin,Manager")]
         [HttpDelete("{id:long}")]
         public async Task<IActionResult> DeletePurchase(long id)
         {
-            var purchase = await _context.Purchases.FindAsync(id);
+            var scope = GetScope();
+            var purchase = await ApplyPurchaseScope(_context.Purchases, scope).FirstOrDefaultAsync(p => p.Id == id);
             if (purchase == null)
                 return NotFound(new { message = $"Purchase with ID {id} not found." });
 

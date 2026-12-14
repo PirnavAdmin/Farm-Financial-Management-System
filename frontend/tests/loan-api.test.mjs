@@ -504,3 +504,63 @@ describe('Loan Module: Summary & KPI Aggregate Calculations', () => {
     assert.equal(totalRepaidPct, 35.0)
   })
 })
+
+describe('Loan Module: Live loanService Bank & Cash Account Integration', () => {
+  it('fetches both BankAccounts and CashAccounts and forwards bankAccountId/cashAccountId in loan mutations', async () => {
+    const { readFile } = await import('node:fs/promises')
+    const svcRequests = []
+    globalThis.__loanSvcTestApi = {
+      get: async (url, config) => {
+        svcRequests.push({ method: 'GET', url, config })
+        if (url === '/api/BankAccounts') {
+          return { data: [{ id: 3, bankName: 'SBI', accountName: 'Ops', accountNumber: '123456' }] }
+        }
+        if (url === '/api/CashAccounts') {
+          return { data: [{ id: 7, accountCode: 'CASH-007', accountName: 'Farm Vault' }] }
+        }
+        return { data: [] }
+      },
+      post: async (url, data, config) => {
+        svcRequests.push({ method: 'POST', url, data, config })
+        return { data: { id: 1, voucherNo: 'VCH-AUTO-001', ...data } }
+      },
+      put: async (url, data, config) => {
+        svcRequests.push({ method: 'PUT', url, data, config })
+        return { data: { id: 1, ...data } }
+      },
+      delete: async (url, config) => {
+        svcRequests.push({ method: 'DELETE', url, config })
+        return { data: null }
+      },
+    }
+    const source = (await readFile(new URL('../src/Finance/Loans/loanService.js', import.meta.url), 'utf8'))
+      .replace("import api from '../../services/api'", 'const api = globalThis.__loanSvcTestApi')
+    const mod = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+    const liveSvc = mod.loanService
+
+    const accounts = await liveSvc.bankAccounts()
+    assert.equal(accounts.length, 2)
+    assert.equal(accounts[0].key, 'bank:3')
+    assert.equal(accounts[0].bankAccountId, 3)
+    assert.equal(accounts[1].key, 'cash:7')
+    assert.equal(accounts[1].cashAccountId, 7)
+
+    await liveSvc.save({ loanNo: 'LN-1', bankName: 'SBI', loanType: 'Crop Loan (KCC)', sanctionAmount: 100000, interestRate: 7, tenureMonths: 12, startDate: '2026-12-01', bankAccountId: 3 })
+    assert.equal(svcRequests.at(-1).url, '/api/Loan')
+    assert.equal(svcRequests.at(-1).data.bankAccountId, 3)
+    assert.equal(svcRequests.at(-1).data.cashAccountId, undefined)
+
+    await liveSvc.recordDisbursement(1, { disbursementDate: '2026-12-01', disbursedAmount: 50000, cashAccountId: 7, bankAccount: 'Cash - Farm Vault (CASH-007)' })
+    assert.equal(svcRequests.at(-1).url, '/api/Loan/1/disbursements')
+    assert.equal(svcRequests.at(-1).data.cashAccountId, 7)
+    assert.equal(svcRequests.at(-1).data.bankAccount, 'Cash - Farm Vault (CASH-007)')
+
+    await liveSvc.recordPayment(1, { paymentDate: '2026-12-10', principal: 10000, interest: 500, totalPayment: 10500, bankAccountId: 3 })
+    assert.equal(svcRequests.at(-1).url, '/api/Loan/1/payments')
+    assert.equal(svcRequests.at(-1).data.bankAccountId, 3)
+
+    await liveSvc.closeLoan(1, { closedDate: '2026-12-15', finalSettlementAmount: 40000, cashAccountId: 7 })
+    assert.equal(svcRequests.at(-1).url, '/api/Loan/1/close')
+    assert.equal(svcRequests.at(-1).data.cashAccountId, 7)
+  })
+})

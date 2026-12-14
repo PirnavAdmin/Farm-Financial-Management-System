@@ -5,11 +5,14 @@ using System.Threading.Tasks;
 using FarmManagementApi.Data;
 using FarmManagementApi.DTOs;
 using FarmManagementApi.Models;
+using FarmManagementApi.Services.Finance;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace FarmManagementApi.Controllers
 {
+    [Authorize]
     [ApiController]
     [Route("api/[controller]")]
     [Tags("15. Supplier Management (Module 15)")]
@@ -22,11 +25,55 @@ namespace FarmManagementApi.Controllers
             _context = context;
         }
 
+        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+
+        private static IQueryable<Supplier> ApplySupplierScope(IQueryable<Supplier> query, FinanceCallerScope scope)
+        {
+            if (!scope.IsAuthenticated) return query;
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                var tid = scope.TenantId;
+                query = query.Where(s => s.TenantId == tid);
+            }
+            else
+            {
+                query = query.Where(s => s.TenantId == null);
+            }
+
+            if (scope.RequiresOwnerFilter)
+            {
+                var uid = scope.UserId;
+                var fid = scope.FarmerId;
+                if (uid.HasValue && fid.HasValue)
+                {
+                    var u = uid.Value;
+                    var f = fid.Value;
+                    query = query.Where(s => s.OwnerUserId == u || s.FarmerId == f);
+                }
+                else if (uid.HasValue)
+                {
+                    var u = uid.Value;
+                    query = query.Where(s => s.OwnerUserId == u);
+                }
+                else if (fid.HasValue)
+                {
+                    var f = fid.Value;
+                    query = query.Where(s => s.FarmerId == f);
+                }
+                else
+                {
+                    query = query.Where(_ => false);
+                }
+            }
+            return query;
+        }
+
         // GET: api/suppliers?farmerId=1&search=seed&status=Active
         [HttpGet]
         public async Task<IActionResult> GetSuppliers([FromQuery] int? farmerId, [FromQuery] string? search, [FromQuery] string? status)
         {
-            var query = _context.Suppliers.AsNoTracking().AsQueryable();
+            var scope = GetScope();
+            var query = ApplySupplierScope(_context.Suppliers.AsNoTracking(), scope);
 
             if (farmerId.HasValue && farmerId.Value > 0)
                 query = query.Where(s => s.FarmerId == farmerId.Value);
@@ -85,9 +132,15 @@ namespace FarmManagementApi.Controllers
         [HttpGet("summary")]
         public async Task<ActionResult<SupplierSummaryDto>> GetSummary()
         {
-            var suppliers = await _context.Suppliers.AsNoTracking().ToListAsync();
-            var totalTx = await _context.SupplierTransactions.AsNoTracking().SumAsync(t => (decimal?)t.Amount) ?? 0m;
-            var totalPaid = await _context.SupplierPayments.AsNoTracking().SumAsync(p => (decimal?)p.AmountPaid) ?? 0m;
+            var scope = GetScope();
+            var suppliers = await ApplySupplierScope(_context.Suppliers.AsNoTracking(), scope).ToListAsync();
+            var supplierIds = suppliers.Select(s => s.Id).ToList();
+            var totalTx = supplierIds.Count == 0
+                ? 0m
+                : await _context.SupplierTransactions.AsNoTracking().Where(t => supplierIds.Contains(t.SupplierId)).SumAsync(t => (decimal?)t.Amount) ?? 0m;
+            var totalPaid = supplierIds.Count == 0
+                ? 0m
+                : await _context.SupplierPayments.AsNoTracking().Where(p => supplierIds.Contains(p.SupplierId)).SumAsync(p => (decimal?)p.AmountPaid) ?? 0m;
             var totalOpening = suppliers.Sum(s => s.OpeningBalance);
 
             var summary = new SupplierSummaryDto
@@ -108,7 +161,8 @@ namespace FarmManagementApi.Controllers
         [HttpGet("{id:long}")]
         public async Task<IActionResult> GetSupplier(long id)
         {
-            var s = await _context.Suppliers.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+            var scope = GetScope();
+            var s = await ApplySupplierScope(_context.Suppliers.AsNoTracking(), scope).FirstOrDefaultAsync(x => x.Id == id);
             if (s == null)
                 return NotFound(new { message = $"Supplier with ID {id} not found." });
 
@@ -146,7 +200,8 @@ namespace FarmManagementApi.Controllers
         [HttpGet("{id:long}/ledger")]
         public async Task<ActionResult<SupplierLedgerResponseDto>> GetSupplierLedger(long id)
         {
-            var s = await _context.Suppliers.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+            var scope = GetScope();
+            var s = await ApplySupplierScope(_context.Suppliers.AsNoTracking(), scope).FirstOrDefaultAsync(x => x.Id == id);
             if (s == null)
                 return NotFound(new { message = $"Supplier with ID {id} not found." });
 
@@ -245,6 +300,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // POST: api/suppliers
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff,Farmer")]
         [HttpPost]
         public async Task<IActionResult> CreateSupplier([FromBody] CreateSupplierDto dto)
         {
@@ -267,9 +323,10 @@ namespace FarmManagementApi.Controllers
                 code = $"SUP-{count + 1:D3}";
             }
 
+            var scope = GetScope();
             var supplier = new Supplier
             {
-                FarmerId = dto.FarmerId > 0 ? dto.FarmerId : 1,
+                FarmerId = dto.FarmerId > 0 ? dto.FarmerId : (scope.FarmerId ?? 1),
                 SupplierCode = code,
                 SupplierName = displayName,
                 Name = displayName,
@@ -292,6 +349,8 @@ namespace FarmManagementApi.Controllers
                 OpeningBalance = dto.OpeningBalance,
                 Status = string.IsNullOrWhiteSpace(dto.Status) ? "Active" : dto.Status.Trim(),
                 Notes = dto.Notes?.Trim(),
+                OwnerUserId = scope.IsAuthenticated ? scope.UserId : null,
+                TenantId = scope.IsAuthenticated ? scope.TenantId : null,
                 CreatedAt = DateTime.UtcNow
             };
 
@@ -331,10 +390,12 @@ namespace FarmManagementApi.Controllers
         }
 
         // PUT: api/suppliers/5
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPut("{id:long}")]
         public async Task<IActionResult> UpdateSupplier(long id, [FromBody] CreateSupplierDto dto)
         {
-            var supplier = await _context.Suppliers.FindAsync(id);
+            var scope = GetScope();
+            var supplier = await ApplySupplierScope(_context.Suppliers, scope).FirstOrDefaultAsync(x => x.Id == id);
             if (supplier == null)
                 return NotFound(new { message = $"Supplier with ID {id} not found." });
 
@@ -380,10 +441,12 @@ namespace FarmManagementApi.Controllers
         }
 
         // DELETE: api/suppliers/5
+        [Authorize(Roles = "Administrator,Admin,Manager")]
         [HttpDelete("{id:long}")]
         public async Task<IActionResult> DeleteSupplier(long id)
         {
-            var supplier = await _context.Suppliers.FindAsync(id);
+            var scope = GetScope();
+            var supplier = await ApplySupplierScope(_context.Suppliers, scope).FirstOrDefaultAsync(x => x.Id == id);
             if (supplier == null)
                 return NotFound(new { message = $"Supplier with ID {id} not found." });
 

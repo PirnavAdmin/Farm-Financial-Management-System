@@ -48,6 +48,13 @@ namespace FarmManagementApi.Models
         [Column("notes")]
         public string? Notes { get; set; }
 
+        [Column("owner_user_id")]
+        public int? OwnerUserId { get; set; }
+
+        [MaxLength(64)]
+        [Column("tenant_id")]
+        public string? TenantId { get; set; }
+
         [Column("created_at")]
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

@@ -67,8 +67,12 @@ const REPORT_TYPES = [
 // ─── Helper: Number to Words (INR) for Voucher ────────────────────────────────
 
 function numberToWordsINR(amount) {
-  const num = Math.floor(Math.abs(Number(amount) || 0))
-  if (num === 0) return 'Zero Rupees Only'
+  const absVal = Math.abs(Number(amount) || 0)
+  const totalPaise = Math.round(absVal * 100)
+  const num = Math.floor(totalPaise / 100)
+  const paise = totalPaise % 100
+
+  if (num === 0 && paise === 0) return 'Zero Rupees Only'
 
   const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
     'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen']
@@ -91,21 +95,31 @@ function numberToWordsINR(amount) {
   }
 
   let words = ''
-  const crore = Math.floor(num / 10000000)
-  let rem = num % 10000000
+  if (num > 0) {
+    const crore = Math.floor(num / 10000000)
+    let rem = num % 10000000
 
-  const lakh = Math.floor(rem / 100000)
-  rem = rem % 100000
+    const lakh = Math.floor(rem / 100000)
+    rem = rem % 100000
 
-  const thousand = Math.floor(rem / 1000)
-  rem = rem % 1000
+    const thousand = Math.floor(rem / 1000)
+    rem = rem % 1000
 
-  if (crore > 0) words += convertBelowThousand(crore) + ' Crore '
-  if (lakh > 0) words += convertBelowThousand(lakh) + ' Lakh '
-  if (thousand > 0) words += convertBelowThousand(thousand) + ' Thousand '
-  if (rem > 0) words += convertBelowThousand(rem) + ' '
+    if (crore > 0) words += convertBelowThousand(crore) + ' Crore '
+    if (lakh > 0) words += convertBelowThousand(lakh) + ' Lakh '
+    if (thousand > 0) words += convertBelowThousand(thousand) + ' Thousand '
+    if (rem > 0) words += convertBelowThousand(rem) + ' '
+  } else {
+    words = 'Zero '
+  }
 
-  return (words.trim() + ' Rupees Only').replace(/\s+/g, ' ')
+  const rupeePart = `${words.trim()} Rupees`
+  if (paise > 0) {
+    const paiseWords = convertBelowThousand(paise)
+    return `${rupeePart} and ${paiseWords} Paise Only`.replace(/\s+/g, ' ')
+  }
+
+  return `${rupeePart} Only`.replace(/\s+/g, ' ')
 }
 
 // ─── Status Badge ─────────────────────────────────────────────────────────────
@@ -458,40 +472,75 @@ function PaymentForm({
   paymentModes = PAYMENT_MODES,
 }) {
   const isEdit = Boolean(initialData?.id)
+  const bankAccountsRef = useRef(bankAccounts)
 
-  const [form, setForm] = useState({
-    paymentNo: initialData?.paymentNo || '',
-    attachmentName: initialData?.attachmentName || '',
-    paymentDate: initialData?.paymentDate || localDate(),
-    purpose: initialData?.purpose || PAYMENT_PURPOSES[0],
-    category: initialData?.category || '',
-    payeeType: initialData?.payeeType || PAYEE_TYPES[0],
-    payeeName: initialData?.payeeName || '',
-    contactInfo: initialData?.contactInfo || '',
-    farm: initialData?.farm || '',
-    fieldParcel: initialData?.fieldParcel || '',
-    crop: initialData?.crop || '',
-    season: initialData?.season || 'Kharif (Monsoon)',
-    refType: initialData?.refType || 'None',
-    refNo: initialData?.refNo || '',
-    originalAmount: initialData?.originalAmount != null ? String(initialData.originalAmount) : '',
-    outstandingAmount: initialData?.outstandingAmount != null ? String(initialData.outstandingAmount) : '',
-    amount: initialData?.amount != null ? String(initialData.amount) : '',
-    additionalCharges: initialData?.additionalCharges != null ? String(initialData.additionalCharges) : '0',
-    discount: initialData?.discount != null ? String(initialData.discount) : '0',
-    paymentMode: initialData?.paymentMode || 'Bank Transfer',
-    bankAccount: initialData?.bankAccount || (bankAccounts[0]?.name || ''),
-    transactionRef: initialData?.transactionRef || '',
-    chequeNo: initialData?.chequeNo || '',
-    chequeDate: initialData?.chequeDate || '',
-    remarks: initialData?.remarks || '',
-    status: initialData?.status || 'Completed',
+  useEffect(() => {
+    bankAccountsRef.current = bankAccounts
+  }, [bankAccounts])
+
+  const resolveBankAccountKey = (data, accounts = []) => {
+    if (data?.bankAccountId) {
+      const match = accounts.find((b) => b.accountType === 'bank' && b.id === data.bankAccountId)
+      return match?.key || `bank:${data.bankAccountId}`
+    }
+    if (data?.cashAccountId) {
+      const match = accounts.find((b) => b.accountType === 'cash' && b.id === data.cashAccountId)
+      return match?.key || `cash:${data.cashAccountId}`
+    }
+    if (data?.bankAccount) {
+      const match = accounts.find((b) => b.name === data.bankAccount)
+      return match?.key || data.bankAccount
+    }
+    return data?.id ? '' : (accounts[0]?.key || accounts[0]?.name || '')
+  }
+
+  const buildInitialForm = (data, accounts = []) => ({
+    paymentNo: data?.paymentNo || '',
+    paymentDate: data?.paymentDate || localDate(),
+    purpose: data?.purpose || PAYMENT_PURPOSES[0],
+    category: data?.category || '',
+    payeeType: data?.payeeType || PAYEE_TYPES[0],
+    payeeName: data?.payeeName || '',
+    contactInfo: data?.contactInfo || '',
+    farm: data?.farm || '',
+    fieldParcel: data?.fieldParcel || '',
+    crop: data?.crop || '',
+    season: data?.season || 'Kharif (Monsoon)',
+    refType: data?.refType || 'None',
+    refNo: data?.refNo || '',
+    originalAmount: data?.originalAmount != null ? String(data.originalAmount) : '',
+    outstandingAmount: data?.outstandingAmount != null ? String(data.outstandingAmount) : '',
+    amount: data?.amount != null ? String(data.amount) : '',
+    additionalCharges: data?.additionalCharges != null ? String(data.additionalCharges) : '0',
+    discount: data?.discount != null ? String(data.discount) : '0',
+    paymentMode: data?.paymentMode || 'Bank Transfer',
+    bankAccount: resolveBankAccountKey(data, accounts),
+    transactionRef: data?.transactionRef || '',
+    chequeNo: data?.chequeNo || '',
+    chequeDate: data?.chequeDate || '',
+    remarks: data?.remarks || '',
+    status: data?.status || 'Completed',
   })
+
+  const [form, setForm] = useState(() => buildInitialForm(initialData, bankAccounts))
 
   const [errors, setErrors] = useState({})
   const [customPayeeMode, setCustomPayeeMode] = useState(false)
   const [customRefMode, setCustomRefMode] = useState(false)
   const autoNoRef = useRef('')
+
+  useEffect(() => {
+    setForm((prev) => {
+      const next = buildInitialForm(initialData, bankAccountsRef.current)
+      if (!initialData?.id && prev.paymentNo && !next.paymentNo) {
+        next.paymentNo = prev.paymentNo
+      }
+      return next
+    })
+    setErrors({})
+    setCustomPayeeMode(false)
+    setCustomRefMode(false)
+  }, [initialData])
 
   // Auto-fill preview code if adding new
   useEffect(() => {
@@ -600,19 +649,29 @@ function PaymentForm({
       return
     }
 
-    const matchedAccount = bankAccounts.find((b) => b.name === form.bankAccount)
+    const matchedAccount = bankAccounts.find((b) => (b.key || b.name) === form.bankAccount)
     const bankAccountId = matchedAccount
       ? (matchedAccount.accountType === 'bank' ? matchedAccount.id : null)
-      : (form.bankAccount === initialData?.bankAccount ? initialData?.bankAccountId ?? null : null)
+      : (form.bankAccount.startsWith('bank:')
+          ? (Number(form.bankAccount.slice(5)) || null)
+          : (form.bankAccount === initialData?.bankAccount ? initialData?.bankAccountId ?? null : null))
     const cashAccountId = matchedAccount
       ? (matchedAccount.accountType === 'cash' ? matchedAccount.id : null)
-      : (form.bankAccount === initialData?.bankAccount ? initialData?.cashAccountId ?? null : null)
+      : (form.bankAccount.startsWith('cash:')
+          ? (Number(form.bankAccount.slice(5)) || null)
+          : (form.bankAccount === initialData?.bankAccount ? initialData?.cashAccountId ?? null : null))
+    const bankAccountName = matchedAccount
+      ? matchedAccount.name
+      : (form.bankAccount.startsWith('bank:') || form.bankAccount.startsWith('cash:')
+          ? (initialData?.bankAccount || form.bankAccount)
+          : form.bankAccount)
     const matchedSupplierId = suppliers.find((s) => s.name === form.payeeName)?.id
     const matchedLabourId = labours.find((l) => l.name === form.payeeName)?.id
 
     onSave({
       ...form,
       paymentNo: !isEdit && form.paymentNo === autoNoRef.current ? '' : form.paymentNo,
+      bankAccount: bankAccountName,
       bankAccountId,
       cashAccountId,
       supplierId: form.payeeType === 'Supplier / Vendor'
@@ -717,6 +776,7 @@ function PaymentForm({
                     onChange={(e) => {
                       handleChange('payeeType', e.target.value)
                       handleChange('payeeName', '')
+                      handleChange('contactInfo', '')
                       setCustomPayeeMode(false)
                     }}
                   >
@@ -1148,12 +1208,16 @@ function PaymentForm({
                   >
                     <option value="">Select Bank / Cash Account...</option>
                     {bankAccounts.map((b) => (
-                      <option key={b.key || b.id || b.name} value={b.name}>
+                      <option key={b.key || b.id || b.name} value={b.key || b.name}>
                         {b.accountType === 'cash' ? `${b.name} (Cash)` : b.name}
                       </option>
                     ))}
-                    {form.bankAccount && !bankAccounts.some((b) => b.name === form.bankAccount) && (
-                      <option value={form.bankAccount}>{form.bankAccount}</option>
+                    {form.bankAccount && !bankAccounts.some((b) => (b.key || b.name) === form.bankAccount) && (
+                      <option value={form.bankAccount}>
+                        {initialData?.bankAccount && (form.bankAccount === `bank:${initialData?.bankAccountId}` || form.bankAccount === `cash:${initialData?.cashAccountId}`)
+                          ? initialData.bankAccount
+                          : form.bankAccount}
+                      </option>
                     )}
                   </select>
                   {errors.bankAccount && <span className="pay-err-msg">{errors.bankAccount}</span>}
@@ -1230,34 +1294,6 @@ function PaymentForm({
                     onChange={(e) => handleChange('remarks', e.target.value)}
                     placeholder="Specific remarks, delivery details, or terms"
                   />
-                </div>
-                <div className="pay-field pay-col-span-full">
-                  <label htmlFor="f-attachment">Supporting Bill / Voucher Attachment (Optional)</label>
-                  <div className="pay-attachment-row">
-                    <input
-                      id="f-attachment"
-                      type="file"
-                      accept=".pdf,.png,.jpg,.jpeg,.webp"
-                      className="pay-input"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0]
-                        handleChange('attachmentName', file ? file.name : '')
-                      }}
-                    />
-                    {form.attachmentName && (
-                      <span className="pay-field-hint">
-                        Selected: <strong>{form.attachmentName}</strong>
-                        {' '}
-                        <button
-                          type="button"
-                          className="pay-link-btn"
-                          onClick={() => handleChange('attachmentName', '')}
-                        >
-                          Clear
-                        </button>
-                      </span>
-                    )}
-                  </div>
                 </div>
               </div>
             </fieldset>
@@ -2128,6 +2164,9 @@ export default function Payments() {
     setPurposeFilter('All Purposes')
     setPayeeTypeFilter('All Payees')
     setModeFilter('All Modes')
+    setFarmFilter('')
+    setCropFilter('')
+    setSeasonFilter('')
     setPage(1)
   }
 
@@ -2135,6 +2174,9 @@ export default function Payments() {
     purposeFilter !== 'All Purposes' ? purposeFilter : '',
     payeeTypeFilter !== 'All Payees' ? payeeTypeFilter : '',
     modeFilter !== 'All Modes' ? modeFilter : '',
+    farmFilter,
+    cropFilter,
+    seasonFilter,
   ].filter(Boolean).length
 
   const safeLoadError = loadError && /ERR_NGROK|ngrok|Failed to fetch|NetworkError|ECONNREFUSED|502|503/i.test(loadError)
@@ -2212,16 +2254,16 @@ export default function Payments() {
   }
 
   const handleEditClick = async (rec) => {
-    setEditRecord(rec)
-    setScreen('edit')
+    let target = rec
     if (rec?.id != null) {
       try {
-        const fresh = await getPaymentById(rec.id)
-        setEditRecord(fresh)
+        target = await getPaymentById(rec.id)
       } catch {
         // Fallback to row record
       }
     }
+    setEditRecord(target)
+    setScreen('edit')
   }
 
   const handleQuickStatusChange = useCallback(async (rec, nextStatus) => {
@@ -2570,6 +2612,24 @@ export default function Payments() {
                 <span className="pay-filter-chip">
                   Mode: {modeFilter}
                   <button type="button" onClick={() => { setModeFilter('All Modes'); setPage(1) }} aria-label="Clear mode filter">×</button>
+                </span>
+              )}
+              {farmFilter && (
+                <span className="pay-filter-chip">
+                  Farm: {farmFilter}
+                  <button type="button" onClick={() => { setFarmFilter(''); setPage(1) }} aria-label="Clear farm filter">×</button>
+                </span>
+              )}
+              {cropFilter && (
+                <span className="pay-filter-chip">
+                  Crop: {cropFilter}
+                  <button type="button" onClick={() => { setCropFilter(''); setPage(1) }} aria-label="Clear crop filter">×</button>
+                </span>
+              )}
+              {seasonFilter && (
+                <span className="pay-filter-chip">
+                  Season: {seasonFilter}
+                  <button type="button" onClick={() => { setSeasonFilter(''); setPage(1) }} aria-label="Clear season filter">×</button>
                 </span>
               )}
             </div>

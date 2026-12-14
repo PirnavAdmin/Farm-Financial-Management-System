@@ -1,4 +1,5 @@
 using AgriMan.Api.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SalesApi.DTOs;
 using SalesApi.Services;
@@ -9,6 +10,7 @@ namespace SalesApi.Controllers;
 /// Module 10 - Sales Payments and Receivables API (`SalesPayments` table).
 /// Automatically synchronizes parent Sale PaymentStatus (Pending / Partially Paid / Paid).
 /// </summary>
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 [Produces("application/json")]
@@ -74,6 +76,7 @@ public class SalesPaymentsController : ControllerBase
     /// <summary>
     /// Record a new sales payment voucher and automatically recalculate the parent Sale PaymentStatus.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
     [HttpPost]
     [ProducesResponseType(typeof(SalesPaymentResponseDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -94,6 +97,7 @@ public class SalesPaymentsController : ControllerBase
     /// <summary>
     /// Update an existing payment voucher and recalculate the parent Sale PaymentStatus.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
     [HttpPut("{id:int}")]
     [ProducesResponseType(typeof(SalesPaymentResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -114,6 +118,7 @@ public class SalesPaymentsController : ControllerBase
     /// <summary>
     /// Delete a sales payment voucher and automatically recalculate the parent Sale PaymentStatus.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager")]
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

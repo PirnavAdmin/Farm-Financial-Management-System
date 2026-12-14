@@ -17,8 +17,6 @@ export const SCREEN_ROUTES = [
     active: 'Crops',
     aliases: ['crops', 'crop management', 'crop master', 'crop varieties'],
   },
-  { path: '/masters/expense-categories', active: 'Expense Categories', aliases: ['expense categories'] },
-  { path: '/masters/income-categories', active: 'Income Categories', aliases: ['income categories'] },
   { path: '/masters/products', active: 'Products', aliases: ['products'] },
   { path: '/masters/suppliers', active: 'Suppliers', aliases: ['suppliers'] },
 

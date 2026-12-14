@@ -389,6 +389,7 @@ describe('Bank Accounts Module: Backend API Integration Contract', () => {
         if (url === '/api/CashAccounts') return { data: [{ id: 1, accountCode: 'CASH-001', accountName: 'Farm Cash', openingBalance: 500, currentBalance: 500, status: 'Active' }] };
         if (url === '/api/BankAccounts/summary') return { data: { totalAccounts: 1, activeAccounts: 1, totalBankBalance: 1500, totalMoneyReceived: 500, totalMoneyPaid: 0, accountSummaries: [] } };
         if (url === '/api/BankAccounts/export/csv') return { data: 'Id,AccountName\n1,Main' };
+        if (url === '/api/BankAccounts/transactions/export/csv') return { data: 'Date,Type,Amount\n2026-12-01,Cash Deposit,500' };
         return { data: [] };
       },
       post: async (url, data, config) => {
@@ -421,7 +422,15 @@ describe('Bank Accounts Module: Backend API Integration Contract', () => {
     assert.equal(svcRequests.at(-1).data.accountKind, 'Bank');
     await svc.recordWithdrawal({ accountId: 1, amount: 200, withdrawalDate: '2026-12-01' });
     assert.equal(svcRequests.at(-1).url, '/api/BankAccounts/withdraw');
-    await svc.recordTransfer({ fromAccountId: 1, toAccountId: 100001, amount: 300, transferDate: '2026-12-01' });
+    await svc.recordDeposit({ accountId: 'cash:1', accountKind: 'Cash', amount: 250, depositDate: '2026-12-01' });
+    assert.equal(svcRequests.at(-1).url, '/api/CashAccounts/1/adjust');
+    assert.equal(svcRequests.at(-1).data.type, 'Cash In');
+    assert.equal(svcRequests.at(-1).data.adjustmentType, undefined);
+    await svc.recordWithdrawal({ accountId: 'cash:1', accountKind: 'Cash', amount: 150, withdrawalDate: '2026-12-01' });
+    assert.equal(svcRequests.at(-1).url, '/api/CashAccounts/1/adjust');
+    assert.equal(svcRequests.at(-1).data.type, 'Cash Out');
+    assert.equal(svcRequests.at(-1).data.adjustmentType, undefined);
+    await svc.recordTransfer({ fromAccountId: 1, toAccountId: 'cash:1', amount: 300, transferDate: '2026-12-01' });
     assert.equal(svcRequests.at(-1).url, '/api/BankAccounts/transfer');
     assert.equal(svcRequests.at(-1).data.toKind, 'Cash');
     await svc.reconcileTransaction(10, true);
@@ -433,7 +442,8 @@ describe('Bank Accounts Module: Backend API Integration Contract', () => {
     assert.equal(svcRequests.at(-1).url, '/api/BankAccounts/1/reconciliations');
     const summary = await svc.getSummary();
     assert.equal(summary.totalAccounts, 1);
-    const csv = await svc.exportAccountsCsv();
-    assert.ok(csv.includes('AccountName'));
+    const txnCsv = await svc.exportTransactionsCsv({ reportType: 'deposits' });
+    assert.equal(svcRequests.at(-1).url, '/api/BankAccounts/transactions/export/csv');
+    assert.ok(txnCsv.includes('Cash Deposit'));
   });
 });

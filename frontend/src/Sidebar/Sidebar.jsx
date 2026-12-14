@@ -16,8 +16,6 @@ export const defaultSidebarMenuGroups = [
       'Farmers',
       'Farms',
       'Crops',
-      'Expense Categories',
-      'Income Categories',
       'Products',
       'Suppliers'
     ]

@@ -269,7 +269,7 @@ export const bankAccountService = {
 
     if (parsed.kind === 'Cash') {
       const res = await api.post(`/api/CashAccounts/${encodeURIComponent(parsed.apiId)}/adjust`, {
-        adjustmentType: 'Credit',
+        type: 'Cash In',
         amount,
         transactionDate: deposit.depositDate || undefined,
         description: deposit.description || 'Direct Farm Deposit',
@@ -314,7 +314,7 @@ export const bankAccountService = {
 
     if (parsed.kind === 'Cash') {
       const res = await api.post(`/api/CashAccounts/${encodeURIComponent(parsed.apiId)}/adjust`, {
-        adjustmentType: 'Debit',
+        type: 'Cash Out',
         amount,
         transactionDate: withdrawal.withdrawalDate || undefined,
         description: withdrawal.description || 'Direct Farm Cash Withdrawal',
@@ -538,10 +538,10 @@ export const bankAccountService = {
   },
 
   /**
-   * Export transactions as CSV via GET /api/BankAccounts/export/csv
+   * Export transactions as CSV via GET /api/BankAccounts/transactions/export/csv
    */
   async exportTransactionsCsv(params = {}) {
-    const res = await api.get('/api/BankAccounts/export/csv', {
+    const res = await api.get('/api/BankAccounts/transactions/export/csv', {
       params,
       responseType: 'blob',
     });

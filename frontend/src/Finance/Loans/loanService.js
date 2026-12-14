@@ -7,6 +7,23 @@ const dateTime = (value) => {
   return value.includes('T') ? value : `${value.slice(0, 10)}T00:00:00`
 }
 
+const resolveAccountFields = (obj = {}) => {
+  let bankAccountId = obj.bankAccountId != null && obj.bankAccountId !== '' ? Number(obj.bankAccountId) : undefined
+  let cashAccountId = obj.cashAccountId != null && obj.cashAccountId !== '' ? Number(obj.cashAccountId) : undefined
+  if (!bankAccountId && !cashAccountId && typeof obj.accountKey === 'string' && obj.accountKey.includes(':')) {
+    const [kind, rawId] = obj.accountKey.split(':')
+    const numId = Number(rawId)
+    if (Number.isFinite(numId) && numId > 0) {
+      if (kind === 'bank') bankAccountId = numId
+      else if (kind === 'cash') cashAccountId = numId
+    }
+  }
+  return {
+    bankAccountId: Number.isFinite(bankAccountId) && bankAccountId > 0 ? bankAccountId : undefined,
+    cashAccountId: Number.isFinite(cashAccountId) && cashAccountId > 0 ? cashAccountId : undefined,
+  }
+}
+
 export const loanService = {
   // 1. GET /api/Loan (list loans with search, status, loanType, bank query filters)
   async list(params) {
@@ -40,6 +57,7 @@ export const loanService = {
 
   // 6. POST /api/Loan & PUT /api/Loan/{id} (create or update loan)
   async save(loan, id) {
+    const { bankAccountId, cashAccountId } = resolveAccountFields(loan)
     const body = {
       loanId: id ?? 0,
       loanNo: loan.loanNo,
@@ -60,6 +78,8 @@ export const loanService = {
       processingFees: Number(loan.processingFees ?? 0),
       status: loan.status || 'Active',
       remarks: loan.remarks || undefined,
+      bankAccountId,
+      cashAccountId,
     }
     const res = id == null
       ? await api.post(root, body)
@@ -75,7 +95,8 @@ export const loanService = {
 
   // 8. POST /api/Loan/{loanId}/payments (record loan payment voucher)
   async recordPayment(loanId, payment) {
-    const { id, loanNo: _loanNo, ...fields } = payment
+    const { id, loanNo: _loanNo, accountKey: _accountKey, ...fields } = payment
+    const { bankAccountId, cashAccountId } = resolveAccountFields(payment)
     const res = await api.post(`${root}/${loanId}/payments`, {
       ...fields,
       voucherNo: payment.voucherNo || id || undefined,
@@ -86,6 +107,8 @@ export const loanService = {
       totalPayment: Number(payment.totalPayment) || 0,
       installmentNumber: payment.installmentNumber ? Number(payment.installmentNumber) : undefined,
       paymentType: payment.paymentType || 'Regular EMI',
+      bankAccountId,
+      cashAccountId,
     })
     return res.data
   },
@@ -98,10 +121,14 @@ export const loanService = {
 
   // 10. POST /api/Loan/{loanId}/disbursements (record additional tranche)
   async recordDisbursement(loanId, disbursement) {
+    const { accountKey: _accountKey, ...fields } = disbursement
+    const { bankAccountId, cashAccountId } = resolveAccountFields(disbursement)
     const res = await api.post(`${root}/${loanId}/disbursements`, {
-      ...disbursement,
+      ...fields,
       disbursementDate: dateTime(disbursement.disbursementDate),
       disbursedAmount: Number(disbursement.disbursedAmount) || 0,
+      bankAccountId,
+      cashAccountId,
     })
     return res.data
   },
@@ -120,10 +147,14 @@ export const loanService = {
 
   // 13. POST /api/Loan/{loanId}/close (settle and close loan)
   async closeLoan(loanId, closureData) {
+    const { accountKey: _accountKey, ...fields } = closureData
+    const { bankAccountId, cashAccountId } = resolveAccountFields(closureData)
     const res = await api.post(`${root}/${loanId}/close`, {
-      ...closureData,
+      ...fields,
       closedDate: dateTime(closureData.closedDate),
       finalSettlementAmount: Number(closureData.finalSettlementAmount) || 0,
+      bankAccountId,
+      cashAccountId,
     })
     return res.data
   },
@@ -169,10 +200,38 @@ export const loanService = {
     return res.data
   },
 
-  // 18. GET /api/BankAccounts (for disbursement bank account selector)
+  // 18. GET /api/BankAccounts & /api/CashAccounts (for loan bank/cash account selector)
   async bankAccounts() {
-    const res = await api.get('/api/BankAccounts')
-    return Array.isArray(res.data?.data) ? res.data.data : (Array.isArray(res.data) ? res.data : [])
+    const [bankRes, cashRes] = await Promise.allSettled([
+      api.get('/api/BankAccounts'),
+      api.get('/api/CashAccounts'),
+    ])
+    const extractRows = (res) => {
+      if (res.status !== 'fulfilled') return []
+      const payload = res.value?.data
+      return Array.isArray(payload?.data) ? payload.data : (Array.isArray(payload) ? payload : [])
+    }
+    const banks = extractRows(bankRes).map((b) => ({
+      ...b,
+      key: `bank:${b.id}`,
+      accountKind: 'Bank',
+      apiId: b.id,
+      bankAccountId: b.id,
+      cashAccountId: undefined,
+      displayName: `${b.bankName || 'Bank'} - ${b.accountName || 'Account'}${b.accountNumber ? ` (${b.accountNumber})` : ''}`,
+    }))
+    const cashes = extractRows(cashRes).map((c) => ({
+      ...c,
+      key: `cash:${c.id}`,
+      accountKind: 'Cash',
+      apiId: c.id,
+      bankAccountId: undefined,
+      cashAccountId: c.id,
+      bankName: 'Cash Account',
+      accountNumber: c.accountCode || `CASH-${c.id}`,
+      displayName: `Cash - ${c.accountName || 'Cash Account'} (${c.accountCode || `CASH-${c.id}`})`,
+    }))
+    return [...banks, ...cashes]
   },
 }
 

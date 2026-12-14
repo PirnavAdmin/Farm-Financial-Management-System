@@ -37,6 +37,41 @@ public class ExpenseCategoriesController : ControllerBase
         await _auditService.LogActionAsync(actorId, actorName, action, "ExpenseCategory", entityId, details, ip);
     }
 
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+
+    private static IQueryable<ExpenseCategory> ApplyCategoryReadScope(IQueryable<ExpenseCategory> query, FinanceCallerScope scope)
+    {
+        if (!scope.IsAuthenticated) return query;
+        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+        {
+            var tid = scope.TenantId;
+            return query.Where(c => c.TenantId == null || c.TenantId == tid);
+        }
+        return query.Where(c => c.TenantId == null);
+    }
+
+    private async Task<string> GenerateNextCategoryCodeAsync()
+    {
+        var existingCodes = await _context.ExpenseCategories
+            .AsNoTracking()
+            .Select(c => c.Code)
+            .ToListAsync();
+
+        int maxNum = 0;
+        foreach (var code in existingCodes)
+        {
+            if (string.IsNullOrWhiteSpace(code)) continue;
+            var idx = code.LastIndexOf('-');
+            var tail = idx >= 0 ? code[(idx + 1)..] : code;
+            if (int.TryParse(tail, out int parsed) && parsed > maxNum)
+                maxNum = parsed;
+        }
+
+        var maxId = (await _context.ExpenseCategories.MaxAsync(c => (int?)c.Id)) ?? 0;
+        var nextNum = Math.Max(maxNum, maxId) + 1;
+        return $"EXP-CAT-{nextNum:D3}";
+    }
+
     /// <summary>
     /// Get all active expense categories with active (non-deleted) usage counts.
     /// </summary>
@@ -44,12 +79,14 @@ public class ExpenseCategoriesController : ControllerBase
     [ProducesResponseType(typeof(List<ExpenseCategoryDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<ExpenseCategoryDto>>> GetAll([FromQuery] bool activeOnly = true)
     {
-        var query = _context.ExpenseCategories.AsNoTracking().AsQueryable();
+        var scope = GetScope();
+        var query = ApplyCategoryReadScope(_context.ExpenseCategories.AsNoTracking(), scope);
         if (activeOnly)
         {
             query = query.Where(c => c.IsActive);
         }
 
+        var tenantId = scope.TenantId;
         var categories = await query
             .OrderBy(c => c.Name)
             .Select(c => new ExpenseCategoryDto
@@ -60,7 +97,11 @@ public class ExpenseCategoriesController : ControllerBase
                 Description = c.Description,
                 Group = c.Group,
                 IsActive = c.IsActive,
-                ExpenseCount = c.Expenses.Count(e => !e.IsDeleted)
+                ExpenseCount = !scope.IsAuthenticated
+                    ? c.Expenses.Count(e => !e.IsDeleted)
+                    : (tenantId != null
+                        ? c.Expenses.Count(e => !e.IsDeleted && e.TenantId == tenantId)
+                        : c.Expenses.Count(e => !e.IsDeleted && e.TenantId == null))
             })
             .ToListAsync();
 
@@ -75,8 +116,9 @@ public class ExpenseCategoriesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ExpenseCategoryDto>> GetById(int id)
     {
-        var dto = await _context.ExpenseCategories
-            .AsNoTracking()
+        var scope = GetScope();
+        var tenantId = scope.TenantId;
+        var dto = await ApplyCategoryReadScope(_context.ExpenseCategories.AsNoTracking(), scope)
             .Where(x => x.Id == id)
             .Select(c => new ExpenseCategoryDto
             {
@@ -86,7 +128,11 @@ public class ExpenseCategoriesController : ControllerBase
                 Description = c.Description,
                 Group = c.Group,
                 IsActive = c.IsActive,
-                ExpenseCount = c.Expenses.Count(e => !e.IsDeleted)
+                ExpenseCount = !scope.IsAuthenticated
+                    ? c.Expenses.Count(e => !e.IsDeleted)
+                    : (tenantId != null
+                        ? c.Expenses.Count(e => !e.IsDeleted && e.TenantId == tenantId)
+                        : c.Expenses.Count(e => !e.IsDeleted && e.TenantId == null))
             })
             .FirstOrDefaultAsync();
 
@@ -113,7 +159,8 @@ public class ExpenseCategoriesController : ControllerBase
             return BadRequest(ModelState);
         }
 
-        var codeUpper = request.Code.Trim().ToUpperInvariant();
+        var scope = GetScope();
+        var autoGenerateCode = string.IsNullOrWhiteSpace(request.Code);
         var trimmedName = request.Name.Trim();
 
         ExpenseCategory? createdEntity = null;
@@ -121,11 +168,16 @@ public class ExpenseCategoriesController : ControllerBase
             _context,
             async _ =>
             {
-                var exists = await _context.ExpenseCategories.AnyAsync(c =>
+                var codeUpper = autoGenerateCode
+                    ? await GenerateNextCategoryCodeAsync()
+                    : request.Code!.Trim().ToUpperInvariant();
+
+                var scopedCats = ApplyCategoryReadScope(_context.ExpenseCategories.AsNoTracking(), scope);
+                var exists = await scopedCats.AnyAsync(c =>
                     c.Code.ToUpper() == codeUpper || c.Name.ToLower() == trimmedName.ToLower());
                 if (exists)
                 {
-                    return (false, Conflict(new { message = $"Category code '{request.Code}' or name '{trimmedName}' already exists." }));
+                    return (false, Conflict(new { message = $"Category code '{codeUpper}' or name '{trimmedName}' already exists." }));
                 }
 
                 var entity = new ExpenseCategory
@@ -135,6 +187,8 @@ public class ExpenseCategoriesController : ControllerBase
                     Description = request.Description?.Trim(),
                     Group = string.IsNullOrWhiteSpace(request.Group) ? null : request.Group.Trim(),
                     IsActive = request.IsActive,
+                    OwnerUserId = scope.IsAuthenticated ? scope.UserId : null,
+                    TenantId = scope.IsAuthenticated ? scope.TenantId : null,
                     CreatedAt = DateTime.UtcNow
                 };
 
@@ -179,6 +233,7 @@ public class ExpenseCategoriesController : ControllerBase
             return BadRequest(new { message = "Category name is required." });
         }
 
+        var scope = GetScope();
         ExpenseCategory? updatedEntity = null;
         var result = await EfTransactionHelper.ExecuteAsync<ExpenseCategoryDto>(_context, async () =>
         {
@@ -188,10 +243,27 @@ public class ExpenseCategoriesController : ControllerBase
                 return (false, NotFound(new { message = $"Expense category with ID {id} was not found." }));
             }
 
-            var duplicateName = await _context.ExpenseCategories.AnyAsync(c => c.Id != id && c.Name.ToLower() == trimmedName.ToLower());
+            if (!scope.CanAccessRecord(entity.OwnerUserId, null, entity.TenantId, forWrite: true))
+            {
+                return (false, Forbid());
+            }
+
+            var scopedCats = ApplyCategoryReadScope(_context.ExpenseCategories.AsNoTracking(), scope);
+            var duplicateName = await scopedCats.AnyAsync(c => c.Id != id && c.Name.ToLower() == trimmedName.ToLower());
             if (duplicateName)
             {
                 return (false, Conflict(new { message = $"Category name '{trimmedName}' already exists." }));
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.Code))
+            {
+                var codeUpper = request.Code.Trim().ToUpperInvariant();
+                var duplicateCode = await scopedCats.AnyAsync(c => c.Id != id && c.Code.ToUpper() == codeUpper);
+                if (duplicateCode)
+                {
+                    return (false, Conflict(new { message = $"Category code '{codeUpper}' already exists." }));
+                }
+                entity.Code = codeUpper;
             }
 
             var oldName = entity.Name;
@@ -245,6 +317,7 @@ public class ExpenseCategoriesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> Delete(int id)
     {
+        var scope = GetScope();
         string? deletedName = null;
         var result = await EfTransactionHelper.ExecuteActionResultAsync(_context, async () =>
         {
@@ -252,6 +325,11 @@ public class ExpenseCategoriesController : ControllerBase
             if (entity == null)
             {
                 return (false, NotFound(new { message = $"Expense category with ID {id} was not found." }));
+            }
+
+            if (!scope.CanAccessRecord(entity.OwnerUserId, null, entity.TenantId, forWrite: true))
+            {
+                return (false, Forbid());
             }
 
             var inUse = await _context.ExpenseTransactions.AnyAsync(t =>
