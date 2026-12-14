@@ -37,6 +37,9 @@ import AuditLog from './Settings/Audit Log/audit log.jsx'
 import Company from './Settings/Company/company.jsx'
 import Roles from './Settings/Roles/roles.jsx'
 import Labour from './Agriculture/Labour Attendance/Labour.jsx'
+import CropActivitiesPage from './Agriculture/Crop Activities/index.jsx'
+import CropSeasonsPage from './Agriculture/Crop Seasons/index.jsx'
+import MachineryUsagePage from './Agriculture/Machinery Usage/index.jsx'
 import Notifications from './Notifications/index.jsx'
 import { fetchUnreadNotificationCount, NOTIF_UPDATED_EVENT } from './Notifications/notificationFeed.js'
 import Sidebar, { defaultSidebarMenuGroups } from './Sidebar/Sidebar.jsx'
@@ -602,7 +605,7 @@ function App() {
           </section>
         ) : active === 'Crop Season' || active === 'Crop Seasons' ? (
           <section className="page-content">
-            <Crops initialTab="seasons" onNavigate={selectItem} />
+            <CropSeasonsPage onNavigate={selectItem} />
             <footer className="page-footer">© 2026 Agriman <span>{t('Built for the people who grow our future.')}</span></footer>
           </section>
         ) : active === 'Labour Management' || active === 'Labour Attendance' || active === 'Labour' || active === 'Labour Master' || active === 'Labour Payments' ? (
@@ -612,7 +615,7 @@ function App() {
           </section>
         ) : active === 'Crop Activities' ? (
           <section className="page-content">
-            <Crops initialTab="activities" onNavigate={selectItem} />
+            <CropActivitiesPage onNavigate={selectItem} />
             <footer className="page-footer">© 2026 Agriman <span>{t('Built for the people who grow our future.')}</span></footer>
           </section>
         ) : (
@@ -666,7 +669,9 @@ function App() {
           ) : active === 'Suppliers' ? (
             <Suppliers onNavigate={selectItem} />
           ) : active === 'Machinery and Equipments' || active === 'Machinery & Equipments' || active === 'Agriculture Machinery' || active === 'Machinery' || active === 'Machinery & Equipment' || active === 'Machinery Usage' ? (
-            <Machinery onNavigate={selectItem} />
+            active === 'Machinery Usage'
+              ? <MachineryUsagePage onNavigate={selectItem} />
+              : <Machinery onNavigate={selectItem} />
           ) : active === 'Notifications' ? (
               <Notifications onNavigate={selectItem} />
           ) : active === 'Dashboard' ? (

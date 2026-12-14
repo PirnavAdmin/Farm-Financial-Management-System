@@ -14,6 +14,11 @@ public interface IMarketPriceService
         UpsertMarketPriceRequestDto request,
         CancellationToken cancellationToken = default);
 
+    Task<MarketPriceRowDto?> ResetManualOverrideAsync(
+        string crop,
+        string? date = null,
+        CancellationToken cancellationToken = default);
+
     Task<List<MarketPriceRowDto>> GetHistoryAsync(
         string? crop = null,
         string? fromDate = null,

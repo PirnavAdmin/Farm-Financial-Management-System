@@ -272,6 +272,7 @@ export const bankAccountService = {
         type: 'Cash In',
         amount,
         transactionDate: deposit.depositDate || undefined,
+        category: deposit.category || 'Cash Deposit',
         description: deposit.description || 'Direct Farm Deposit',
         referenceNo: deposit.referenceNo || undefined,
         remarks: deposit.remarks || undefined,
@@ -317,6 +318,7 @@ export const bankAccountService = {
         type: 'Cash Out',
         amount,
         transactionDate: withdrawal.withdrawalDate || undefined,
+        category: withdrawal.category || 'Cash Withdrawal',
         description: withdrawal.description || 'Direct Farm Cash Withdrawal',
         referenceNo: withdrawal.referenceNo || undefined,
         remarks: withdrawal.remarks || undefined,
@@ -549,6 +551,16 @@ export const bankAccountService = {
   },
 
   /**
+   * Export bank accounts registry as CSV via GET /api/BankAccounts/export/csv
+   */
+  async exportAccountsCsv() {
+    const res = await api.get('/api/BankAccounts/export/csv', {
+      responseType: 'blob',
+    });
+    return res.data;
+  },
+
+  /**
    * Fetch supported payment modes via GET /api/BankAccounts/payment-modes (with fallback)
    */
   async getPaymentModes() {
@@ -572,8 +584,12 @@ export const bankAccountService = {
         ? crypto.randomUUID()
         : `idem-${Date.now()}-${Math.random().toString(36).slice(2)}`
     );
+    const normalizedType = payload.type
+      || (String(payload.adjustmentType || '').toLowerCase() === 'debit' ? 'Cash Out' : 'Cash In');
+    const { adjustmentType: _unusedAdjustmentType, ...rest } = payload;
     const res = await api.post(`/api/CashAccounts/${encodeURIComponent(apiId)}/adjust`, {
-      ...payload,
+      ...rest,
+      type: normalizedType,
       idempotencyKey,
     });
     return res.data;

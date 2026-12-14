@@ -706,6 +706,8 @@ function toRecordValues(values) {
     paymentTerms: values.paymentTerms,
     expectedCollectionDate: values.expectedCollectionDate,
     paymentMode: values.paymentMode,
+    bankAccountId: values.bankAccountId ?? null,
+    cashAccountId: values.cashAccountId ?? null,
     bankCash: values.bankCash.trim(),
     bankAccountId: values.bankAccountId ?? null,
     cashAccountId: values.cashAccountId ?? null,

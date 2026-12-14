@@ -72,6 +72,32 @@ public class MarketPricesController : ControllerBase
     }
 
     /// <summary>
+    /// Reset a manual crop price override for a date and restore live AGMARKNET / synced daily market rate.
+    /// </summary>
+    [HttpDelete("override")]
+    [ProducesResponseType(typeof(MarketPriceRowDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<MarketPriceRowDto>> ResetManualOverride(
+        [FromQuery] string crop,
+        [FromQuery] string? date = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(crop))
+        {
+            return BadRequest(new { message = "Crop query parameter is required." });
+        }
+
+        var row = await _marketPriceService.ResetManualOverrideAsync(crop, date, cancellationToken);
+        if (row == null)
+        {
+            return NotFound(new { message = $"Unable to reset market price for '{crop}'." });
+        }
+
+        return Ok(row);
+    }
+
+    /// <summary>
     /// Get stored historical crop market prices with optional crop and date range filters.
     /// </summary>
     [HttpGet("history")]

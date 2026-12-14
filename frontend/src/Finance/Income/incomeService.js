@@ -345,6 +345,7 @@ export function buildIncomePayload(values, categories, farmers, existing = null)
     bankOrCash: values.bankCash || null,
     referenceNumber: values.referenceNumber || null,
     amountReceived,
+    description: values.description?.trim() || null,
     remarks: finalRemarks || null,
     description: values.description?.trim() || null,
     incomeSource: values.incomeSource?.trim() || null,

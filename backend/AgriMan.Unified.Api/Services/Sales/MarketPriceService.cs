@@ -94,14 +94,19 @@ public class MarketPriceService : IMarketPriceService
             .Where(m => m.PriceDate == dateKey)
             .ToListAsync(cancellationToken);
 
-        var byKey = existingRows.ToDictionary(m => m.NormalizedCropKey, StringComparer.OrdinalIgnoreCase);
+        var byKey = existingRows
+            .GroupBy(m => m.NormalizedCropKey, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderByDescending(x => x.UpdatedAt ?? x.CreatedAt).First(),
+                StringComparer.OrdinalIgnoreCase);
         var missingCrops = cropNames.Where(c => !byKey.ContainsKey(NormalizeKey(c))).ToList();
 
+        var hasCustomKey = !string.IsNullOrWhiteSpace(_configuration["MarketPrices:AgmarknetApiKey"]);
         var apiMessage = string.Empty;
         if (forceRefresh || missingCrops.Count > 0)
         {
             var apiKey = _configuration["MarketPrices:AgmarknetApiKey"];
-            var hasCustomKey = !string.IsNullOrWhiteSpace(apiKey);
             var activeKey = hasCustomKey ? apiKey!.Trim() : PublicSampleApiKey;
 
             var (agmarknetRecords, fetchError) = await FetchAgmarknetRecordsAsync(
@@ -222,6 +227,7 @@ public class MarketPriceService : IMarketPriceService
         {
             Date = dateKey,
             FormattedDate = formattedDate,
+            UsingCustomKey = hasCustomKey,
             ApiStatus = hasLive ? "live" : "estimated",
             ApiMessage = apiMessage,
             Rows = orderedRows
@@ -240,7 +246,9 @@ public class MarketPriceService : IMarketPriceService
         var now = DateTime.UtcNow;
 
         var existing = await _salesDb.MarketPrices
-            .FirstOrDefaultAsync(m => m.PriceDate == dateKey && m.NormalizedCropKey == key, cancellationToken);
+            .Where(m => m.PriceDate == dateKey && m.NormalizedCropKey == key)
+            .OrderByDescending(m => m.UpdatedAt ?? m.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (existing == null)
         {
@@ -274,6 +282,34 @@ public class MarketPriceService : IMarketPriceService
 
         await _salesDb.SaveChangesAsync(cancellationToken);
         return MapToDto(existing);
+    }
+
+    public async Task<MarketPriceRowDto?> ResetManualOverrideAsync(
+        string crop,
+        string? date = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(crop))
+        {
+            return null;
+        }
+
+        var cropName = crop.Trim();
+        var key = NormalizeKey(cropName);
+        var dateKey = ResolveDateKey(date);
+
+        var existingRows = await _salesDb.MarketPrices
+            .Where(m => m.PriceDate == dateKey && m.NormalizedCropKey == key)
+            .ToListAsync(cancellationToken);
+
+        if (existingRows.Count > 0)
+        {
+            _salesDb.MarketPrices.RemoveRange(existingRows);
+            await _salesDb.SaveChangesAsync(cancellationToken);
+        }
+
+        var refreshed = await GetTodaysPricesAsync(forceRefresh: false, date: dateKey, cropsCsv: cropName, cancellationToken);
+        return refreshed.Rows.FirstOrDefault(r => string.Equals(NormalizeKey(r.Crop), key, StringComparison.OrdinalIgnoreCase));
     }
 
     public async Task<List<MarketPriceRowDto>> GetHistoryAsync(

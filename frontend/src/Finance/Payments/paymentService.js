@@ -236,6 +236,16 @@ export async function listPayments(filters = {}) {
   }
 }
 
+function readTotalCountHeader(headers) {
+  if (!headers) return null
+  const raw = typeof headers.get === 'function'
+    ? headers.get('x-total-count')
+    : (headers['x-total-count'] ?? headers['X-Total-Count'])
+  if (raw == null || raw === '') return null
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null
+}
+
 export async function listPaymentsPaged(filters = {}) {
   const params = buildPaymentQueryParams(filters)
   try {
@@ -551,19 +561,17 @@ export async function listOutstandingLoans() {
 }
 
 export async function listOutstandingPurchases() {
-  for (const endpoint of ['/api/PurchaseInvoices', '/api/Purchases']) {
-    try {
-      const res = await api.get(endpoint)
-      const items = Array.isArray(res.data) ? res.data : (res.data?.data ?? res.data?.items ?? [])
-      if (Array.isArray(items)) {
-        return items.filter((p) => {
-          const s = String(p?.status ?? p?.paymentStatus ?? '').trim().toLowerCase()
-          return s !== 'paid' && s !== 'cancelled' && s !== 'canceled'
-        })
-      }
-    } catch {
-      // try next endpoint
+  try {
+    const res = await api.get('/api/Purchases')
+    const items = Array.isArray(res.data) ? res.data : (res.data?.data ?? res.data?.items ?? [])
+    if (Array.isArray(items)) {
+      return items.filter((p) => {
+        const s = String(p?.status ?? p?.paymentStatus ?? '').trim().toLowerCase()
+        return s !== 'paid' && s !== 'cancelled' && s !== 'canceled'
+      })
     }
+  } catch {
+    // fallback to empty list when Purchases endpoint is unavailable
   }
   return []
 }

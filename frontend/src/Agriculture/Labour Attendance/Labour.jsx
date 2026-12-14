@@ -936,7 +936,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
   };
 
   return (
-    <div className="lb-page">
+    <div className={`lb-page${activeTab === 'attendance' ? ' lb-page--attendance' : ''}`}>
       {/* Toast Feedback */}
       {toast && (
         <div className={`lb-toast lb-toast-${toast.type}`} role="status">
@@ -948,9 +948,11 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       <div className="lb-page-head">
         <div>
           <div className="lb-eyebrow">AGRICULTURE & OPERATIONS</div>
-          <h1 className="lb-title">Labour Management</h1>
+          <h1 className="lb-title">{activeTab === 'attendance' ? 'Labour Attendance' : 'Labour Management'}</h1>
           <p className="lb-subtitle">
-            Manage agricultural workers, daily attendance, work types, and wage settlements
+            {activeTab === 'attendance'
+              ? 'Track daily workforce attendance, work assignments, and labour costs across your farm'
+              : 'Manage agricultural workers, daily attendance, work types, and wage settlements'}
           </p>
         </div>
         <div className="lb-head-actions">

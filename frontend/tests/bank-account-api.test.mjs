@@ -416,11 +416,13 @@ describe('Bank Accounts Module: Backend API Integration Contract', () => {
 
     const list = await svc.getBankAccounts();
     assert.equal(list.length, 2);
+    assert.equal(list[0].id, 'bank:1');
     assert.equal(list[0].currentBalance, 1500);
-    await svc.recordDeposit({ accountId: 1, amount: 500, depositDate: '2026-12-01' });
+    assert.equal(list[1].id, 'cash:1');
+    await svc.recordDeposit({ accountId: 'bank:1', amount: 500, depositDate: '2026-12-01' });
     assert.equal(svcRequests.at(-1).url, '/api/BankAccounts/deposit');
     assert.equal(svcRequests.at(-1).data.accountKind, 'Bank');
-    await svc.recordWithdrawal({ accountId: 1, amount: 200, withdrawalDate: '2026-12-01' });
+    await svc.recordWithdrawal({ accountId: 'bank:1', amount: 200, withdrawalDate: '2026-12-01' });
     assert.equal(svcRequests.at(-1).url, '/api/BankAccounts/withdraw');
     await svc.recordDeposit({ accountId: 'cash:1', accountKind: 'Cash', amount: 250, depositDate: '2026-12-01' });
     assert.equal(svcRequests.at(-1).url, '/api/CashAccounts/1/adjust');
@@ -432,13 +434,16 @@ describe('Bank Accounts Module: Backend API Integration Contract', () => {
     assert.equal(svcRequests.at(-1).data.adjustmentType, undefined);
     await svc.recordTransfer({ fromAccountId: 1, toAccountId: 'cash:1', amount: 300, transferDate: '2026-12-01' });
     assert.equal(svcRequests.at(-1).url, '/api/BankAccounts/transfer');
+    assert.equal(svcRequests.at(-1).data.fromKind, 'Bank');
+    assert.equal(svcRequests.at(-1).data.fromAccountId, 1);
     assert.equal(svcRequests.at(-1).data.toKind, 'Cash');
+    assert.equal(svcRequests.at(-1).data.toAccountId, 1);
     await svc.reconcileTransaction(10, true);
     assert.equal(svcRequests.at(-1).method, 'PATCH');
     assert.equal(svcRequests.at(-1).url, '/api/BankAccounts/transactions/10/reconcile?reconciled=true');
-    await svc.saveReconciliation({ accountId: 1, statementDate: '2026-12-01', statementClosingBalance: 1500 });
+    await svc.saveReconciliation({ accountId: 'bank:1', statementDate: '2026-12-01', statementClosingBalance: 1500 });
     assert.equal(svcRequests.at(-1).url, '/api/BankAccounts/1/reconcile');
-    await svc.getReconciliations(1);
+    await svc.getReconciliations('bank:1');
     assert.equal(svcRequests.at(-1).url, '/api/BankAccounts/1/reconciliations');
     const summary = await svc.getSummary();
     assert.equal(summary.totalAccounts, 1);

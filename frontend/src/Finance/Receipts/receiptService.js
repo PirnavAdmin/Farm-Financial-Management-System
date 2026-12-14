@@ -234,6 +234,16 @@ export async function listReceipts(filters = {}) {
   }
 }
 
+function readTotalCountHeader(headers) {
+  if (!headers) return null
+  const raw = typeof headers.get === 'function'
+    ? headers.get('x-total-count')
+    : (headers['x-total-count'] ?? headers['X-Total-Count'])
+  if (raw == null || raw === '') return null
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null
+}
+
 export async function listReceiptsPaged(filters = {}) {
   const params = buildReceiptQueryParams(filters)
   try {

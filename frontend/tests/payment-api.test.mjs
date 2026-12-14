@@ -408,4 +408,47 @@ describe('AGRIMAN Payments Module Unit Tests', () => {
     })
   })
 
+  describe('7. Live Service Contract (Pagination Header & Purchases Endpoint)', () => {
+    it('reads X-Total-Count header in listPaymentsPaged and calls /api/Purchases directly without 404 probe', async () => {
+      const { readFile } = await import('node:fs/promises')
+      const requests = []
+      globalThis.__paymentSvcTestApi = {
+        get: async (url, config) => {
+          requests.push({ url, config })
+          if (url === '/api/payments') {
+            return {
+              data: [{ id: 1, paymentNo: 'PAY-2026-0001', paymentDate: '2026-12-01', amount: 2500, status: 'Completed' }],
+              headers: { 'x-total-count': '27' },
+            }
+          }
+          if (url === '/api/Purchases') {
+            return {
+              data: [
+                { id: 10, purchaseNo: 'PUR-10', paymentStatus: 'Pending' },
+                { id: 11, purchaseNo: 'PUR-11', paymentStatus: 'Paid' },
+              ],
+            }
+          }
+          throw new Error(`Unexpected endpoint called: ${url}`)
+        },
+      }
+      const source = (await readFile(new URL('../src/Finance/Payments/paymentService.js', import.meta.url), 'utf8'))
+        .replace("import api from '../../services/api.js'", 'const api = globalThis.__paymentSvcTestApi')
+        .replace("import { supplierService } from '../../services/supplierService.js'", 'const supplierService = { getSuppliers: async () => [] }')
+        .replace("import { labourService } from '../../services/labourService.js'", 'const labourService = { getLabours: async () => [] }')
+      const svc = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+
+      const paged = await svc.listPaymentsPaged({ page: 1, pageSize: 10 })
+      assert.equal(paged.items.length, 1)
+      assert.equal(paged.totalCount, 27)
+      assert.equal(paged.isServerPaged, true)
+
+      const purchases = await svc.listOutstandingPurchases()
+      assert.equal(purchases.length, 1)
+      assert.equal(purchases[0].id, 10)
+      assert.ok(!requests.some((r) => r.url === '/api/PurchaseInvoices'))
+      assert.ok(requests.some((r) => r.url === '/api/Purchases'))
+    })
+  })
+
 })
