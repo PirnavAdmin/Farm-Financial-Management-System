@@ -12,9 +12,11 @@ html, body {
 
 .app-shell {
   height: 100vh;
+  height: 100dvh;
   max-height: 100vh;
-  width: 100vw;
-  max-width: 100vw;
+  max-height: 100dvh;
+  width: 100%;
+  max-width: 100%;
   display: flex;
   color: #26332d;
   background: var(--ag-bg);
@@ -74,7 +76,9 @@ html, body {
   flex: 1;
   min-width: 0;
   height: 100vh;
+  height: 100dvh;
   max-height: 100vh;
+  max-height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -591,8 +595,8 @@ html, body {
 .notifications-dropdown-menu {
   position: absolute;
   top: calc(100% + 10px);
-  right: -50px;
-  width: 320px;
+  right: 0;
+  width: min(320px, calc(100vw - 24px));
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 14px;
@@ -791,50 +795,17 @@ html, body {
 }
 
 /* Responsive Media Queries */
-@media (max-width: 1050px) {
-  .sidebar {
-    width: 220px;
-    min-width: 220px;
-    max-width: 220px;
-    flex: 0 0 220px;
-  }
+@media (max-width: 1023px) {
   .topbar {
-    padding: 0 18px;
+    padding: 0 16px;
   }
-  .page-content {
-    padding: 76px 18px 24px;
+  .page-content,
+  .main-content.header-is-hidden > .page-content {
+    padding: 76px 16px 24px;
   }
 }
 
-@media (max-width: 680px) {
-  .sidebar {
-    width: 56px;
-    min-width: 56px;
-    max-width: 56px;
-    flex: 0 0 56px;
-    padding: 14px 6px 10px;
-  }
-  .brand {
-    justify-content: center;
-    padding: 0 0 16px;
-  }
-  .brand-mark {
-    flex: 0 0 32px;
-  }
-  .brand-name,
-  .menu-caption,
-  .menu-item > span:not(.menu-icon),
-  .chevron,
-  .submenu {
-    display: none;
-  }
-  .menu-item {
-    justify-content: center;
-    padding: 0;
-  }
-  .menu-icon {
-    font-size: 16px;
-  }
+@media (max-width: 767px) {
   .topbar {
     height: 52px;
     padding: 0 12px;
@@ -846,8 +817,23 @@ html, body {
   .top-chevron {
     display: none;
   }
-  .page-content {
-    padding: 74px 12px 20px;
+  .page-content,
+  .main-content.header-is-hidden > .page-content {
+    padding: 70px 12px 20px;
+  }
+  .page-heading {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .page-heading h1 {
+    font-size: 21px;
+  }
+  .page-footer {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
   }
 }
 

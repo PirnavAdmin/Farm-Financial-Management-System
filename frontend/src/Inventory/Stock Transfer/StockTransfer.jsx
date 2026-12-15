@@ -2,6 +2,7 @@ import { ArrowLeftRight, ArrowRight, Check, ChevronLeft, ChevronRight, MapPin, P
 import { useMemo, useState } from 'react'
 import { useInventoryContext } from '../InventoryContext'
 import useLocationStock from '../useLocationStock.js'
+import { useLocalization } from '../../LocalizationContext.jsx'
 import '../inventory.css'
 import './stockTransfer.css'
 
@@ -18,6 +19,7 @@ function getCategoryClass(cat = '') {
 }
 
 export default function StockTransfer() {
+  const { t } = useLocalization()
   const {
     products,
     locations,
@@ -42,6 +44,7 @@ export default function StockTransfer() {
   const [referenceNumber, setReferenceNumber] = useState('')
   const [remarks, setRemarks] = useState('')
   const [formError, setFormError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const [toast, setToast] = useState('')
 
   // Search & filter
@@ -54,7 +57,7 @@ export default function StockTransfer() {
     return products.find((p) => String(p.id) === String(selectedProductId)) || null
   }, [products, selectedProductId])
 
-  const { getAvailableAt } = useLocationStock(selectedProduct?.id, (locs) => {
+  const { getAvailableAt, loadingStock } = useLocationStock(selectedProduct?.id, (locs) => {
     const withStock = locs.find((l) => (Number(l.currentStock) || 0) - (Number(l.reservedStock) || 0) > 0)
     if (withStock?.storageLocation) {
       setSourceLocation(withStock.storageLocation)
@@ -88,31 +91,50 @@ export default function StockTransfer() {
   // Submit transfer
   const handleSubmitTransfer = async (e) => {
     e.preventDefault()
+    if (submitting || loadingStock) return
     setFormError('')
 
     if (!selectedProduct) {
-      setFormError('Please select a product to transfer.')
+      setFormError(t('Please select a product to transfer.'))
       return
     }
 
     const qty = Number(transferQty)
     if (!qty || qty <= 0) {
-      setFormError('Transfer quantity must be greater than 0.')
+      setFormError(t('Transfer quantity must be greater than 0.'))
       return
     }
 
     if (qty > availableAtSource) {
       setFormError(
-        `Transfer exceeds available stock at ${sourceLocation}! Requested ${qty} ${selectedProduct.unit}, but only ${availableAtSource} ${selectedProduct.unit} available.`
+        `${t('Transfer exceeds available stock at')} ${sourceLocation}! ${t('Requested')} ${qty} ${selectedProduct.unit}, ${t('but only')} ${availableAtSource} ${selectedProduct.unit} ${t('available.')}`
       )
       return
     }
 
     if (sourceLocation === destinationLocation) {
-      setFormError('Source and destination locations cannot be the same.')
+      setFormError(t('Source and destination locations cannot be the same.'))
       return
     }
 
+    const normalizedRef = referenceNumber.trim().toLowerCase()
+    if (normalizedRef) {
+      const duplicate = stockTransferRecords.find(
+        (rec) =>
+          String(rec.productId) === String(selectedProduct.id) &&
+          String(rec.sourceLocation || '') === sourceLocation &&
+          String(rec.destinationLocation || '') === destinationLocation &&
+          String(rec.referenceNumber || '').trim().toLowerCase() === normalizedRef
+      )
+      if (duplicate) {
+        setFormError(
+          `Duplicate transfer prevented: Reference "${referenceNumber.trim()}" already exists for ${selectedProduct.productName}.`
+        )
+        return
+      }
+    }
+
+    setSubmitting(true)
     try {
       await recordStockTransfer({
         productId: selectedProduct.id,
@@ -125,11 +147,13 @@ export default function StockTransfer() {
         remarks: remarks.trim(),
       })
 
-      showToast(`Transferred ${qty} ${selectedProduct.unit} of ${selectedProduct.productName} successfully.`)
+      showToast(`${t('Transferred')} ${qty} ${selectedProduct.unit} — ${selectedProduct.productName}`)
       handleResetForm()
       setIsModalOpen(false)
     } catch (err) {
-      setFormError(err.friendlyMessage || err.message || 'Transfer failed.')
+      setFormError(err.friendlyMessage || err.message || t('Transfer failed.'))
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -168,20 +192,20 @@ export default function StockTransfer() {
       {/* 1. Header */}
       <div className="inv-header">
         <div className="inv-breadcrumb">
-          <span>INVENTORY</span>
+          <span>{t('INVENTORY')}</span>
           <span>/</span>
-          <strong>STOCK TRANSFER</strong>
+          <strong>{t('STOCK TRANSFER')}</strong>
           <span className="inv-badge-live">
-            <i /> Inter-Location Movements
+            <i /> {t('Inter-Location Movements')}
           </span>
         </div>
         <div className="inv-header-center">
           <h1>
             <ArrowLeftRight size={24} aria-hidden="true" />
-            <span>Inter-Location Stock Transfer</span>
+            <span>{t('Inter-Location Stock Transfer')}</span>
           </h1>
           <p>
-            Shift inventory between central godowns, greenhouses, and field storages with full traceability.
+            {t('Shift inventory between central godowns, greenhouses, and field storages with full traceability.')}
           </p>
         </div>
         <div className="inv-header-actions">
@@ -193,7 +217,7 @@ export default function StockTransfer() {
               setIsModalOpen(true)
             }}
           >
-            <Plus size={18} aria-hidden="true" /> Record Stock Transfer
+            <Plus size={18} aria-hidden="true" /> {t('Record Stock Transfer')}
           </button>
         </div>
       </div>
@@ -203,27 +227,27 @@ export default function StockTransfer() {
         <article className="inv-stat-card">
           <div className="inv-stat-icon inv-icon-blue"><ArrowLeftRight size={20} aria-hidden="true" /></div>
           <div className="inv-stat-info">
-            <small>Total Transfer Entries</small>
+            <small>{t('Total Transfer Entries')}</small>
             <strong>{totalTransfers}</strong>
-            <span>Recorded movements</span>
+            <span>{t('Recorded movements')}</span>
           </div>
         </article>
 
         <article className="inv-stat-card">
           <div className="inv-stat-icon inv-icon-green"><Package size={20} aria-hidden="true" /></div>
           <div className="inv-stat-info">
-            <small>Units Shifted</small>
+            <small>{t('Units Shifted')}</small>
             <strong>{totalUnitsTransferred.toLocaleString('en-IN')}</strong>
-            <span>Internal relocation volume</span>
+            <span>{t('Internal relocation volume')}</span>
           </div>
         </article>
 
         <article className="inv-stat-card">
           <div className="inv-stat-icon inv-icon-purple"><MapPin size={20} aria-hidden="true" /></div>
           <div className="inv-stat-info">
-            <small>Tracked Storage Hubs</small>
+            <small>{t('Tracked Storage Hubs')}</small>
             <strong>{locations.length}</strong>
-            <span>Active warehouses & depots</span>
+            <span>{t('Active warehouses & depots')}</span>
           </div>
         </article>
       </div>
@@ -242,13 +266,14 @@ export default function StockTransfer() {
           <form className="user-modal" onSubmit={handleSubmitTransfer} style={{ maxWidth: '680px' }}>
             <header className="modal-header">
               <div>
-                <span>INVENTORY / STOCK TRANSFER</span>
-                <h2>Record Inter-Location Transfer</h2>
-                <p>Transfer inventory between central godowns, greenhouses, and field storages.</p>
+                <span>{t('INVENTORY / STOCK TRANSFER')}</span>
+                <h2>{t('Record Inter-Location Transfer')}</h2>
+                <p>{t('Transfer inventory between central godowns, greenhouses, and field storages.')}</p>
               </div>
               <button
                 type="button"
                 className="modal-close"
+                aria-label={t('Close dialog')}
                 onClick={() => {
                   setIsModalOpen(false)
                   handleResetForm()
@@ -279,7 +304,7 @@ export default function StockTransfer() {
                 <div className="form-grid">
                   {/* Select Product */}
                   <label className="field-wide">
-                    Select Product to Transfer <em>*</em>
+                    {t('Select Product to Transfer')} <em>*</em>
                     <select
                       value={selectedProductId}
                       onChange={(e) => {
@@ -288,12 +313,12 @@ export default function StockTransfer() {
                       }}
                       required
                     >
-                      <option value="">-- Choose inventory item --</option>
+                      <option value="">{t('-- Choose inventory item --')}</option>
                       {products
                         .filter((p) => p.status === 'Active')
                         .map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.productName} ({p.productCode}) &bull; Available: {p.currentStock} {p.unit}
+                            {p.productName} ({p.productCode}) &bull; {t('Available')}: {p.currentStock} {p.unit}
                           </option>
                         ))}
                     </select>
@@ -301,7 +326,7 @@ export default function StockTransfer() {
 
                   {/* Category Display */}
                   <label>
-                    Category
+                    {t('Category')}
                     <div
                       style={{
                         display: 'flex',
@@ -320,7 +345,7 @@ export default function StockTransfer() {
                         </span>
                       ) : (
                         <span style={{ color: '#94a3b8', fontSize: '12px' }}>
-                          Select a product first
+                          {t('Select a product first')}
                         </span>
                       )}
                     </div>
@@ -328,12 +353,12 @@ export default function StockTransfer() {
 
                   {/* Transfer Quantity */}
                   <label>
-                    Transfer Quantity <em>*</em>
+                    {t('Transfer Quantity')} <em>*</em>
                     <input
                       type="number"
                       min="0.01"
                       step="any"
-                      placeholder="e.g. 25"
+                      placeholder={t('e.g. 25')}
                       value={transferQty}
                       onChange={(e) => {
                         setTransferQty(e.target.value)
@@ -345,7 +370,7 @@ export default function StockTransfer() {
 
                   {/* Source Location */}
                   <label>
-                    Source Location <em>*</em>
+                    {t('Source Location')} <em>*</em>
                     <select
                       value={sourceLocation}
                       onChange={(e) => {
@@ -364,7 +389,7 @@ export default function StockTransfer() {
 
                   {/* Destination Location */}
                   <label>
-                    Destination Location <em>*</em>
+                    {t('Destination Location')} <em>*</em>
                     <select
                       value={destinationLocation}
                       onChange={(e) => setDestinationLocation(e.target.value)}
@@ -380,7 +405,7 @@ export default function StockTransfer() {
 
                   {/* Transfer Date */}
                   <label>
-                    Transfer Date <em>*</em>
+                    {t('Transfer Date')} <em>*</em>
                     <input
                       type="date"
                       value={transferDate}
@@ -391,10 +416,10 @@ export default function StockTransfer() {
 
                   {/* Reference Number */}
                   <label>
-                    Transfer Reference No
+                    {t('Transfer Reference No')}
                     <input
                       type="text"
-                      placeholder="e.g. TRF-2026-001"
+                      placeholder={t('e.g. TRF-2026-001')}
                       value={referenceNumber}
                       onChange={(e) => setReferenceNumber(e.target.value)}
                     />
@@ -402,9 +427,9 @@ export default function StockTransfer() {
 
                   {/* Remarks */}
                   <label className="field-wide">
-                    Movement Remarks
+                    {t('Movement Remarks')}
                     <textarea
-                      placeholder="e.g. Dispatched via tractor trailer for block 4 spraying"
+                      placeholder={t('e.g. Dispatched via tractor trailer for block 4 spraying')}
                       value={remarks}
                       onChange={(e) => setRemarks(e.target.value)}
                     />
@@ -414,7 +439,7 @@ export default function StockTransfer() {
             </div>
 
             <footer className="modal-footer">
-              <span>Transfers update warehouse location records without altering total stock.</span>
+              <span>{t('Transfers update warehouse location records without altering total stock.')}</span>
               <div>
                 <button
                   type="button"
@@ -423,10 +448,10 @@ export default function StockTransfer() {
                     handleResetForm()
                   }}
                 >
-                  Cancel
+                  {t('Cancel')}
                 </button>
-                <button className="save-button" type="submit">
-                  Confirm Stock Transfer
+                <button className="save-button" type="submit" disabled={submitting || loadingStock}>
+                  {submitting ? t('Saving...') : loadingStock ? t('Checking stock...') : t('Confirm Stock Transfer')}
                 </button>
               </div>
             </footer>
@@ -440,9 +465,9 @@ export default function StockTransfer() {
           <div className="inv-search">
             <Search size={18} aria-hidden="true" />
             <input
-              aria-label="Search Stock Transfer"
+              aria-label={t('Search Stock Transfer')}
               type="text"
-              placeholder="Search by product, code, location or voucher..."
+              placeholder={t('Search by product, code, location or voucher...')}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value)
@@ -452,14 +477,14 @@ export default function StockTransfer() {
           </div>
 
           <select
-            aria-label="Filter by location"
+            aria-label={t('Filter by location')}
             value={selectedLocationFilter}
             onChange={(e) => {
               setSelectedLocationFilter(e.target.value)
               setPage(1)
             }}
           >
-            <option value="All">All Locations</option>
+            <option value="All">{t('All Locations')}</option>
             {locations.map((loc) => (
               <option key={loc} value={loc}>
                 {loc}
@@ -476,11 +501,11 @@ export default function StockTransfer() {
               setPage(1)
             }}
           >
-            <RotateCcw size={18} aria-hidden="true" /> Reset Filters
+            <RotateCcw size={18} aria-hidden="true" /> {t('Reset Filters')}
           </button>
         </div>
 
-        <div className="inv-table-wrap stock-transfer-table-wrap" tabIndex={0} role="region" aria-label="Stock Transfer table">
+        <div className="inv-table-wrap stock-transfer-table-wrap" tabIndex={0} role="region" aria-label={t('Stock Transfer table')}>
           <table className="inv-table stock-transfer-table">
             <colgroup>
               <col style={{ width: '13%' }} />
@@ -493,13 +518,13 @@ export default function StockTransfer() {
             </colgroup>
             <thead>
               <tr>
-                <th scope="col" className="col-align-center">Voucher No</th>
-                <th scope="col" className="col-align-center">Date</th>
-                <th scope="col" className="col-align-left">Product Details</th>
-                <th scope="col" className="col-align-center">Category</th>
-                <th scope="col" className="col-align-right cell-nowrap">Transfer Qty</th>
-                <th scope="col" className="col-align-left" aria-label="Location route, source to destination">Location Route</th>
-                <th scope="col" className="col-align-left">Remarks</th>
+                <th scope="col" className="col-align-center">{t('Voucher No')}</th>
+                <th scope="col" className="col-align-center">{t('Date')}</th>
+                <th scope="col" className="col-align-left">{t('Product Details')}</th>
+                <th scope="col" className="col-align-center">{t('Category')}</th>
+                <th scope="col" className="col-align-right cell-nowrap">{t('Transfer Qty')}</th>
+                <th scope="col" className="col-align-left" aria-label={t('Location route, source to destination')}>{t('Location Route')}</th>
+                <th scope="col" className="col-align-left">{t('Remarks')}</th>
               </tr>
             </thead>
             <tbody>
@@ -553,16 +578,16 @@ export default function StockTransfer() {
                       </span>
                       <strong>
                         {loading
-                          ? 'Loading stock transfers...'
+                          ? t('Loading stock transfers...')
                           : transferError
-                          ? 'Unable to load transfer records'
-                          : 'No transfer records found'}
+                          ? t('Unable to load transfer records')
+                          : t('No transfer records found')}
                       </strong>
-                      <p>{transferError || 'Record a new location transfer above or clear search filters.'}</p>
+                      <p>{transferError || t('Record a new location transfer above or clear search filters.')}</p>
                       <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
                         {transferError && (
                           <button className="inv-secondary-btn" type="button" onClick={refreshInventoryData}>
-                            Retry
+                            {t('Retry')}
                           </button>
                         )}
                         <button
@@ -573,7 +598,7 @@ export default function StockTransfer() {
                             setSelectedLocationFilter('All')
                           }}
                         >
-                          Clear Filters
+                          {t('Clear Filters')}
                         </button>
                       </div>
                     </div>
@@ -587,12 +612,13 @@ export default function StockTransfer() {
         {/* Footer */}
         <div className="inv-table-footer">
           <span>
-            Showing <strong>{filteredRecords.length ? (currentPage - 1) * pageSize + 1 : 0}&ndash;{Math.min(currentPage * pageSize, filteredRecords.length)}</strong> of <strong>{filteredRecords.length}</strong> records
+            {t('Showing')} <strong>{filteredRecords.length ? (currentPage - 1) * pageSize + 1 : 0}&ndash;{Math.min(currentPage * pageSize, filteredRecords.length)}</strong> {t('of')} <strong>{filteredRecords.length}</strong> {t('records')}
           </span>
 
           <div className="inv-pagination">
             <button
               type="button"
+              aria-label={t('Previous page')}
               disabled={currentPage === 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
@@ -610,6 +636,7 @@ export default function StockTransfer() {
             ))}
             <button
               type="button"
+              aria-label={t('Next page')}
               disabled={currentPage === totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             >
@@ -624,7 +651,7 @@ export default function StockTransfer() {
         <div className="user-toast" role="status">
           <span><Check size={14} aria-hidden="true" /></span>
           {toast}
-          <button type="button" onClick={() => setToast('')}>
+          <button type="button" aria-label={t('Dismiss notification')} onClick={() => setToast('')}>
             &times;
           </button>
         </div>

@@ -253,16 +253,15 @@ export async function listPaymentsPaged(filters = {}) {
     const isArray = Array.isArray(res.data)
     const rawList = isArray ? res.data : (res.data?.data ?? res.data?.items ?? [])
     const items = rawList.map(normalizePayment)
-    const headerTotal = readTotalCountHeader(res.headers)
-    const bodyTotal = !isArray && (res.data?.totalCount != null || res.data?.total != null)
-      ? Number(res.data?.totalCount ?? res.data?.total)
-      : null
-    const resolvedTotal = bodyTotal ?? headerTotal ?? items.length
-    const isServerPaged = bodyTotal != null || headerTotal != null
+    const hasTotalHeader = res.headers?.['x-total-count'] != null && res.headers?.['x-total-count'] !== ''
+    const headerTotal = hasTotalHeader ? Number(res.headers['x-total-count']) : NaN
+    const totalCount = isArray
+      ? (Number.isFinite(headerTotal) && (headerTotal > 0 || items.length === 0) ? headerTotal : items.length)
+      : Number(res.data?.totalCount ?? res.data?.total ?? items.length)
     return {
       items,
-      totalCount: Number.isFinite(resolvedTotal) ? resolvedTotal : items.length,
-      isServerPaged,
+      totalCount: Number.isFinite(totalCount) ? totalCount : items.length,
+      isServerPaged: (isArray && Number.isFinite(headerTotal)) || (!isArray && (res.data?.totalCount != null || res.data?.total != null)),
     }
   } catch (err) {
     throw new Error(err?.friendlyMessage || err?.message || 'Unable to connect to Payments service.')

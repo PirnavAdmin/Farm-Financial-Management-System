@@ -228,11 +228,27 @@ namespace FarmManagementApi.Controllers
         [HttpGet("next-number")]
         public async Task<IActionResult> GetNextLoanNumber()
         {
+            var scope = GetScope();
             var year = DateTime.UtcNow.Year;
             var prefix = $"LOAN-{year}-";
-            var existingNos = await _context.Loans
+            var query = _context.Loans
                 .AsNoTracking()
-                .Where(l => !l.IsDeleted && l.LoanNo.StartsWith(prefix))
+                .Where(l => !l.IsDeleted && l.LoanNo.StartsWith(prefix));
+
+            if (scope.IsAuthenticated)
+            {
+                if (!string.IsNullOrWhiteSpace(scope.TenantId))
+                {
+                    var tid = scope.TenantId;
+                    query = query.Where(l => l.TenantId == tid);
+                }
+                else
+                {
+                    query = query.Where(l => l.TenantId == null);
+                }
+            }
+
+            var existingNos = await query
                 .Select(l => l.LoanNo)
                 .ToListAsync();
 
@@ -929,7 +945,14 @@ namespace FarmManagementApi.Controllers
                 _context,
                 async _ =>
                 {
-                    var existing = await _context.Loans.AnyAsync(l => !l.IsDeleted && l.LoanNo.ToLower() == normalizedLoanNo.ToLower());
+                    var loanDupQuery = _context.Loans.Where(l => !l.IsDeleted && l.LoanNo.ToLower() == normalizedLoanNo.ToLower());
+                    if (scope.IsAuthenticated)
+                    {
+                        loanDupQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
+                            ? loanDupQuery.Where(l => l.TenantId == scope.TenantId)
+                            : loanDupQuery.Where(l => l.TenantId == null);
+                    }
+                    var existing = await loanDupQuery.AnyAsync();
                     if (existing)
                     {
                         return (false, (IActionResult)Conflict(new { message = $"Loan Number '{normalizedLoanNo}' already exists." }));
@@ -1083,7 +1106,14 @@ namespace FarmManagementApi.Controllers
 
                     if (!string.Equals(loan.LoanNo, dto.LoanNo.Trim(), StringComparison.OrdinalIgnoreCase))
                     {
-                        var duplicate = await _context.Loans.AnyAsync(l => !l.IsDeleted && l.Id != id && l.LoanNo.ToLower() == dto.LoanNo.Trim().ToLower());
+                        var loanDupQuery = _context.Loans.Where(l => !l.IsDeleted && l.Id != id && l.LoanNo.ToLower() == dto.LoanNo.Trim().ToLower());
+                        if (scope.IsAuthenticated)
+                        {
+                            loanDupQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
+                                ? loanDupQuery.Where(l => l.TenantId == scope.TenantId)
+                                : loanDupQuery.Where(l => l.TenantId == null);
+                        }
+                        var duplicate = await loanDupQuery.AnyAsync();
                         if (duplicate) return (false, (IActionResult)Conflict(new { message = $"Loan Number '{dto.LoanNo}' already exists on another loan." }));
                         loan.LoanNo = dto.LoanNo.Trim();
                     }
@@ -1970,13 +2000,24 @@ namespace FarmManagementApi.Controllers
             if (!string.IsNullOrWhiteSpace(loanType) && !loanType.Equals("All", StringComparison.OrdinalIgnoreCase))
                 loansQuery = loansQuery.Where(l => l.LoanType == loanType);
 
+            var today = DateTime.UtcNow.Date;
             if (!string.IsNullOrWhiteSpace(status) && !status.Equals("All", StringComparison.OrdinalIgnoreCase))
-                loansQuery = loansQuery.Where(l => l.Status == status);
+            {
+                if (status.Equals("Overdue", StringComparison.OrdinalIgnoreCase))
+                {
+                    loansQuery = loansQuery.Where(l =>
+                        l.Status != "Closed" && l.Status != "Cancelled" &&
+                        (l.Status == "Overdue" || l.Installments.Any(i => i.Status != "Paid" && i.DueDate < today)));
+                }
+                else
+                {
+                    loansQuery = loansQuery.Where(l => l.Status == status);
+                }
+            }
 
             var loans = await loansQuery.ToListAsync();
             var filteredLoanIds = loans.Select(l => l.Id).ToHashSet();
 
-            var today = DateTime.UtcNow.Date;
             DateTime? inclusiveToDate = toDate.HasValue
                 ? (toDate.Value.TimeOfDay == TimeSpan.Zero ? toDate.Value.Date.AddDays(1).AddTicks(-1) : toDate.Value)
                 : null;

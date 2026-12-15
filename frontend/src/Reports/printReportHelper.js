@@ -566,24 +566,31 @@ export function printDailyIncomeReport(options) {
   doc.close();
 
   const doPrint = () => {
+    let afterPrintHandled = false;
+    const handleAfterPrint = () => {
+      if (afterPrintHandled) return;
+      afterPrintHandled = true;
+      try {
+        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+      } catch {}
+      if (typeof options?.onAfterPrint === 'function') {
+        options.onAfterPrint();
+      }
+    };
+
     try {
+      if (iframe.contentWindow) {
+        iframe.contentWindow.onafterprint = handleAfterPrint;
+      }
       iframe.contentWindow.focus();
       iframe.contentWindow.print();
     } catch (err) {
       console.error('Print iframe error:', err);
     } finally {
-      // Auto-cleanup iframe when print dialog concludes or after safe timeout
-      if (iframe.contentWindow) {
-        iframe.contentWindow.onafterprint = () => {
-          try {
-            if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-          } catch (e) {}
-        };
-      }
       setTimeout(() => {
         try {
           if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-        } catch (e) {}
+        } catch {}
       }, 60000);
     }
   };

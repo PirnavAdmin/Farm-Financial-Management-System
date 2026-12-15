@@ -147,7 +147,11 @@ CREATE TABLE IF NOT EXISTS `MarketPrices` (
         await AddColumnIfMissingAsync(context, "Sales", "Remarks", "VARCHAR(500) DEFAULT NULL AFTER `PaymentStatus`");
         await AddColumnIfMissingAsync(context, "SalesPayments", "SaleId", "INT DEFAULT NULL AFTER `Id`");
         await AddColumnIfMissingAsync(context, "SalesPayments", "BuyerId", "INT DEFAULT NULL AFTER `SaleId`");
+        await AddColumnIfMissingAsync(context, "SalesPayments", "OwnerUserId", "INT NULL");
+        await AddColumnIfMissingAsync(context, "SalesPayments", "TenantId", "VARCHAR(64) NULL");
         await AddColumnIfMissingAsync(context, "SalesPayments", "UpdatedAt", "DATETIME DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP AFTER `CreatedAt`");
+        await AddColumnIfMissingAsync(context, "Buyers", "OwnerUserId", "INT NULL");
+        await AddColumnIfMissingAsync(context, "Buyers", "TenantId", "VARCHAR(64) NULL");
         await AddColumnIfMissingAsync(context, "Buyers", "UpdatedAt", "DATETIME DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP AFTER `CreatedAt`");
 
         logger?.LogInformation("[agriman_db] Ensured Module 10 Sales tables: Buyers, Sales, SalesItems, SalesPayments.");

@@ -21,6 +21,7 @@ import {
 import { useInventoryContext } from '../Inventory/InventoryContext';
 import {
   clearAllNotificationsApi,
+  emitNotificationsUpdated,
   fetchNotificationsFeedMeta,
   fetchProjectNotifications,
   formatReadableDate,
@@ -128,13 +129,21 @@ export default function Notifications() {
     try {
       const meta = await fetchNotificationsFeedMeta({ includeCleared: true });
       const visibleItems = meta.items.filter((item) => !deletedIds.has(item.id));
+      const nextRead = new Set(visibleItems.filter((n) => n.isRead).map((n) => n.id));
+      const nextUnread = visibleItems.filter((n) => !nextRead.has(n.id)).length;
       setNotifications(visibleItems);
-      setReadIds(new Set(visibleItems.filter((n) => n.isRead).map((n) => n.id)));
+      setReadIds(nextRead);
+      emitNotificationsUpdated({ unreadCount: nextUnread, source: 'notifications-page' });
     } catch (err) {
       console.warn('[Notifications] Backend feed fallback:', err?.message || err);
       try {
         const items = await fetchProjectNotifications(contextLowStock);
-        setNotifications(items.filter((item) => !deletedIds.has(item.id)));
+        const visibleItems = items.filter((item) => !deletedIds.has(item.id));
+        const localRead = getReadNotificationIds();
+        const nextUnread = visibleItems.filter((n) => !localRead.has(n.id)).length;
+        setNotifications(visibleItems);
+        setReadIds(localRead);
+        emitNotificationsUpdated({ unreadCount: nextUnread, source: 'notifications-page' });
       } catch (fallbackErr) {
         console.error('[Notifications] Failed loading project notifications:', fallbackErr);
       }
@@ -150,6 +159,7 @@ export default function Notifications() {
   // Keep read state and preferences synced with top Navbar bell dropdown
   useEffect(() => {
     const syncRead = (event) => {
+      if (event?.detail?.source === 'notifications-page') return;
       if (event?.detail?.preferencesChanged) {
         loadNotifications({ silent: true });
         return;
@@ -273,9 +283,9 @@ export default function Notifications() {
     else next.delete(id);
     const remainingUnread = notifications.filter((n) => !next.has(n.id)).length;
     setReadIds(next);
-    saveReadNotificationIds(next, { unreadCount: remainingUnread });
+    saveReadNotificationIds(next, { unreadCount: remainingUnread, source: 'notifications-page' });
     try {
-      await markNotificationReadApi(id, willBeRead);
+      await markNotificationReadApi(id, willBeRead, { emitEvent: false });
     } catch (err) {
       console.warn('[Notifications] Failed persisting read state:', err?.message || err);
     }
@@ -286,9 +296,9 @@ export default function Notifications() {
     const next = new Set(readIds);
     allIds.forEach((id) => next.add(id));
     setReadIds(next);
-    saveReadNotificationIds(next, { unreadCount: 0 });
+    saveReadNotificationIds(next, { unreadCount: 0, source: 'notifications-page' });
     try {
-      await markAllNotificationsReadApi(allIds);
+      await markAllNotificationsReadApi(allIds, { emitEvent: false });
     } catch (err) {
       console.warn('[Notifications] Failed persisting mark-all-read:', err?.message || err);
     }
@@ -305,10 +315,10 @@ export default function Notifications() {
 
     setNotifications((prev) => prev.filter((n) => n.id !== id));
     setReadIds(nextRead);
-    saveReadNotificationIds(nextRead, { unreadCount: remainingUnread });
+    saveReadNotificationIds(nextRead, { unreadCount: remainingUnread, source: 'notifications-page' });
 
     try {
-      await clearAllNotificationsApi([id]);
+      await clearAllNotificationsApi([id], { emitEvent: false });
     } catch (err) {
       console.warn('[Notifications] Failed persisting delete:', err?.message || err);
     }
@@ -319,9 +329,6 @@ export default function Notifications() {
       {/* Header */}
       <div className="ntf-header">
         <div>
-          <div className="ntf-eyebrow">
-            WORKSPACE <span>/</span> NOTIFICATIONS
-          </div>
           <div className="ntf-title-row">
             <h1 className="ntf-title">Notifications</h1>
             <span className="ntf-unread-pill">{unreadCount} Unread</span>

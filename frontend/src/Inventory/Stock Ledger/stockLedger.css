@@ -607,7 +607,9 @@
 
   .sl-page .sl-header-actions {
     width: 100%;
-    justify-content: flex-end;
+    margin-left: 0;
+    justify-content: flex-start;
+    flex-wrap: wrap;
   }
 
   .sl-page .sl-toolbar-row {
@@ -617,10 +619,14 @@
 
   .sl-page .sl-search,
   .sl-page .sl-select,
+  .sl-page .sl-select-product,
+  .sl-page .sl-select-category,
+  .sl-page .sl-select-type,
   .sl-page .sl-date-group,
   .sl-page .sl-date-wrap,
   .sl-page .sl-date-input,
   .sl-page .sl-reset-btn {
+    flex: 0 0 auto;
     width: 100%;
     min-width: 0;
     max-width: none;
@@ -635,5 +641,10 @@
   .sl-page .sl-pagination-footer {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .sl-page .inv-pagination {
+    flex-wrap: wrap;
+    gap: 6px;
   }
 }

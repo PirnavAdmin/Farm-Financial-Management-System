@@ -57,6 +57,10 @@ namespace FarmManagementApi.Controllers
             "Inactive"
         };
 
+        private static bool IsFinanceReceiptLinked(IncomePayment p) =>
+            !string.IsNullOrWhiteSpace(p.ReferenceNumber) &&
+            p.ReferenceNumber.StartsWith("REC-", StringComparison.OrdinalIgnoreCase);
+
         private static string Clamp(string? value, int maxLength)
         {
             if (string.IsNullOrEmpty(value)) return string.Empty;
@@ -149,16 +153,29 @@ namespace FarmManagementApi.Controllers
             return tx != null && !tx.IsDeleted ? tx : null;
         }
 
+        private static IQueryable<IncomeCategory> ApplyCategoryReadScope(IQueryable<IncomeCategory> query, FinanceCallerScope scope)
+        {
+            if (!scope.IsAuthenticated) return query;
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                var tid = scope.TenantId;
+                return query.Where(c => c.TenantId == null || c.TenantId == tid);
+            }
+            return query.Where(c => c.TenantId == null);
+        }
+
         // GET: api/income/categories
         [HttpGet("categories")]
         public async Task<IActionResult> GetCategories([FromQuery] bool? activeOnly = null)
         {
-            var query = _context.IncomeCategories.AsNoTracking().AsQueryable();
+            var scope = GetScope();
+            var query = ApplyCategoryReadScope(_context.IncomeCategories.AsNoTracking(), scope);
             if (activeOnly == true)
             {
                 query = query.Where(c => c.IsActive);
             }
 
+            var tenantId = scope.TenantId;
             var list = await query
                 .OrderBy(c => c.Name)
                 .Select(c => new
@@ -170,7 +187,11 @@ namespace FarmManagementApi.Controllers
                     c.Description,
                     Status = string.IsNullOrEmpty(c.Status) ? (c.IsActive ? "Active" : "Inactive") : c.Status,
                     c.IsActive,
-                    TransactionCount = c.Transactions.Count(t => !t.IsDeleted)
+                    TransactionCount = !scope.IsAuthenticated
+                        ? c.Transactions.Count(t => !t.IsDeleted)
+                        : (tenantId != null
+                            ? c.Transactions.Count(t => !t.IsDeleted && t.TenantId == tenantId)
+                            : c.Transactions.Count(t => !t.IsDeleted && t.TenantId == null))
                 })
                 .ToListAsync();
 
@@ -181,10 +202,11 @@ namespace FarmManagementApi.Controllers
         [HttpGet("categories/{id}")]
         public async Task<IActionResult> GetCategory(int id)
         {
-            var c = await _context.IncomeCategories.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+            var scope = GetScope();
+            var c = await ApplyCategoryReadScope(_context.IncomeCategories.AsNoTracking(), scope).FirstOrDefaultAsync(x => x.Id == id);
             if (c == null) return NotFound();
 
-            var count = await _context.IncomeTransactions.CountAsync(t => t.CategoryId == id && !t.IsDeleted);
+            var count = await ApplyIncomeScope(_context.IncomeTransactions.AsNoTracking(), scope).CountAsync(t => t.CategoryId == id);
             return Ok(new
             {
                 c.Id,
@@ -241,6 +263,7 @@ namespace FarmManagementApi.Controllers
             if (!string.IsNullOrWhiteSpace(category.Status) && !AllowedCategoryStatuses.Contains(category.Status.Trim()))
                 return BadRequest(new { message = $"Invalid category status '{category.Status}'. Allowed values: Active, Inactive." });
 
+            var scope = GetScope();
             var trimmedName = Clamp(category.Name, 100);
             var autoGenerateCode = string.IsNullOrWhiteSpace(category.Code);
 
@@ -249,7 +272,8 @@ namespace FarmManagementApi.Controllers
                 _context,
                 async _ =>
                 {
-                    var exists = await _context.IncomeCategories.AnyAsync(c => c.Name.ToLower() == trimmedName.ToLower());
+                    var scopedCats = ApplyCategoryReadScope(_context.IncomeCategories.AsNoTracking(), scope);
+                    var exists = await scopedCats.AnyAsync(c => c.Name.ToLower() == trimmedName.ToLower());
                     if (exists)
                         return (false, Conflict(new { message = $"Income category '{trimmedName}' already exists." }));
 
@@ -257,7 +281,7 @@ namespace FarmManagementApi.Controllers
                         ? await GenerateNextCategoryCodeAsync(forUpdate: true)
                         : Clamp(category.Code, 50).ToUpperInvariant();
 
-                    var dupCode = await _context.IncomeCategories.AnyAsync(c => c.Code != null && c.Code.ToLower() == code.ToLower());
+                    var dupCode = await scopedCats.AnyAsync(c => c.Code != null && c.Code.ToLower() == code.ToLower());
                     if (dupCode)
                     {
                         if (autoGenerateCode)
@@ -278,6 +302,8 @@ namespace FarmManagementApi.Controllers
                         Description = string.IsNullOrWhiteSpace(category.Description) ? null : Clamp(category.Description, 500),
                         IsActive = normalizedIsActive,
                         Status = normalizedStatus,
+                        OwnerUserId = scope.IsAuthenticated ? scope.UserId : null,
+                        TenantId = scope.IsAuthenticated ? scope.TenantId : null,
                         CreatedAt = DateTime.UtcNow
                     };
 
@@ -303,21 +329,25 @@ namespace FarmManagementApi.Controllers
         [HttpPut("categories/{id}")]
         public async Task<IActionResult> UpdateCategory(int id, [FromBody] IncomeCategory updated)
         {
+            var scope = GetScope();
             var category = await _context.IncomeCategories.FindAsync(id);
             if (category == null) return NotFound();
+            if (!scope.CanAccessRecord(category.OwnerUserId, null, category.TenantId, forWrite: true))
+                return Forbid();
 
             if (string.IsNullOrWhiteSpace(updated.Name))
                 return BadRequest(new { message = "Category name is required." });
 
+            var scopedCats = ApplyCategoryReadScope(_context.IncomeCategories.AsNoTracking(), scope);
             var trimmedName = updated.Name.Trim();
-            var duplicate = await _context.IncomeCategories.AnyAsync(c => c.Id != id && c.Name.ToLower() == trimmedName.ToLower());
+            var duplicate = await scopedCats.AnyAsync(c => c.Id != id && c.Name.ToLower() == trimmedName.ToLower());
             if (duplicate)
                 return Conflict(new { message = $"Income category '{trimmedName}' already exists." });
 
             if (!string.IsNullOrWhiteSpace(updated.Code))
             {
                 var codeUpper = updated.Code.Trim().ToUpperInvariant();
-                var dupCode = await _context.IncomeCategories.AnyAsync(c => c.Id != id && c.Code != null && c.Code.ToLower() == codeUpper.ToLower());
+                var dupCode = await scopedCats.AnyAsync(c => c.Id != id && c.Code != null && c.Code.ToLower() == codeUpper.ToLower());
                 if (dupCode)
                     return Conflict(new { message = $"Income category code '{codeUpper}' already exists." });
                 category.Code = codeUpper;
@@ -352,8 +382,11 @@ namespace FarmManagementApi.Controllers
         [HttpDelete("categories/{id}")]
         public async Task<IActionResult> DeleteCategory(int id)
         {
+            var scope = GetScope();
             var category = await _context.IncomeCategories.FindAsync(id);
             if (category == null) return NotFound();
+            if (!scope.CanAccessRecord(category.OwnerUserId, null, category.TenantId, forWrite: true))
+                return Forbid();
 
             var inUseActive = await _context.IncomeTransactions.AnyAsync(t => t.CategoryId == id && !t.IsDeleted);
             if (inUseActive)
@@ -363,11 +396,7 @@ namespace FarmManagementApi.Controllers
             var hasArchivedRefs = await _context.IncomeTransactions.AnyAsync(t => t.CategoryId == id && t.IsDeleted);
             if (hasArchivedRefs)
             {
-                category.IsActive = false;
-                category.Status = "Inactive";
-                await _context.SaveChangesAsync();
-                await WriteAuditAsync("DEACTIVATE", "IncomeCategory", category.Id.ToString(), $"Deactivated income category {category.Name} (archived references exist)");
-                return Conflict(new { message = "Category is referenced by archived income history and has been deactivated instead of hard-deleted." });
+                return Conflict(new { message = "Cannot delete category because archived income history references it. Deactivate it instead." });
             }
 
             var deletedName = category.Name;
@@ -1080,9 +1109,12 @@ namespace FarmManagementApi.Controllers
                     if (!category.IsActive && tx.CategoryId != dto.CategoryId)
                         return (false, BadRequest(new { message = $"Income category '{category.Name}' is inactive and cannot be assigned." }));
 
+                    var directPaymentsBefore = tx.Payments.Where(p => !IsFinanceReceiptLinked(p)).ToList();
+                    var receiptLinkedTotal = Math.Round(tx.Payments.Where(IsFinanceReceiptLinked).Sum(p => p.Amount), 2, MidpointRounding.AwayFromZero);
+                    var directPaymentTarget = Math.Max(0m, Math.Round(paymentAmount - receiptLinkedTotal, 2, MidpointRounding.AwayFromZero));
                     var previousReceived = string.Equals(tx.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
                         ? 0m
-                        : Math.Round(tx.Payments.Sum(p => p.Amount), 2, MidpointRounding.AwayFromZero);
+                        : Math.Round(directPaymentsBefore.Sum(p => p.Amount), 2, MidpointRounding.AwayFromZero);
                     var previousBankAccountId = tx.BankAccountId;
                     var previousCashAccountId = tx.CashAccountId;
 
@@ -1178,21 +1210,21 @@ namespace FarmManagementApi.Controllers
                         }
                     }
 
-                    // Synchronize associated payments cleanly (remove stale extra partial payment rows)
-                    if (paymentAmount > 0m)
+                    // Synchronize direct payments cleanly while preserving receipt-linked (REC-...) rows
+                    var orderedDirectPayments = tx.Payments.Where(p => !IsFinanceReceiptLinked(p)).OrderBy(p => p.Id).ToList();
+                    if (directPaymentTarget > 0m)
                     {
-                        var orderedPayments = tx.Payments.OrderBy(p => p.Id).ToList();
-                        var primaryPayment = orderedPayments.FirstOrDefault();
-                        if (orderedPayments.Count > 1)
+                        var primaryPayment = orderedDirectPayments.FirstOrDefault();
+                        if (orderedDirectPayments.Count > 1)
                         {
-                            var extras = orderedPayments.Skip(1).ToList();
+                            var extras = orderedDirectPayments.Skip(1).ToList();
                             _context.IncomePayments.RemoveRange(extras);
                             foreach (var extra in extras) tx.Payments.Remove(extra);
                         }
 
                         if (primaryPayment != null)
                         {
-                            primaryPayment.Amount = paymentAmount;
+                            primaryPayment.Amount = directPaymentTarget;
                             primaryPayment.PaymentMode = string.IsNullOrWhiteSpace(dto.PaymentMode) ? "Cash" : Clamp(dto.PaymentMode, 50);
                             primaryPayment.BankOrCash = string.IsNullOrWhiteSpace(dto.BankOrCash) ? null : Clamp(dto.BankOrCash, 100);
                             primaryPayment.ReferenceNumber = string.IsNullOrWhiteSpace(dto.ReferenceNumber) ? null : Clamp(dto.ReferenceNumber, 100);
@@ -1202,7 +1234,7 @@ namespace FarmManagementApi.Controllers
                         {
                             tx.Payments.Add(new IncomePayment
                             {
-                                Amount = paymentAmount,
+                                Amount = directPaymentTarget,
                                 PaymentMode = string.IsNullOrWhiteSpace(dto.PaymentMode) ? "Cash" : Clamp(dto.PaymentMode, 50),
                                 BankOrCash = string.IsNullOrWhiteSpace(dto.BankOrCash) ? null : Clamp(dto.BankOrCash, 100),
                                 ReferenceNumber = string.IsNullOrWhiteSpace(dto.ReferenceNumber) ? null : Clamp(dto.ReferenceNumber, 100),
@@ -1210,9 +1242,9 @@ namespace FarmManagementApi.Controllers
                             });
                         }
                     }
-                    else if (tx.Payments.Count > 0)
+                    else if (orderedDirectPayments.Count > 0)
                     {
-                        _context.IncomePayments.RemoveRange(tx.Payments);
+                        _context.IncomePayments.RemoveRange(orderedDirectPayments);
                     }
 
                     await _context.SaveChangesAsync();
@@ -1250,7 +1282,7 @@ namespace FarmManagementApi.Controllers
                                     return (false, StatusCode(revCode, new { message = revErr }));
                             }
 
-                            if (newKind != null && newAccId.HasValue && paymentAmount > 0m)
+                            if (newKind != null && newAccId.HasValue && directPaymentTarget > 0m)
                             {
                                 var (_, _, addCode, addErr) = await _bankAccountService.RecordMovementAsync(
                                     newKind,
@@ -1259,7 +1291,7 @@ namespace FarmManagementApi.Controllers
                                     new CreateBankTransactionDto
                                     {
                                         TransactionDate = dto.IncomeDate,
-                                        Amount = paymentAmount,
+                                        Amount = directPaymentTarget,
                                         TransactionType = "Income Collection",
                                         Category = "Farm Income",
                                         Mode = string.IsNullOrWhiteSpace(dto.PaymentMode) ? "Cash" : Clamp(dto.PaymentMode, 60),
@@ -1273,7 +1305,7 @@ namespace FarmManagementApi.Controllers
                         }
                         else if (newKind != null && newAccId.HasValue)
                         {
-                            var delta = Math.Round(paymentAmount - previousReceived, 2, MidpointRounding.AwayFromZero);
+                            var delta = Math.Round(directPaymentTarget - previousReceived, 2, MidpointRounding.AwayFromZero);
                             if (delta != 0m)
                             {
                                 var (_, _, statusCode, error) = await _bankAccountService.RecordMovementAsync(
@@ -1532,9 +1564,10 @@ namespace FarmManagementApi.Controllers
                         return (false, NotFound(new { message = $"Income transaction with ID {id} was not found." }));
                     }
 
+                    // Exclude receipt-linked (REC-...) rows so cancelling the linked FinanceReceipt doesn't double-reverse
                     var amountToReverse = string.Equals(tx.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
                         ? 0m
-                        : Math.Round(tx.Payments.Sum(p => p.Amount), 2, MidpointRounding.AwayFromZero);
+                        : Math.Round(tx.Payments.Where(p => !IsFinanceReceiptLinked(p)).Sum(p => p.Amount), 2, MidpointRounding.AwayFromZero);
 
                     tx.IsDeleted = true;
                     tx.DeletedAt = DateTime.UtcNow;

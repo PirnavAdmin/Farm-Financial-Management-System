@@ -1,11 +1,14 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FarmManagementApi.Data;
 using FarmManagementApi.DTOs;
 using FarmManagementApi.Models;
+using FarmManagementApi.Services.Finance;
 
 namespace FarmManagementApi.Controllers;
 
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 public class FarmersController : ControllerBase
@@ -17,16 +20,60 @@ public class FarmersController : ControllerBase
         _context = context;
     }
 
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+
+    private static IQueryable<Farmer> ApplyFarmerScope(IQueryable<Farmer> query, FinanceCallerScope scope)
+    {
+        if (!scope.IsAuthenticated) return query;
+        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+        {
+            var tid = scope.TenantId;
+            query = query.Where(f => f.TenantId == tid);
+        }
+        else
+        {
+            query = query.Where(f => f.TenantId == null);
+        }
+
+        if (scope.RequiresOwnerFilter)
+        {
+            var uid = scope.UserId;
+            var fid = scope.FarmerId;
+            if (uid.HasValue && fid.HasValue)
+            {
+                var u = uid.Value;
+                var fId = fid.Value;
+                query = query.Where(f => f.OwnerUserId == u || f.Id == fId);
+            }
+            else if (uid.HasValue)
+            {
+                var u = uid.Value;
+                query = query.Where(f => f.OwnerUserId == u);
+            }
+            else if (fid.HasValue)
+            {
+                var fId = fid.Value;
+                query = query.Where(f => f.Id == fId);
+            }
+            else
+            {
+                query = query.Where(_ => false);
+            }
+        }
+        return query;
+    }
+
     // GET: /api/Farmers
     [HttpGet]
     public async Task<ActionResult<IEnumerable<FarmerDto>>> GetFarmers([FromQuery] string? search = null, [FromQuery] string? status = null)
     {
-        var query = _context.Farmers
+        var scope = GetScope();
+        var query = ApplyFarmerScope(_context.Farmers
             .Include(f => f.Address)
             .Include(f => f.BankAccount)
             .Include(f => f.Farms)
                 .ThenInclude(farm => farm.LandDetails)
-            .AsNoTracking();
+            .AsNoTracking(), scope);
 
         if (!string.IsNullOrWhiteSpace(status))
         {
@@ -62,12 +109,13 @@ public class FarmersController : ControllerBase
     [HttpGet("{id:int}")]
     public async Task<ActionResult<FarmerDto>> GetFarmerById(int id)
     {
-        var farmer = await _context.Farmers
+        var scope = GetScope();
+        var farmer = await ApplyFarmerScope(_context.Farmers
             .Include(f => f.Address)
             .Include(f => f.BankAccount)
             .Include(f => f.Farms)
                 .ThenInclude(farm => farm.LandDetails)
-            .AsNoTracking()
+            .AsNoTracking(), scope)
             .FirstOrDefaultAsync(f => f.Id == id);
 
         if (farmer == null)
@@ -82,12 +130,13 @@ public class FarmersController : ControllerBase
     [HttpGet("code/{code}")]
     public async Task<ActionResult<FarmerDto>> GetFarmerByCode(string code)
     {
-        var farmer = await _context.Farmers
+        var scope = GetScope();
+        var farmer = await ApplyFarmerScope(_context.Farmers
             .Include(f => f.Address)
             .Include(f => f.BankAccount)
             .Include(f => f.Farms)
                 .ThenInclude(farm => farm.LandDetails)
-            .AsNoTracking()
+            .AsNoTracking(), scope)
             .FirstOrDefaultAsync(f => f.FarmerCode.ToLower() == code.Trim().ToLower());
 
         if (farmer == null)
@@ -102,7 +151,8 @@ public class FarmersController : ControllerBase
     [HttpGet("{id:int}/lands")]
     public async Task<ActionResult<FarmerWithLandsDto>> GetFarmerLands(int id)
     {
-        var farmer = await _context.Farmers
+        var scope = GetScope();
+        var farmer = await ApplyFarmerScope(_context.Farmers
             .Include(f => f.Address)
             .Include(f => f.Farms)
                 .ThenInclude(farm => farm.LandDetails)
@@ -110,7 +160,7 @@ public class FarmersController : ControllerBase
             .Include(f => f.Farms)
                 .ThenInclude(farm => farm.LandDetails)
                     .ThenInclude(ld => ld.SoilType)
-            .AsNoTracking()
+            .AsNoTracking(), scope)
             .FirstOrDefaultAsync(f => f.Id == id);
 
         if (farmer == null)
@@ -169,7 +219,8 @@ public class FarmersController : ControllerBase
     [HttpGet("{id:int}/rentallands")]
     public async Task<ActionResult<IEnumerable<object>>> GetFarmerRentalLands(int id)
     {
-        var farmer = await _context.Farmers.FindAsync(id);
+        var scope = GetScope();
+        var farmer = await ApplyFarmerScope(_context.Farmers.AsNoTracking(), scope).FirstOrDefaultAsync(f => f.Id == id);
         if (farmer == null)
         {
             return NotFound(new { message = $"Farmer with ID {id} not found." });
@@ -186,6 +237,7 @@ public class FarmersController : ControllerBase
     }
 
     // POST: /api/Farmers
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
     [HttpPost]
     public async Task<ActionResult<FarmerDto>> CreateFarmer([FromBody] CreateFarmerDto dto)
     {
@@ -214,6 +266,7 @@ public class FarmersController : ControllerBase
                 return BadRequest(new { message = $"Farmer code '{farmerCode}' already exists." });
             }
 
+            var scope = GetScope();
             var farmer = new Farmer
             {
                 FarmerCode = farmerCode,
@@ -228,6 +281,8 @@ public class FarmersController : ControllerBase
                 Village = dto.Village?.Trim() ?? dto.Address?.Village?.Trim() ?? string.Empty,
                 Mandal = dto.Mandal?.Trim() ?? dto.Address?.Mandal?.Trim() ?? string.Empty,
                 District = dto.District?.Trim() ?? dto.Address?.District?.Trim() ?? string.Empty,
+                OwnerUserId = scope.IsAuthenticated ? scope.UserId : null,
+                TenantId = scope.IsAuthenticated ? scope.TenantId : null,
                 CreatedAt = DateTime.UtcNow
             };
 
@@ -266,6 +321,7 @@ public class FarmersController : ControllerBase
     }
 
     // PUT: /api/Farmers/{id}
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
     [HttpPut("{id:int}")]
     public async Task<IActionResult> UpdateFarmer(int id, [FromBody] CreateFarmerDto dto)
     {
@@ -274,9 +330,10 @@ public class FarmersController : ControllerBase
             return BadRequest(ModelState);
         }
 
-        var farmer = await _context.Farmers
+        var scope = GetScope();
+        var farmer = await ApplyFarmerScope(_context.Farmers
             .Include(f => f.Address)
-            .Include(f => f.BankAccount)
+            .Include(f => f.BankAccount), scope)
             .FirstOrDefaultAsync(f => f.Id == id);
 
         if (farmer == null)
@@ -360,10 +417,12 @@ public class FarmersController : ControllerBase
     }
 
     // PATCH: /api/Farmers/{id}/status
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
     [HttpPatch("{id:int}/status")]
     public async Task<IActionResult> UpdateStatus(int id, [FromBody] UpdateFarmerStatusDto dto)
     {
-        var farmer = await _context.Farmers.FindAsync(id);
+        var scope = GetScope();
+        var farmer = await ApplyFarmerScope(_context.Farmers, scope).FirstOrDefaultAsync(f => f.Id == id);
         if (farmer == null)
         {
             return NotFound(new { message = $"Farmer with ID {id} not found." });
@@ -378,13 +437,15 @@ public class FarmersController : ControllerBase
     }
 
     // DELETE: /api/Farmers/{id}
+    [Authorize(Roles = "Administrator,Admin,Manager")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> DeleteFarmer(int id)
     {
-        var farmer = await _context.Farmers
+        var scope = GetScope();
+        var farmer = await ApplyFarmerScope(_context.Farmers
             .Include(f => f.Farms)
             .Include(f => f.Address)
-            .Include(f => f.BankAccount)
+            .Include(f => f.BankAccount), scope)
             .FirstOrDefaultAsync(f => f.Id == id);
 
         if (farmer == null)

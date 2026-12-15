@@ -11,11 +11,11 @@
   },
   "servers": [
     {
-      "url": "https://travel-daringly-tapering.ngrok-free.dev",
+      "url": "https://lubricate-movable-dawdler.ngrok-free.dev",
       "description": "🏠 Current Host Server"
     },
     {
-      "url": "https://travel-daringly-tapering.ngrok-free.dev",
+      "url": "https://lubricate-movable-dawdler.ngrok-free.dev",
       "description": "🔗 Configured ngrok Tunnel URL"
     },
     {

@@ -3,7 +3,7 @@ import axios from 'axios';
 // In dev mode, use relative URL ('') so requests go through Vite proxy at localhost:5173.
 // This prevents browser CORS and 405 Method Not Allowed preflight errors.
 const isDev = Boolean(import.meta.env?.DEV);
-const rawBaseUrl = isDev ? '' : (import.meta.env?.VITE_API_BASE_URL || 'https://travel-daringly-tapering.ngrok-free.dev');
+const rawBaseUrl = isDev ? '' : (import.meta.env?.VITE_API_BASE_URL || 'https://lubricate-movable-dawdler.ngrok-free.dev');
 const BASE_URL = rawBaseUrl.replace(/\/+$/, '');
 export const BUSINESS_API_BASE_URL = BASE_URL;
 
@@ -45,7 +45,7 @@ api.interceptors.response.use(
       const { status, data, headers } = error.response;
 
       if (headers?.['ngrok-error-code'] === 'ERR_NGROK_3200' || (typeof data === 'string' && data.includes('ERR_NGROK_3200'))) {
-        friendlyMessage = 'The backend API tunnel (travel-daringly-tapering.ngrok-free.dev) is currently offline (ERR_NGROK_3200). Please start or restart the backend ngrok tunnel.';
+        friendlyMessage = 'The backend API tunnel (lubricate-movable-dawdler.ngrok-free.dev) is currently offline (ERR_NGROK_3200). Please start or restart the backend ngrok tunnel.';
       } else if (data && data.errors && typeof data.errors === 'object') {
         validationErrors = data.errors;
         const messages = Object.values(data.errors).flat();

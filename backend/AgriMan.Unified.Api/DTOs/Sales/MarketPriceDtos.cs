@@ -22,6 +22,7 @@ public class TodaysMarketPricesResponseDto
 {
     public string Date { get; set; } = string.Empty;
     public string FormattedDate { get; set; } = string.Empty;
+    public bool UsingCustomKey { get; set; }
     public string ApiStatus { get; set; } = "ready"; // live | estimated
     public string ApiMessage { get; set; } = string.Empty;
     public List<MarketPriceRowDto> Rows { get; set; } = new();

@@ -1,4 +1,5 @@
 using AgriMan.Api.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SalesApi.Data;
 using SalesApi.DTOs;
@@ -9,6 +10,7 @@ namespace SalesApi.Controllers;
 /// <summary>
 /// Module 10 - Buyers / Customers Management API (`Buyers` table) with financial summary and ledger.
 /// </summary>
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 [Produces("application/json")]
@@ -86,6 +88,7 @@ public class BuyersController : ControllerBase
     /// <summary>
     /// Register a new buyer / customer.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff,Farmer")]
     [HttpPost]
     [ProducesResponseType(typeof(BuyerResponseDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -104,6 +107,7 @@ public class BuyersController : ControllerBase
     /// <summary>
     /// Update an existing buyer profile.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
     [HttpPut("{id:int}")]
     [ProducesResponseType(typeof(BuyerResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -123,6 +127,7 @@ public class BuyersController : ControllerBase
     /// <summary>
     /// Toggle or update buyer status (Active / Inactive).
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
     [HttpPatch("{id:int}/status")]
     [ProducesResponseType(typeof(BuyerResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -142,6 +147,7 @@ public class BuyersController : ControllerBase
     /// <summary>
     /// Delete a buyer record (preserves historical sales/payments snapshots).
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager")]
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -158,6 +164,7 @@ public class BuyersController : ControllerBase
     /// <summary>
     /// Seed default buyers if the Buyers table is empty.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin")]
     [HttpPost("seed")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<IActionResult> Seed()

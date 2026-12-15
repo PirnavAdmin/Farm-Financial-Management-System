@@ -1,5 +1,6 @@
 import TableActionMenu from '../../TableActionMenu';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useLocalization } from '../../LocalizationContext.jsx';
 import {
   supplierService,
   normalizeSupplier,
@@ -95,6 +96,7 @@ const EMPTY_PAYMENT_FORM = {
 };
 
 export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
+  const { t } = useLocalization();
   const [activeTab, setActiveTab] = useState(initialTab); // 'suppliers' | 'transactions' | 'payments' | 'ledger'
 
   // Data states
@@ -496,10 +498,10 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
       const totalPaid = filteredTransactions.reduce((sum, tx) => sum + (Number(tx.paidAmount) || 0), 0);
       const totalDue = filteredTransactions.reduce((sum, tx) => sum + (Number(tx.balanceAmount) || 0), 0);
       return [
-        card('PURCHASE BILLS', filteredTransactions.length, 'Matching purchase invoices', '🧾'),
-        card('TOTAL INVOICED', formatINR(totalInvoiced), 'Across displayed bills', '₹', 'info'),
-        card('TOTAL PAID', formatINR(totalPaid), 'Paid against displayed bills', '✓', 'active'),
-        card('BALANCE DUE', formatINR(totalDue), 'Outstanding on displayed bills', '₹', 'warning')
+        card(t('PURCHASE BILLS'), filteredTransactions.length, t('Matching purchase invoices'), '🧾'),
+        card(t('TOTAL INVOICED'), formatINR(totalInvoiced), t('Across displayed bills'), '₹', 'info'),
+        card(t('TOTAL PAID'), formatINR(totalPaid), t('Paid against displayed bills'), '✓', 'active'),
+        card(t('BALANCE DUE'), formatINR(totalDue), t('Outstanding on displayed bills'), '₹', 'warning')
       ];
     }
 
@@ -508,19 +510,19 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
       const supplierCount = new Set(filteredPayments.map((payment) => String(payment.supplierId))).size;
       const paymentModes = [...new Set(filteredPayments.map((payment) => payment.paymentMode).filter(Boolean))];
       return [
-        card('PAYMENT VOUCHERS', filteredPayments.length, 'Matching payment records', '🧾'),
-        card('TOTAL PAID', formatINR(totalPaid), 'Across displayed vouchers', '₹', 'active'),
-        card('SUPPLIERS PAID', supplierCount, 'With matching payment vouchers', '🏢', 'info'),
-        card('PAYMENT METHODS', paymentModes.length, paymentModes.join(', ') || 'No payment methods', '↔')
+        card(t('PAYMENT VOUCHERS'), filteredPayments.length, t('Matching payment records'), '🧾'),
+        card(t('TOTAL PAID'), formatINR(totalPaid), t('Across displayed vouchers'), '₹', 'active'),
+        card(t('SUPPLIERS PAID'), supplierCount, t('With matching payment vouchers'), '🏢', 'info'),
+        card(t('PAYMENT METHODS'), paymentModes.length, paymentModes.join(', ') || t('No payment methods'), '↔')
       ];
     }
 
     if (activeTab === 'ledger') {
       return [
-        card('OPENING BALANCE', formatINR(currentStatement?.openingBalance), currentStatement?.supplier.supplierName || 'Selected supplier', '↗'),
-        card('TOTAL INVOICED', formatINR(currentStatement?.totalDebit), 'Supplier purchase bills', '₹', 'info'),
-        card('TOTAL PAID', formatINR(currentStatement?.totalCredit), 'Supplier payments', '✓', 'active'),
-        card('CURRENT BALANCE', formatINR(currentStatement?.netDue), 'Outstanding for selected supplier', '₹', 'warning')
+        card(t('OPENING BALANCE'), formatINR(currentStatement?.openingBalance), currentStatement?.supplier.supplierName || t('Selected supplier'), '↗'),
+        card(t('TOTAL INVOICED'), formatINR(currentStatement?.totalDebit), t('Supplier purchase bills'), '₹', 'info'),
+        card(t('TOTAL PAID'), formatINR(currentStatement?.totalCredit), t('Supplier payments'), '✓', 'active'),
+        card(t('CURRENT BALANCE'), formatINR(currentStatement?.netDue), t('Outstanding for selected supplier'), '₹', 'warning')
       ];
     }
 
@@ -535,10 +537,10 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
     ), 0);
 
     return [
-      card('TOTAL SUPPLIERS', filteredSuppliers.length, `${activeSuppliers.length} Active vendors`, '🏢'),
-      card('ACTIVE STATUS', activeSuppliers.length, `${filteredSuppliers.length - activeSuppliers.length} Inactive`, '✓', 'active'),
-      card('OUTSTANDING PAYABLES', formatINR(totalPayables), 'Net pending settlements', '₹', 'warning'),
-      card('TOTAL PURCHASES INVOICED', formatINR(totalInvoiced), 'For listed suppliers', '📑', 'info')
+      card(t('TOTAL SUPPLIERS'), filteredSuppliers.length, `${activeSuppliers.length} ${t('Active vendors')}`, '🏢'),
+      card(t('ACTIVE STATUS'), activeSuppliers.length, `${filteredSuppliers.length - activeSuppliers.length} ${t('Inactive')}`, '✓', 'active'),
+      card(t('OUTSTANDING PAYABLES'), formatINR(totalPayables), t('Net pending settlements'), '₹', 'warning'),
+      card(t('TOTAL PURCHASES INVOICED'), formatINR(totalInvoiced), t('For listed suppliers'), '📑', 'info')
     ];
   }, [
     activeTab,
@@ -547,7 +549,8 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
     filteredPayments,
     currentStatement,
     transactionsList,
-    paymentsList
+    paymentsList,
+    t
   ]);
 
   return (
@@ -556,20 +559,20 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
       <div className="sup-page-head">
         <div>
           <div className="sup-eyebrow">
-            MASTERS <span>/</span> SUPPLIER MANAGEMENT
+            {t('MASTERS')} <span>/</span> {t('SUPPLIER MANAGEMENT')}
           </div>
-          <h1 className="sup-title">Supplier Management</h1>
+          <h1 className="sup-title">{t('Supplier Management')}</h1>
           <p className="sup-subtitle">
-            Manage agricultural input suppliers, purchase bills, payment settlements, and ledger accounts.
+            {t('Manage agricultural input suppliers, purchase bills, payment settlements, and ledger accounts.')}
           </p>
         </div>
         <div className="sup-head-actions">
           <button className="sup-btn-secondary" type="button" onClick={handleExportCSV}>
-            <span>⬇</span> Export CSV
+            <span>⬇</span> {t('Export CSV')}
           </button>
           {activeTab === 'suppliers' && (
             <button className="sup-btn-primary" type="button" onClick={handleOpenAdd}>
-              <span>＋</span> Add Supplier
+              <span>＋</span> {t('Add Supplier')}
             </button>
           )}
           {activeTab === 'transactions' && (
@@ -586,7 +589,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                 setIsTxModalOpen(true);
               }}
             >
-              <span>＋</span> Record Purchase Bill
+              <span>＋</span> {t('Record Purchase Bill')}
             </button>
           )}
           {activeTab === 'payments' && (
@@ -603,7 +606,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                 setIsPaymentModalOpen(true);
               }}
             >
-              <span>＋</span> Record Payment
+              <span>＋</span> {t('Record Payment')}
             </button>
           )}
         </div>
@@ -619,7 +622,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
             setPage(1);
           }}
         >
-          <span>Suppliers Directory</span>
+          <span>{t('Suppliers Directory')}</span>
         </button>
 
         <button
@@ -630,7 +633,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
             setPage(1);
           }}
         >
-          <span>Purchase Bills & Invoices</span>
+          <span>{t('Purchase Bills & Invoices')}</span>
         </button>
 
         <button
@@ -641,7 +644,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
             setPage(1);
           }}
         >
-          <span>Payment Vouchers</span>
+          <span>{t('Payment Vouchers')}</span>
         </button>
 
         <button
@@ -649,7 +652,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
           type="button"
           onClick={() => setActiveTab('ledger')}
         >
-          <span>Supplier Statements & Ledger</span>
+          <span>{t('Supplier Statements & Ledger')}</span>
         </button>
       </div>
 
@@ -676,7 +679,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
               <span>⌕</span>
               <input
                 className="sup-search-input"
-                placeholder="Search by supplier name, code, mobile, GSTIN, city..."
+                placeholder={t('Search by supplier name, code, mobile, GSTIN, city...')}
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
@@ -694,9 +697,9 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   setPage(1);
                 }}
               >
-                <option value="All">All Statuses</option>
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
+                <option value="All">{t('All Statuses')}</option>
+                <option value="Active">{t('Active')}</option>
+                <option value="Inactive">{t('Inactive')}</option>
               </select>
 
               <select
@@ -707,10 +710,10 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   setPage(1);
                 }}
               >
-                <option value="All">All Categories</option>
-                {SUPPLIER_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
+                <option value="All">{t('All Categories')}</option>
+                {SUPPLIER_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {t(type)}
                   </option>
                 ))}
               </select>
@@ -726,7 +729,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                     setPage(1);
                   }}
                 >
-                  ↻ Reset
+                  ↻ {t('Reset')}
                 </button>
               )}
             </div>
@@ -737,16 +740,16 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
             <table className="sup-table sup-directory-table">
               <thead>
                 <tr>
-                  <th>CODE</th>
-                  <th>SUPPLIER NAME & CATEGORY</th>
-                  <th>MOBILE</th>
-                  <th>ADDRESS & CITY</th>
-                  <th>GSTIN</th>
-                  <th>BANK DETAILS</th>
-                  <th>OPENING BAL</th>
-                  <th>OUTSTANDING</th>
-                  <th>STATUS</th>
-                  <th>ACTIONS</th>
+                  <th>{t('CODE')}</th>
+                  <th>{t('SUPPLIER NAME & CATEGORY')}</th>
+                  <th>{t('MOBILE')}</th>
+                  <th>{t('ADDRESS & CITY')}</th>
+                  <th>{t('GSTIN')}</th>
+                  <th>{t('BANK DETAILS')}</th>
+                  <th>{t('OPENING BAL')}</th>
+                  <th>{t('OUTSTANDING')}</th>
+                  <th>{t('STATUS')}</th>
+                  <th>{t('ACTIONS')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -754,18 +757,18 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   <tr>
                     <td colSpan="10" className="sup-empty-state">
                       <div className="sup-empty-icon">⏳</div>
-                      <strong>Loading suppliers...</strong>
-                      <p>Connecting to database...</p>
+                      <strong>{t('Loading suppliers...')}</strong>
+                      <p>{t('Connecting to database...')}</p>
                     </td>
                   </tr>
                 ) : currentSuppliersPage.length === 0 ? (
                   <tr>
                     <td colSpan="10" className="sup-empty-state">
                       <div className="sup-empty-icon">🔍</div>
-                      <strong>No suppliers found</strong>
-                      <p>Try adjusting your search query or filter criteria.</p>
+                      <strong>{t('No suppliers found')}</strong>
+                      <p>{t('Try adjusting your search query or filter criteria.')}</p>
                       <button className="sup-btn-primary" type="button" onClick={handleOpenAdd}>
-                        + Add First Supplier
+                        + {t('Add First Supplier')}
                       </button>
                     </td>
                   </tr>
@@ -826,11 +829,11 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                           <button
                             className={`sup-status-pill ${s.status === 'Active' ? 'active' : 'inactive'}`}
                             type="button"
-                            title={`Click to toggle to ${s.status === 'Active' ? 'Inactive' : 'Active'}`}
+                            title={t(`Click to toggle to ${s.status === 'Active' ? 'Inactive' : 'Active'}`)}
                             onClick={() => handleToggleStatus(s)}
                           >
                             <span className="sup-status-dot" />
-                            {s.status || 'Active'}
+                            {t(s.status || 'Active')}
                           </button>
                         </td>
                         <td>
@@ -838,8 +841,8 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                             <button
                               className={`sup-action-btn sup-menu-trigger ${openActionMenuId === s.id ? 'active' : ''}`}
                               type="button"
-                              title="Actions"
-                              aria-label="Actions menu"
+                              title={t('Actions')}
+                              aria-label={t('Actions menu')}
                               aria-expanded={openActionMenuId === s.id}
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -861,7 +864,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                                     setViewingSupplier(s);
                                   }}
                                 >
-                                  <span className="sup-menu-item-icon">👁</span> View
+                                  <span className="sup-menu-item-icon">👁</span> {t('View')}
                                 </button>
                                 <button
                                   type="button"
@@ -871,7 +874,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                                     handleOpenEdit(s);
                                   }}
                                 >
-                                  <span className="sup-menu-item-icon">✎</span> Edit
+                                  <span className="sup-menu-item-icon">✎</span> {t('Edit')}
                                 </button>
                                 <button
                                   type="button"
@@ -881,7 +884,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                                     handleQuickPay(s);
                                   }}
                                 >
-                                  <span className="sup-menu-item-icon">₹</span> Payment
+                                  <span className="sup-menu-item-icon">₹</span> {t('Payment')}
                                 </button>
                                 <button
                                   type="button"
@@ -891,7 +894,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                                     setDeleteConfirm({ type: 'supplier', item: s });
                                   }}
                                 >
-                                  <span className="sup-menu-item-icon">⛌</span> Delete
+                                  <span className="sup-menu-item-icon">⛌</span> {t('Delete')}
                                 </button>
                               </div>
                             )}
@@ -908,9 +911,9 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
           {/* Footer & Pagination */}
           <div className="sup-table-footer">
             <span>
-              Showing <strong>{filteredSuppliers.length ? (page - 1) * pageSize + 1 : 0}</strong>–
-              <strong>{Math.min(page * pageSize, filteredSuppliers.length)}</strong> of{' '}
-              <strong>{filteredSuppliers.length}</strong> suppliers
+              {t('Showing')} <strong>{filteredSuppliers.length ? (page - 1) * pageSize + 1 : 0}</strong>–
+              <strong>{Math.min(page * pageSize, filteredSuppliers.length)}</strong> {t('of')}{' '}
+              <strong>{filteredSuppliers.length}</strong> {t('suppliers')}
             </span>
             <div className="sup-pagination">
               <button
@@ -952,7 +955,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
               <span>⌕</span>
               <input
                 className="sup-search-input"
-                placeholder="Search transactions by code, invoice number, supplier..."
+                placeholder={t('Search transactions by code, invoice number, supplier...')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -963,10 +966,10 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
             >
-              <option value="All">All Payment Statuses</option>
-              <option value="Paid">Paid</option>
-              <option value="Partially Paid">Partially Paid</option>
-              <option value="Pending">Pending</option>
+              <option value="All">{t('All Payment Statuses')}</option>
+              <option value="Paid">{t('Paid')}</option>
+              <option value="Partially Paid">{t('Partially Paid')}</option>
+              <option value="Pending">{t('Pending')}</option>
             </select>
           </div>
 
@@ -974,16 +977,16 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
             <table className="sup-table sup-transactions-table">
               <thead>
                 <tr>
-                  <th>TX CODE</th>
-                  <th>DATE</th>
-                  <th>SUPPLIER NAME</th>
-                  <th>INVOICE / REF NO</th>
-                  <th>CATEGORY & ITEMS</th>
-                  <th>INVOICE AMOUNT</th>
-                  <th>PAID AMOUNT</th>
-                  <th>BALANCE DUE</th>
-                  <th>PAY STATUS</th>
-                  <th>ACTIONS</th>
+                  <th>{t('TX CODE')}</th>
+                  <th>{t('DATE')}</th>
+                  <th>{t('SUPPLIER NAME')}</th>
+                  <th>{t('INVOICE / REF NO')}</th>
+                  <th>{t('CATEGORY & ITEMS')}</th>
+                  <th>{t('INVOICE AMOUNT')}</th>
+                  <th>{t('PAID AMOUNT')}</th>
+                  <th>{t('BALANCE DUE')}</th>
+                  <th>{t('PAY STATUS')}</th>
+                  <th>{t('ACTIONS')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -991,8 +994,8 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   <tr>
                     <td colSpan="10" className="sup-empty-state">
                       <div className="sup-empty-icon">🧾</div>
-                      <strong>No purchase transactions found</strong>
-                      <p>Click "Record Purchase Bill" to log supplier deliveries.</p>
+                      <strong>{t('No purchase transactions found')}</strong>
+                      <p>{t('Click "Record Purchase Bill" to log supplier deliveries.')}</p>
                     </td>
                   </tr>
                 ) : (
@@ -1035,7 +1038,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                               : 'pending'
                           }`}
                         >
-                          {tx.paymentStatus}
+                          {t(tx.paymentStatus)}
                         </span>
                       </td>
                       <td>
@@ -1043,7 +1046,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                           <TableActionMenu
                             items={[
                               {
-                                label: 'Delete Transaction',
+                                label: t('Delete Transaction'),
                                 icon: 'delete',
                                 danger: true,
                                 onClick: () => setDeleteConfirm({ type: 'transaction', item: tx })
@@ -1069,7 +1072,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
               <span>⌕</span>
               <input
                 className="sup-search-input"
-                placeholder="Search payments by voucher code, supplier name, UTR..."
+                placeholder={t('Search payments by voucher code, supplier name, UTR...')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -1080,15 +1083,15 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
             <table className="sup-table sup-payments-table">
               <thead>
                 <tr>
-                  <th>VOUCHER NO</th>
-                  <th>PAYMENT DATE</th>
-                  <th>SUPPLIER NAME</th>
-                  <th>AMOUNT PAID</th>
-                  <th>PAYMENT MODE</th>
-                  <th>REFERENCE / UTR NO</th>
-                  <th>FROM BANK ACCOUNT</th>
-                  <th>REMARKS</th>
-                  <th>ACTIONS</th>
+                  <th>{t('VOUCHER NO')}</th>
+                  <th>{t('PAYMENT DATE')}</th>
+                  <th>{t('SUPPLIER NAME')}</th>
+                  <th>{t('AMOUNT PAID')}</th>
+                  <th>{t('PAYMENT MODE')}</th>
+                  <th>{t('REFERENCE / UTR NO')}</th>
+                  <th>{t('FROM BANK ACCOUNT')}</th>
+                  <th>{t('REMARKS')}</th>
+                  <th>{t('ACTIONS')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1096,8 +1099,8 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   <tr>
                     <td colSpan="9" className="sup-empty-state">
                       <div className="sup-empty-icon">💳</div>
-                      <strong>No payment vouchers found</strong>
-                      <p>Click "Record Payment" to issue a supplier payment settlement.</p>
+                      <strong>{t('No payment vouchers found')}</strong>
+                      <p>{t('Click "Record Payment" to issue a supplier payment settlement.')}</p>
                     </td>
                   </tr>
                 ) : (
@@ -1132,7 +1135,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                           <TableActionMenu
                             align="right"
                             items={[{
-                              label: 'Delete Payment Voucher',
+                              label: t('Delete Payment Voucher'),
                               icon: 'delete',
                               danger: true,
                               onClick: () => setDeleteConfirm({ type: 'payment', item: py })
@@ -1155,7 +1158,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
           <div className="sup-statement-header">
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
               <label className="sup-label" style={{ margin: 0 }}>
-                Select Supplier:
+                {t('Select Supplier')}:
               </label>
               <select
                 className="sup-select"
@@ -1174,19 +1177,19 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
             {currentStatement && (
               <div className="sup-ledger-summary-strip">
                 <div className="sup-ledger-summary-item">
-                  <small>Opening Balance</small>
+                  <small>{t('Opening Balance')}</small>
                   <strong>{formatINR(currentStatement.openingBalance)}</strong>
                 </div>
                 <div className="sup-ledger-summary-item">
-                  <small>Total Invoiced</small>
+                  <small>{t('Total Invoiced')}</small>
                   <strong style={{ color: '#2563eb' }}>{formatINR(currentStatement.totalDebit)}</strong>
                 </div>
                 <div className="sup-ledger-summary-item">
-                  <small>Total Paid</small>
+                  <small>{t('Total Paid')}</small>
                   <strong style={{ color: '#16a34a' }}>{formatINR(currentStatement.totalCredit)}</strong>
                 </div>
                 <div className="sup-ledger-summary-item">
-                  <small>Current Outstanding Due</small>
+                  <small>{t('Current Outstanding Due')}</small>
                   <strong style={{ color: currentStatement.netDue > 0 ? '#b45309' : '#16a34a' }}>
                     {formatINR(currentStatement.netDue)}
                   </strong>
@@ -1200,23 +1203,23 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
               <table className="sup-table sup-ledger-table">
                 <thead>
                   <tr>
-                    <th>DATE</th>
-                    <th>ENTRY TYPE</th>
-                    <th>VOUCHER / INVOICE REF</th>
-                    <th>DESCRIPTION</th>
-                    <th style={{ textAlign: 'right' }}>DEBIT (INVOICE ₹)</th>
-                    <th style={{ textAlign: 'right' }}>CREDIT (PAYMENT ₹)</th>
-                    <th style={{ textAlign: 'right' }}>RUNNING BALANCE</th>
+                    <th>{t('DATE')}</th>
+                    <th>{t('ENTRY TYPE')}</th>
+                    <th>{t('VOUCHER / INVOICE REF')}</th>
+                    <th>{t('DESCRIPTION')}</th>
+                    <th style={{ textAlign: 'right' }}>{t('DEBIT (INVOICE ₹)')}</th>
+                    <th style={{ textAlign: 'right' }}>{t('CREDIT (PAYMENT ₹)')}</th>
+                    <th style={{ textAlign: 'right' }}>{t('RUNNING BALANCE')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr style={{ background: '#f8faf9' }}>
                     <td>—</td>
                     <td>
-                      <strong>Opening Balance</strong>
+                      <strong>{t('Opening Balance')}</strong>
                     </td>
                     <td>—</td>
-                    <td>Carried forward opening balance</td>
+                    <td>{t('Carried forward opening balance')}</td>
                     <td style={{ textAlign: 'right' }}>{formatINR(currentStatement.openingBalance)}</td>
                     <td style={{ textAlign: 'right' }}>—</td>
                     <td style={{ textAlign: 'right', fontWeight: 'bold' }}>
@@ -1227,7 +1230,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   {currentStatement.entries.length === 0 ? (
                     <tr>
                       <td colSpan="7" className="sup-empty-state">
-                        <p>No transactions or payments recorded yet for this supplier.</p>
+                        <p>{t('No transactions or payments recorded yet for this supplier.')}</p>
                       </td>
                     </tr>
                   ) : (
@@ -1268,7 +1271,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
             </div>
           ) : (
             <div className="sup-empty-state">
-              <strong>Select a supplier to display account statement.</strong>
+              <strong>{t('Select a supplier to display account statement.')}</strong>
             </div>
           )}
         </section>
@@ -1283,13 +1286,13 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
           <div className="sup-modal wide sup-register-modal">
             <div className="sup-modal-header">
               <div>
-                <h3>{editingSupplier ? 'Edit Supplier Details' : 'Register New Supplier'}</h3>
-                <p>Provide supplier profile, contact, tax identification, and banking details.</p>
+                <h3>{editingSupplier ? t('Edit Supplier Details') : t('Register New Supplier')}</h3>
+                <p>{t('Provide supplier profile, contact, tax identification, and banking details.')}</p>
               </div>
               <button
                 className="sup-modal-close"
                 type="button"
-                aria-label="Close"
+                aria-label={t('Close')}
                 onClick={() => setIsFormOpen(false)}
               >
                 ×
@@ -1300,11 +1303,11 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
               <div className="sup-modal-body sup-supplier-form-body">
                 {/* 1. Basic Details */}
                 <div>
-                  <h4 className="sup-section-title">1. Basic Supplier Information</h4>
+                  <h4 className="sup-section-title">1. {t('Basic Supplier Information')}</h4>
                   <div className="sup-form-grid">
                     <div className="sup-field">
                       <label className="sup-label">
-                        Supplier Code <em>*</em>
+                        {t('Supplier Code')} <em>*</em>
                       </label>
                       <input
                         className="sup-input"
@@ -1319,7 +1322,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
 
                     <div className="sup-field">
                       <label className="sup-label">
-                        Supplier Category / Type <em>*</em>
+                        {t('Supplier Category / Type')} <em>*</em>
                       </label>
                       <select
                         className="sup-select"
@@ -1329,9 +1332,9 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                         }
                         required
                       >
-                        {SUPPLIER_TYPES.map((t) => (
-                          <option key={t} value={t}>
-                            {t}
+                        {SUPPLIER_TYPES.map((type) => (
+                          <option key={type} value={type}>
+                            {t(type)}
                           </option>
                         ))}
                       </select>
@@ -1339,7 +1342,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
 
                     <div className="sup-field full">
                       <label className="sup-label">
-                        Supplier / Firm Name <em>*</em>
+                        {t('Supplier / Firm Name')} <em>*</em>
                       </label>
                       <input
                         className="sup-input"
@@ -1347,7 +1350,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                         onChange={(e) =>
                           setSupplierFormData({ ...supplierFormData, supplierName: e.target.value })
                         }
-                        placeholder="Enter full legal business or company name"
+                        placeholder={t('Enter full legal business or company name')}
                         required
                       />
                       {formErrors.supplierName && (
@@ -1357,7 +1360,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
 
                     <div className="sup-field">
                       <label className="sup-label">
-                        Contact Mobile Number <em>*</em>
+                        {t('Contact Mobile Number')} <em>*</em>
                       </label>
                       <input
                         className="sup-input"
@@ -1370,7 +1373,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                             mobile: e.target.value.replace(/\D/g, '')
                           })
                         }
-                        placeholder="10-digit mobile (e.g. 9849123410)"
+                        placeholder={t('10-digit mobile (e.g. 9849123410)')}
                         required
                       />
                       {formErrors.mobile && (
@@ -1379,7 +1382,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                     </div>
 
                     <div className="sup-field">
-                      <label className="sup-label">Email Address</label>
+                      <label className="sup-label">{t('Email Address')}</label>
                       <input
                         className="sup-input"
                         type="email"
@@ -1395,7 +1398,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                     </div>
 
                     <div className="sup-field">
-                      <label className="sup-label">Status</label>
+                      <label className="sup-label">{t('Status')}</label>
                       <select
                         className="sup-select"
                         value={supplierFormData.status}
@@ -1403,8 +1406,8 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                           setSupplierFormData({ ...supplierFormData, status: e.target.value })
                         }
                       >
-                        <option value="Active">Active</option>
-                        <option value="Inactive">Inactive</option>
+                        <option value="Active">{t('Active')}</option>
+                        <option value="Inactive">{t('Inactive')}</option>
                       </select>
                     </div>
                   </div>
@@ -1412,11 +1415,11 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
 
                 {/* 2. Address Details */}
                 <div>
-                  <h4 className="sup-section-title">2. Address & Location</h4>
+                  <h4 className="sup-section-title">2. {t('Address & Location')}</h4>
                   <div className="sup-form-grid">
                     <div className="sup-field full">
                       <label className="sup-label">
-                        Street Address / Landmark <em>*</em>
+                        {t('Street Address / Landmark')} <em>*</em>
                       </label>
                       <input
                         className="sup-input"
@@ -1424,7 +1427,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                         onChange={(e) =>
                           setSupplierFormData({ ...supplierFormData, address: e.target.value })
                         }
-                        placeholder="Plot / Street / Godown address"
+                        placeholder={t('Plot / Street / Godown address')}
                         required
                       />
                       {formErrors.address && (
@@ -1433,7 +1436,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                     </div>
 
                     <div className="sup-field">
-                      <label className="sup-label">City / Town / Mandal</label>
+                      <label className="sup-label">{t('City / Town / Mandal')}</label>
                       <input
                         className="sup-input"
                         value={supplierFormData.city}
@@ -1445,7 +1448,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                     </div>
 
                     <div className="sup-field">
-                      <label className="sup-label">District</label>
+                      <label className="sup-label">{t('District')}</label>
                       <input
                         className="sup-input"
                         value={supplierFormData.district}
@@ -1457,7 +1460,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                     </div>
 
                     <div className="sup-field">
-                      <label className="sup-label">State</label>
+                      <label className="sup-label">{t('State')}</label>
                       <select
                         className="sup-select"
                         value={supplierFormData.state}
@@ -1474,7 +1477,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                     </div>
 
                     <div className="sup-field">
-                      <label className="sup-label">PIN Code</label>
+                      <label className="sup-label">{t('PIN Code')}</label>
                       <input
                         className="sup-input"
                         maxLength="6"
@@ -1485,7 +1488,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                             pinCode: e.target.value.replace(/\D/g, '')
                           })
                         }
-                        placeholder="6-digit PIN"
+                        placeholder={t('6-digit PIN')}
                       />
                       {formErrors.pinCode && (
                         <span className="sup-field-error">{formErrors.pinCode}</span>
@@ -1496,10 +1499,10 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
 
                 {/* 3. GSTIN & Tax Details */}
                 <div>
-                  <h4 className="sup-section-title">3. GSTIN & Tax Identification</h4>
+                  <h4 className="sup-section-title">3. {t('GSTIN & Tax Identification')}</h4>
                   <div className="sup-form-grid">
                     <div className="sup-field full">
-                      <label className="sup-label">GSTIN (15 characters)</label>
+                      <label className="sup-label">{t('GSTIN (15 characters)')}</label>
                       <input
                         className="sup-input"
                         maxLength="15"
@@ -1522,10 +1525,10 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
 
                 {/* 4. Bank Details */}
                 <div>
-                  <h4 className="sup-section-title">4. Bank & Settlement Details</h4>
+                  <h4 className="sup-section-title">4. {t('Bank & Settlement Details')}</h4>
                   <div className="sup-form-grid">
                     <div className="sup-field">
-                      <label className="sup-label">Bank Name</label>
+                      <label className="sup-label">{t('Bank Name')}</label>
                       <input
                         className="sup-input"
                         value={supplierFormData.bankName}
@@ -1537,7 +1540,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                     </div>
 
                     <div className="sup-field">
-                      <label className="sup-label">Account Number</label>
+                      <label className="sup-label">{t('Account Number')}</label>
                       <input
                         className="sup-input"
                         style={{ fontFamily: 'monospace' }}
@@ -1548,12 +1551,12 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                             accountNumber: e.target.value.replace(/\D/g, '')
                           })
                         }
-                        placeholder="Enter bank account number"
+                        placeholder={t('Enter bank account number')}
                       />
                     </div>
 
                     <div className="sup-field">
-                      <label className="sup-label">IFSC Code</label>
+                      <label className="sup-label">{t('IFSC Code')}</label>
                       <input
                         className="sup-input"
                         maxLength="11"
@@ -1570,7 +1573,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                     </div>
 
                     <div className="sup-field">
-                      <label className="sup-label">Branch Name</label>
+                      <label className="sup-label">{t('Branch Name')}</label>
                       <input
                         className="sup-input"
                         value={supplierFormData.branchName}
@@ -1585,10 +1588,10 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
 
                 {/* 5. Opening Balance & Notes */}
                 <div>
-                  <h4 className="sup-section-title">5. Opening Balance & Accounting</h4>
+                  <h4 className="sup-section-title">5. {t('Opening Balance & Accounting')}</h4>
                   <div className="sup-form-grid">
                     <div className="sup-field">
-                      <label className="sup-label">Opening Balance (INR ₹)</label>
+                      <label className="sup-label">{t('Opening Balance (INR ₹)')}</label>
                       <input
                         className="sup-input"
                         type="number"
@@ -1604,19 +1607,19 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                         placeholder="0.00"
                       />
                       <small style={{ color: '#94a3b8', fontSize: '10px' }}>
-                        Initial debit/payable balance as of starting date
+                        {t('Initial debit/payable balance as of starting date')}
                       </small>
                     </div>
 
                     <div className="sup-field">
-                      <label className="sup-label">Remarks / Notes</label>
+                      <label className="sup-label">{t('Remarks / Notes')}</label>
                       <input
                         className="sup-input"
                         value={supplierFormData.notes}
                         onChange={(e) =>
                           setSupplierFormData({ ...supplierFormData, notes: e.target.value })
                         }
-                        placeholder="Optional remarks or specialty products"
+                        placeholder={t('Optional remarks or specialty products')}
                       />
                     </div>
                   </div>
@@ -1629,10 +1632,10 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   type="button"
                   onClick={() => setIsFormOpen(false)}
                 >
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button className="sup-btn-primary" type="submit">
-                  {editingSupplier ? 'Update Supplier' : 'Save Supplier'}
+                  {editingSupplier ? t('Update Supplier') : t('Save Supplier')}
                 </button>
               </div>
             </form>
@@ -1649,8 +1652,8 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
           <div className="sup-modal wide">
             <div className="sup-modal-header">
               <div>
-                <h3>Supplier Profile & Financial Summary</h3>
-                <p>Complete directory record, bank account, and invoice history.</p>
+                <h3>{t('Supplier Profile & Financial Summary')}</h3>
+                <p>{t('Complete directory record, bank account, and invoice history.')}</p>
               </div>
               <button
                 className="sup-modal-close"
@@ -1668,17 +1671,17 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   {((viewingSupplier.supplierName || viewingSupplier.supplier || 'S') + '').charAt(0).toUpperCase()}
                 </div>
                 <div className="sup-view-title" style={{ flex: 1 }}>
-                  <h2>{viewingSupplier.supplierName || viewingSupplier.supplier || 'Supplier Profile'}</h2>
+                  <h2>{viewingSupplier.supplierName || viewingSupplier.supplier || t('Supplier Profile')}</h2>
                   <div className="sup-view-tags">
                     <span className="sup-code-badge">{viewingSupplier.supplierCode || `SUP-${viewingSupplier.id}`}</span>
-                    <span className="sup-type-tag">{viewingSupplier.supplierType || 'General'}</span>
+                    <span className="sup-type-tag">{viewingSupplier.supplierType || t('General')}</span>
                     <span
                       className={`sup-status-pill ${
                         viewingSupplier.status === 'Active' ? 'active' : 'inactive'
                       }`}
                     >
                       <span className="sup-status-dot" />
-                      {viewingSupplier.status || 'Active'}
+                      {t(viewingSupplier.status || 'Active')}
                     </span>
                   </div>
                 </div>
@@ -1691,7 +1694,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                     handleOpenEdit(sup);
                   }}
                 >
-                  ✎ Edit Profile
+                  ✎ {t('Edit Profile')}
                 </button>
               </div>
 
@@ -1705,19 +1708,19 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                 return (
                   <div className="sup-view-metrics-grid">
                     <div className="sup-view-metric-box">
-                      <small>Opening Balance</small>
+                      <small>{t('Opening Balance')}</small>
                       <strong>{formatINR(fin.openingBalance)}</strong>
                     </div>
                     <div className="sup-view-metric-box">
-                      <small>Total Purchases</small>
+                      <small>{t('Total Purchases')}</small>
                       <strong style={{ color: '#2563eb' }}>{formatINR(fin.totalPurchases)}</strong>
                     </div>
                     <div className="sup-view-metric-box">
-                      <small>Total Paid</small>
+                      <small>{t('Total Paid')}</small>
                       <strong style={{ color: '#16a34a' }}>{formatINR(fin.totalPayments)}</strong>
                     </div>
                     <div className="sup-view-metric-box">
-                      <small>Outstanding Payable</small>
+                      <small>{t('Outstanding Payable')}</small>
                       <strong style={{ color: fin.outstandingBalance > 0 ? '#b45309' : '#16a34a' }}>
                         {formatINR(fin.outstandingBalance)}
                       </strong>
@@ -1730,32 +1733,32 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
               <div className="sup-detail-grid">
                 {/* Contact & Address */}
                 <div className="sup-detail-card">
-                  <h4>📞 Contact & Location</h4>
+                  <h4>📞 {t('Contact & Location')}</h4>
                   <div className="sup-detail-list">
                     <div className="sup-detail-row">
-                      <span>Mobile:</span>
+                      <span>{t('Mobile')}:</span>
                       <strong>{viewingSupplier.mobile || '—'}</strong>
                     </div>
                     <div className="sup-detail-row">
-                      <span>Email:</span>
+                      <span>{t('Email')}:</span>
                       <strong>{viewingSupplier.email || '—'}</strong>
                     </div>
                     <div className="sup-detail-row">
-                      <span>Address:</span>
+                      <span>{t('Address')}:</span>
                       <strong>{viewingSupplier.address || '—'}</strong>
                     </div>
                     <div className="sup-detail-row">
-                      <span>City / Mandal:</span>
+                      <span>{t('City / Mandal')}:</span>
                       <strong>{viewingSupplier.city || '—'}</strong>
                     </div>
                     <div className="sup-detail-row">
-                      <span>District & State:</span>
+                      <span>{t('District & State')}:</span>
                       <strong>
                         {[viewingSupplier.district, viewingSupplier.state].filter(Boolean).join(', ') || '—'}
                       </strong>
                     </div>
                     <div className="sup-detail-row">
-                      <span>PIN Code:</span>
+                      <span>{t('PIN Code')}:</span>
                       <strong>{viewingSupplier.pinCode || '—'}</strong>
                     </div>
                   </div>
@@ -1763,36 +1766,36 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
 
                 {/* Tax & Banking */}
                 <div className="sup-detail-card">
-                  <h4>🏦 Tax & Banking Details</h4>
+                  <h4>🏦 {t('Tax & Banking Details')}</h4>
                   <div className="sup-detail-list">
                     <div className="sup-detail-row">
-                      <span>GSTIN:</span>
+                      <span>{t('GSTIN')}:</span>
                       <strong style={{ fontFamily: 'monospace' }}>
-                        {viewingSupplier.gstin || 'Not Registered'}
+                        {viewingSupplier.gstin || t('Not Registered')}
                       </strong>
                     </div>
                     <div className="sup-detail-row">
-                      <span>Bank Name:</span>
+                      <span>{t('Bank Name')}:</span>
                       <strong>{viewingSupplier.bankName || '—'}</strong>
                     </div>
                     <div className="sup-detail-row">
-                      <span>Account Number:</span>
+                      <span>{t('Account Number')}:</span>
                       <strong style={{ fontFamily: 'monospace' }}>
                         {viewingSupplier.accountNumber || '—'}
                       </strong>
                     </div>
                     <div className="sup-detail-row">
-                      <span>IFSC Code:</span>
+                      <span>{t('IFSC Code')}:</span>
                       <strong style={{ fontFamily: 'monospace' }}>
                         {viewingSupplier.ifscCode || '—'}
                       </strong>
                     </div>
                     <div className="sup-detail-row">
-                      <span>Branch:</span>
+                      <span>{t('Branch')}:</span>
                       <strong>{viewingSupplier.branchName || '—'}</strong>
                     </div>
                     <div className="sup-detail-row">
-                      <span>Notes:</span>
+                      <span>{t('Notes')}:</span>
                       <strong style={{ fontWeight: 400 }}>{viewingSupplier.notes || '—'}</strong>
                     </div>
                   </div>
@@ -1801,17 +1804,17 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
 
               {/* Recent Bills for this supplier */}
               <div>
-                <h4 className="sup-section-title">Recent Purchase Bills (`supplier_transactions`)</h4>
+                <h4 className="sup-section-title">{t('Recent Purchase Bills')}</h4>
                 <div className="sup-table-wrap">
                   <table className="sup-table">
                     <thead>
                       <tr>
-                        <th>CODE</th>
-                        <th>DATE</th>
-                        <th>REF NO</th>
-                        <th>ITEMS</th>
-                        <th>BILL AMOUNT</th>
-                        <th>STATUS</th>
+                        <th>{t('CODE')}</th>
+                        <th>{t('DATE')}</th>
+                        <th>{t('REF NO')}</th>
+                        <th>{t('ITEMS')}</th>
+                        <th>{t('BILL AMOUNT')}</th>
+                        <th>{t('STATUS')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1842,7 +1845,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                       ).length === 0 && (
                         <tr>
                           <td colSpan="6" style={{ textAlign: 'center', color: '#94a3b8' }}>
-                            No purchase transactions on record.
+                            {t('No purchase transactions on record.')}
                           </td>
                         </tr>
                       )}
@@ -1858,7 +1861,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                 type="button"
                 onClick={() => setViewingSupplier(null)}
               >
-                Close
+                {t('Close')}
               </button>
               <button
                 className="sup-btn-primary"
@@ -1869,7 +1872,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   handleQuickPay(s);
                 }}
               >
-                ₹ Record Payment
+                ₹ {t('Record Payment')}
               </button>
             </div>
           </div>
@@ -1885,8 +1888,8 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
           <div className="sup-modal">
             <div className="sup-modal-header">
               <div>
-                <h3>Record Supplier Purchase Bill (`supplier_transactions`)</h3>
-                <p>Log inward agricultural inputs, seeds, fertilizers, or machinery invoice.</p>
+                <h3>{t('Record Supplier Purchase Bill')}</h3>
+                <p>{t('Log inward agricultural inputs, seeds, fertilizers, or machinery invoice.')}</p>
               </div>
               <button
                 className="sup-modal-close"
@@ -1901,7 +1904,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
               <div className="sup-modal-body">
                 <div className="sup-form-grid">
                   <div className="sup-field">
-                    <label className="sup-label">Transaction Code</label>
+                    <label className="sup-label">{t('Transaction Code')}</label>
                     <input
                       className="sup-input"
                       value={txFormData.transactionCode}
@@ -1913,7 +1916,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   </div>
 
                   <div className="sup-field">
-                    <label className="sup-label">Invoice Date</label>
+                    <label className="sup-label">{t('Invoice Date')}</label>
                     <input
                       className="sup-input"
                       type="date"
@@ -1927,7 +1930,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
 
                   <div className="sup-field full">
                     <label className="sup-label">
-                      Supplier <em>*</em>
+                      {t('Supplier')} <em>*</em>
                     </label>
                     <select
                       className="sup-select"
@@ -1944,7 +1947,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                       }}
                       required
                     >
-                      <option value="">Select Supplier</option>
+                      <option value="">{t('Select Supplier')}</option>
                       {suppliersList.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.supplierCode} - {s.supplierName} ({s.supplierType})
@@ -1954,7 +1957,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   </div>
 
                   <div className="sup-field">
-                    <label className="sup-label">Invoice / Bill Reference No</label>
+                    <label className="sup-label">{t('Invoice / Bill Reference No')}</label>
                     <input
                       className="sup-input"
                       value={txFormData.referenceNo}
@@ -1967,7 +1970,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   </div>
 
                   <div className="sup-field">
-                    <label className="sup-label">Category</label>
+                    <label className="sup-label">{t('Category')}</label>
                     <select
                       className="sup-select"
                       value={txFormData.category}
@@ -1975,30 +1978,30 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                         setTxFormData({ ...txFormData, category: e.target.value })
                       }
                     >
-                      {SUPPLIER_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
+                      {SUPPLIER_TYPES.map((type) => (
+                        <option key={type} value={type}>
+                          {t(type)}
                         </option>
                       ))}
                     </select>
                   </div>
 
                   <div className="sup-field full">
-                    <label className="sup-label">Items Summary / Description</label>
+                    <label className="sup-label">{t('Items Summary / Description')}</label>
                     <input
                       className="sup-input"
                       value={txFormData.itemsSummary}
                       onChange={(e) =>
                         setTxFormData({ ...txFormData, itemsSummary: e.target.value })
                       }
-                      placeholder="e.g. 50 Bags Urea (45kg) + 10 Bags DAP"
+                      placeholder={t('e.g. 50 Bags Urea (45kg) + 10 Bags DAP')}
                       required
                     />
                   </div>
 
                   <div className="sup-field">
                     <label className="sup-label">
-                      Invoice Total Amount (₹) <em>*</em>
+                      {t('Invoice Total Amount (₹)')} <em>*</em>
                     </label>
                     <input
                       className="sup-input"
@@ -2015,7 +2018,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   </div>
 
                   <div className="sup-field">
-                    <label className="sup-label">Amount Paid Now (₹)</label>
+                    <label className="sup-label">{t('Amount Paid Now (₹)')}</label>
                     <input
                       className="sup-input"
                       type="number"
@@ -2030,14 +2033,14 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   </div>
 
                   <div className="sup-field full">
-                    <label className="sup-label">Remarks</label>
+                    <label className="sup-label">{t('Remarks')}</label>
                     <input
                       className="sup-input"
                       value={txFormData.notes}
                       onChange={(e) =>
                         setTxFormData({ ...txFormData, notes: e.target.value })
                       }
-                      placeholder="Delivery verification or batch notes"
+                      placeholder={t('Delivery verification or batch notes')}
                     />
                   </div>
                 </div>
@@ -2049,10 +2052,10 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   type="button"
                   onClick={() => setIsTxModalOpen(false)}
                 >
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button className="sup-btn-primary" type="submit">
-                  Record Invoice Bill
+                  {t('Record Invoice Bill')}
                 </button>
               </div>
             </form>
@@ -2069,8 +2072,8 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
           <div className="sup-modal">
             <div className="sup-modal-header">
               <div>
-                <h3>Record Supplier Payment Voucher (`supplier_payments`)</h3>
-                <p>Issue settlement to supplier via Bank Transfer, UPI, Cheque, or Cash.</p>
+                <h3>{t('Record Supplier Payment Voucher')}</h3>
+                <p>{t('Issue settlement to supplier via Bank Transfer, UPI, Cheque, or Cash.')}</p>
               </div>
               <button
                 className="sup-modal-close"
@@ -2085,7 +2088,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
               <div className="sup-modal-body">
                 <div className="sup-form-grid">
                   <div className="sup-field">
-                    <label className="sup-label">Voucher Code</label>
+                    <label className="sup-label">{t('Voucher Code')}</label>
                     <input
                       className="sup-input"
                       value={paymentFormData.paymentCode}
@@ -2097,7 +2100,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   </div>
 
                   <div className="sup-field">
-                    <label className="sup-label">Payment Date</label>
+                    <label className="sup-label">{t('Payment Date')}</label>
                     <input
                       className="sup-input"
                       type="date"
@@ -2111,7 +2114,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
 
                   <div className="sup-field full">
                     <label className="sup-label">
-                      Pay To Supplier <em>*</em>
+                      {t('Pay To Supplier')} <em>*</em>
                     </label>
                     <select
                       className="sup-select"
@@ -2127,7 +2130,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                       }}
                       required
                     >
-                      <option value="">Select Supplier</option>
+                      <option value="">{t('Select Supplier')}</option>
                       {suppliersList.map((s) => {
                         const fin = supplierService.computeSupplierFinancials(
                           s,
@@ -2136,7 +2139,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                         );
                         return (
                           <option key={s.id} value={s.id}>
-                            {s.supplierCode} - {s.supplierName} (Due: {formatINR(fin.outstandingBalance)})
+                            {s.supplierCode} - {s.supplierName} ({t('Due')}: {formatINR(fin.outstandingBalance)})
                           </option>
                         );
                       })}
@@ -2145,7 +2148,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
 
                   <div className="sup-field">
                     <label className="sup-label">
-                      Amount Paid (INR ₹) <em>*</em>
+                      {t('Amount Paid (INR ₹)')} <em>*</em>
                     </label>
                     <input
                       className="sup-input"
@@ -2162,7 +2165,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   </div>
 
                   <div className="sup-field">
-                    <label className="sup-label">Payment Mode</label>
+                    <label className="sup-label">{t('Payment Mode')}</label>
                     <select
                       className="sup-select"
                       value={paymentFormData.paymentMode}
@@ -2170,15 +2173,15 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                         setPaymentFormData({ ...paymentFormData, paymentMode: e.target.value })
                       }
                     >
-                      <option value="Bank Transfer">Bank Transfer (NEFT/RTGS/IMPS)</option>
-                      <option value="UPI">UPI (Google Pay / PhonePe)</option>
-                      <option value="Cheque">Cheque</option>
-                      <option value="Cash">Cash</option>
+                      <option value="Bank Transfer">{t('Bank Transfer (NEFT/RTGS/IMPS)')}</option>
+                      <option value="UPI">{t('UPI (Google Pay / PhonePe)')}</option>
+                      <option value="Cheque">{t('Cheque')}</option>
+                      <option value="Cash">{t('Cash')}</option>
                     </select>
                   </div>
 
                   <div className="sup-field">
-                    <label className="sup-label">Reference No / UTR / Cheque No</label>
+                    <label className="sup-label">{t('Reference No / UTR / Cheque No')}</label>
                     <input
                       className="sup-input"
                       value={paymentFormData.referenceNo}
@@ -2191,7 +2194,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   </div>
 
                   <div className="sup-field">
-                    <label className="sup-label">Source Bank Account</label>
+                    <label className="sup-label">{t('Source Bank Account')}</label>
                     <input
                       className="sup-input"
                       value={paymentFormData.bankAccount}
@@ -2203,14 +2206,14 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   </div>
 
                   <div className="sup-field full">
-                    <label className="sup-label">Payment Notes</label>
+                    <label className="sup-label">{t('Payment Notes')}</label>
                     <input
                       className="sup-input"
                       value={paymentFormData.notes}
                       onChange={(e) =>
                         setPaymentFormData({ ...paymentFormData, notes: e.target.value })
                       }
-                      placeholder="e.g. Full settlement for invoice #..."
+                      placeholder={t('e.g. Full settlement for invoice #...')}
                     />
                   </div>
                 </div>
@@ -2222,10 +2225,10 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   type="button"
                   onClick={() => setIsPaymentModalOpen(false)}
                 >
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button className="sup-btn-primary" type="submit">
-                  Save Payment Voucher
+                  {t('Save Payment Voucher')}
                 </button>
               </div>
             </form>
@@ -2242,8 +2245,8 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
           <div className="sup-modal compact">
             <div className="sup-modal-header">
               <div>
-                <h3 style={{ color: '#dc2626' }}>Confirm Delete</h3>
-                <p>This action cannot be undone.</p>
+                <h3 style={{ color: '#dc2626' }}>{t('Confirm Delete')}</h3>
+                <p>{t('This action cannot be undone.')}</p>
               </div>
               <button
                 className="sup-modal-close"
@@ -2256,13 +2259,13 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
 
             <div className="sup-modal-body">
               <p style={{ margin: 0, fontSize: '13px', lineHeight: 1.5, color: '#334155' }}>
-                Are you sure you want to permanently delete{' '}
+                {t('Are you sure you want to permanently delete')}{' '}
                 <strong>
                   {deleteConfirm.type === 'supplier'
-                    ? `Supplier "${deleteConfirm.item.supplierName}" (${deleteConfirm.item.supplierCode})`
+                    ? `${t('Supplier')} "${deleteConfirm.item.supplierName}" (${deleteConfirm.item.supplierCode})`
                     : deleteConfirm.type === 'transaction'
-                    ? `Purchase Transaction "${deleteConfirm.item.transactionCode}"`
-                    : `Payment Voucher "${deleteConfirm.item.paymentCode}"`}
+                    ? `${t('Purchase Transaction')} "${deleteConfirm.item.transactionCode}"`
+                    : `${t('Payment Voucher')} "${deleteConfirm.item.paymentCode}"`}
                 </strong>
                 ?
               </p>
@@ -2274,7 +2277,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                 type="button"
                 onClick={() => setDeleteConfirm(null)}
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 className="sup-btn-primary"
@@ -2282,7 +2285,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                 type="button"
                 onClick={handleConfirmDelete}
               >
-                Yes, Delete Permanently
+                {t('Yes, Delete Permanently')}
               </button>
             </div>
           </div>

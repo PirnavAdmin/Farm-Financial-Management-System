@@ -43,6 +43,8 @@ import {
 import { getReportById } from './reportsCatalog';
 import { fetchReportData, exportReportToCSV, formatINR, formatDate, getTodayIST, generateSampleRows } from './reportsService';
 import { printDailyIncomeReport } from './printReportHelper';
+import { useLocalization } from '../LocalizationContext.jsx';
+import SaveToast from '../components/SaveToast';
 import './reports.css';
 
 const ICON_MAP = {
@@ -74,6 +76,7 @@ export default function ReportViewer({
   onBackToReports,
   onNavigateHome
 }) {
+  const { t } = useLocalization();
   const reportMeta = getReportById(reportId);
   const [filters, setFilters] = useState(() => ({ ...(reportMeta?.defaultFilters || {}) }));
   const [appliedFilters, setAppliedFilters] = useState(() => ({ ...(reportMeta?.defaultFilters || {}) }));
@@ -84,6 +87,7 @@ export default function ReportViewer({
   const [reportData, setReportData] = useState(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportFeedback, setExportFeedback] = useState(null);
+  const [saveToast, setSaveToast] = useState(null);
 
   // Stale request & abort controller tracking
   const requestIdRef = useRef(0);
@@ -250,6 +254,14 @@ export default function ReportViewer({
   };
 
   const handlePrint = () => {
+    const showPrintClosedToast = () => {
+      setSaveToast({
+        id: Date.now(),
+        title: 'Print preview closed.',
+        message: `${reportMeta.name} print dialog closed.`
+      });
+    };
+
     try {
       const rowsToPrint = reportData?.allFilteredRows || reportData?.rows || [];
       const totalAmount = rowsToPrint.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
@@ -271,13 +283,16 @@ export default function ReportViewer({
         cashAmount,
         bankAmount,
         txnCount,
-        summaryCards: reportData?.summaryCards || []
+        summaryCards: reportData?.summaryCards || [],
+        onAfterPrint: showPrintClosedToast
       });
     } catch (err) {
       console.error('Print dialog error:', err);
       try {
+        window.addEventListener('afterprint', showPrintClosedToast, { once: true });
         window.print();
-      } catch (fallbackErr) {
+      } catch {
+        window.removeEventListener('afterprint', showPrintClosedToast);
         setExportFeedback({
           type: 'error',
           message: 'Printing is unavailable or blocked by browser settings.'
@@ -292,10 +307,10 @@ export default function ReportViewer({
       <div className="rpt-container">
         <div className="rpt-error-box">
           <AlertCircle size={24} />
-          <h2>Report Not Found</h2>
-          <p>The requested report ID "{reportId}" does not exist in the catalog.</p>
+          <h2>{t('Report Not Found')}</h2>
+          <p>{t('The requested report ID')} &quot;{reportId}&quot; {t('does not exist in the catalog.')}</p>
           <button type="button" className="rpt-btn-primary" onClick={onBackToReports}>
-            Return to Reports
+            {t('Return to Reports')}
           </button>
         </div>
       </div>
@@ -327,13 +342,13 @@ export default function ReportViewer({
       {/* ═══════════════════════════════════════════════════════════════════ */}
       <div className="rpt-screen-view">
         {/* ── 1. Top Breadcrumb ─────────────────────────────────────────────── */}
-        <nav className="rpt-breadcrumb" aria-label="Breadcrumb">
+        <nav className="rpt-breadcrumb" aria-label={t('Breadcrumb')}>
         <button
           type="button"
           className="rpt-breadcrumb-link"
           onClick={onNavigateHome}
         >
-          Home
+          {t('Home')}
         </button>
         <span className="rpt-breadcrumb-sep">/</span>
         <button
@@ -341,11 +356,11 @@ export default function ReportViewer({
           className="rpt-breadcrumb-link"
           onClick={onBackToReports}
         >
-          Reports
+          {t('Reports')}
         </button>
         <span className="rpt-breadcrumb-sep">/</span>
         <span className="rpt-breadcrumb-current" aria-current="page">
-          {reportMeta.name}
+          {t(reportMeta.name)}
         </span>
       </nav>
 
@@ -356,10 +371,10 @@ export default function ReportViewer({
             type="button"
             className="rpt-btn-back"
             onClick={onBackToReports}
-            aria-label="Back to Reports Hub"
+            aria-label={t('Back to Reports Hub')}
           >
             <ArrowLeft size={16} strokeWidth={2} />
-            <span>Back to Reports</span>
+            <span>{t('Back to Reports')}</span>
           </button>
 
           <div className="rpt-title-wrap">
@@ -367,8 +382,8 @@ export default function ReportViewer({
               <ReportIcon size={22} strokeWidth={1.8} aria-hidden="true" />
             </div>
             <div>
-              <h1 className="rpt-view-title">{reportMeta.name}</h1>
-              <p className="rpt-view-subtitle">{reportMeta.description}</p>
+              <h1 className="rpt-view-title">{t(reportMeta.name)}</h1>
+              <p className="rpt-view-subtitle">{t(reportMeta.description)}</p>
             </div>
           </div>
         </div>
@@ -379,20 +394,20 @@ export default function ReportViewer({
             className="rpt-btn-export"
             onClick={handleExport}
             disabled={loading || isExporting}
-            title="Download CSV report for applied filters"
+            title={t('Download CSV report for applied filters')}
           >
             <Download size={16} strokeWidth={2} aria-hidden="true" />
-            <span>{isExporting ? 'Exporting...' : 'Export CSV'}</span>
+            <span>{isExporting ? t('Exporting...') : t('Export CSV')}</span>
           </button>
           <button
             type="button"
             className="rpt-btn-print"
             onClick={handlePrint}
             disabled={loading}
-            title="Print report document"
+            title={t('Print report document')}
           >
             <Printer size={16} strokeWidth={2} aria-hidden="true" />
-            <span>Print</span>
+            <span>{t('Print')}</span>
           </button>
         </div>
       </div>
@@ -419,16 +434,16 @@ export default function ReportViewer({
             <div key={cfg.key} className="rpt-filter-item">
               <div className="rpt-filter-label-row">
                 <label htmlFor={`filter-${cfg.key}`} className="rpt-filter-label">
-                  {cfg.label}
+                  {t(cfg.label)}
                 </label>
                 {cfg.allowAllDates && (
                   <button
                     type="button"
                     className={`rpt-date-all-pill ${!filters[cfg.key] ? 'active' : ''}`}
                     onClick={() => handleFilterChange(cfg.key, '', true)}
-                    title="Show all available dates without date restriction"
+                    title={t('Show all available dates without date restriction')}
                   >
-                    All Dates
+                    {t('All Dates')}
                   </button>
                 )}
               </div>
@@ -442,7 +457,7 @@ export default function ReportViewer({
                   >
                     {cfg.options?.map((opt) => (
                       <option key={opt} value={opt}>
-                        {opt}
+                        {t(opt)}
                       </option>
                     ))}
                   </select>
@@ -454,7 +469,7 @@ export default function ReportViewer({
                   className={`rpt-filter-input ${cfg.allowAllDates && !filters[cfg.key] ? 'rpt-date-is-all' : ''}`}
                   value={filters[cfg.key] || ''}
                   max={cfg.maxToday ? getTodayIST() : undefined}
-                  aria-label={cfg.allowAllDates && !filters[cfg.key] ? `${cfg.label} (All Dates)` : cfg.label}
+                  aria-label={cfg.allowAllDates && !filters[cfg.key] ? `${t(cfg.label)} (${t('All Dates')})` : t(cfg.label)}
                   onChange={(e) => handleFilterChange(cfg.key, e.target.value, Boolean(cfg.autoApplyOnChange))}
                 />
               )}
@@ -466,17 +481,17 @@ export default function ReportViewer({
               type="submit"
               className="rpt-btn-primary"
               disabled={loading}
-              title="Apply selected filters"
+              title={t('Apply selected filters')}
             >
               {loading ? (
                 <>
                   <span className="rpt-btn-spinner" aria-hidden="true" />
-                  <span>Applying...</span>
+                  <span>{t('Applying...')}</span>
                 </>
               ) : (
                 <>
                   <Filter size={16} strokeWidth={2} aria-hidden="true" />
-                  <span>Apply Filters</span>
+                  <span>{t('Apply Filters')}</span>
                 </>
               )}
             </button>
@@ -485,10 +500,10 @@ export default function ReportViewer({
               className="rpt-btn-reset"
               onClick={handleResetFilters}
               disabled={loading}
-              title="Reset all filters to defaults"
+              title={t('Reset all filters to defaults')}
             >
               <RotateCcw size={16} strokeWidth={2} aria-hidden="true" />
-              <span>Reset</span>
+              <span>{t('Reset')}</span>
             </button>
           </div>
         </div>
@@ -498,9 +513,9 @@ export default function ReportViewer({
       <div className="rpt-summary-grid">
         {summaryCards.map((card, idx) => (
           <div key={idx} className="rpt-summary-card">
-            <span className="rpt-summary-label">{card.label}</span>
+            <span className="rpt-summary-label">{t(card.label)}</span>
             <div className="rpt-summary-val">{card.value}</div>
-            {card.hint && <span className="rpt-summary-hint">{card.hint}</span>}
+            {card.hint && <span className="rpt-summary-hint">{t(card.hint)}</span>}
           </div>
         ))}
       </div>
@@ -508,23 +523,23 @@ export default function ReportViewer({
       {/* Optional Backend Notice Pill */}
       {reportData?.backendNotice && (
         <div className="rpt-notice-bar">
-          <span className="rpt-notice-tag">Data Source</span>
+          <span className="rpt-notice-tag">{t('Data Source')}</span>
           <span className="rpt-notice-text">{reportData.backendNotice}</span>
         </div>
       )}
 
       {/* ── 4b. Cash Flow Analytics Dashboard (Monthly Trend & Mode Liquidity) */}
       {reportMeta.id === 'cash-flow' && !loading && !error && reportData?.cashFlowMeta && (
-        <section className="rpt-cashflow-dashboard" aria-label="Cash Flow Dashboard">
+        <section className="rpt-cashflow-dashboard" aria-label={t('Cash Flow Dashboard')}>
           <div className="rpt-cf-card">
             <div className="rpt-cf-card-head">
               <div>
-                <h2 className="rpt-cf-card-title">Monthly Cash Flow Trend</h2>
-                <p className="rpt-cf-card-sub">Cash inflows vs outflows across active months</p>
+                <h2 className="rpt-cf-card-title">{t('Monthly Cash Flow Trend')}</h2>
+                <p className="rpt-cf-card-sub">{t('Cash inflows vs outflows across active months')}</p>
               </div>
             </div>
             {reportData.cashFlowMeta.monthlyCashFlow.length === 0 ? (
-              <div className="rpt-cf-empty">No monthly cash flow points for the selected filters.</div>
+              <div className="rpt-cf-empty">{t('No monthly cash flow points for the selected filters.')}</div>
             ) : (
               <div className="rpt-cf-chart-wrap">
                 <ResponsiveContainer width="100%" height={250}>
@@ -563,13 +578,20 @@ export default function ReportViewer({
                       }}
                     />
                     <Legend
-                      formatter={(val) =>
-                        val === 'inflow' ? 'Cash Inflow' : val === 'outflow' ? 'Cash Outflow' : 'Net Cash Flow'
-                      }
+                      verticalAlign="bottom"
+                      height={28}
+                      iconType="circle"
+                      iconSize={8}
+                      itemSorter={(item) => {
+                        const order = ['inflow', 'outflow', 'netCashFlow'];
+                        const idx = order.indexOf(item?.dataKey);
+                        return idx === -1 ? 99 : idx;
+                      }}
+                      wrapperStyle={{ fontSize: '12px', paddingTop: '6px' }}
                     />
-                    <Bar dataKey="inflow" fill="#16a34a" radius={[4, 4, 0, 0]} maxBarSize={36} />
-                    <Bar dataKey="outflow" fill="#e58a2b" radius={[4, 4, 0, 0]} maxBarSize={36} />
-                    <Bar dataKey="netCashFlow" fill="#0f766e" radius={[4, 4, 0, 0]} maxBarSize={36} />
+                    <Bar dataKey="inflow" name="Cash Inflow" fill="#16a34a" radius={[4, 4, 0, 0]} maxBarSize={36} />
+                    <Bar dataKey="outflow" name="Cash Outflow" fill="#e58a2b" radius={[4, 4, 0, 0]} maxBarSize={36} />
+                    <Bar dataKey="netCashFlow" name="Net Cash Flow" fill="#0f766e" radius={[4, 4, 0, 0]} maxBarSize={36} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -579,12 +601,12 @@ export default function ReportViewer({
           <div className="rpt-cf-card">
             <div className="rpt-cf-card-head">
               <div>
-                <h2 className="rpt-cf-card-title">Liquidity by Payment Mode</h2>
-                <p className="rpt-cf-card-sub">Inflow, outflow & net position per channel</p>
+                <h2 className="rpt-cf-card-title">{t('Liquidity by Payment Mode')}</h2>
+                <p className="rpt-cf-card-sub">{t('Inflow, outflow & net position per channel')}</p>
               </div>
             </div>
             {reportData.cashFlowMeta.byPaymentMode.length === 0 ? (
-              <div className="rpt-cf-empty">No payment channel activity for the selected filters.</div>
+              <div className="rpt-cf-empty">{t('No payment channel activity for the selected filters.')}</div>
             ) : (
               <div className="rpt-cf-mode-list">
                 {reportData.cashFlowMeta.byPaymentMode.map((m) => (
@@ -604,16 +626,31 @@ export default function ReportViewer({
 
             {(reportData.cashFlowMeta.inflowSources.length > 0 || reportData.cashFlowMeta.outflowSources.length > 0) && (
               <div className="rpt-cf-sources">
-                {reportData.cashFlowMeta.inflowSources.map((s) => (
-                  <span key={`in-${s.label}`} className="rpt-cf-source-chip in">
-                    +{s.label}: {formatINR(s.amount)}
-                  </span>
-                ))}
-                {reportData.cashFlowMeta.outflowSources.map((s) => (
-                  <span key={`out-${s.label}`} className="rpt-cf-source-chip out">
-                    -{s.label}: {formatINR(s.amount)}
-                  </span>
-                ))}
+                {reportData.cashFlowMeta.inflowSources.length > 0 && (
+                  <div className="rpt-cf-source-group">
+                    <div className="rpt-cf-source-group-title in">Cash Inflow</div>
+                    <div className="rpt-cf-source-chips">
+                      {reportData.cashFlowMeta.inflowSources.map((s) => (
+                        <span key={`in-${s.label}`} className="rpt-cf-source-chip in">
+                          +{s.label}: {formatINR(s.amount)}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {reportData.cashFlowMeta.outflowSources.length > 0 && (
+                  <div className="rpt-cf-source-group">
+                    <div className="rpt-cf-source-group-title out">Cash Outflow</div>
+                    <div className="rpt-cf-source-chips">
+                      {reportData.cashFlowMeta.outflowSources.map((s) => (
+                        <span key={`out-${s.label}`} className="rpt-cf-source-chip out">
+                          -{s.label}: {formatINR(s.amount)}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -625,24 +662,24 @@ export default function ReportViewer({
         {loading ? (
           <div className="rpt-loading-state">
             <div className="rpt-spinner" aria-hidden="true" />
-            <p>Loading {reportMeta.name} records from database...</p>
+            <p>{t('Loading')} {t(reportMeta.name)} {t('records from database...')}</p>
           </div>
         ) : error ? (
           <div className="rpt-error-state">
             <AlertCircle size={32} className="rpt-error-icon" />
-            <h3>Unable to load report records</h3>
+            <h3>{t('Unable to load report records')}</h3>
             <p>{error}</p>
             <button type="button" className="rpt-btn-primary" onClick={loadData}>
-              Retry Query
+              {t('Retry Query')}
             </button>
           </div>
         ) : rows.length === 0 ? (
           <div className="rpt-empty-state">
-            <h3>No Records Found</h3>
-            <p>No transactions matched the selected filters. Try broadening your criteria or reset filters.</p>
+            <h3>{t('No Records Found')}</h3>
+            <p>{t('No transactions matched the selected filters. Try broadening your criteria or reset filters.')}</p>
             <button type="button" className="rpt-btn-reset" onClick={handleResetFilters}>
               <RotateCcw size={16} strokeWidth={2} aria-hidden="true" />
-              <span>Reset Filters</span>
+              <span>{t('Reset Filters')}</span>
             </button>
           </div>
         ) : (
@@ -663,7 +700,7 @@ export default function ReportViewer({
                       key={idx}
                       className={col.align === 'center' ? 'align-center' : 'align-left'}
                     >
-                      {col.label}
+                      {t(col.label)}
                     </th>
                   ))}
                 </tr>
@@ -711,17 +748,17 @@ export default function ReportViewer({
       {!loading && !error && rows.length > 0 && (
         <div className="rpt-pagination-bar">
           <div className="rpt-page-info">
-            Showing{' '}
-            <strong>{(page - 1) * pageSize + 1}</strong> to{' '}
-            <strong>{Math.min(page * pageSize, totalCount)}</strong> of{' '}
+            {t('Showing')}{' '}
+            <strong>{(page - 1) * pageSize + 1}</strong> {t('to')}{' '}
+            <strong>{Math.min(page * pageSize, totalCount)}</strong> {t('of')}{' '}
             <strong>{totalCount}</strong>{' '}
             {reportData?.rowMode === 'aggregate'
-              ? `daily summary ${totalCount === 1 ? 'row' : 'rows'}`
-              : 'records'}
+              ? `${t('daily summary')} ${totalCount === 1 ? t('row') : t('rows')}`
+              : t('records')}
             {reportData?.rowMode === 'aggregate' && reportData?.totalTransactions !== undefined && (
               <>
                 {' '}• <strong>{reportData.totalTransactions}</strong>{' '}
-                {reportData.totalTransactions === 1 ? 'transaction' : 'transactions'} total
+                {reportData.totalTransactions === 1 ? t('transaction') : t('transactions')} {t('total')}
               </>
             )}
           </div>
@@ -729,7 +766,7 @@ export default function ReportViewer({
           <div className="rpt-pagination-controls">
             <div className="rpt-pagesize-wrap">
               <label htmlFor="rpt-pagesize" className="rpt-pagesize-label">
-                Rows:
+                {t('Rows:')}
               </label>
               <select
                 id="rpt-pagesize"
@@ -751,7 +788,7 @@ export default function ReportViewer({
               className="rpt-page-btn"
               disabled={page <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              aria-label="Previous page"
+              aria-label={t('Previous page')}
             >
               <ChevronLeft size={16} />
             </button>
@@ -782,7 +819,7 @@ export default function ReportViewer({
               className="rpt-page-btn"
               disabled={page >= totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              aria-label="Next page"
+              aria-label={t('Next page')}
             >
               <ChevronRight size={16} />
             </button>
@@ -1049,6 +1086,12 @@ export default function ReportViewer({
           </div>
         </div>
       </div>
+
+      <SaveToast
+        toast={saveToast}
+        onDismiss={() => setSaveToast(null)}
+        duration={3000}
+      />
     </div>
   );
 }

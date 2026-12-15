@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useLocalization } from '../../LocalizationContext.jsx';
 import { formatCurrency } from '../../services/salesService';
 import {
   formatTodayDisplay,
@@ -7,6 +8,7 @@ import {
 } from '../../services/marketPriceService';
 
 export default function TodaysPriceModal({ crops, sales, onClose }) {
+  const { t } = useLocalization();
   const [loading, setLoading] = useState(true);
   const [priceData, setPriceData] = useState({
     date: getTodayLocalKey(),
@@ -39,9 +41,9 @@ export default function TodaysPriceModal({ crops, sales, onClose }) {
       <div className="user-modal sales-modal-large" style={{ maxWidth: '720px' }}>
         <header className="modal-header">
           <div>
-            <span>SALES / MARKET PRICES</span>
-            <h2>Today&apos;s Crop Prices ({priceData.formattedDate})</h2>
-            <p>Daily market rates for project crops synced to {priceData.formattedDate}.</p>
+            <span>{t('SALES / MARKET PRICES')}</span>
+            <h2>{t("Today's Crop Prices")} ({priceData.formattedDate})</h2>
+            <p>{t('Daily market rates for project crops synced to')} {priceData.formattedDate}.</p>
           </div>
           <button type="button" className="modal-close" onClick={onClose}>
             ×
@@ -51,7 +53,7 @@ export default function TodaysPriceModal({ crops, sales, onClose }) {
         <div className="modal-body" style={{ padding: 0 }}>
           <div className="sales-price-toolbar">
             <div className="sales-price-date-pill">
-              Date: <strong>{priceData.formattedDate}</strong>
+              {t('Date:')} <strong>{priceData.formattedDate}</strong>
             </div>
 
             <div className="sales-price-actions">
@@ -61,7 +63,7 @@ export default function TodaysPriceModal({ crops, sales, onClose }) {
                 onClick={() => loadPrices(true)}
                 disabled={loading}
               >
-                {loading ? 'Updating...' : '↻ Refresh Market'}
+                {loading ? t('Updating...') : t('↻ Refresh Market')}
               </button>
             </div>
           </div>
@@ -70,22 +72,22 @@ export default function TodaysPriceModal({ crops, sales, onClose }) {
             <table className="sales-table sales-price-table">
               <thead>
                 <tr>
-                  <th style={{ width: '32%' }}>CROP</th>
-                  <th style={{ width: '34%' }}>PRICE</th>
-                  <th style={{ width: '34%' }}>SOURCE / MARKET</th>
+                  <th style={{ width: '32%' }}>{t('CROP')}</th>
+                  <th style={{ width: '34%' }}>{t('PRICE')}</th>
+                  <th style={{ width: '34%' }}>{t('SOURCE / MARKET')}</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
                     <td colSpan="3" style={{ padding: '24px', color: '#64748b' }}>
-                      Fetching today&apos;s crop market prices...
+                      {t("Fetching today's crop market prices...")}
                     </td>
                   </tr>
                 ) : priceData.rows.length === 0 ? (
                   <tr>
                     <td colSpan="3" style={{ padding: '24px', color: '#64748b' }}>
-                      No crops found in Crops Master.
+                      {t('No crops found in Crops Master.')}
                     </td>
                   </tr>
                 ) : (
@@ -99,7 +101,7 @@ export default function TodaysPriceModal({ crops, sales, onClose }) {
                           <strong>
                             {row.price !== null
                               ? `${formatCurrency(row.price)} / ${row.unit}`
-                              : 'Unavailable'}
+                              : t('Unavailable')}
                           </strong>
                         </div>
                       </td>
@@ -113,7 +115,7 @@ export default function TodaysPriceModal({ crops, sales, onClose }) {
                               : 'fallback'
                           }`}
                         >
-                          {row.source}
+                          {t(row.source)}
                         </span>
                         {row.market && (
                           <div className="sales-price-market-sub">
@@ -131,10 +133,10 @@ export default function TodaysPriceModal({ crops, sales, onClose }) {
         </div>
 
         <footer className="modal-footer">
-          <span>Daily crop market prices synced for {priceData.formattedDate}</span>
+          <span>{t('Daily crop market prices synced for')} {priceData.formattedDate}</span>
           <div>
             <button type="button" onClick={onClose}>
-              Close
+              {t('Close')}
             </button>
           </div>
         </footer>

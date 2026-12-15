@@ -1,22 +1,23 @@
 /* AGRIMAN Login Page - High Fidelity Visual Recreation */
 
 .agriman-login-container {
-  height: 100vh;
   min-height: 100vh;
-  max-height: 100vh;
+  min-height: 100dvh;
+  height: auto;
   width: 100%;
   box-sizing: border-box;
   position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 clamp(32px, 6vw, 96px);
+  padding: 24px clamp(32px, 6vw, 96px);
   background-color: #274720;
   background-image: url('/agriman-farm-bg.jpg');
   background-size: cover;
   background-position: center 60%;
   background-repeat: no-repeat;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 }
 
@@ -24,20 +25,23 @@
 .agriman-left-intro {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  height: 100%;
-  max-width: 660px;
-  margin-left: 0;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 24px;
+  height: auto;
+  width: 100%;
+  max-width: 600px;
+  margin: 0;
+  margin-left: clamp(0px, 5.5vw, 84px);
+  padding: 0;
   z-index: 2;
   box-sizing: border-box;
-  padding-top: clamp(100px, 12.5vh, 155px);
-  padding-bottom: 50px;
 }
 
 .agriman-intro-content {
-  margin: 0;
-  margin-left: clamp(110px, 9vw, 150px);
-  padding-top: clamp(28px, 4vh, 50px);
+  margin: -30px 0 30px -60px;
+  padding: 0;
+  width: 100%;
   box-sizing: border-box;
 }
 
@@ -45,9 +49,9 @@
   margin: 0;
   display: flex;
   flex-direction: column;
-  font-size: clamp(38px, 3.8vw, 52px);
+  font-size: clamp(42px, 3.9vw, 56px);
   font-weight: 850;
-  line-height: 1.2;
+  line-height: 1.15;
   letter-spacing: -0.025em;
   padding-top: 2px;
 }
@@ -75,7 +79,7 @@
 .agriman-intro-description {
   margin: 0;
   color: #153825;
-  font-size: clamp(16px, 1.25vw, 18px);
+  font-size: 18px;
   font-weight: 600;
   line-height: 1.5;
   max-width: 480px;
@@ -85,22 +89,23 @@
 /* Feature Highlights - Soft Olive-Green Transparent Blurred Glass Panel */
 .agriman-features-row {
   position: relative;
-  top: -4px;
-  left: -34px;
+  top: 90px;
+  left: -62px;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: center;
-  gap: 8px;
+  gap: 0;
   width: 100%;
   max-width: 390px;
-  margin: 0 auto;
-  background: rgba(65, 95, 35, 0.60);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(241, 245, 233, 0.18);
+  min-height: 80px;
+  margin: 0;
+  background: rgba(65, 95, 35, 0.46);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(241, 245, 233, 0.22);
   border-radius: 18px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22), inset 0 1px 1px rgba(255, 255, 255, 0.2);
-  padding: 8px 14px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.20), inset 0 1px 1px rgba(255, 255, 255, 0.2);
+  padding: 8px 6px;
   box-sizing: border-box;
 }
 
@@ -113,14 +118,14 @@
   text-align: center;
   min-width: 0;
   gap: 8px;
-  padding: 0 4px;
+  padding: 2px 4px;
   cursor: default;
 }
 
 .feature-item:not(:last-child)::after {
   content: '';
   position: absolute;
-  right: -4px;
+  right: 0;
   top: 50%;
   transform: translateY(-50%);
   width: 1px;
@@ -130,8 +135,8 @@
 }
 
 .feature-icon-wrapper {
-  width: auto;
-  height: auto;
+  width: 34px;
+  height: 34px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -139,6 +144,7 @@
   border: none !important;
   box-shadow: none !important;
   color: #F1F5E9;
+  flex-shrink: 0;
   transition: transform 0.2s ease;
 }
 
@@ -147,8 +153,8 @@
 }
 
 .feature-icon {
-  width: 36px;
-  height: 36px;
+  width: 30px;
+  height: 30px;
   stroke: #F1F5E9;
   stroke-width: 1.85;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
@@ -160,7 +166,7 @@
   font-weight: 700;
   line-height: 1.25;
   text-align: center;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65), 0 2px 6px rgba(0, 0, 0, 0.4);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.38);
   white-space: nowrap;
 }
 
@@ -181,18 +187,19 @@
   align-items: center;
   z-index: 2;
   width: 100%;
-  max-width: 440px;
+  max-width: 444px;
   box-sizing: border-box;
 }
 
 .agriman-glass-card {
   width: 100%;
-  background: linear-gradient(160deg, rgba(225, 248, 250, 0.40), rgba(170, 210, 120, 0.30));
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  height: auto;
+  background: linear-gradient(160deg, rgba(225, 248, 250, 0.42), rgba(170, 210, 120, 0.30));
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
   border: 1px solid rgba(255, 255, 255, 0.55);
-  border-radius: 28px;
-  padding: 24px 30px 22px;
+  border-radius: 26px;
+  padding: 28px;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.04), inset 0 1px 1px rgba(255, 255, 255, 0.65);
   box-sizing: border-box;
   display: flex;
@@ -206,8 +213,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 6px;
-  min-height: 48px;
+  margin-bottom: 4px;
+  min-height: 40px;
 }
 
 .agriman-back-home-btn {
@@ -283,9 +290,9 @@
 }
 
 .agriman-brand-logo {
-  width: 155px;
-  max-width: 165px;
-  max-height: 108px;
+  width: 146px;
+  max-width: 160px;
+  max-height: 96px;
   height: auto;
   object-fit: contain;
   display: block;
@@ -294,14 +301,21 @@
 
 .panel-headings {
   text-align: center;
-  margin-top: 4px;
-  margin-bottom: 16px;
+  margin-top: 2px;
+  margin-bottom: 12px;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.panel-headings.is-fading-out {
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
 }
 
 .panel-title {
-  margin: 0 0 5px;
+  margin: 0 0 4px;
   color: #0a2e19;
-  font-size: clamp(34px, 2.5vw, 38px);
+  font-size: clamp(30px, 2.4vw, 35px);
   font-weight: 850;
   letter-spacing: -0.02em;
   line-height: 1.15;
@@ -311,7 +325,7 @@
 .panel-subtitle {
   margin: 0;
   color: #2e4d3b;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
   line-height: 1.35;
 }
@@ -344,6 +358,13 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.login-form-body.is-fading-out {
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
 }
 
 .input-group {
@@ -371,13 +392,14 @@
 
 .pill-input {
   width: 100%;
-  height: 50px;
+  height: 45px;
   box-sizing: border-box;
-  padding: 0 46px 0 50px;
+  padding: 0 46px 0 48px;
   border-radius: 9999px;
   border: 1px solid rgba(255, 255, 255, 0.95);
   background: rgba(255, 255, 255, 0.85);
   color: #0d281a;
+  font-family: inherit;
   font-size: 14.5px;
   font-weight: 500;
   outline: none;
@@ -469,19 +491,22 @@
 .btn-primary-sign-in {
   width: 100%;
   height: 50px;
+  box-sizing: border-box;
+  padding: 0 20px;
   border: none;
   border-radius: 9999px;
   background: #0d4624;
   color: #ffffff;
-  font-size: 15.5px;
+  font-family: inherit;
+  font-size: 15px;
   font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(13, 70, 36, 0.28);
-  transition: all 0.2s ease;
+  box-shadow: 0 4px 14px rgba(13, 70, 36, 0.24);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .btn-primary-sign-in:hover {
@@ -529,11 +554,13 @@
 /* Secondary Registration Button */
 .btn-secondary-register {
   width: 100%;
-  height: 50px;
+  height: 46px;
+  box-sizing: border-box;
   border: 1px solid rgba(255, 255, 255, 0.75);
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.52);
   color: #0d4624;
+  font-family: inherit;
   font-size: 14.5px;
   font-weight: 700;
   display: flex;
@@ -553,33 +580,6 @@
 
 .btn-secondary-register:active {
   transform: translateY(0);
-}
-
-.login-language-picker {
-  justify-content: space-between;
-  padding: 0 24px;
-  text-align: left;
-}
-
-.login-language-picker select {
-  max-width: 62%;
-  border: 0;
-  outline: 0;
-  color: inherit;
-  background: transparent;
-  font: inherit;
-  text-align: right;
-  cursor: pointer;
-}
-
-.login-language-picker option {
-  color: #0d4624;
-  background-color: #e2eeca;
-}
-
-.login-language-picker option:checked {
-  color: #fff;
-  background-color: #0d4624;
 }
 
 .btn-user-icon {
@@ -613,28 +613,40 @@
 /* RESPONSIVE DESIGN */
 @media (max-width: 1024px) {
   .agriman-login-container {
-    padding: 0 clamp(24px, 4vw, 44px);
+    padding: 24px clamp(24px, 4vw, 44px);
+    gap: 28px;
+  }
+  .agriman-left-intro {
+    height: auto;
+    margin-left: 0;
+    padding: 0;
+    gap: 20px;
   }
   .agriman-intro-content {
-    margin-left: 36px;
-    padding-top: 10px;
+    margin-left: 0;
+    padding-top: 0;
   }
 
   .agriman-main-heading {
-    font-size: 40px;
+    font-size: 42px;
+  }
+  .agriman-intro-description {
+    font-size: 16.5px;
   }
   .agriman-features-row {
-    max-width: 370px;
-    gap: 8px;
-    padding: 8px 12px;
+    top: 24px;
+    left: 0;
+    max-width: 420px;
+    min-height: 82px;
+    padding: 10px 10px;
   }
   .feature-icon-wrapper {
-    width: auto;
-    height: auto;
-  }
-  .feature-icon {
     width: 30px;
     height: 30px;
+  }
+  .feature-icon {
+    width: 28px;
+    height: 28px;
   }
   .feature-item:not(:last-child)::after,
   .feature-separator {
@@ -644,18 +656,18 @@
     font-size: 12px;
   }
   .agriman-right-panel {
-    max-width: 410px;
+    max-width: 420px;
   }
   .agriman-glass-card {
-    padding: 22px 24px 20px;
-    border-radius: 26px;
+    padding: 22px 24px;
+    border-radius: 24px;
   }
   .agriman-brand-logo {
-    width: 145px;
-    max-height: 100px;
+    width: 132px;
+    max-height: 86px;
   }
   .panel-title {
-    font-size: 32px;
+    font-size: 28px;
   }
 }
 
@@ -663,46 +675,49 @@
   .agriman-login-container {
     height: auto;
     min-height: 100vh;
+    min-height: 100dvh;
     max-height: none;
     overflow-y: auto;
+    overflow-x: hidden;
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    gap: 36px;
-    padding: 44px 20px;
-    background-attachment: fixed;
+    gap: 28px;
+    padding: 32px 20px;
+    background-attachment: scroll;
   }
 
   .agriman-left-intro {
-    max-width: 100%;
+    max-width: 560px;
     width: 100%;
-    margin-left: 0;
+    margin: 0;
     align-items: center;
     text-align: center;
     transform: none;
     height: auto;
     padding: 0;
-    gap: 28px;
-    justify-content: flex-start;
+    gap: 24px;
+    justify-content: center;
   }
 
   .agriman-intro-content {
-    margin-left: 0;
-    padding-top: 0;
+    margin: 0;
+    padding: 0;
     width: 100%;
   }
 
   .agriman-main-heading {
     align-items: center;
-    font-size: 38px;
+    font-size: 36px;
   }
 
   .heading-accent-bar {
-    margin: 14px auto 18px;
+    margin: 14px auto 16px;
   }
 
   .agriman-intro-description {
     text-align: center;
+    margin: 0 auto;
     max-width: 100%;
   }
 
@@ -711,19 +726,19 @@
     left: 0;
     margin: 0 auto;
     width: 100%;
-    max-width: 360px;
-    gap: 8px;
-    padding: 8px 12px;
+    max-width: 440px;
+    min-height: 84px;
+    padding: 12px 10px;
   }
 
   .feature-icon-wrapper {
-    width: auto;
-    height: auto;
+    width: 30px;
+    height: 30px;
   }
 
   .feature-icon {
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
   }
 
   .feature-item:not(:last-child)::after,
@@ -736,50 +751,66 @@
   }
 
   .agriman-right-panel {
-    max-width: 440px;
+    max-width: 430px;
     justify-content: center;
   }
 }
 
 @media (max-width: 520px) {
   .agriman-login-container {
-    padding: 28px 16px;
-    gap: 28px;
+    padding: 24px 14px;
+    gap: 22px;
+  }
+
+  .agriman-left-intro {
+    gap: 20px;
   }
 
   .agriman-intro-content {
-    margin-left: 0;
-    padding-top: 0;
+    margin: 0;
+    padding: 0;
     width: 100%;
   }
 
   .agriman-main-heading {
-    font-size: 32px;
+    font-size: clamp(23px, 7vw, 31px);
+    max-width: 100%;
+  }
+
+  .heading-line-dark,
+  .heading-line-green {
+    white-space: normal;
   }
 
   .agriman-intro-description {
-    font-size: 15px;
+    font-size: 14px;
+    line-height: 1.5;
   }
 
   .agriman-features-row {
-    gap: 6px;
-    max-width: min(100%, 340px);
-    padding: 6px 10px;
+    margin: 0 auto;
+    width: 100%;
+    min-height: 0;
+    max-width: 100%;
+    padding: 10px 6px;
     border-radius: 14px;
   }
 
-  .feature-icon-wrapper {
-    width: auto;
-    height: auto;
+  .feature-item {
+    padding: 2px 4px;
   }
 
-  .feature-icon {
+  .feature-icon-wrapper {
     width: 26px;
     height: 26px;
   }
 
+  .feature-icon {
+    width: 24px;
+    height: 24px;
+  }
+
   .feature-item:not(:last-child)::after {
-    right: -3px;
     height: 28px;
   }
 
@@ -790,39 +821,52 @@
 
   .feature-label {
     font-size: 10.5px;
+    white-space: normal;
+    line-height: 1.2;
+  }
+
+  .agriman-right-panel {
+    width: 100%;
+    max-width: 100%;
   }
 
   .agriman-glass-card {
-    padding: 20px 18px 18px;
-    border-radius: 24px;
+    width: 100%;
+    padding: 18px 16px;
+    border-radius: 22px;
   }
 
   .agriman-card-header {
-    min-height: 42px;
+    min-height: 38px;
     margin-bottom: 4px;
   }
 
   .agriman-back-home-btn {
     top: 0;
     left: 0;
-    width: 38px;
-    height: 38px;
-    min-width: 38px;
-    min-height: 38px;
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
   }
 
   .agriman-back-home-btn .back-arrow-icon {
-    width: 20px;
-    height: 20px;
+    width: 18px;
+    height: 18px;
   }
 
   .agriman-brand-logo {
-    width: 135px;
-    max-height: 95px;
+    width: 118px;
+    max-height: 76px;
   }
 
   .panel-title {
-    font-size: 28px;
+    font-size: 26px;
+  }
+
+  .account-options-row {
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .pill-input {
@@ -839,5 +883,203 @@
   .btn-secondary-register {
     height: 46px;
     font-size: 14.5px;
+  }
+}
+
+/* ==========================================================================
+   LOGIN SUCCESS IN-CARD TRANSITION
+   ========================================================================== */
+.login-success-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 6px 0 4px;
+  animation: loginSuccessIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes loginSuccessIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.login-success-check-wrap {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: rgba(22, 163, 74, 0.14);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 8px 24px rgba(22, 163, 74, 0.22);
+}
+
+.login-success-svg {
+  width: 54px;
+  height: 54px;
+}
+
+.login-success-circle {
+  fill: #16a34a;
+  fill-opacity: 0.12;
+  stroke: #16a34a;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 166;
+  stroke-dashoffset: 166;
+  animation: checkCircleDraw 0.45s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+
+.login-success-tick {
+  fill: none;
+  stroke: #15803d;
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  animation: checkTickDraw 0.3s 0.28s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+
+@keyframes checkCircleDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes checkTickDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.login-success-title {
+  margin: 2px 0 0;
+  color: #0a2e19;
+  font-size: clamp(26px, 2.2vw, 31px);
+  font-weight: 850;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.5);
+}
+
+.login-success-subtitle {
+  margin: 0;
+  color: #2e4d3b;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.login-success-user-card {
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  margin: 4px 0;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 4px 12px rgba(13, 70, 36, 0.06);
+  text-align: left;
+}
+
+.login-success-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #0d4624;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.login-success-user-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.login-success-user-name {
+  color: #0d281a;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.login-success-user-email {
+  color: #3b5a48;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.login-success-role-badge {
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: rgba(22, 163, 74, 0.14);
+  color: #14532d;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.login-success-cta {
+  margin-top: 2px;
+}
+
+.login-success-countdown {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  margin-top: 2px;
+  color: #1a3827;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.login-success-progress-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(13, 70, 36, 0.14);
+  overflow: hidden;
+}
+
+.login-success-progress-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #16a34a, #0d4624);
+  transform-origin: left center;
+  animation: loginSuccessCountdownBar 3s linear forwards;
+}
+
+@keyframes loginSuccessCountdownBar {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
   }
 }

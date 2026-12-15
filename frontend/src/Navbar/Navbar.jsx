@@ -25,10 +25,12 @@ export default function Navbar({
   userInitials = 'U',
   handleLogout,
   hidden = false,
+  mobileNavOpen = false,
+  onToggleMobileNav,
 }) {
   const [showUserMenu, setShowUserMenu] = useState(false)
   const [showNotifMenu, setShowNotifMenu] = useState(false)
-  const { language: appLang, setLanguage, translate: t } = useLocalization()
+  const { language: appLang, setLanguage, t, languages } = useLocalization()
 
   useEffect(() => {
     if (hidden) {
@@ -311,8 +313,21 @@ export default function Navbar({
   return (
     <>
       <header className={`navbar-container${hidden ? ' navbar-hidden' : ''}`}>
-        {/* 1. LEFT SECTION - Breadcrumb */}
+        {/* 1. LEFT SECTION - Mobile Menu Button + Breadcrumb */}
         <div className="navbar-left">
+          <button
+            type="button"
+            className="navbar-menu-toggle"
+            aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={mobileNavOpen}
+            onClick={onToggleMobileNav}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <line x1="3" y1="18" x2="21" y2="18" />
+            </svg>
+          </button>
           <div className="navbar-breadcrumb">
             <span className="breadcrumb-root">{t('Workspace')}</span>
             <span className="breadcrumb-separator" aria-hidden="true">
@@ -378,9 +393,9 @@ export default function Navbar({
                   <div className="notif-title-group">
                     <strong>{t('Notifications')}</strong>
                     {unreadCount > 0 ? (
-                      <span className="notif-count-badge">{unreadCount} New</span>
+                      <span className="notif-count-badge">{unreadCount} {t('New')}</span>
                     ) : (
-                      <span className="notif-all-read-badge">All caught up</span>
+                      <span className="notif-all-read-badge">{t('All caught up')}</span>
                     )}
                   </div>
                   <div className="notif-header-actions">
@@ -389,9 +404,9 @@ export default function Navbar({
                         type="button"
                         className="notif-mark-read-btn"
                         onClick={handleMarkAllRead}
-                        title="Mark all notifications as read"
+                        title={t('Mark all notifications as read')}
                       >
-                        Mark all as read
+                        {t('Mark all as read')}
                       </button>
                     )}
                     {notifications.length > 0 && (
@@ -399,9 +414,9 @@ export default function Navbar({
                         type="button"
                         className="notif-clear-btn"
                         onClick={handleClearAll}
-                        title="Clear all notifications"
+                        title={t('Clear all notifications')}
                       >
-                        Clear all
+                        {t('Clear all')}
                       </button>
                     )}
                   </div>
@@ -409,7 +424,7 @@ export default function Navbar({
 
                 <div className="notif-items-list">
                   {notifications.length === 0 ? (
-                    <div className="notif-empty-state">No recent notifications right now.</div>
+                    <div className="notif-empty-state">{t('No recent notifications right now.')}</div>
                   ) : (
                     notifications.map((item) => (
                       <div
@@ -439,7 +454,7 @@ export default function Navbar({
                       selectItem && selectItem('Notifications')
                     }}
                   >
-                    View All Notifications →
+                    {t('View All Notifications')} →
                   </button>
                 </div>
               </div>
@@ -764,11 +779,9 @@ export default function Navbar({
                         value={appLang}
                         onChange={(e) => setLanguage(e.target.value)}
                       >
-                        <option value="en">English (India / International)</option>
-                        <option value="te">తెలుగు (Telugu)</option>
-                        <option value="hi">हिन्दी (Hindi)</option>
-                        <option value="ta">தமிழ் (Tamil)</option>
-                        <option value="kn">ಕನ್ನಡ (Kannada)</option>
+                        {languages.map(({ code, label }) => (
+                          <option key={code} value={code}>{label}</option>
+                        ))}
                       </select>
                       <small className="field-hint">{t('Primary language for tables, charts, and reports')}</small>
                     </div>

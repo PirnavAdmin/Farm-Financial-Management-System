@@ -45,6 +45,11 @@ public class Farm
     [MaxLength(20)]
     public string Status { get; set; } = "Active"; // Active, Inactive
 
+    public int? OwnerUserId { get; set; }
+
+    [MaxLength(64)]
+    public string? TenantId { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public DateTime? UpdatedAt { get; set; }

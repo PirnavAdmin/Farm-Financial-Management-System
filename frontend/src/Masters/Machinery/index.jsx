@@ -47,6 +47,7 @@ import {
 import { farmerService } from '../../services/farmerService.js';
 import { supplierService } from '../../services/supplierService.js';
 import TableActionMenu from '../../TableActionMenu.jsx';
+import { useLocalization } from '../../LocalizationContext.jsx';
 import {
   formatDateDDMMYYYY,
   compareCalendarDates
@@ -151,6 +152,7 @@ const EMPTY_EXPENSE_FORM = {
 };
 
 export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate }) {
+  const { t } = useLocalization();
   // Navigation screen: 'hub' (First screen with 3 options) | 'rentals' | 'expenses' | 'details'
   const [currentScreen, setCurrentScreen] = useState(initialTab);
 
@@ -403,13 +405,25 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
   // ─── Metrics Summary ──────────────────────────────────────────────────────
   const metrics = useMemo(() => {
     const totalMachines = machineryList.length;
-    const available = machineryList.filter((m) => m.status === 'Available').length;
-    const rented = machineryList.filter((m) => m.status === 'Rented/In Use').length;
+    const activeRentals = rentalsList.filter((r) => r.status === 'Active');
+    const activeRentalMachineIds = new Set(
+      activeRentals
+        .map((r) => String(r.machineryId || r.machineCode || ''))
+        .filter(Boolean)
+    );
+    const rentedFromActiveRentals = machineryList.filter(
+      (m) => activeRentalMachineIds.has(String(m.id)) || activeRentalMachineIds.has(String(m.machineCode))
+    ).length;
+    const currentlyRented = activeRentals.length > 0
+      ? (rentedFromActiveRentals > 0 ? rentedFromActiveRentals : activeRentalMachineIds.size)
+      : 0;
+    const available = Math.max(0, totalMachines - currentlyRented);
+    const rented = currentlyRented;
     const underRepair = machineryList.filter((m) => m.status === 'Under Repair').length;
     const retired = machineryList.filter((m) => m.status === 'Retired').length;
     const totalAssetVal = machineryList.reduce((s, m) => s + (Number(m.currentValue) || 0), 0);
 
-    const activeRentalsCount = rentalsList.filter((r) => r.status === 'Active').length;
+    const activeRentalsCount = activeRentals.length;
     const scheduledRentalsCount = rentalsList.filter((r) => r.status === 'Scheduled').length;
     const totalRentalRevenue = rentalsList.reduce((s, r) => s + (Number(r.totalCharge) || 0), 0);
 
@@ -420,6 +434,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
       totalMachines,
       available,
       rented,
+      currentlyRented,
       underRepair,
       retired,
       totalAssetVal,
@@ -1065,18 +1080,18 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
               >
-                <ArrowLeft size={14} /> Back to {currentScreen === 'details' ? 'Machinery Details' : currentScreen === 'hub' ? 'Machinery Options' : 'Farmer Machinery Rental'}
+                <ArrowLeft size={14} /> {t('Back to')} {currentScreen === 'details' ? t('Machinery Details') : currentScreen === 'hub' ? t('Machinery Options') : t('Farmer Machinery Rental')}
               </button>
               <div className="mch-eyebrow">
-                WORKSPACE <span>/</span> AGRICULTURE <span>/</span> MACHINERY MODULE <span>/</span> RENTAL ASSIGNMENT
+                {t('WORKSPACE')} <span>/</span> {t('AGRICULTURE')} <span>/</span> {t('MACHINERY MODULE')} <span>/</span> {t('RENTAL ASSIGNMENT')}
               </div>
               <h1 className="mch-title">
-                {editingRental ? 'Edit Rental Assignment' : 'Farmer Machinery Rental Assignment'}
+                {editingRental ? t('Edit Rental Assignment') : t('Farmer Machinery Rental Assignment')}
               </h1>
               <p className="mch-subtitle">
                 {editingRental
-                  ? `Update rental booking schedule, operator details, and billing rates for ${rentalFormData.rentalCode || 'this assignment'}.`
-                  : 'Assign agricultural machinery to registered farmers, verify equipment availability, and calculate rental charges.'}
+                  ? `${t('Update rental booking schedule, operator details, and billing rates for')} ${rentalFormData.rentalCode || t('this assignment')}.`
+                  : t('Assign agricultural machinery to registered farmers, verify equipment availability, and calculate rental charges.')}
               </p>
             </div>
 
@@ -1089,7 +1104,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 type="button"
@@ -1098,7 +1113,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 disabled={Boolean(rentalConflictObj)}
                 style={{ opacity: rentalConflictObj ? 0.5 : 1, cursor: rentalConflictObj ? 'not-allowed' : 'pointer' }}
               >
-                {rentalConflictObj ? 'Cannot Save: Schedule Conflict' : (editingRental ? 'Update Rental' : 'Confirm & Save Rental')}
+                {rentalConflictObj ? t('Cannot Save: Schedule Conflict') : (editingRental ? t('Update Rental') : t('Confirm & Save Rental'))}
               </button>
             </div>
           </div>
@@ -1112,22 +1127,22 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   <div className="mch-conflict-card">
                     <div className="mch-conflict-head">
                       <AlertTriangle size={18} />
-                      <span>Schedule Conflict Detected: Equipment Already Booked</span>
+                      <span>{t('Schedule Conflict Detected: Equipment Already Booked')}</span>
                     </div>
 
                     <div className="mch-conflict-details-grid">
                       <div className="mch-conflict-box">
-                        <span className="mch-conflict-box-title">Existing Conflicting Booking</span>
+                        <span className="mch-conflict-box-title">{t('Existing Conflicting Booking')}</span>
                         {rentalConflictObj.conflictingRental ? (
                           <>
                             <span className="mch-conflict-box-val">
-                              Farmer: <strong>{rentalConflictObj.conflictingRental.farmerName}</strong>
+                              {t('Farmer')}: <strong>{rentalConflictObj.conflictingRental.farmerName}</strong>
                             </span>
                             <span style={{ fontSize: '11px', color: '#64748b' }}>
-                              Booking ID: {rentalConflictObj.conflictingRental.rentalCode} • Contact: {rentalConflictObj.conflictingRental.farmerContact || '—'}
+                              {t('Booking ID')}: {rentalConflictObj.conflictingRental.rentalCode} • {t('Contact')}: {rentalConflictObj.conflictingRental.farmerContact || '—'}
                             </span>
                             <span className="mch-conflict-box-time" style={{ marginTop: '4px' }}>
-                              Period: {formatDateTime(rentalConflictObj.conflictingRental.startDateTime)} → {formatDateTime(rentalConflictObj.conflictingRental.endDateTime)}
+                              {t('Period')}: {formatDateTime(rentalConflictObj.conflictingRental.startDateTime)} → {formatDateTime(rentalConflictObj.conflictingRental.endDateTime)}
                             </span>
                           </>
                         ) : (
@@ -1136,21 +1151,21 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       </div>
 
                       <div className="mch-conflict-box">
-                        <span className="mch-conflict-box-title">Your Requested Slot</span>
+                        <span className="mch-conflict-box-title">{t('Your Requested Slot')}</span>
                         <span className="mch-conflict-box-val">
-                          Farmer: {rentalFormData.farmerName || 'Current Booking'}
+                          {t('Farmer')}: {rentalFormData.farmerName || t('Current Booking')}
                         </span>
                         <span className="mch-conflict-box-time" style={{ marginTop: '4px' }}>
-                          Period: {formatDateTime(rentalFormData.startDateTime)} → {formatDateTime(rentalFormData.endDateTime)}
+                          {t('Period')}: {formatDateTime(rentalFormData.startDateTime)} → {formatDateTime(rentalFormData.endDateTime)}
                         </span>
                         <span style={{ fontSize: '11px', color: '#b91c1c', marginTop: '4px' }}>
-                          ⚠️ Overlapping rental dates are strictly prevented to protect farm operations.
+                          ⚠️ {t('Overlapping rental dates are strictly prevented to protect farm operations.')}
                         </span>
                       </div>
                     </div>
 
                     <p className="mch-conflict-footer-msg">
-                      <strong>Resolution:</strong> Please select a different available machine from the dropdown or change your rental start/end dates to an unbooked timeslot.
+                      <strong>{t('Resolution')}:</strong> {t('Please select a different available machine from the dropdown or change your rental start/end dates to an unbooked timeslot.')}
                     </p>
                   </div>
                 )}
@@ -1160,7 +1175,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   <div className="mch-avail-banner">
                     <CheckCircle2 size={16} />
                     <span>
-                      Machine is 100% available and ready for assignment from {formatDateTime(rentalFormData.startDateTime)} to {formatDateTime(rentalFormData.endDateTime)}.
+                      {t('Machine is 100% available and ready for assignment from')} {formatDateTime(rentalFormData.startDateTime)} {t('to')} {formatDateTime(rentalFormData.endDateTime)}.
                     </span>
                   </div>
                 )}
@@ -1168,7 +1183,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 <div className="mch-form-grid">
                   {/* Start Date & Time */}
                   <div className="mch-field">
-                    <label className="mch-label">Start Date and Time <span className="mch-req">*</span></label>
+                    <label className="mch-label">{t('Start Date and Time')} <span className="mch-req">*</span></label>
                     <input
                       type="datetime-local"
                       value={rentalFormData.startDateTime}
@@ -1182,7 +1197,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* End Date & Time */}
                   <div className="mch-field">
-                    <label className="mch-label">End Date and Time <span className="mch-req">*</span></label>
+                    <label className="mch-label">{t('End Date and Time')} <span className="mch-req">*</span></label>
                     <input
                       type="datetime-local"
                       value={rentalFormData.endDateTime}
@@ -1196,23 +1211,23 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Select Machine from Machinery Details */}
                   <div className="mch-field full">
-                    <label className="mch-label">Machine Selected from Machinery Details <span className="mch-req">*</span></label>
+                    <label className="mch-label">{t('Machine Selected from Machinery Details')} <span className="mch-req">*</span></label>
                     <div className="mch-select-wrap">
                       <select
                         className={`mch-select ${rentalFormErrors.machineryId ? 'mch-input-invalid' : ''}`}
                         value={rentalFormData.machineryId}
                         onChange={(e) => handleRentalFieldChange('machineryId', e.target.value)}
                       >
-                        <option value="">-- Choose Agricultural Machine --</option>
+                        <option value="">-- {t('Choose Agricultural Machine')} --</option>
                         {machineryList.map((m) => {
                           const avail = machineAvailabilityMap[m.id];
-                          let tag = '✓ Available';
+                          let tag = `✓ ${t('Available')}`;
                           if (avail && !avail.available) {
                             tag = avail.isMaintenance
-                              ? '⛔ UNDER REPAIR'
+                              ? `⛔ ${t('UNDER REPAIR')}`
                               : avail.isRetired
-                              ? '⛔ RETIRED'
-                              : '⚠️ BOOKED (CONFLICT)';
+                              ? `⛔ ${t('RETIRED')}`
+                              : `⚠️ ${t('BOOKED (CONFLICT)')}`;
                           }
                           return (
                             <option key={m.id} value={m.id}>
@@ -1227,21 +1242,21 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.machineryId}</span>
                     ) : (
                       <span className="mch-field-hint">
-                        <HelpCircle size={11} /> Only non-conflicting available equipment can be booked for this timeframe.
+                        <HelpCircle size={11} /> {t('Only non-conflicting available equipment can be booked for this timeframe.')}
                       </span>
                     )}
                   </div>
 
                   {/* Quick Select Farmer */}
                   <div className="mch-field">
-                    <label className="mch-label">Select Registered Farmer (Optional)</label>
+                    <label className="mch-label">{t('Select Registered Farmer (Optional)')}</label>
                     <div className="mch-select-wrap">
                       <select
                         className="mch-select"
                         value={rentalFormData.farmerId}
                         onChange={(e) => handleRentalFieldChange('farmerId', e.target.value)}
                       >
-                        <option value="">-- Select or enter manually below --</option>
+                        <option value="">-- {t('Select or enter manually below')} --</option>
                         {registeredFarmers.map((f) => (
                           <option key={f.id || f.farmerCode} value={f.id || f.farmerCode}>
                             {f.farmerCode ? `[${f.farmerCode}] ` : ''}{f.farmerName || f.name} • {f.mobile || f.contactNumber}
@@ -1250,12 +1265,12 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       </select>
                       <ChevronDown size={14} className="mch-select-arrow" />
                     </div>
-                    <span className="mch-field-hint">Auto-fills Farmer ID, Name & Contact</span>
+                    <span className="mch-field-hint">{t('Auto-fills Farmer ID, Name & Contact')}</span>
                   </div>
 
                   {/* Farmer ID */}
                   <div className="mch-field">
-                    <label className="mch-label">Farmer ID</label>
+                    <label className="mch-label">{t('Farmer ID')}</label>
                     <input
                       type="text"
                       className="mch-input"
@@ -1263,16 +1278,16 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       value={rentalFormData.farmerId}
                       onChange={(e) => handleRentalFieldChange('farmerId', e.target.value)}
                     />
-                    <span className="mch-field-hint">Farmer master identifier</span>
+                    <span className="mch-field-hint">{t('Farmer master identifier')}</span>
                   </div>
 
                   {/* Farmer Name */}
                   <div className="mch-field">
-                    <label className="mch-label">Farmer Name <span className="mch-req">*</span></label>
+                    <label className="mch-label">{t('Farmer Name')} <span className="mch-req">*</span></label>
                     <input
                       type="text"
                       className={`mch-input ${rentalFormErrors.farmerName ? 'mch-input-invalid' : ''}`}
-                      placeholder="Full name of farmer"
+                      placeholder={t('Full name of farmer')}
                       value={rentalFormData.farmerName}
                       onChange={(e) => handleRentalFieldChange('farmerName', e.target.value)}
                     />
@@ -1283,7 +1298,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Farmer Contact Number */}
                   <div className="mch-field">
-                    <label className="mch-label">Farmer Contact Number <span className="mch-req">*</span></label>
+                    <label className="mch-label">{t('Farmer Contact Number')} <span className="mch-req">*</span></label>
                     <input
                       type="text"
                       className={`mch-input ${rentalFormErrors.farmerContact ? 'mch-input-invalid' : ''}`}
@@ -1294,14 +1309,14 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     {rentalFormErrors.farmerContact ? (
                       <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.farmerContact}</span>
                     ) : (
-                      <span className="mch-field-hint">10-digit mobile number</span>
+                      <span className="mch-field-hint">{t('10-digit mobile number')}</span>
                     )}
                   </div>
 
                   {/* Land Area */}
                   <div className="mch-field">
                     <label className="mch-label">
-                      Land Area {rentalFormData.usageBasis === 'Acreage-based' && <span className="mch-req">*</span>}
+                      {t('Land Area')} {rentalFormData.usageBasis === 'Acreage-based' && <span className="mch-req">*</span>}
                     </label>
                     <input
                       type="number"
@@ -1318,18 +1333,18 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Land Unit */}
                   <div className="mch-field">
-                    <label className="mch-label">Land Area Unit</label>
+                    <label className="mch-label">{t('Land Area Unit')}</label>
                     <div className="mch-select-wrap">
                       <select
                         className="mch-select"
                         value={rentalFormData.landUnit}
                         onChange={(e) => handleRentalFieldChange('landUnit', e.target.value)}
                       >
-                        <option value="Acres">Acres</option>
-                        <option value="Hectares">Hectares</option>
-                        <option value="Bighas">Bighas</option>
-                        <option value="Gunthas">Gunthas</option>
-                        <option value="Cents">Cents</option>
+                        <option value="Acres">{t('Acres')}</option>
+                        <option value="Hectares">{t('Hectares')}</option>
+                        <option value="Bighas">{t('Bighas')}</option>
+                        <option value="Gunthas">{t('Gunthas')}</option>
+                        <option value="Cents">{t('Cents')}</option>
                       </select>
                       <ChevronDown size={14} className="mch-select-arrow" />
                     </div>
@@ -1337,7 +1352,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Usage Basis */}
                   <div className="mch-field">
-                    <label className="mch-label">Usage Basis <span className="mch-req">*</span></label>
+                    <label className="mch-label">{t('Usage Basis')} <span className="mch-req">*</span></label>
                     <div className="mch-select-wrap">
                       <select
                         className="mch-select"
@@ -1346,7 +1361,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       >
                         {USAGE_BASES.map((b) => (
                           <option key={b.value} value={b.value}>
-                            {b.label}
+                            {t(b.label)}
                           </option>
                         ))}
                       </select>
@@ -1357,7 +1372,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   {/* Hourly Duration (when hourly basis selected) */}
                   {rentalFormData.usageBasis === 'Hourly' && (
                     <div className="mch-field">
-                      <label className="mch-label">Hourly Usage Duration (Hours) <span className="mch-req">*</span></label>
+                      <label className="mch-label">{t('Hourly Usage Duration (Hours)')} <span className="mch-req">*</span></label>
                       <input
                         type="number"
                         step="0.5"
@@ -1369,7 +1384,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       {rentalFormErrors.hourlyDuration ? (
                         <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.hourlyDuration}</span>
                       ) : (
-                        <span className="mch-field-hint">Auto-calculated from start & end (editable)</span>
+                        <span className="mch-field-hint">{t('Auto-calculated from start & end (editable)')}</span>
                       )}
                     </div>
                   )}
@@ -1377,11 +1392,11 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   {/* Rate */}
                   <div className="mch-field">
                     <label className="mch-label">
-                      Rate (₹) <span className="mch-req">*</span>
-                      {rentalFormData.usageBasis === 'Hourly' && ' per hour'}
-                      {rentalFormData.usageBasis === 'Daily' && ' per day'}
-                      {rentalFormData.usageBasis === 'Acreage-based' && ' per acre'}
-                      {rentalFormData.usageBasis === 'Fixed charge' && ' flat rate'}
+                      {t('Rate (₹)')} <span className="mch-req">*</span>
+                      {rentalFormData.usageBasis === 'Hourly' && ` ${t('per hour')}`}
+                      {rentalFormData.usageBasis === 'Daily' && ` ${t('per day')}`}
+                      {rentalFormData.usageBasis === 'Acreage-based' && ` ${t('per acre')}`}
+                      {rentalFormData.usageBasis === 'Fixed charge' && ` ${t('flat rate')}`}
                     </label>
                     <input
                       type="number"
@@ -1397,7 +1412,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Total Charge */}
                   <div className="mch-field">
-                    <label className="mch-label">Total Charge (₹)</label>
+                    <label className="mch-label">{t('Total Charge (₹)')}</label>
                     <input
                       type="number"
                       className={`mch-input ${rentalFormErrors.totalCharge ? 'mch-input-invalid' : ''}`}
@@ -1410,34 +1425,34 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     {rentalFormErrors.totalCharge ? (
                       <span className="mch-field-error"><AlertTriangle size={12} /> {rentalFormErrors.totalCharge}</span>
                     ) : (
-                      <span className="mch-field-hint">Calculated automatically (override if needed)</span>
+                      <span className="mch-field-hint">{t('Calculated automatically (override if needed)')}</span>
                     )}
                   </div>
 
                   {/* Live Calculation Display Box */}
                   <div className="mch-calc-summary-box full">
                     <div className="mch-calc-item">
-                      <span className="mch-calc-label">Pricing Basis</span>
-                      <span className="mch-calc-val">{rentalFormData.usageBasis}</span>
+                      <span className="mch-calc-label">{t('Pricing Basis')}</span>
+                      <span className="mch-calc-val">{t(rentalFormData.usageBasis)}</span>
                     </div>
                     {rentalFormData.usageBasis === 'Hourly' && (
                       <div className="mch-calc-item">
-                        <span className="mch-calc-label">Duration</span>
-                        <span className="mch-calc-val">{rentalFormData.hourlyDuration || 0} Hours</span>
+                        <span className="mch-calc-label">{t('Duration')}</span>
+                        <span className="mch-calc-val">{rentalFormData.hourlyDuration || 0} {t('Hours')}</span>
                       </div>
                     )}
                     {rentalFormData.usageBasis === 'Acreage-based' && (
                       <div className="mch-calc-item">
-                        <span className="mch-calc-label">Area</span>
+                        <span className="mch-calc-label">{t('Area')}</span>
                         <span className="mch-calc-val">{rentalFormData.landArea || 0} {rentalFormData.landUnit}</span>
                       </div>
                     )}
                     <div className="mch-calc-item">
-                      <span className="mch-calc-label">Rate Applied</span>
+                      <span className="mch-calc-label">{t('Rate Applied')}</span>
                       <span className="mch-calc-val">{formatINR(rentalFormData.rate)}</span>
                     </div>
                     <div className="mch-calc-item">
-                      <span className="mch-calc-label">Total Calculated Charge</span>
+                      <span className="mch-calc-label">{t('Total Calculated Charge')}</span>
                       <span className="mch-calc-val" style={{ color: '#15803d', fontSize: '18px' }}>
                         {formatINR(rentalFormData.totalCharge)}
                       </span>
@@ -1446,10 +1461,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Purpose / Reason */}
                   <div className="mch-field full">
-                    <label className="mch-label">Reason or Purpose for the Rental <span className="mch-req">*</span></label>
+                    <label className="mch-label">{t('Reason or Purpose for the Rental')} <span className="mch-req">*</span></label>
                     <input
                       type="text"
-                      placeholder="e.g. Deep ploughing, rotavating, paddy harvesting, or spraying"
+                      placeholder={t('e.g. Deep ploughing, rotavating, paddy harvesting, or spraying')}
                       value={rentalFormData.purpose}
                       onChange={(e) => handleRentalFieldChange('purpose', e.target.value)}
                       className={`mch-input ${rentalFormErrors.purpose ? 'mch-input-invalid' : ''}`}
@@ -1461,11 +1476,11 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Rental Photos */}
                   <div className="mch-field full">
-                    <label className="mch-label">Rental & Handover Condition Photos</label>
+                    <label className="mch-label">{t('Rental & Handover Condition Photos')}</label>
                     <div className="mch-photo-upload-container">
                       <div className="mch-photo-upload-btn-wrap">
                         <label className="mch-photo-upload-label">
-                          <Plus size={14} /> Upload Condition Photos
+                          <Plus size={14} /> {t('Upload Condition Photos')}
                           <input
                             type="file"
                             accept="image/*"
@@ -1475,7 +1490,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                           />
                         </label>
                         <span className="mch-field-hint">
-                          Upload hour meter reading, machine dispatch, or field handover photos
+                          {t('Upload hour meter reading, machine dispatch, or field handover photos')}
                         </span>
                       </div>
 
@@ -1488,7 +1503,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                                 type="button"
                                 className="mch-photo-remove"
                                 onClick={() => removePhoto(idx, 'rental')}
-                                title="Remove photo"
+                                title={t('Remove photo')}
                               >
                                 ×
                               </button>
@@ -1501,17 +1516,17 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Status */}
                   <div className="mch-field">
-                    <label className="mch-label">Rental Status</label>
+                    <label className="mch-label">{t('Rental Status')}</label>
                     <div className="mch-select-wrap">
                       <select
                         className="mch-select"
                         value={rentalFormData.status}
                         onChange={(e) => setRentalFormData({ ...rentalFormData, status: e.target.value })}
                       >
-                        <option value="Active">Active (Currently deployed in field)</option>
-                        <option value="Scheduled">Scheduled (Upcoming reservation)</option>
-                        <option value="Completed">Completed (Returned & Settled)</option>
-                        <option value="Cancelled">Cancelled</option>
+                        <option value="Active">{t('Active (Currently deployed in field)')}</option>
+                        <option value="Scheduled">{t('Scheduled (Upcoming reservation)')}</option>
+                        <option value="Completed">{t('Completed (Returned & Settled)')}</option>
+                        <option value="Cancelled">{t('Cancelled')}</option>
                       </select>
                       <ChevronDown size={14} className="mch-select-arrow" />
                     </div>
@@ -1519,11 +1534,11 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Notes */}
                   <div className="mch-field">
-                    <label className="mch-label">Notes & Handover Terms</label>
+                    <label className="mch-label">{t('Notes & Handover Terms')}</label>
                     <input
                       type="text"
                       className="mch-input"
-                      placeholder="Operator details, diesel policy, advance received..."
+                      placeholder={t('Operator details, diesel policy, advance received...')}
                       value={rentalFormData.notes}
                       onChange={(e) => setRentalFormData({ ...rentalFormData, notes: e.target.value })}
                     />
@@ -1540,7 +1555,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                   >
-                    Cancel
+                    {t('Cancel')}
                   </button>
                   <button
                     type="submit"
@@ -1548,7 +1563,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     disabled={Boolean(rentalConflictObj)}
                     style={{ opacity: rentalConflictObj ? 0.5 : 1, cursor: rentalConflictObj ? 'not-allowed' : 'pointer' }}
                   >
-                    {rentalConflictObj ? 'Cannot Save: Schedule Conflict' : (editingRental ? 'Update Rental' : 'Confirm & Save Rental')}
+                    {rentalConflictObj ? t('Cannot Save: Schedule Conflict') : (editingRental ? t('Update Rental') : t('Confirm & Save Rental'))}
                   </button>
                 </div>
               </form>
@@ -1566,23 +1581,23 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
               className="mch-back-btn"
               onClick={() => navigateTo('hub')}
             >
-              <ArrowLeft size={14} /> Back to Machinery Options
+              <ArrowLeft size={14} /> {t('Back to Machinery Options')}
             </button>
           )}
           <div className="mch-eyebrow">
-            WORKSPACE <span>/</span> AGRICULTURE <span>/</span> MACHINERY MODULE
+            {t('WORKSPACE')} <span>/</span> {t('AGRICULTURE')} <span>/</span> {t('MACHINERY MODULE')}
           </div>
           <h1 className="mch-title">
-            {currentScreen === 'hub' && 'Machinery & Equipment'}
-            {currentScreen === 'rentals' && 'Farmer Machinery Rental'}
-            {currentScreen === 'expenses' && 'Machinery Expenses'}
-            {currentScreen === 'details' && 'Machinery Details'}
+            {currentScreen === 'hub' && t('Machinery & Equipment')}
+            {currentScreen === 'rentals' && t('Farmer Machinery Rental')}
+            {currentScreen === 'expenses' && t('Machinery Expenses')}
+            {currentScreen === 'details' && t('Machinery Details')}
           </h1>
           <p className="mch-subtitle">
-            {currentScreen === 'hub' && 'Manage farm machinery records, rental bookings, maintenance, and operating expenses in one place.'}
-            {currentScreen === 'rentals' && 'Schedule, book, and audit farmer equipment assignments, land acreage, rates, and conflict checks.'}
-            {currentScreen === 'expenses' && 'Track fuel refills, servicing, breakdown repairs, workshop bills, and machinery maintenance.'}
-            {currentScreen === 'details' && 'Add, view, audit, and maintain farm equipment specifications, valuation, photos, and operational status.'}
+            {currentScreen === 'hub' && t('Manage farm machinery records, rental bookings, maintenance, and operating expenses in one place.')}
+            {currentScreen === 'rentals' && t('Schedule, book, and audit farmer equipment assignments, land acreage, rates, and conflict checks.')}
+            {currentScreen === 'expenses' && t('Track fuel refills, servicing, breakdown repairs, workshop bills, and machinery maintenance.')}
+            {currentScreen === 'details' && t('Add, view, audit, and maintain farm equipment specifications, valuation, photos, and operational status.')}
           </p>
         </div>
 
@@ -1590,10 +1605,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
           {currentScreen === 'hub' && (
             <>
               <button className="mch-btn-secondary" type="button" onClick={() => navigateTo('details')}>
-                <Tractor size={15} style={{ marginRight: 6 }} /> View Fleet ({metrics.totalMachines})
+                <Tractor size={15} style={{ marginRight: 6 }} /> {t('View Fleet')} ({metrics.totalMachines})
               </button>
               <button className="mch-btn-primary" type="button" onClick={() => handleOpenAddRental()}>
-                <Plus size={15} /> Book Rental
+                <Plus size={15} /> {t('Book Rental')}
               </button>
             </>
           )}
@@ -1601,10 +1616,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
           {currentScreen === 'rentals' && (
             <>
               <button className="mch-btn-secondary" type="button" onClick={handleExportRentalsCSV}>
-                <Download size={14} /> Export Rentals
+                <Download size={14} /> {t('Export Rentals')}
               </button>
               <button className="mch-btn-primary" type="button" onClick={() => handleOpenAddRental()}>
-                <Plus size={15} /> Book New Rental
+                <Plus size={15} /> {t('Book New Rental')}
               </button>
             </>
           )}
@@ -1612,10 +1627,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
           {currentScreen === 'expenses' && (
             <>
               <button className="mch-btn-secondary" type="button" onClick={handleExportExpensesCSV}>
-                <Download size={14} /> Export Expenses
+                <Download size={14} /> {t('Export Expenses')}
               </button>
               <button className="mch-btn-primary" type="button" onClick={() => handleOpenAddExpense()}>
-                <Plus size={15} /> Record Expense
+                <Plus size={15} /> {t('Record Expense')}
               </button>
             </>
           )}
@@ -1623,10 +1638,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
           {currentScreen === 'details' && (
             <>
               <button className="mch-btn-secondary" type="button" onClick={handleExportMachineryCSV}>
-                <Download size={14} /> Export Fleet
+                <Download size={14} /> {t('Export Fleet')}
               </button>
               <button className="mch-btn-primary" type="button" onClick={handleOpenAddMachine}>
-                <Plus size={15} /> Add Machinery
+                <Plus size={15} /> {t('Add Machinery')}
               </button>
             </>
           )}
@@ -1641,8 +1656,8 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
           onClick={() => navigateTo('hub')}
         >
           <Layers size={15} style={{ marginRight: 6 }} />
-          <span>Machinery Options</span>
-          <span className="mch-tab-badge">Hub</span>
+          <span>{t('Machinery Options')}</span>
+          <span className="mch-tab-badge">{t('Hub')}</span>
         </button>
 
         <button
@@ -1651,7 +1666,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
           onClick={() => navigateTo('details')}
         >
           <Tractor size={15} style={{ marginRight: 6 }} />
-          <span>Machinery Details</span>
+          <span>{t('Machinery Details')}</span>
           <span className="mch-tab-badge">{machineryList.length}</span>
         </button>
 
@@ -1661,7 +1676,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
           onClick={() => navigateTo('rentals')}
         >
           <CalendarDays size={15} style={{ marginRight: 6 }} />
-          <span>Farmer Machinery Rental</span>
+          <span>{t('Farmer Machinery Rental')}</span>
           <span className="mch-tab-badge">{rentalsList.length}</span>
         </button>
 
@@ -1671,7 +1686,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
           onClick={() => navigateTo('expenses')}
         >
           <Receipt size={15} style={{ marginRight: 6 }} />
-          <span>Machinery Expenses</span>
+          <span>{t('Machinery Expenses')}</span>
           <span className="mch-tab-badge">{expensesList.length}</span>
         </button>
       </div>
@@ -1683,20 +1698,31 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
             <Tractor size={22} strokeWidth={1.8} />
           </div>
           <div className="mch-stat-info">
-            <span className="mch-stat-label">Total Machinery</span>
+            <span className="mch-stat-label">{t('Total Machinery')}</span>
             <span className="mch-stat-val">{metrics.totalMachines}</span>
-            <span className="mch-stat-hint">{metrics.available} Available • {metrics.rented} In Use</span>
+            <span className="mch-stat-hint">{metrics.available} {t('Available')} • {metrics.currentlyRented} {t('Rented')}</span>
           </div>
         </div>
 
         <div className="mch-stat-card" onClick={() => navigateTo('rentals')} style={{ cursor: 'pointer' }}>
+          <div className="mch-stat-icon warning">
+            <CalendarDays size={22} strokeWidth={1.8} />
+          </div>
+          <div className="mch-stat-info">
+            <span className="mch-stat-label">{t('Currently Rented')}</span>
+            <span className="mch-stat-val">{metrics.currentlyRented}</span>
+            <span className="mch-stat-hint">{metrics.scheduledRentalsCount} {t('Upcoming Scheduled')}</span>
+          </div>
+        </div>
+
+        <div className="mch-stat-card" onClick={() => navigateTo('details')} style={{ cursor: 'pointer' }}>
           <div className="mch-stat-icon active">
             <CircleCheck size={22} strokeWidth={1.8} />
           </div>
           <div className="mch-stat-info">
-            <span className="mch-stat-label">Active Rentals</span>
-            <span className="mch-stat-val">{metrics.activeRentalsCount}</span>
-            <span className="mch-stat-hint">{metrics.scheduledRentalsCount} Upcoming Scheduled</span>
+            <span className="mch-stat-label">{t('Available Machines')}</span>
+            <span className="mch-stat-val">{metrics.available}</span>
+            <span className="mch-stat-hint">{metrics.underRepair} {t('Under Repair')} • {metrics.retired} {t('Retired')}</span>
           </div>
         </div>
 
@@ -1705,9 +1731,9 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
             <IndianRupee size={22} strokeWidth={1.8} />
           </div>
           <div className="mch-stat-info">
-            <span className="mch-stat-label">Rental Revenue</span>
+            <span className="mch-stat-label">{t('Rental Revenue')}</span>
             <span className="mch-stat-val">{formatINR(metrics.totalRentalRevenue)}</span>
-            <span className="mch-stat-hint">{rentalsList.length} total rental bookings</span>
+            <span className="mch-stat-hint">{rentalsList.length} {t('total rental bookings')}</span>
           </div>
         </div>
 
@@ -1716,20 +1742,9 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
             <Receipt size={22} strokeWidth={1.8} />
           </div>
           <div className="mch-stat-info">
-            <span className="mch-stat-label">Machinery Expenses</span>
+            <span className="mch-stat-label">{t('Machinery Expenses')}</span>
             <span className="mch-stat-val">{formatINR(metrics.totalExpenseAmount)}</span>
-            <span className="mch-stat-hint">{metrics.totalExpensesCount} vouchers recorded</span>
-          </div>
-        </div>
-
-        <div className="mch-stat-card" onClick={() => navigateTo('details')} style={{ cursor: 'pointer' }}>
-          <div className="mch-stat-icon warning">
-            <Wrench size={22} strokeWidth={1.8} />
-          </div>
-          <div className="mch-stat-info">
-            <span className="mch-stat-label">Under Repair</span>
-            <span className="mch-stat-val">{metrics.underRepair}</span>
-            <span className="mch-stat-hint">{metrics.retired} retired equipment</span>
+            <span className="mch-stat-hint">{metrics.totalExpensesCount} {t('vouchers recorded')}</span>
           </div>
         </div>
       </div>
@@ -1741,14 +1756,11 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
         <div className="mch-hub-container">
           <div className="mch-hub-intro">
             <div className="mch-hub-intro-text">
-              <h2>Select a Machinery & Equipment Option</h2>
+              <h2>{t('Select a Machinery & Equipment Option')}</h2>
               <p>
-                Choose one of the three core workflows below to manage machinery master records, farmer equipment rentals, and operating or maintenance expenses.
+                {t('Choose one of the three core workflows below to manage machinery master records, farmer equipment rentals, and operating or maintenance expenses.')}
               </p>
             </div>
-            <button className="mch-btn-primary" type="button" onClick={() => handleOpenAddRental()}>
-              <Plus size={15} /> Quick Rental Booking
-            </button>
           </div>
 
           <div className="mch-hub-grid">
@@ -1758,26 +1770,26 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 <div className="mch-hub-icon-wrap details">
                   <Tractor size={22} />
                 </div>
-                <span className="mch-hub-badge">Option 1</span>
+                <span className="mch-hub-badge">{t('Option 1')}</span>
               </div>
-              <h3 className="mch-hub-card-title">Machinery Details</h3>
+              <h3 className="mch-hub-card-title">{t('Machinery Details')}</h3>
               <p className="mch-hub-card-desc">
-                Register, view, edit, and maintain machinery master records.
+                {t('Register, view, edit, and maintain machinery master records.')}
               </p>
               <ul className="mch-hub-features">
-                <li><CheckCircle2 size={13} /> Complete machinery master directory & specs</li>
-                <li><CheckCircle2 size={13} /> Status tracking: Available, Rented, Under Repair</li>
-                <li><CheckCircle2 size={13} /> Purchase cost & book valuation tracking</li>
-                <li><CheckCircle2 size={13} /> Multi-photo galleries and service history</li>
+                <li><CheckCircle2 size={13} /> {t('Complete machinery master directory & specs')}</li>
+                <li><CheckCircle2 size={13} /> {t('Status tracking: Available, Rented, Under Repair')}</li>
+                <li><CheckCircle2 size={13} /> {t('Purchase cost & book valuation tracking')}</li>
+                <li><CheckCircle2 size={13} /> {t('Multi-photo galleries and service history')}</li>
               </ul>
               <div className="mch-hub-stats-row">
                 <div className="mch-hub-stat-item">
                   <strong>{metrics.totalMachines}</strong>
-                  <span>Total Fleet</span>
+                  <span>{t('Total Fleet')}</span>
                 </div>
                 <div className="mch-hub-stat-item">
                   <strong>{formatINR(metrics.totalAssetVal)}</strong>
-                  <span>Book Value</span>
+                  <span>{t('Book Value')}</span>
                 </div>
               </div>
               <div className="mch-hub-actions" onClick={(e) => e.stopPropagation()}>
@@ -1786,15 +1798,15 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   className="mch-hub-btn-open"
                   onClick={() => navigateTo('details')}
                 >
-                  Open Details <ArrowRight size={13} />
+                  {t('Open Details')} <ArrowRight size={13} />
                 </button>
                 <button
                   type="button"
                   className="mch-hub-btn-quick"
                   onClick={handleOpenAddMachine}
-                  title="Add new machine immediately"
+                  title={t('Add new machine immediately')}
                 >
-                  <Plus size={13} /> Add
+                  <Plus size={13} /> {t('Add')}
                 </button>
               </div>
             </div>
@@ -1805,26 +1817,26 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 <div className="mch-hub-icon-wrap rentals">
                   <CalendarDays size={22} />
                 </div>
-                <span className="mch-hub-badge">Option 2</span>
+                <span className="mch-hub-badge">{t('Option 2')}</span>
               </div>
-              <h3 className="mch-hub-card-title">Farmer Machinery Rental</h3>
+              <h3 className="mch-hub-card-title">{t('Farmer Machinery Rental')}</h3>
               <p className="mch-hub-card-desc">
-                Manage machinery rental bookings, schedules, assignments, and rental charges.
+                {t('Manage machinery rental bookings, schedules, assignments, and rental charges.')}
               </p>
               <ul className="mch-hub-features">
-                <li><CheckCircle2 size={13} /> Farmer ID, Name & Contact linkage</li>
-                <li><CheckCircle2 size={13} /> Hourly, daily, acreage & fixed pricing</li>
-                <li><CheckCircle2 size={13} /> Automated duration & total charge calculation</li>
-                <li><CheckCircle2 size={13} /> Overlapping date conflict validation</li>
+                <li><CheckCircle2 size={13} /> {t('Farmer ID, Name & Contact linkage')}</li>
+                <li><CheckCircle2 size={13} /> {t('Hourly, daily, acreage & fixed pricing')}</li>
+                <li><CheckCircle2 size={13} /> {t('Automated duration & total charge calculation')}</li>
+                <li><CheckCircle2 size={13} /> {t('Overlapping date conflict validation')}</li>
               </ul>
               <div className="mch-hub-stats-row">
                 <div className="mch-hub-stat-item">
                   <strong>{metrics.activeRentalsCount}</strong>
-                  <span>Active Rentals</span>
+                  <span>{t('Active Rentals')}</span>
                 </div>
                 <div className="mch-hub-stat-item">
                   <strong>{formatINR(metrics.totalRentalRevenue)}</strong>
-                  <span>Total Revenue</span>
+                  <span>{t('Total Revenue')}</span>
                 </div>
               </div>
               <div className="mch-hub-actions" onClick={(e) => e.stopPropagation()}>
@@ -1833,15 +1845,15 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   className="mch-hub-btn-open"
                   onClick={() => navigateTo('rentals')}
                 >
-                  Open Rentals <ArrowRight size={13} />
+                  {t('Open Rentals')} <ArrowRight size={13} />
                 </button>
                 <button
                   type="button"
                   className="mch-hub-btn-quick"
                   onClick={() => handleOpenAddRental()}
-                  title="Book new rental immediately"
+                  title={t('Book new rental immediately')}
                 >
-                  <Plus size={13} /> Book
+                  <Plus size={13} /> {t('Book')}
                 </button>
               </div>
             </div>
@@ -1852,26 +1864,26 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 <div className="mch-hub-icon-wrap expenses">
                   <Receipt size={22} />
                 </div>
-                <span className="mch-hub-badge">Option 3</span>
+                <span className="mch-hub-badge">{t('Option 3')}</span>
               </div>
-              <h3 className="mch-hub-card-title">Machinery Expenses</h3>
+              <h3 className="mch-hub-card-title">{t('Machinery Expenses')}</h3>
               <p className="mch-hub-card-desc">
-                Record fuel, repair, service, maintenance, operator, and rental-related expenses.
+                {t('Record fuel, repair, service, maintenance, operator, and rental-related expenses.')}
               </p>
               <ul className="mch-hub-features">
-                <li><CheckCircle2 size={13} /> Fuel, Repair, Service, Maintenance & Other</li>
-                <li><CheckCircle2 size={13} /> Quantity & unit tracking (e.g. litres, sets)</li>
-                <li><CheckCircle2 size={13} /> Supplier & service provider logs</li>
-                <li><CheckCircle2 size={13} /> Bill / receipt photo uploads & audit trail</li>
+                <li><CheckCircle2 size={13} /> {t('Fuel, Repair, Service, Maintenance & Other')}</li>
+                <li><CheckCircle2 size={13} /> {t('Quantity & unit tracking (e.g. litres, sets)')}</li>
+                <li><CheckCircle2 size={13} /> {t('Supplier & service provider logs')}</li>
+                <li><CheckCircle2 size={13} /> {t('Bill / receipt photo uploads & audit trail')}</li>
               </ul>
               <div className="mch-hub-stats-row">
                 <div className="mch-hub-stat-item">
                   <strong>{metrics.totalExpensesCount}</strong>
-                  <span>Vouchers Logged</span>
+                  <span>{t('Vouchers Logged')}</span>
                 </div>
                 <div className="mch-hub-stat-item">
                   <strong>{formatINR(metrics.totalExpenseAmount)}</strong>
-                  <span>Total Expense</span>
+                  <span>{t('Total Expense')}</span>
                 </div>
               </div>
               <div className="mch-hub-actions" onClick={(e) => e.stopPropagation()}>
@@ -1880,15 +1892,15 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   className="mch-hub-btn-open"
                   onClick={() => navigateTo('expenses')}
                 >
-                  Open Expenses <ArrowRight size={13} />
+                  {t('Open Expenses')} <ArrowRight size={13} />
                 </button>
                 <button
                   type="button"
                   className="mch-hub-btn-quick"
                   onClick={() => handleOpenAddExpense()}
-                  title="Record expense immediately"
+                  title={t('Record expense immediately')}
                 >
-                  <Plus size={13} /> Record
+                  <Plus size={13} /> {t('Record')}
                 </button>
               </div>
             </div>
@@ -1907,7 +1919,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
               <input
                 type="text"
                 className="mch-search-input"
-                placeholder="Search rentals by farmer name, contact, machine, code, purpose..."
+                placeholder={t('Search rentals by farmer name, contact, machine, code, purpose...')}
                 value={rentalSearchQuery}
                 onChange={(e) => {
                   setRentalSearchQuery(e.target.value);
@@ -1931,11 +1943,11 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     setRentalPage(1);
                   }}
                 >
-                  <option value="All">All Statuses</option>
-                  <option value="Active">Active</option>
-                  <option value="Scheduled">Scheduled</option>
-                  <option value="Completed">Completed</option>
-                  <option value="Cancelled">Cancelled</option>
+                  <option value="All">{t('All Statuses')}</option>
+                  <option value="Active">{t('Active')}</option>
+                  <option value="Scheduled">{t('Scheduled')}</option>
+                  <option value="Completed">{t('Completed')}</option>
+                  <option value="Cancelled">{t('Cancelled')}</option>
                 </select>
                 <ChevronDown size={14} className="mch-select-arrow" />
               </div>
@@ -1949,7 +1961,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     setRentalPage(1);
                   }}
                 >
-                  <option value="All">All Machinery</option>
+                  <option value="All">{t('All Machinery')}</option>
                   {machineryList.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.machineCode} - {m.machineName}
@@ -1969,9 +1981,9 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     setRentalMachineFilter('All');
                     setRentalPage(1);
                   }}
-                  title="Reset search and filters"
+                  title={t('Reset search and filters')}
                 >
-                  <X size={14} /> Reset Filters
+                  <X size={14} /> {t('Reset Filters')}
                 </button>
               )}
             </div>
@@ -1981,21 +1993,21 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
             <table className="mch-table mch-rentals-table">
               <thead>
                 <tr>
-                  <th>Rental ID</th>
-                  <th>Farmer</th>
-                  <th>Machine</th>
-                  <th>Rental Schedule</th>
-                  <th>Area &amp; Usage</th>
-                  <th>Total Charge</th>
-                  <th>Status</th>
-                  <th>Actions</th>
+                  <th>{t('Rental ID')}</th>
+                  <th>{t('Farmer')}</th>
+                  <th>{t('Machine')}</th>
+                  <th>{t('Rental Schedule')}</th>
+                  <th>{t('Area & Usage')}</th>
+                  <th>{t('Total Charge')}</th>
+                  <th>{t('Status')}</th>
+                  <th>{t('Actions')}</th>
                 </tr>
               </thead>
               <tbody>
                 {loadingRentals ? (
                   <tr>
                     <td colSpan="8" style={{ textAlign: 'center', padding: '36px' }}>
-                      Loading farmer machinery rentals...
+                      {t('Loading farmer machinery rentals...')}
                     </td>
                   </tr>
                 ) : currentRentalItems.length === 0 ? (
@@ -2004,10 +2016,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       <div className="mch-empty-icon">
                         <Calendar size={36} />
                       </div>
-                      <h3>No rental records found</h3>
-                      <p>No machinery rental assignments match your search or filter criteria.</p>
+                      <h3>{t('No rental records found')}</h3>
+                      <p>{t('No machinery rental assignments match your search or filter criteria.')}</p>
                       <button className="mch-btn-primary" type="button" onClick={() => handleOpenAddRental()}>
-                        <Plus size={14} /> Book Farmer Rental
+                        <Plus size={14} /> {t('Book Farmer Rental')}
                       </button>
                     </td>
                   </tr>
@@ -2092,7 +2104,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       {/* 7. Status */}
                       <td data-label="Status">
                         <span className={`mch-status-pill ${r.status.toLowerCase().replace(/[^a-z]/g, '-')}`}>
-                          {r.status}
+                          {t(r.status)}
                         </span>
                       </td>
 
@@ -2102,17 +2114,17 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                           <TableActionMenu
                             items={[
                               {
-                                label: 'View Agreement',
+                                label: t('View Agreement'),
                                 icon: 'view',
                                 onClick: () => setViewingRental(r)
                               },
                               {
-                                label: 'Edit Rental',
+                                label: t('Edit Rental'),
                                 icon: 'edit',
                                 onClick: () => handleOpenEditRental(r)
                               },
                               {
-                                label: 'Delete Rental',
+                                label: t('Delete Rental'),
                                 icon: 'delete',
                                 danger: true,
                                 onClick: () => setDeleteConfirm({ type: 'rental', item: r })
@@ -2131,9 +2143,9 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
           {/* Rental Pagination */}
           <div className="mch-table-footer">
             <span className="mch-pagination-info">
-              Showing <strong>{filteredRentals.length === 0 ? 0 : (rentalPage - 1) * rentalPageSize + 1}</strong> to{' '}
-              <strong>{Math.min(rentalPage * rentalPageSize, filteredRentals.length)}</strong> of{' '}
-              <strong>{filteredRentals.length}</strong> rentals
+              {t('Showing')} <strong>{filteredRentals.length === 0 ? 0 : (rentalPage - 1) * rentalPageSize + 1}</strong> {t('to')}{' '}
+              <strong>{Math.min(rentalPage * rentalPageSize, filteredRentals.length)}</strong> {t('of')}{' '}
+              <strong>{filteredRentals.length}</strong> {t('rentals')}
             </span>
             <div className="mch-pagination-btns">
               <button
@@ -2142,10 +2154,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 disabled={rentalPage <= 1}
                 onClick={() => setRentalPage((p) => Math.max(1, p - 1))}
               >
-                Previous
+                {t('Previous')}
               </button>
               <span className="mch-page-indicator">
-                Page {rentalPage} of {totalRentalPages}
+                {t('Page')} {rentalPage} {t('of')} {totalRentalPages}
               </span>
               <button
                 type="button"
@@ -2153,7 +2165,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 disabled={rentalPage >= totalRentalPages}
                 onClick={() => setRentalPage((p) => Math.min(totalRentalPages, p + 1))}
               >
-                Next
+                {t('Next')}
               </button>
             </div>
           </div>
@@ -2171,7 +2183,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
               <input
                 type="text"
                 className="mch-search-input"
-                placeholder="Search expenses by machine, supplier, expense type, description, voucher..."
+                placeholder={t('Search expenses by machine, supplier, expense type, description, voucher...')}
                 value={expenseSearchQuery}
                 onChange={(e) => {
                   setExpenseSearchQuery(e.target.value);
@@ -2195,10 +2207,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     setExpensePage(1);
                   }}
                 >
-                  <option value="All">All Expense Types</option>
-                  {EXPENSE_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
+                  <option value="All">{t('All Expense Types')}</option>
+                  {EXPENSE_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {t(type)}
                     </option>
                   ))}
                 </select>
@@ -2214,7 +2226,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     setExpensePage(1);
                   }}
                 >
-                  <option value="All">All Machinery</option>
+                  <option value="All">{t('All Machinery')}</option>
                   {machineryList.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.machineCode} - {m.machineName}
@@ -2230,21 +2242,21 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
             <table className="mch-table mch-expenses-table">
               <thead>
                 <tr>
-                  <th>Voucher &amp; Date</th>
-                  <th>Machine</th>
-                  <th>Expense Type</th>
-                  <th>Supplier / Provider</th>
-                  <th>Quantity &amp; Unit</th>
-                  <th>Amount</th>
-                  <th>Receipt</th>
-                  <th>Actions</th>
+                  <th>{t('Voucher & Date')}</th>
+                  <th>{t('Machine')}</th>
+                  <th>{t('Expense Type')}</th>
+                  <th>{t('Supplier / Provider')}</th>
+                  <th>{t('Quantity & Unit')}</th>
+                  <th>{t('Amount')}</th>
+                  <th>{t('Receipt')}</th>
+                  <th>{t('Actions')}</th>
                 </tr>
               </thead>
               <tbody>
                 {loadingExpenses ? (
                   <tr>
                     <td colSpan="8" style={{ textAlign: 'center', padding: '36px' }}>
-                      Loading machinery operating expenses...
+                      {t('Loading machinery operating expenses...')}
                     </td>
                   </tr>
                 ) : currentExpenseItems.length === 0 ? (
@@ -2253,10 +2265,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       <div className="mch-empty-icon">
                         <Receipt size={36} />
                       </div>
-                      <h3>No expense vouchers found</h3>
-                      <p>No machinery expense records match your search query or filter options.</p>
+                      <h3>{t('No expense vouchers found')}</h3>
+                      <p>{t('No machinery expense records match your search query or filter options.')}</p>
                       <button className="mch-btn-primary" type="button" onClick={() => handleOpenAddExpense()}>
-                        <Plus size={14} /> Record Operating Expense
+                        <Plus size={14} /> {t('Record Operating Expense')}
                       </button>
                     </td>
                   </tr>
@@ -2328,17 +2340,17 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                           <TableActionMenu
                             items={[
                               {
-                                label: 'View Voucher',
+                                label: t('View Voucher'),
                                 icon: 'view',
                                 onClick: () => setViewingExpense(e)
                               },
                               {
-                                label: 'Edit Expense',
+                                label: t('Edit Expense'),
                                 icon: 'edit',
                                 onClick: () => handleOpenEditExpense(e)
                               },
                               {
-                                label: 'Delete Expense',
+                                label: t('Delete Expense'),
                                 icon: 'delete',
                                 danger: true,
                                 onClick: () => setDeleteConfirm({ type: 'expense', item: e })
@@ -2357,9 +2369,9 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
           {/* Expense Pagination */}
           <div className="mch-table-footer">
             <span className="mch-pagination-info">
-              Showing <strong>{filteredExpenses.length === 0 ? 0 : (expensePage - 1) * expensePageSize + 1}</strong> to{' '}
-              <strong>{Math.min(expensePage * expensePageSize, filteredExpenses.length)}</strong> of{' '}
-              <strong>{filteredExpenses.length}</strong> vouchers
+              {t('Showing')} <strong>{filteredExpenses.length === 0 ? 0 : (expensePage - 1) * expensePageSize + 1}</strong> {t('to')}{' '}
+              <strong>{Math.min(expensePage * expensePageSize, filteredExpenses.length)}</strong> {t('of')}{' '}
+              <strong>{filteredExpenses.length}</strong> {t('vouchers')}
             </span>
             <div className="mch-pagination-btns">
               <button
@@ -2368,10 +2380,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 disabled={expensePage <= 1}
                 onClick={() => setExpensePage((p) => Math.max(1, p - 1))}
               >
-                Previous
+                {t('Previous')}
               </button>
               <span className="mch-page-indicator">
-                Page {expensePage} of {totalExpensePages}
+                {t('Page')} {expensePage} {t('of')} {totalExpensePages}
               </span>
               <button
                 type="button"
@@ -2379,7 +2391,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 disabled={expensePage >= totalExpensePages}
                 onClick={() => setExpensePage((p) => Math.min(totalExpensePages, p + 1))}
               >
-                Next
+                {t('Next')}
               </button>
             </div>
           </div>
@@ -2397,7 +2409,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
               <input
                 type="text"
                 className="mch-search-input"
-                placeholder="Search Machinery by name, registration number, code..."
+                placeholder={t('Search Machinery by name, registration number, code...')}
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
@@ -2405,7 +2417,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 }}
               />
               {searchQuery && (
-                <button type="button" className="mch-search-clear" onClick={() => setSearchQuery('')} aria-label="Clear search">
+                <button type="button" className="mch-search-clear" onClick={() => setSearchQuery('')} aria-label={t('Clear search')}>
                   <X size={14} />
                 </button>
               )}
@@ -2421,10 +2433,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     setMachineryPage(1);
                   }}
                 >
-                  <option value="All">All Machine Types</option>
-                  {machineTypes.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
+                  <option value="All">{t('All Machine Types')}</option>
+                  {machineTypes.map((type) => (
+                    <option key={type} value={type}>
+                      {t(type)}
                     </option>
                   ))}
                 </select>
@@ -2440,10 +2452,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     setMachineryPage(1);
                   }}
                 >
-                  <option value="All">All Statuses</option>
+                  <option value="All">{t('All Statuses')}</option>
                   {MACHINE_STATUSES.map((s) => (
                     <option key={s} value={s}>
-                      {s}
+                      {t(s)}
                     </option>
                   ))}
                 </select>
@@ -2460,31 +2472,31 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     className="mch-th-code"
                     onClick={() => handleSort('code')}
                     style={{ cursor: 'pointer', userSelect: 'none' }}
-                    title="Sort by Machine Code"
+                    title={t('Sort by Machine Code')}
                   >
-                    CODE {sortColumn === 'code' ? (sortDirection === 'asc' ? '↑' : '↓') : ''}
+                    {t('CODE')} {sortColumn === 'code' ? (sortDirection === 'asc' ? '↑' : '↓') : ''}
                   </th>
                   <th
                     className="mch-th-name"
                     onClick={() => handleSort('name')}
                     style={{ cursor: 'pointer', userSelect: 'none' }}
-                    title="Sort by Machine Name"
+                    title={t('Sort by Machine Name')}
                   >
-                    MACHINE NAME {sortColumn === 'name' ? (sortDirection === 'asc' ? '↑' : '↓') : ''}
+                    {t('MACHINE NAME')} {sortColumn === 'name' ? (sortDirection === 'asc' ? '↑' : '↓') : ''}
                   </th>
-                  <th className="mch-th-type">TYPE &amp; REG NO</th>
-                  <th className="mch-th-date">PURCHASE DATE</th>
+                  <th className="mch-th-type">{t('TYPE & REG NO')}</th>
+                  <th className="mch-th-date">{t('PURCHASE DATE')}</th>
                   <th
                     className="mch-th-cost"
                     onClick={() => handleSort('cost')}
                     style={{ cursor: 'pointer', userSelect: 'none' }}
-                    title="Sort by Purchase Cost"
+                    title={t('Sort by Purchase Cost')}
                   >
-                    PURCHASE COST {sortColumn === 'cost' ? (sortDirection === 'asc' ? '↑' : '↓') : ''}
+                    {t('PURCHASE COST')} {sortColumn === 'cost' ? (sortDirection === 'asc' ? '↑' : '↓') : ''}
                   </th>
-                  <th className="mch-th-val">CURRENT VALUE</th>
-                  <th className="mch-th-status">FUEL &amp; STATUS</th>
-                  <th className="mch-th-actions">ACTIONS</th>
+                  <th className="mch-th-val">{t('CURRENT VALUE')}</th>
+                  <th className="mch-th-status">{t('FUEL & STATUS')}</th>
+                  <th className="mch-th-actions">{t('ACTIONS')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -2492,8 +2504,8 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   <tr>
                     <td colSpan="8" className="mch-empty-state">
                       <div className="mch-empty-icon"><Tractor size={32} /></div>
-                      <strong>Loading machinery directory...</strong>
-                      <p>Fetching equipment fleet records...</p>
+                      <strong>{t('Loading machinery directory...')}</strong>
+                      <p>{t('Fetching equipment fleet records...')}</p>
                     </td>
                   </tr>
                 ) : currentMachineryItems.length === 0 ? (
@@ -2502,10 +2514,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       <div className="mch-empty-icon">
                         <Tractor size={36} />
                       </div>
-                      <h3>No machinery records found</h3>
-                      <p>No agricultural machinery matches your search criteria.</p>
+                      <h3>{t('No machinery records found')}</h3>
+                      <p>{t('No agricultural machinery matches your search criteria.')}</p>
                       <button className="mch-btn-primary" type="button" onClick={handleOpenAddMachine}>
-                        <Plus size={14} /> Add Machinery Record
+                        <Plus size={14} /> {t('Add Machinery Record')}
                       </button>
                     </td>
                   </tr>
@@ -2566,11 +2578,11 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                           <div className="mch-stack-cell">
                             <span className={`mch-status-pill ${String(m.status || 'available').toLowerCase().replace(/[^a-z]/g, '-')}`}>
                               <span className="mch-status-dot" />
-                              {m.status}
+                              {t(m.status)}
                             </span>
                             <span className="mch-fuel-mini">
                               <FuelIcon size={12} strokeWidth={1.8} className="mch-fuel-lucide" />
-                              <span>{m.fuelType || 'Diesel'}</span>
+                              <span>{t(m.fuelType || 'Diesel')}</span>
                             </span>
                           </div>
                         </td>
@@ -2581,17 +2593,17 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                             <TableActionMenu
                               items={[
                                 {
-                                  label: 'View Details',
+                                  label: t('View Details'),
                                   icon: 'view',
                                   onClick: () => setViewingMachine(m)
                                 },
                                 {
-                                  label: 'Edit Record',
+                                  label: t('Edit Record'),
                                   icon: 'edit',
                                   onClick: () => handleOpenEditMachine(m)
                                 },
                                 {
-                                  label: 'Delete Machinery',
+                                  label: t('Delete Machinery'),
                                   icon: 'delete',
                                   danger: true,
                                   onClick: () => setDeleteConfirm({ type: 'machine', item: m })
@@ -2613,9 +2625,9 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
           {/* Machinery Pagination */}
           <div className="mch-table-footer">
             <span className="mch-pagination-info">
-              Showing <strong>{filteredMachinery.length === 0 ? 0 : (machineryPage - 1) * machineryPageSize + 1}</strong> to{' '}
-              <strong>{Math.min(machineryPage * machineryPageSize, filteredMachinery.length)}</strong> of{' '}
-              <strong>{filteredMachinery.length}</strong> machines
+              {t('Showing')} <strong>{filteredMachinery.length === 0 ? 0 : (machineryPage - 1) * machineryPageSize + 1}</strong> {t('to')}{' '}
+              <strong>{Math.min(machineryPage * machineryPageSize, filteredMachinery.length)}</strong> {t('of')}{' '}
+              <strong>{filteredMachinery.length}</strong> {t('machines')}
             </span>
             <div className="mch-pagination-btns">
               <button
@@ -2624,10 +2636,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 disabled={machineryPage <= 1}
                 onClick={() => setMachineryPage((p) => Math.max(1, p - 1))}
               >
-                Previous
+                {t('Previous')}
               </button>
               <span className="mch-page-indicator">
-                Page {machineryPage} of {totalMachineryPages}
+                {t('Page')} {machineryPage} {t('of')} {totalMachineryPages}
               </span>
               <button
                 type="button"
@@ -2635,7 +2647,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 disabled={machineryPage >= totalMachineryPages}
                 onClick={() => setMachineryPage((p) => Math.min(totalMachineryPages, p + 1))}
               >
-                Next
+                {t('Next')}
               </button>
             </div>
           </div>
@@ -2651,7 +2663,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
         <div className="mch-modal-backdrop">
           <div className="mch-modal" style={{ maxWidth: '740px' }}>
             <div className="mch-modal-header">
-              <h3>{editingMachine ? 'Edit Machinery Record' : 'Add New Agricultural Machinery'}</h3>
+              <h3>{editingMachine ? t('Edit Machinery Record') : t('Add New Agricultural Machinery')}</h3>
               <button type="button" className="mch-modal-close" onClick={() => setIsMachineFormOpen(false)}>
                 <X size={18} />
               </button>
@@ -2662,7 +2674,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 <div className="mch-form-grid">
                   {/* Machine Name */}
                   <div className="mch-field">
-                    <label className="mch-label">Machine Name <span className="mch-req">*</span></label>
+                    <label className="mch-label">{t('Machine Name')} <span className="mch-req">*</span></label>
                     <input
                       type="text"
                       placeholder="e.g. Mahindra 575 DI Tractor"
@@ -2676,20 +2688,20 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     {machineFormErrors.machineName ? (
                       <span className="mch-field-error"><AlertTriangle size={12} /> {machineFormErrors.machineName}</span>
                     ) : (
-                      <span className="mch-field-hint">Unique farm asset name or model</span>
+                      <span className="mch-field-hint">{t('Unique farm asset name or model')}</span>
                     )}
                   </div>
 
                   {/* Machine Type */}
                   <div className="mch-field">
                     <div className="mch-label-row">
-                      <label className="mch-label">Machine Type <span className="mch-req">*</span></label>
+                      <label className="mch-label">{t('Machine Type')} <span className="mch-req">*</span></label>
                       <button
                         type="button"
                         className="mch-link-btn"
                         onClick={() => setShowAddTypeInput(!showAddTypeInput)}
                       >
-                        {showAddTypeInput ? 'Cancel' : '+ Add Custom Type'}
+                        {showAddTypeInput ? t('Cancel') : `+ ${t('Add Custom Type')}`}
                       </button>
                     </div>
 
@@ -2703,9 +2715,9 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                             if (machineFormErrors.machineType) setMachineFormErrors((p) => ({ ...p, machineType: null }));
                           }}
                         >
-                          {machineTypes.map((t) => (
-                            <option key={t} value={t}>
-                              {t}
+                          {machineTypes.map((type) => (
+                            <option key={type} value={type}>
+                              {t(type)}
                             </option>
                           ))}
                         </select>
@@ -2722,20 +2734,20 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                           autoFocus
                         />
                         <button type="button" className="mch-btn-primary" onClick={handleAddCustomType} style={{ padding: '0 14px', height: '42px', whiteSpace: 'nowrap' }}>
-                          Add
+                          {t('Add')}
                         </button>
                       </div>
                     )}
                     {machineFormErrors.machineType ? (
                       <span className="mch-field-error"><AlertTriangle size={12} /> {machineFormErrors.machineType}</span>
                     ) : (
-                      <span className="mch-field-hint">Select agriculture machinery category</span>
+                      <span className="mch-field-hint">{t('Select agriculture machinery category')}</span>
                     )}
                   </div>
 
                   {/* Registration Number */}
                   <div className="mch-field">
-                    <label className="mch-label">Registration Number</label>
+                    <label className="mch-label">{t('Registration Number')}</label>
                     <input
                       type="text"
                       className="mch-input"
@@ -2743,12 +2755,12 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       value={machineFormData.registrationNo}
                       onChange={(e) => setMachineFormData({ ...machineFormData, registrationNo: e.target.value.toUpperCase() })}
                     />
-                    <span className="mch-field-hint">RTO registration or internal code</span>
+                    <span className="mch-field-hint">{t('RTO registration or internal code')}</span>
                   </div>
 
                   {/* Status */}
                   <div className="mch-field">
-                    <label className="mch-label">Operational Status <span className="mch-req">*</span></label>
+                    <label className="mch-label">{t('Operational Status')} <span className="mch-req">*</span></label>
                     <div className="mch-select-wrap">
                       <select
                         className="mch-select"
@@ -2757,18 +2769,18 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       >
                         {MACHINE_STATUSES.map((s) => (
                           <option key={s} value={s}>
-                            {s}
+                            {t(s)}
                           </option>
                         ))}
                       </select>
                       <ChevronDown size={14} className="mch-select-arrow" />
                     </div>
-                    <span className="mch-field-hint">Current equipment operational availability</span>
+                    <span className="mch-field-hint">{t('Current equipment operational availability')}</span>
                   </div>
 
                   {/* Purchase Date */}
                   <div className="mch-field">
-                    <label className="mch-label">Purchase Date <span className="mch-req">*</span></label>
+                    <label className="mch-label">{t('Purchase Date')} <span className="mch-req">*</span></label>
                     <input
                       type="date"
                       value={machineFormData.purchaseDate}
@@ -2783,7 +2795,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Fuel Type */}
                   <div className="mch-field">
-                    <label className="mch-label">Fuel / Power Source</label>
+                    <label className="mch-label">{t('Fuel / Power Source')}</label>
                     <div className="mch-select-wrap">
                       <select
                         className="mch-select"
@@ -2792,18 +2804,18 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       >
                         {SEED_LOOKUPS.fuelTypes.map((f) => (
                           <option key={f} value={f}>
-                            {f}
+                            {t(f)}
                           </option>
                         ))}
                       </select>
                       <ChevronDown size={14} className="mch-select-arrow" />
                     </div>
-                    <span className="mch-field-hint">Diesel, Petrol, Electric, PTO, Manual</span>
+                    <span className="mch-field-hint">{t('Diesel, Petrol, Electric, PTO, Manual')}</span>
                   </div>
 
                   {/* Purchase Cost */}
                   <div className="mch-field">
-                    <label className="mch-label">Purchase Cost (₹) <span className="mch-req">*</span></label>
+                    <label className="mch-label">{t('Purchase Cost (₹)')} <span className="mch-req">*</span></label>
                     <input
                       type="number"
                       placeholder="0.00"
@@ -2824,7 +2836,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Current Value */}
                   <div className="mch-field">
-                    <label className="mch-label">Current Book Value (₹)</label>
+                    <label className="mch-label">{t('Current Book Value (₹)')}</label>
                     <input
                       type="number"
                       placeholder="0.00"
@@ -2840,7 +2852,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Model Number */}
                   <div className="mch-field">
-                    <label className="mch-label">Model Number / Spec</label>
+                    <label className="mch-label">{t('Model Number / Spec')}</label>
                     <input
                       type="text"
                       className="mch-input"
@@ -2848,12 +2860,12 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       value={machineFormData.modelNumber}
                       onChange={(e) => setMachineFormData({ ...machineFormData, modelNumber: e.target.value })}
                     />
-                    <span className="mch-field-hint">Engine horsepower or implement model</span>
+                    <span className="mch-field-hint">{t('Engine horsepower or implement model')}</span>
                   </div>
 
                   {/* Manufacturer */}
                   <div className="mch-field">
-                    <label className="mch-label">Manufacturer / Brand</label>
+                    <label className="mch-label">{t('Manufacturer / Brand')}</label>
                     <input
                       type="text"
                       className="mch-input"
@@ -2861,16 +2873,16 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       value={machineFormData.manufacturer}
                       onChange={(e) => setMachineFormData({ ...machineFormData, manufacturer: e.target.value })}
                     />
-                    <span className="mch-field-hint">OEM manufacturer or brand</span>
+                    <span className="mch-field-hint">{t('OEM manufacturer or brand')}</span>
                   </div>
 
                   {/* Machine Photos */}
                   <div className="mch-field full">
-                    <label className="mch-label">Machine Photos</label>
+                    <label className="mch-label">{t('Machine Photos')}</label>
                     <div className="mch-photo-upload-container">
                       <div className="mch-photo-upload-btn-wrap">
                         <label className="mch-photo-upload-label">
-                          <Plus size={14} /> Upload Photos
+                          <Plus size={14} /> {t('Upload Photos')}
                           <input
                             type="file"
                             accept="image/*"
@@ -2880,7 +2892,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                           />
                         </label>
                         <span className="mch-field-hint">
-                          Upload front, side, or implement photos (JPEG, PNG, WebP)
+                          {t('Upload front, side, or implement photos (JPEG, PNG, WebP)')}
                         </span>
                       </div>
 
@@ -2893,7 +2905,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                                 type="button"
                                 className="mch-photo-remove"
                                 onClick={() => removePhoto(idx, 'machine')}
-                                title="Remove photo"
+                                title={t('Remove photo')}
                               >
                                 ×
                               </button>
@@ -2906,11 +2918,11 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Notes */}
                   <div className="mch-field full">
-                    <label className="mch-label">Notes & Maintenance Guidelines</label>
+                    <label className="mch-label">{t('Notes & Maintenance Guidelines')}</label>
                     <textarea
                       rows="3"
                       className="mch-textarea"
-                      placeholder="Operational instructions, implement compatibility, service schedule..."
+                      placeholder={t('Operational instructions, implement compatibility, service schedule...')}
                       value={machineFormData.notes}
                       onChange={(e) => setMachineFormData({ ...machineFormData, notes: e.target.value })}
                     />
@@ -2920,10 +2932,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
               <div className="mch-modal-footer">
                 <button type="button" className="mch-btn-secondary" onClick={() => setIsMachineFormOpen(false)}>
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button type="submit" className="mch-btn-primary">
-                  {editingMachine ? 'Save Changes' : 'Create Machinery Record'}
+                  {editingMachine ? t('Save Changes') : t('Create Machinery Record')}
                 </button>
               </div>
             </form>
@@ -2938,7 +2950,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
         <div className="mch-modal-backdrop">
           <div className="mch-modal" style={{ maxWidth: '740px' }}>
             <div className="mch-modal-header">
-              <h3>{editingExpense ? 'Edit Machinery Expense Voucher' : 'Record Machinery Operating Expense'}</h3>
+              <h3>{editingExpense ? t('Edit Machinery Expense Voucher') : t('Record Machinery Operating Expense')}</h3>
               <button type="button" className="mch-modal-close" onClick={() => setIsExpenseModalOpen(false)}>
                 <X size={18} />
               </button>
@@ -2949,7 +2961,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 <div className="mch-form-grid">
                   {/* Machine */}
                   <div className="mch-field full">
-                    <label className="mch-label">Machine Linked <span className="mch-req">*</span></label>
+                    <label className="mch-label">{t('Machine Linked')} <span className="mch-req">*</span></label>
                     <div className="mch-select-wrap">
                       <select
                         className={`mch-select ${expenseFormErrors.machineryId ? 'mch-input-invalid' : ''}`}
@@ -2959,7 +2971,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                           if (expenseFormErrors.machineryId) setExpenseFormErrors((p) => ({ ...p, machineryId: null }));
                         }}
                       >
-                        <option value="">-- Choose Machine --</option>
+                        <option value="">-- {t('Choose Machine')} --</option>
                         {machineryList.map((m) => (
                           <option key={m.id} value={m.id}>
                             [{m.machineCode}] {m.machineName} ({m.machineType})
@@ -2975,7 +2987,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Expense Type */}
                   <div className="mch-field">
-                    <label className="mch-label">Expense Type <span className="mch-req">*</span></label>
+                    <label className="mch-label">{t('Expense Type')} <span className="mch-req">*</span></label>
                     <div className="mch-select-wrap">
                       <select
                         className="mch-select"
@@ -2989,9 +3001,9 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                           });
                         }}
                       >
-                        {EXPENSE_TYPES.map((t) => (
-                          <option key={t} value={t}>
-                            {t}
+                        {EXPENSE_TYPES.map((type) => (
+                          <option key={type} value={type}>
+                            {t(type)}
                           </option>
                         ))}
                       </select>
@@ -3001,7 +3013,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Expense Date */}
                   <div className="mch-field">
-                    <label className="mch-label">Expense Date <span className="mch-req">*</span></label>
+                    <label className="mch-label">{t('Expense Date')} <span className="mch-req">*</span></label>
                     <input
                       type="date"
                       value={expenseFormData.date}
@@ -3018,7 +3030,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Amount */}
                   <div className="mch-field">
-                    <label className="mch-label">Amount (₹) <span className="mch-req">*</span></label>
+                    <label className="mch-label">{t('Amount (₹)')} <span className="mch-req">*</span></label>
                     <input
                       type="number"
                       step="0.01"
@@ -3037,12 +3049,12 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Quantity & Unit in clean grouped control */}
                   <div className="mch-field">
-                    <label className="mch-label">Quantity & Unit (When relevant)</label>
+                    <label className="mch-label">{t('Quantity & Unit (When relevant)')}</label>
                     <div className="mch-input-group">
                       <input
                         type="number"
                         step="0.1"
-                        placeholder="Quantity"
+                        placeholder={t('Quantity')}
                         className={expenseFormErrors.quantity ? 'mch-input-invalid' : ''}
                         value={expenseFormData.quantity}
                         onChange={(e) => {
@@ -3053,7 +3065,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       <div className="mch-input-group-divider" />
                       <input
                         type="text"
-                        placeholder="Unit (Litres, Sets, Pcs)"
+                        placeholder={t('Unit (Litres, Sets, Pcs)')}
                         value={expenseFormData.unit}
                         onChange={(e) => setExpenseFormData({ ...expenseFormData, unit: e.target.value })}
                       />
@@ -3065,7 +3077,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Supplier or Service Provider */}
                   <div className="mch-field">
-                    <label className="mch-label">Supplier or Service Provider</label>
+                    <label className="mch-label">{t('Supplier or Service Provider')}</label>
                     <input
                       type="text"
                       list="supplier-options"
@@ -3079,15 +3091,15 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                         <option key={s.id || s.supplierCode} value={s.supplierName || s.name} />
                       ))}
                     </datalist>
-                    <span className="mch-field-hint">Service center, workshop, or fuel station</span>
+                    <span className="mch-field-hint">{t('Service center, workshop, or fuel station')}</span>
                   </div>
 
                   {/* Description or Reason */}
                   <div className="mch-field">
-                    <label className="mch-label">Description or Reason <span className="mch-req">*</span></label>
+                    <label className="mch-label">{t('Description or Reason')} <span className="mch-req">*</span></label>
                     <input
                       type="text"
-                      placeholder="e.g. 40L Diesel refill for paddy field ploughing"
+                      placeholder={t('e.g. 40L Diesel refill for paddy field ploughing')}
                       value={expenseFormData.description}
                       onChange={(e) => {
                         setExpenseFormData({ ...expenseFormData, description: e.target.value });
@@ -3102,10 +3114,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Receipt or Bill Photo */}
                   <div className="mch-field">
-                    <label className="mch-label">Receipt or Bill Photo</label>
+                    <label className="mch-label">{t('Receipt or Bill Photo')}</label>
                     <div className="mch-photo-upload-container">
                       <label className="mch-photo-upload-label">
-                        <Plus size={14} /> Upload Receipt Bill
+                        <Plus size={14} /> {t('Upload Receipt Bill')}
                         <input
                           type="file"
                           accept="image/*"
@@ -3134,10 +3146,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Additional Photos */}
                   <div className="mch-field">
-                    <label className="mch-label">Additional Photos (Replaced parts, etc.)</label>
+                    <label className="mch-label">{t('Additional Photos (Replaced parts, etc.)')}</label>
                     <div className="mch-photo-upload-container">
                       <label className="mch-photo-upload-label">
-                        <Plus size={14} /> Add Part Photos
+                        <Plus size={14} /> {t('Add Part Photos')}
                         <input
                           type="file"
                           accept="image/*"
@@ -3167,11 +3179,11 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
                   {/* Notes */}
                   <div className="mch-field full">
-                    <label className="mch-label">Notes & Invoice Reference</label>
+                    <label className="mch-label">{t('Notes & Invoice Reference')}</label>
                     <textarea
                       rows="3"
                       className="mch-textarea"
-                      placeholder="Invoice #, warranty terms, technician contact number..."
+                      placeholder={t('Invoice #, warranty terms, technician contact number...')}
                       value={expenseFormData.notes}
                       onChange={(e) => setExpenseFormData({ ...expenseFormData, notes: e.target.value })}
                     />
@@ -3181,10 +3193,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
               <div className="mch-modal-footer">
                 <button type="button" className="mch-btn-secondary" onClick={() => setIsExpenseModalOpen(false)}>
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button type="submit" className="mch-btn-primary">
-                  {editingExpense ? 'Save Voucher' : 'Record Operating Expense'}
+                  {editingExpense ? t('Save Voucher') : t('Record Operating Expense')}
                 </button>
               </div>
             </form>
@@ -3203,7 +3215,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 <span className="mch-code-pill">{viewingMachine.machineCode}</span>
                 <h3 style={{ margin: 0 }}>{viewingMachine.machineName}</h3>
                 <span className={`mch-status-pill ${viewingMachine.status.toLowerCase().replace(/[^a-z]/g, '-')}`}>
-                  {viewingMachine.status}
+                  {t(viewingMachine.status)}
                 </span>
               </div>
               <button type="button" className="mch-modal-close" onClick={() => setViewingMachine(null)}>
@@ -3216,12 +3228,12 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
               {viewingMachine.photos?.length > 0 && (
                 <div style={{ marginBottom: '18px' }}>
                   <label style={{ fontSize: '11px', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>
-                    Machine Photos
+                    {t('Machine Photos')}
                   </label>
                   <div className="mch-photo-grid" style={{ marginTop: '6px' }}>
                     {viewingMachine.photos.map((p, idx) => (
                       <div key={idx} className="mch-photo-item" style={{ width: '84px', height: '84px' }}>
-                        <img src={p} alt="" onClick={() => setLightboxImage(p)} title="Click to enlarge" />
+                        <img src={p} alt="" onClick={() => setLightboxImage(p)} title={t('Click to enlarge')} />
                       </div>
                     ))}
                   </div>
@@ -3231,44 +3243,44 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
               {/* Spec Grid */}
               <div className="mch-detail-grid">
                 <div>
-                  <span className="mch-detail-label">Machine Type</span>
-                  <span className="mch-detail-val">{viewingMachine.machineType}</span>
+                  <span className="mch-detail-label">{t('Machine Type')}</span>
+                  <span className="mch-detail-val">{t(viewingMachine.machineType)}</span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">Registration Number</span>
-                  <span className="mch-detail-val">{viewingMachine.registrationNo || 'Unregistered'}</span>
+                  <span className="mch-detail-label">{t('Registration Number')}</span>
+                  <span className="mch-detail-val">{viewingMachine.registrationNo || t('Unregistered')}</span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">Fuel / Power</span>
-                  <span className="mch-detail-val">{viewingMachine.fuelType}</span>
+                  <span className="mch-detail-label">{t('Fuel / Power')}</span>
+                  <span className="mch-detail-val">{t(viewingMachine.fuelType)}</span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">Purchase Date</span>
+                  <span className="mch-detail-label">{t('Purchase Date')}</span>
                   <span className="mch-detail-val">{formatDate(viewingMachine.purchaseDate)}</span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">Purchase Cost</span>
+                  <span className="mch-detail-label">{t('Purchase Cost')}</span>
                   <span className="mch-detail-val">{formatINR(viewingMachine.purchaseCost)}</span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">Current Book Value</span>
+                  <span className="mch-detail-label">{t('Current Book Value')}</span>
                   <span className="mch-detail-val" style={{ color: '#166534', fontWeight: 700 }}>
                     {formatINR(viewingMachine.currentValue)}
                   </span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">Model Number</span>
-                  <span className="mch-detail-val">{viewingMachine.modelNumber || 'Standard'}</span>
+                  <span className="mch-detail-label">{t('Model Number')}</span>
+                  <span className="mch-detail-val">{viewingMachine.modelNumber || t('Standard')}</span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">Manufacturer</span>
+                  <span className="mch-detail-label">{t('Manufacturer')}</span>
                   <span className="mch-detail-val">{viewingMachine.manufacturer || 'OEM'}</span>
                 </div>
               </div>
 
               {viewingMachine.notes && (
                 <div style={{ marginTop: '16px', background: '#f8fafc', padding: '12px 14px', borderRadius: '8px', fontSize: '12.5px' }}>
-                  <strong>Notes & Specifications:</strong>
+                  <strong>{t('Notes & Specifications')}:</strong>
                   <p style={{ margin: '4px 0 0', color: '#475569' }}>{viewingMachine.notes}</p>
                 </div>
               )}
@@ -3283,7 +3295,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     handleOpenAddRental(viewingMachine.id);
                   }}
                 >
-                  <Calendar size={14} /> Book Rental For This Machine
+                  <Calendar size={14} /> {t('Book Rental For This Machine')}
                 </button>
                 <button
                   type="button"
@@ -3293,7 +3305,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     handleOpenAddExpense(viewingMachine.id);
                   }}
                 >
-                  <Receipt size={14} /> Log Operating Expense
+                  <Receipt size={14} /> {t('Log Operating Expense')}
                 </button>
               </div>
             </div>
@@ -3307,10 +3319,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   handleOpenEditMachine(viewingMachine);
                 }}
               >
-                <Pencil size={14} /> Edit Machine
+                <Pencil size={14} /> {t('Edit Machine')}
               </button>
               <button type="button" className="mch-btn-primary" onClick={() => setViewingMachine(null)}>
-                Close
+                {t('Close')}
               </button>
             </div>
           </div>
@@ -3326,9 +3338,9 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
             <div className="mch-modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <span className="mch-code-pill">{viewingRental.rentalCode}</span>
-                <h3 style={{ margin: 0 }}>Rental Details & Agreement</h3>
+                <h3 style={{ margin: 0 }}>{t('Rental Details & Agreement')}</h3>
                 <span className={`mch-status-pill ${viewingRental.status.toLowerCase().replace(/[^a-z]/g, '-')}`}>
-                  {viewingRental.status}
+                  {t(viewingRental.status)}
                 </span>
               </div>
               <button type="button" className="mch-modal-close" onClick={() => setViewingRental(null)}>
@@ -3339,37 +3351,37 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
             <div className="mch-modal-body">
               <div className="mch-detail-grid">
                 <div>
-                  <span className="mch-detail-label">Farmer Name</span>
+                  <span className="mch-detail-label">{t('Farmer Name')}</span>
                   <span className="mch-detail-val">{viewingRental.farmerName}</span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">Farmer Contact</span>
+                  <span className="mch-detail-label">{t('Farmer Contact')}</span>
                   <span className="mch-detail-val">{viewingRental.farmerContact || '—'}</span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">Machine Assigned</span>
+                  <span className="mch-detail-label">{t('Machine Assigned')}</span>
                   <span className="mch-detail-val">
                     {viewingRental.machineName} ({viewingRental.machineCode})
                   </span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">Land Area</span>
+                  <span className="mch-detail-label">{t('Land Area')}</span>
                   <span className="mch-detail-val">{viewingRental.landArea || '—'} {viewingRental.landUnit}</span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">Start Date & Time</span>
+                  <span className="mch-detail-label">{t('Start Date & Time')}</span>
                   <span className="mch-detail-val">{formatDateTime(viewingRental.startDateTime)}</span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">End Date & Time</span>
+                  <span className="mch-detail-label">{t('End Date & Time')}</span>
                   <span className="mch-detail-val">{formatDateTime(viewingRental.endDateTime)}</span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">Usage Basis</span>
-                  <span className="mch-detail-val">{viewingRental.usageBasis}</span>
+                  <span className="mch-detail-label">{t('Usage Basis')}</span>
+                  <span className="mch-detail-val">{t(viewingRental.usageBasis)}</span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">Rate Applied</span>
+                  <span className="mch-detail-label">{t('Rate Applied')}</span>
                   <span className="mch-detail-val">{formatINR(viewingRental.rate)}</span>
                 </div>
               </div>
@@ -3377,13 +3389,13 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
               {/* Billing Summary */}
               <div className="mch-calc-summary-box" style={{ marginTop: '16px' }}>
                 <div className="mch-calc-item">
-                  <span className="mch-calc-label">Usage Duration</span>
+                  <span className="mch-calc-label">{t('Usage Duration')}</span>
                   <span className="mch-calc-val">
-                    {viewingRental.usageBasis === 'Hourly' ? `${viewingRental.hourlyDuration || 0} Hours` : viewingRental.usageBasis}
+                    {viewingRental.usageBasis === 'Hourly' ? `${viewingRental.hourlyDuration || 0} ${t('Hours')}` : t(viewingRental.usageBasis)}
                   </span>
                 </div>
                 <div className="mch-calc-item">
-                  <span className="mch-calc-label">Total Rental Charge</span>
+                  <span className="mch-calc-label">{t('Total Rental Charge')}</span>
                   <span className="mch-calc-val" style={{ color: '#15803d', fontSize: '19px' }}>
                     {formatINR(viewingRental.totalCharge)}
                   </span>
@@ -3392,13 +3404,13 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
               {viewingRental.purpose && (
                 <div style={{ marginTop: '12px', fontSize: '12.5px' }}>
-                  <strong>Rental Purpose:</strong> {viewingRental.purpose}
+                  <strong>{t('Rental Purpose')}:</strong> {viewingRental.purpose}
                 </div>
               )}
 
               {viewingRental.notes && (
                 <div style={{ marginTop: '8px', fontSize: '12.5px', color: '#475569' }}>
-                  <strong>Notes & Terms:</strong> {viewingRental.notes}
+                  <strong>{t('Notes & Terms')}:</strong> {viewingRental.notes}
                 </div>
               )}
 
@@ -3406,12 +3418,12 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
               {viewingRental.photos?.length > 0 && (
                 <div style={{ marginTop: '16px' }}>
                   <label style={{ fontSize: '11px', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>
-                    Condition & Handover Photos
+                    {t('Condition & Handover Photos')}
                   </label>
                   <div className="mch-photo-grid" style={{ marginTop: '6px' }}>
                     {viewingRental.photos.map((p, idx) => (
                       <div key={idx} className="mch-photo-item" style={{ width: '80px', height: '80px' }}>
-                        <img src={p} alt="" onClick={() => setLightboxImage(p)} title="Click to view full photo" />
+                        <img src={p} alt="" onClick={() => setLightboxImage(p)} title={t('Click to view full photo')} />
                       </div>
                     ))}
                   </div>
@@ -3428,10 +3440,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   handleOpenEditRental(viewingRental);
                 }}
               >
-                <Pencil size={14} /> Edit Rental
+                <Pencil size={14} /> {t('Edit Rental')}
               </button>
               <button type="button" className="mch-btn-primary" onClick={() => setViewingRental(null)}>
-                Close
+                {t('Close')}
               </button>
             </div>
           </div>
@@ -3447,7 +3459,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
             <div className="mch-modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <span className="mch-code-pill">{viewingExpense.expenseCode}</span>
-                <h3 style={{ margin: 0 }}>Machinery Expense Voucher</h3>
+                <h3 style={{ margin: 0 }}>{t('Machinery Expense Voucher')}</h3>
               </div>
               <button type="button" className="mch-modal-close" onClick={() => setViewingExpense(null)}>
                 <X size={18} />
@@ -3457,43 +3469,43 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
             <div className="mch-modal-body">
               <div className="mch-detail-grid">
                 <div>
-                  <span className="mch-detail-label">Machine</span>
+                  <span className="mch-detail-label">{t('Machine')}</span>
                   <span className="mch-detail-val">{viewingExpense.machineName} ({viewingExpense.machineCode})</span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">Expense Type</span>
-                  <span className="mch-detail-val">{viewingExpense.expenseType}</span>
+                  <span className="mch-detail-label">{t('Expense Type')}</span>
+                  <span className="mch-detail-val">{t(viewingExpense.expenseType)}</span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">Date</span>
+                  <span className="mch-detail-label">{t('Date')}</span>
                   <span className="mch-detail-val">{formatDate(viewingExpense.date)}</span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">Amount</span>
+                  <span className="mch-detail-label">{t('Amount')}</span>
                   <span className="mch-detail-val" style={{ color: '#b91c1c', fontWeight: 700, fontSize: '16px' }}>
                     {formatINR(viewingExpense.amount)}
                   </span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">Quantity & Unit</span>
+                  <span className="mch-detail-label">{t('Quantity & Unit')}</span>
                   <span className="mch-detail-val">
                     {viewingExpense.quantity ? `${viewingExpense.quantity} ${viewingExpense.unit || ''}` : '—'}
                   </span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">Supplier / Provider</span>
+                  <span className="mch-detail-label">{t('Supplier / Provider')}</span>
                   <span className="mch-detail-val">{viewingExpense.supplier || '—'}</span>
                 </div>
               </div>
 
               <div style={{ marginTop: '14px', fontSize: '13px' }}>
-                <strong>Description / Reason:</strong>
+                <strong>{t('Description / Reason')}:</strong>
                 <p style={{ margin: '4px 0 0', color: '#334155' }}>{viewingExpense.description || '—'}</p>
               </div>
 
               {viewingExpense.notes && (
                 <div style={{ marginTop: '10px', fontSize: '12.5px', color: '#64748b' }}>
-                  <strong>Notes:</strong> {viewingExpense.notes}
+                  <strong>{t('Notes')}:</strong> {viewingExpense.notes}
                 </div>
               )}
 
@@ -3501,7 +3513,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
               {viewingExpense.receiptPhoto && (
                 <div style={{ marginTop: '16px' }}>
                   <label style={{ fontSize: '11px', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>
-                    Receipt / Bill Photo
+                    {t('Receipt / Bill Photo')}
                   </label>
                   <div style={{ marginTop: '6px' }}>
                     <img
@@ -3509,7 +3521,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       alt="Bill"
                       style={{ maxHeight: '180px', borderRadius: '8px', border: '1px solid #e2e8f0', cursor: 'pointer' }}
                       onClick={() => setLightboxImage(viewingExpense.receiptPhoto)}
-                      title="Click to zoom in"
+                      title={t('Click to zoom in')}
                     />
                   </div>
                 </div>
@@ -3525,10 +3537,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   handleOpenEditExpense(viewingExpense);
                 }}
               >
-                <Pencil size={14} /> Edit Voucher
+                <Pencil size={14} /> {t('Edit Voucher')}
               </button>
               <button type="button" className="mch-btn-primary" onClick={() => setViewingExpense(null)}>
-                Close
+                {t('Close')}
               </button>
             </div>
           </div>
@@ -3542,20 +3554,19 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
         <div className="mch-modal-backdrop">
           <div className="mch-modal" style={{ maxWidth: '440px' }}>
             <div className="mch-modal-header">
-              <h2>Confirm Deletion</h2>
+              <h2>{t('Confirm Deletion')}</h2>
               <button type="button" className="mch-modal-close" onClick={() => setDeleteConfirm(null)}>
                 <X size={18} />
               </button>
             </div>
             <div className="mch-modal-body">
               <p style={{ margin: 0, fontSize: '13.5px', color: '#334155', lineHeight: 1.5 }}>
-                Are you sure you want to delete this {deleteConfirm.type === 'machine' ? 'machinery' : deleteConfirm.type} record?
-                This action cannot be undone.
+                {t('Are you sure you want to delete this record? This action cannot be undone.')}
               </p>
             </div>
             <div className="mch-modal-footer">
               <button type="button" className="mch-btn-secondary" onClick={() => setDeleteConfirm(null)}>
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 type="button"
@@ -3563,7 +3574,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 style={{ background: '#dc2626' }}
                 onClick={handleDeleteItem}
               >
-                Delete Record
+                {t('Delete Record')}
               </button>
             </div>
           </div>

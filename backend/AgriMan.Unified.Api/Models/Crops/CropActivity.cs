@@ -15,6 +15,10 @@ namespace FarmManagementApi.Models
         public string LabourWorkers { get; set; } = string.Empty;
         public string Machinery { get; set; } = string.Empty;
         public string MaterialsUsed { get; set; } = string.Empty;
+        public int? ProductId { get; set; }
+        public decimal? MaterialQuantity { get; set; }
+        public string? StorageLocation { get; set; }
+        public string? StockTransactionNo { get; set; }
         public decimal TotalCost { get; set; } = 0;
         public string Status { get; set; } = "Completed";
         public string Supervisor { get; set; } = string.Empty;

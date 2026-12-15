@@ -5,11 +5,14 @@ using System.Threading.Tasks;
 using FarmManagementApi.Data;
 using FarmManagementApi.DTOs;
 using FarmManagementApi.Models;
+using FarmManagementApi.Services.Finance;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace FarmManagementApi.Controllers
 {
+    [Authorize]
     [ApiController]
     [Route("api/[controller]")]
     [Tags("15. Supplier Management (Module 15)")]
@@ -22,11 +25,55 @@ namespace FarmManagementApi.Controllers
             _context = context;
         }
 
+        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+
+        private static IQueryable<SupplierPayment> ApplyPaymentScope(IQueryable<SupplierPayment> query, FinanceCallerScope scope)
+        {
+            if (!scope.IsAuthenticated) return query;
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                var tid = scope.TenantId;
+                query = query.Where(p => p.TenantId == tid);
+            }
+            else
+            {
+                query = query.Where(p => p.TenantId == null);
+            }
+
+            if (scope.RequiresOwnerFilter)
+            {
+                var uid = scope.UserId;
+                var fid = scope.FarmerId;
+                if (uid.HasValue && fid.HasValue)
+                {
+                    var u = uid.Value;
+                    var f = fid.Value;
+                    query = query.Where(p => p.OwnerUserId == u || (p.Supplier != null && p.Supplier.FarmerId == f));
+                }
+                else if (uid.HasValue)
+                {
+                    var u = uid.Value;
+                    query = query.Where(p => p.OwnerUserId == u);
+                }
+                else if (fid.HasValue)
+                {
+                    var f = fid.Value;
+                    query = query.Where(p => p.Supplier != null && p.Supplier.FarmerId == f);
+                }
+                else
+                {
+                    query = query.Where(_ => false);
+                }
+            }
+            return query;
+        }
+
         // GET: api/SupplierPayments?supplierId=1&search=UTR
         [HttpGet]
         public async Task<IActionResult> GetPayments([FromQuery] long? supplierId, [FromQuery] string? search)
         {
-            var query = _context.SupplierPayments.AsNoTracking().AsQueryable();
+            var scope = GetScope();
+            var query = ApplyPaymentScope(_context.SupplierPayments.AsNoTracking(), scope);
 
             if (supplierId.HasValue && supplierId.Value > 0)
                 query = query.Where(p => p.SupplierId == supplierId.Value);
@@ -67,7 +114,8 @@ namespace FarmManagementApi.Controllers
         [HttpGet("{id:long}")]
         public async Task<IActionResult> GetPayment(long id)
         {
-            var p = await _context.SupplierPayments.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+            var scope = GetScope();
+            var p = await ApplyPaymentScope(_context.SupplierPayments.AsNoTracking(), scope).FirstOrDefaultAsync(x => x.Id == id);
             if (p == null)
                 return NotFound(new { message = $"Payment record with ID {id} not found." });
 
@@ -88,13 +136,18 @@ namespace FarmManagementApi.Controllers
         }
 
         // POST: api/SupplierPayments
+        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPost]
         public async Task<IActionResult> CreatePayment([FromBody] CreateSupplierPaymentDto dto)
         {
+            var scope = GetScope();
             var supplier = await _context.Suppliers.FindAsync(dto.SupplierId);
+            if (supplier == null || !scope.CanAccessRecord(supplier.OwnerUserId, supplier.FarmerId, supplier.TenantId, forWrite: true))
+                return NotFound(new { message = $"Supplier with ID {dto.SupplierId} not found." });
+
             var supplierName = !string.IsNullOrWhiteSpace(dto.SupplierName)
                 ? dto.SupplierName.Trim()
-                : (supplier?.SupplierName ?? supplier?.Name ?? $"Supplier {dto.SupplierId}");
+                : (supplier.SupplierName ?? supplier.Name ?? $"Supplier {dto.SupplierId}");
 
             var code = dto.PaymentCode?.Trim();
             if (string.IsNullOrWhiteSpace(code))
@@ -114,6 +167,8 @@ namespace FarmManagementApi.Controllers
                 ReferenceNo = dto.ReferenceNo?.Trim(),
                 BankAccount = string.IsNullOrWhiteSpace(dto.BankAccount) ? "Main Operational Account" : dto.BankAccount.Trim(),
                 Notes = dto.Notes?.Trim(),
+                OwnerUserId = scope.IsAuthenticated ? scope.UserId : null,
+                TenantId = scope.IsAuthenticated ? scope.TenantId : null,
                 CreatedAt = DateTime.UtcNow
             };
 
@@ -160,10 +215,12 @@ namespace FarmManagementApi.Controllers
         }
 
         // DELETE: api/SupplierPayments/5
+        [Authorize(Roles = "Administrator,Admin,Manager")]
         [HttpDelete("{id:long}")]
         public async Task<IActionResult> DeletePayment(long id)
         {
-            var p = await _context.SupplierPayments.FindAsync(id);
+            var scope = GetScope();
+            var p = await ApplyPaymentScope(_context.SupplierPayments, scope).FirstOrDefaultAsync(x => x.Id == id);
             if (p == null)
                 return NotFound(new { message = $"Payment record with ID {id} not found." });
 

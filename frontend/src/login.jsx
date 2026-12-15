@@ -1,111 +1,54 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  BarChart3,
+  Eye,
+  EyeOff,
+  Layers,
+  Lock,
+  Mail,
+  Sprout,
+} from 'lucide-react'
 import './login.css'
 import farmBg from './assets/agriman-farm-bg.jpg'
 import { authRequest } from './auth.js'
 import { useLocalization } from './LocalizationContext.jsx'
 
-function ArrowLeft({ size = 22, className = '', ...props }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      {...props}
-    >
-      <path d="m12 19-7-7 7-7" />
-      <path d="M19 12H5" />
-    </svg>
-  )
-}
-
-// Feature highlight icons - exact match to reference
 function SproutIcon() {
-  return (
-    <svg className="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M7 21c3-3 5-8 5-13" />
-      <path d="M12 8c2.5-4 7-4 8-1-1 4-5 4-8 1Z" />
-      <path d="M11 13c-3-2-6-1-7 2 2 2 6 0 7-2Z" />
-      <path d="M9 18c-2-1-4 0-4.5 1.5 1.5 1.5 4 0.5 4.5-1.5Z" />
-    </svg>
-  )
+  return <Sprout className="feature-icon" size={30} strokeWidth={1.85} aria-hidden="true" />
 }
 
 function BarChartIcon() {
-  return (
-    <svg className="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="4" y="13.5" width="4.5" height="7.5" rx="0.6" />
-      <rect x="10" y="8" width="4.5" height="13" rx="0.6" />
-      <rect x="16" y="3.5" width="4.5" height="17.5" rx="0.6" />
-    </svg>
-  )
+  return <BarChart3 className="feature-icon" size={30} strokeWidth={1.85} aria-hidden="true" />
 }
 
 function LayersIcon() {
-  return (
-    <svg className="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-      <polygon points="12 3 20 7.5 12 12 4 7.5" />
-      <path d="m4 12 8 4.5 8-4.5" />
-      <path d="m4 16.5 8 4.5 8-4.5" />
-    </svg>
-  )
+  return <Layers className="feature-icon" size={30} strokeWidth={1.85} aria-hidden="true" />
 }
 
-// Form icons
 function MailIcon() {
-  return (
-    <svg className="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-      <rect width="20" height="16" x="2" y="4" rx="2" />
-      <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-    </svg>
-  )
+  return <Mail className="input-icon" size={18} strokeWidth={1.9} aria-hidden="true" />
 }
 
 function LockIcon() {
-  return (
-    <svg className="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-      <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-    </svg>
-  )
+  return <Lock className="input-icon" size={18} strokeWidth={1.9} aria-hidden="true" />
 }
 
 function EyeIcon({ visible }) {
-  if (visible) {
-    return (
-      <svg className="toggle-password-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
-        <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
-        <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
-        <line x1="2" x2="22" y1="2" y2="22" />
-      </svg>
-    )
-  }
-  return (
-    <svg className="toggle-password-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
+  return visible ? (
+    <EyeOff className="toggle-password-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
+  ) : (
+    <Eye className="toggle-password-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
   )
 }
 
 function ArrowRightIcon() {
-  return (
-    <svg className="btn-arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M5 12h14" />
-      <path d="m12 5 7 7-7 7" />
-    </svg>
-  )
+  return <ArrowRight className="btn-arrow-icon" size={18} strokeWidth={2.2} aria-hidden="true" />
 }
 
 export default function Login({ onLogin, onBackToHome }) {
-  const { language, setLanguage, translate: t, languages } = useLocalization()
+  const { language, setLanguage, t, languages } = useLocalization()
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -120,6 +63,41 @@ export default function Login({ onLogin, onBackToHome }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [formExiting, setFormExiting] = useState(false)
+  const [pendingAuth, setPendingAuth] = useState(null)
+  const [countdown, setCountdown] = useState(3)
+  const completedRef = useRef(false)
+  const fadeTimerRef = useRef(null)
+
+  const completeLogin = useCallback(() => {
+    if (completedRef.current || !pendingAuth) return
+    completedRef.current = true
+    onLogin(
+      pendingAuth.user,
+      pendingAuth.token,
+      pendingAuth.rememberMe,
+      pendingAuth.identifier,
+      pendingAuth.refreshToken
+    )
+  }, [onLogin, pendingAuth])
+
+  useEffect(() => {
+    return () => {
+      if (fadeTimerRef.current) clearTimeout(fadeTimerRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (view !== 'login-success' || !pendingAuth) return undefined
+    if (countdown <= 0) {
+      completeLogin()
+      return undefined
+    }
+    const timer = setTimeout(() => {
+      setCountdown((prev) => prev - 1)
+    }, 1000)
+    return () => clearTimeout(timer)
+  }, [view, pendingAuth, countdown, completeLogin])
 
   async function runRequest(action) {
     setBusy(true)
@@ -128,7 +106,7 @@ export default function Login({ onLogin, onBackToHome }) {
     try {
       await action()
     } catch (requestError) {
-      setError(requestError.message || 'Unable to complete the request. Please try again.')
+      setError(t(requestError.message || 'Unable to complete the request. Please try again.'))
     } finally {
       setBusy(false)
     }
@@ -138,18 +116,18 @@ export default function Login({ onLogin, onBackToHome }) {
     event.preventDefault()
     const trimmedEmail = (typeof identifier === 'string' ? identifier : '').trim()
     if (!trimmedEmail) {
-      setError('Please enter your email address or mobile number.')
+      setError(t('Please enter your email address or mobile number.'))
       return
     }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     const digitsOnly = trimmedEmail.replace(/\D/g, '')
     const isMobile = digitsOnly.length >= 10
     if (!emailRegex.test(trimmedEmail) && !isMobile) {
-      setError('Please enter a valid email address or 10-digit mobile number.')
+      setError(t('authentication:errors.invalidEmailOrMobile'))
       return
     }
     if (!password) {
-      setError('Please enter your password.')
+      setError(t('Please enter your password.'))
       return
     }
 
@@ -170,17 +148,28 @@ export default function Login({ onLogin, onBackToHome }) {
         result.data?.access_token ||
         result.data?.token
       const user = result.user || result.data?.user || { email: trimmedEmail }
-      if (!token) throw new Error('The server did not return a login token.')
-      onLogin(
+      if (!token) throw new Error(t('The server did not return a login token.'))
+      const refreshToken =
+        result.refreshToken ||
+        result.refresh_token ||
+        result.data?.refreshToken ||
+        result.data?.refresh_token
+
+      completedRef.current = false
+      setPendingAuth({
         user,
         token,
         rememberMe,
-        trimmedEmail,
-        result.refreshToken ||
-          result.refresh_token ||
-          result.data?.refreshToken ||
-          result.data?.refresh_token
-      )
+        identifier: trimmedEmail,
+        refreshToken,
+      })
+      setCountdown(3)
+      setFormExiting(true)
+      if (fadeTimerRef.current) clearTimeout(fadeTimerRef.current)
+      fadeTimerRef.current = setTimeout(() => {
+        setView('login-success')
+        setFormExiting(false)
+      }, 220)
     })
   }
 
@@ -286,10 +275,12 @@ export default function Login({ onLogin, onBackToHome }) {
             </div>
           </div>
 
-          <div className="panel-headings">
-            <h2 className="panel-title">{t(titles[view][0])}</h2>
-            <p className="panel-subtitle">{t(titles[view][1])}</p>
-          </div>
+          {view !== 'login-success' && (
+            <div className={`panel-headings${formExiting ? ' is-fading-out' : ''}`}>
+              <h2 className="panel-title">{t(titles[view][0])}</h2>
+              <p className="panel-subtitle">{t(titles[view][1])}</p>
+            </div>
+          )}
 
           {error && (
             <div className="auth-alert auth-error" role="alert">
@@ -304,7 +295,11 @@ export default function Login({ onLogin, onBackToHome }) {
 
           {/* VIEW: Login Form */}
           {view === 'login' && (
-            <form className="login-form-body" onSubmit={handleSignInSubmit} noValidate>
+            <form
+              className={`login-form-body${formExiting ? ' is-fading-out' : ''}`}
+              onSubmit={handleSignInSubmit}
+              noValidate
+            >
               {/* Email Field */}
               <div className="input-group">
                 <span className="input-leading-icon" aria-hidden="true">
@@ -384,10 +379,10 @@ export default function Login({ onLogin, onBackToHome }) {
               </button>
 
               <label className="btn-secondary-register login-language-picker" htmlFor="login-language">
-                <span>Language</span>
+                <span>{t('authentication:login.language')}</span>
                 <select
                   id="login-language"
-                  aria-label={t('Select language')}
+                  aria-label={t('landing:navbar.selectLanguage')}
                   value={language}
                   onChange={(event) => setLanguage(event.target.value)}
                 >
@@ -398,6 +393,67 @@ export default function Login({ onLogin, onBackToHome }) {
               </label>
             </form>
           )}
+
+          {/* VIEW: Login Success */}
+          {view === 'login-success' && pendingAuth && (() => {
+            const u = pendingAuth.user || {}
+            const displayName = u.fullName || u.name || u.email || u.phoneNumber || pendingAuth.identifier || 'User'
+            const emailLine = u.email || u.Email || pendingAuth.identifier || ''
+            const roleLabel = u.role || 'User'
+            const initials = String(displayName)
+              .trim()
+              .split(/\s+/)
+              .slice(0, 2)
+              .map((part) => part[0]?.toUpperCase() || '')
+              .join('') || 'U'
+
+            return (
+              <div className="login-success-panel" role="status" aria-live="polite">
+                <div className="login-success-check-wrap" aria-hidden="true">
+                  <svg className="login-success-svg" viewBox="0 0 56 56">
+                    <circle className="login-success-circle" cx="28" cy="28" r="24" />
+                    <path className="login-success-tick" d="M18 29l6.5 6.5L38 21" />
+                  </svg>
+                </div>
+
+                <h2 className="login-success-title">{t("You're in!")}</h2>
+                <p className="login-success-subtitle">
+                  {t('Welcome back to AGRIMAN. Your workspace is ready.')}
+                </p>
+
+                <div className="login-success-user-card">
+                  <div className="login-success-avatar" aria-hidden="true">
+                    {initials}
+                  </div>
+                  <div className="login-success-user-meta">
+                    <strong className="login-success-user-name">{displayName}</strong>
+                    {emailLine && (
+                      <span className="login-success-user-email">{emailLine}</span>
+                    )}
+                  </div>
+                  <span className="login-success-role-badge">{roleLabel}</span>
+                </div>
+
+                <button
+                  type="button"
+                  className="btn-primary-sign-in login-success-cta"
+                  onClick={completeLogin}
+                >
+                  <span>{t('Go to Dashboard')}</span>
+                  <ArrowRightIcon />
+                </button>
+
+                <div className="login-success-countdown">
+                  <span>
+                    {t('Redirecting to dashboard in')} <strong>{Math.max(countdown, 0)}s</strong>…
+                  </span>
+                  <div className="login-success-progress-track" aria-hidden="true">
+                    <div className="login-success-progress-fill" />
+                  </div>
+                </div>
+              </div>
+            )
+          })()}
 
           {/* VIEW: Request OTP */}
           {view === 'request-otp' && (
@@ -427,7 +483,7 @@ export default function Login({ onLogin, onBackToHome }) {
                   className="pill-input"
                   type="email"
                   autoComplete="username"
-                  placeholder="Enter your account email"
+                  placeholder={t('Enter your account email')}
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   required
@@ -439,7 +495,7 @@ export default function Login({ onLogin, onBackToHome }) {
                 className="btn-primary-sign-in"
                 disabled={busy}
               >
-                <span>{busy ? 'Sending Codeâ€¦' : t('Send Verification Code')}</span>
+                <span>{busy ? t('Sending Code...') : t('Send Verification Code')}</span>
                 <ArrowRightIcon />
               </button>
 
@@ -476,7 +532,7 @@ export default function Login({ onLogin, onBackToHome }) {
                   inputMode="numeric"
                   pattern="[0-9]{6}"
                   maxLength={6}
-                  placeholder="Enter 6-digit code"
+                  placeholder={t('Enter 6-digit code')}
                   value={otp}
                   onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   required
@@ -488,7 +544,7 @@ export default function Login({ onLogin, onBackToHome }) {
                 className="btn-primary-sign-in"
                 disabled={busy}
               >
-                <span>{busy ? 'Verifyingâ€¦' : t('Verify Code')}</span>
+                <span>{busy ? t('Verifying...') : t('Verify Code')}</span>
                 <ArrowRightIcon />
               </button>
 
@@ -514,7 +570,7 @@ export default function Login({ onLogin, onBackToHome }) {
               onSubmit={(e) => {
                 e.preventDefault()
                 if (newPassword !== confirmPassword) {
-                  setError('Passwords do not match.')
+                  setError(t('authentication:errors.passwordMismatch'))
                   return
                 }
                 runRequest(async () => {
@@ -541,7 +597,7 @@ export default function Login({ onLogin, onBackToHome }) {
                 <input
                   className="pill-input"
                   type={showNewPassword ? 'text' : 'password'}
-                  placeholder="New password (min 8 chars)"
+                  placeholder={t('New password (min 8 chars)')}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   minLength={8}
@@ -563,7 +619,7 @@ export default function Login({ onLogin, onBackToHome }) {
                 <input
                   className="pill-input"
                   type={showConfirmPassword ? 'text' : 'password'}
-                  placeholder="Confirm new password"
+                  placeholder={t('Confirm new password')}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   minLength={8}
@@ -583,7 +639,7 @@ export default function Login({ onLogin, onBackToHome }) {
                 className="btn-primary-sign-in"
                 disabled={busy}
               >
-                <span>{busy ? 'Updatingâ€¦' : t('Update Password')}</span>
+                <span>{busy ? t('Updating...') : t('Update Password')}</span>
                 <ArrowRightIcon />
               </button>
             </form>

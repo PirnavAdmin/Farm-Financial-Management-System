@@ -206,12 +206,13 @@ export function normalizeExpense(raw) {
     invoiceDate: raw.invoiceDate ? String(raw.invoiceDate).slice(0, 10) : cleanDash(meta.InvDate),
     supplierRef: cleanDash(raw.supplierRef ?? meta.SupRef),
     dueDate: resolvedDueDate,
-    bankCash: cleanDash(raw.bankCash ?? raw.bankAccount ?? meta.Bank),
+    receiptAttachmentUrl: cleanDash(raw.receiptAttachmentUrl ?? raw.attachmentUrl),
+    bankCash: cleanDash(raw.bankCash ?? raw.bankOrCash ?? raw.bankAccount ?? meta.Bank),
     paymentRef: cleanDash(raw.paymentRef ?? meta.PayRef),
     calcMode,
-    discount: raw.discount != null ? String(raw.discount) : (cleanDash(meta.Disc) || '0'),
-    taxPercent: raw.taxPercent != null ? String(raw.taxPercent) : (cleanDash(meta.Tax) || '0'),
-    otherCharges: raw.otherCharges != null ? String(raw.otherCharges) : (cleanDash(meta.Other) || '0'),
+    discount: (raw.discount != null && Number(raw.discount) !== 0) ? String(raw.discount) : (cleanDash(meta.Disc) || '0'),
+    taxPercent: (raw.taxPercent != null && Number(raw.taxPercent) !== 0) ? String(raw.taxPercent) : (cleanDash(meta.Tax) || '0'),
+    otherCharges: (raw.otherCharges != null && Number(raw.otherCharges) !== 0) ? String(raw.otherCharges) : (cleanDash(meta.Other) || '0'),
     description: cleanDash(raw.description ?? raw.particulars),
     amount,
     amountDisplay: raw.formattedAmount ?? formatCurrency(amount),
@@ -318,17 +319,95 @@ export async function deleteExpense(id) {
   return unwrap(response.data)
 }
 
-export async function listExpenseCategories() {
+export async function recordExpensePayment(id, payload) {
+  const response = await api.post(`${ROOT}/${encodeURIComponent(id)}/payments`, payload, cfg())
+  return unwrap(response.data)
+}
+
+export async function uploadExpenseAttachment(id, file) {
+  const formData = new FormData()
+  formData.append('file', file)
+  const response = await api.post(`${ROOT}/${encodeURIComponent(id)}/attachment`, formData, {
+    ...cfg(),
+    headers: { 'Content-Type': undefined },
+  })
+  return unwrap(response.data)
+}
+
+export async function downloadExpenseAttachment(id) {
+  return api.get(`${ROOT}/${encodeURIComponent(id)}/attachment`, {
+    ...cfg(),
+    responseType: 'blob',
+  })
+}
+
+export async function listExpenseCategories(options = {}) {
+  const includeInactive = Boolean(options?.includeInactive)
   try {
-    const response = await api.get(CAT_ROOT, cfg())
+    const requestCfg = includeInactive ? { ...cfg(), params: { activeOnly: false } } : cfg()
+    const response = await api.get(CAT_ROOT, requestCfg)
     const rows = list(response.data, 'Expense categories')
-    return rows
-      .filter((r) => r?.isActive !== false && String(r?.status || '').toLowerCase() !== 'inactive')
-      .map((r) => ({ id: r.id ?? null, name: r.name ?? r.categoryName ?? '', code: r.code ?? '', description: r.description ?? '', expenseCount: r.expenseCount ?? 0 }))
+    const filtered = includeInactive
+      ? rows
+      : rows.filter((r) => r?.isActive !== false && String(r?.status || '').toLowerCase() !== 'inactive')
+    return filtered
+      .map((r) => ({
+        id: r.id ?? null,
+        name: r.name ?? r.categoryName ?? '',
+        code: r.code ?? '',
+        description: r.description ?? '',
+        isActive: r.isActive !== false,
+        status: r.isActive === false ? 'Inactive' : 'Active',
+        expenseCount: r.expenseCount ?? 0,
+      }))
       .filter((r) => r.name)
-  } catch {
+  } catch (err) {
+    if (options?.throwOnError) throw err
     return []
   }
+}
+
+export async function createExpenseCategory(values) {
+  const name = String(values?.name ?? '').trim()
+  if (!name) throw new Error('Category name is required.')
+  const code = String(values?.code ?? '').trim()
+  const description = String(values?.description ?? '').trim()
+  const payload = {
+    name,
+    isActive: values?.isActive !== false,
+  }
+  if (code) payload.code = code
+  if (description) payload.description = description
+  const response = await api.post(CAT_ROOT, payload, cfg())
+  return unwrap(response.data)
+}
+
+export async function updateExpenseCategory(id, values) {
+  if (id == null) throw new Error('Category ID is required.')
+  const payload = {}
+  if (values?.name !== undefined) {
+    const name = String(values.name).trim()
+    if (!name) throw new Error('Category name is required.')
+    payload.name = name
+  }
+  if (values?.code !== undefined) {
+    const code = String(values.code).trim()
+    if (code) payload.code = code
+  }
+  if (values?.description !== undefined) {
+    payload.description = String(values.description).trim()
+  }
+  if (values?.isActive !== undefined) {
+    payload.isActive = Boolean(values.isActive)
+  }
+  const response = await api.put(`${CAT_ROOT}/${encodeURIComponent(id)}`, payload, cfg())
+  return unwrap(response.data)
+}
+
+export async function deleteExpenseCategory(id) {
+  if (id == null) throw new Error('Category ID is required.')
+  const response = await api.delete(`${CAT_ROOT}/${encodeURIComponent(id)}`, cfg())
+  return unwrap(response.data)
 }
 
 export async function listExpenseBankAccounts() {
@@ -463,7 +542,21 @@ export function buildExpensePayload(formValues, categories = [], farmers = []) {
     remarks = metaTag ? metaTag.slice(0, 500) : remarks.slice(0, 500)
   }
 
+  const discount = Math.max(0, Math.round(parseDecimal(formValues.discount) * 100) / 100)
+  const taxPercent = Math.max(0, Math.round(parseDecimal(formValues.taxPercent) * 100) / 100)
+  const explicitTaxAmount = formValues.taxAmount != null && formValues.taxAmount !== ''
+    ? Math.max(0, Math.round(parseDecimal(formValues.taxAmount) * 100) / 100)
+    : 0
+  const otherCharges = Math.max(0, Math.round(parseDecimal(formValues.otherCharges) * 100) / 100)
+
+  const computeEffectiveTax = (itemsSum) => (
+    explicitTaxAmount > 0
+      ? explicitTaxAmount
+      : (taxPercent > 0 ? Math.round(Math.max(0, itemsSum - discount) * (taxPercent / 100) * 100) / 100 : 0)
+  )
+
   let items
+  let grossAmount
   if (Array.isArray(formValues.items) && formValues.items.length > 0) {
     const validRows = formValues.items
       .filter((it) => (it.itemName ?? '').trim() && parseDecimal(it.quantity) > 0 && parseDecimal(it.unitPrice) >= 0)
@@ -478,35 +571,43 @@ export function buildExpensePayload(formValues, categories = [], farmers = []) {
           totalAmount: Math.round(q * p * 100) / 100,
         }
       })
-    const sumRows = validRows.reduce((s, r) => s + r.totalAmount, 0)
-    if (validRows.length > 0 && Math.abs(sumRows - amount) <= 0.05) {
+    const sumRows = Math.round(validRows.reduce((s, r) => s + r.totalAmount, 0) * 100) / 100
+    const expectedNet = Math.round((sumRows - discount + computeEffectiveTax(sumRows) + otherCharges) * 100) / 100
+    if (validRows.length > 0 && Math.abs(expectedNet - amount) <= 0.05) {
       items = validRows
+      grossAmount = sumRows
     }
   } else if (formValues.calcMode === 'rate' && parseDecimal(formValues.quantity) > 0 && parseDecimal(formValues.rate) > 0) {
     const qty = parseDecimal(formValues.quantity)
     const unitPrice = parseDecimal(formValues.rate)
     const lineTotal = Math.round(qty * unitPrice * 100) / 100
-    items = Math.abs(lineTotal - amount) <= 0.05
-      ? [{
-          itemName: description,
-          quantity: qty,
-          unit: String(formValues.unit || 'kg').trim(),
-          unitPrice,
-          totalAmount: lineTotal,
-        }]
-      : undefined
+    const expectedNet = Math.round((lineTotal - discount + computeEffectiveTax(lineTotal) + otherCharges) * 100) / 100
+    if (Math.abs(expectedNet - amount) <= 0.05) {
+      items = [{
+        itemName: description,
+        quantity: qty,
+        unit: String(formValues.unit || 'kg').trim(),
+        unitPrice,
+        totalAmount: lineTotal,
+      }]
+      grossAmount = lineTotal
+    }
   } else {
-    const directAmt = parseDecimal(formValues.directAmount) || amount
-    items = Math.abs(directAmt - amount) <= 0.05
-      ? [{
-          itemName: description,
-          quantity: 1,
-          unit: String(formValues.unit || 'unit').trim(),
-          unitPrice: directAmt,
-          totalAmount: directAmt,
-        }]
-      : undefined
+    const directAmt = Math.round((parseDecimal(formValues.directAmount) || amount) * 100) / 100
+    const expectedNet = Math.round((directAmt - discount + computeEffectiveTax(directAmt) + otherCharges) * 100) / 100
+    if (Math.abs(expectedNet - amount) <= 0.05) {
+      items = [{
+        itemName: description,
+        quantity: 1,
+        unit: String(formValues.unit || 'unit').trim(),
+        unitPrice: directAmt,
+        totalAmount: directAmt,
+      }]
+      grossAmount = directAmt
+    }
   }
+
+  const taxAmount = computeEffectiveTax(grossAmount ?? amount)
 
   const status = formValues.status || 'Pending'
   const statusLower = status.toLowerCase()
@@ -534,11 +635,24 @@ export function buildExpensePayload(formValues, categories = [], farmers = []) {
     supplier,
     description,
     amount,
+    grossAmount: grossAmount ?? undefined,
+    discount,
+    taxPercent,
+    taxAmount,
+    otherCharges,
     amountPaid: resolvedAmountPaid,
     paymentMode: (formValues.paymentMode ?? '').trim() || undefined,
     bankAccountId,
     cashAccountId,
+    bankOrCash: (formValues.bankCash ?? '').trim() || undefined,
     referenceNo: (formValues.referenceNo ?? '').trim() || (formValues.paymentRef ?? '').trim() || undefined,
+    subcategory: (formValues.expenseSubcategory ?? '').trim() || undefined,
+    fieldParcel: (formValues.fieldParcel ?? '').trim() || undefined,
+    season: (formValues.season ?? '').trim() || undefined,
+    invoiceNo: (formValues.invoiceNo ?? '').trim() || undefined,
+    invoiceDate: formValues.invoiceDate ? isoDateTime(formValues.invoiceDate) : undefined,
+    supplierRef: (formValues.supplierRef ?? '').trim() || undefined,
+    dueDate: formValues.dueDate ? isoDateTime(formValues.dueDate) : undefined,
     remarks: remarks || undefined,
     status,
     items,

@@ -54,7 +54,27 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
+  flex: 1 1 auto;
+}
+
+.navbar-menu-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid #E6EAE5;
+  background-color: #FAFBF9;
+  color: #26332B;
+  cursor: pointer;
   flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.navbar-menu-toggle:hover {
+  background-color: #F4F7F2;
+  border-color: #D2DCD0;
 }
 
 .navbar-breadcrumb {
@@ -64,6 +84,8 @@
   font-size: 14px;
   line-height: 1.2;
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .breadcrumb-root {
@@ -83,6 +105,8 @@
 .breadcrumb-current {
   color: #26332B;
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* --------------------------------------------------------------------------
@@ -224,6 +248,7 @@
 /* Notifications Dropdown */
 .notif-dropdown {
   width: 330px;
+  max-width: calc(100vw - 24px);
 }
 
 .notif-dropdown-header {
@@ -402,6 +427,7 @@
    -------------------------------------------------------------------------- */
 .user-dropdown {
   min-width: 250px;
+  max-width: calc(100vw - 24px);
   padding: 8px 0;
 }
 
@@ -1304,10 +1330,22 @@
 /* --------------------------------------------------------------------------
    Responsive Layout
    -------------------------------------------------------------------------- */
-@media (max-width: 900px) {
-  .navbar-container {
+@media (max-width: 1023px) {
+  header.navbar-container {
     padding: 0 16px;
+    gap: 10px;
   }
+  header.navbar-container.navbar-hidden {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .navbar-menu-toggle {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 900px) {
   .profile-details-grid,
   .settings-grid,
   .support-cards-grid {
@@ -1315,9 +1353,42 @@
   }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 767px) {
+  header.navbar-container {
+    height: 56px;
+    padding: 0 12px;
+    gap: 8px;
+  }
+  .breadcrumb-root,
+  .breadcrumb-separator {
+    display: none;
+  }
+  .breadcrumb-current {
+    font-size: 13.5px;
+  }
+  .navbar-right {
+    gap: 8px;
+  }
   .navbar-user-meta {
     display: none;
+  }
+  .navbar-chevron {
+    display: none;
+  }
+  .navbar-user-btn {
+    padding: 3px;
+  }
+  .notif-dropdown {
+    right: -42px;
+    width: min(330px, calc(100vw - 24px));
+  }
+  .modal-backdrop {
+    padding: 10px;
+  }
+  .enterprise-modal-content {
+    max-width: calc(100vw - 20px);
+    max-height: 92dvh;
+    padding: 18px 16px;
   }
   .form-row {
     flex-direction: column;

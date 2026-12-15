@@ -674,6 +674,7 @@ using (var scope = app.Services.CreateScope())
         farmDb.ChangeTracker.Clear();
         await FarmManagementApi.Data.FarmDbContext.EnsureLoanTablesCreatedAsync(farmDb);
         await FarmManagementApi.Data.FarmDbContext.EnsureBankAccountsSchemaAsync(farmDb);
+        await FarmManagementApi.Data.FarmDbContext.EnsureTenantColumnsSchemaAsync(farmDb);
         logger.LogInformation("[agriman_db] 2b. Loans, Bank Accounts & Module 17 (Payments & Receipts) ready.");
     }
     catch (Exception ex)

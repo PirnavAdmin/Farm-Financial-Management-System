@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeftRight,
   BookOpen,
@@ -14,7 +14,9 @@ import {
   SlidersHorizontal,
   TriangleAlert,
 } from 'lucide-react'
-import { useInventoryContext } from '../InventoryContext'
+import { mapLedgerTypeToUi, useInventoryContext } from '../InventoryContext'
+import { fetchInventorySummaryApi, fetchStockLedgerPageApi } from '../../services/inventoryService'
+import { useLocalization } from '../../LocalizationContext.jsx'
 import '../inventory.css'
 import './stockLedger.css'
 
@@ -45,17 +47,41 @@ function getTypeBadge(type = '') {
   }
 }
 
+function mapLedgerRowToUi(row, productById) {
+  const prod = productById.get(row.productId)
+  const qty = Number(row.quantity) || 0
+  const uiType = row.referenceType === 'InitialStock'
+    ? 'Opening Stock'
+    : mapLedgerTypeToUi(row.transactionType)
+  return {
+    id: `LED-${row.id}`,
+    date: row.transactionDate?.slice(0, 10) || '',
+    transactionId: row.referenceNumber || `TX-${row.id}`,
+    productCode: row.productCode || prod?.productCode || '',
+    productName: row.productName || prod?.productName || '',
+    category: row.categoryName || row.category || prod?.category || 'General',
+    type: uiType,
+    inwardQty: qty > 0 ? qty : 0,
+    outwardQty: qty < 0 ? Math.abs(qty) : 0,
+    balance: Number(row.balanceAfterTransaction ?? row.balanceAfter ?? 0) || 0,
+    unit: row.unit || prod?.unit || '',
+    partyOrLocation: row.partyOrReference || row.storageLocation || row.referenceType || 'Main Warehouse',
+    remarks: row.cleanRemarks ?? row.notes ?? '',
+  }
+}
+
 export default function StockLedger() {
+  const { t } = useLocalization()
   const {
     stockLedgerRecords,
     categories,
+    categoryOptions,
     products,
     loading,
     error,
     endpointErrors,
     refreshInventoryData,
   } = useInventoryContext()
-  const ledgerError = endpointErrors?.stockLedger || error
 
   // Filters state
   const [query, setQuery] = useState('')
@@ -68,13 +94,103 @@ export default function StockLedger() {
   const [toast, setToast] = useState('')
   const pageSize = 10
 
+  // Server-side pagination state
+  const [pagedRows, setPagedRows] = useState([])
+  const [totalCount, setTotalCount] = useState(0)
+  const [unfilteredTotalCount, setUnfilteredTotalCount] = useState(0)
+  const [pageLoading, setPageLoading] = useState(false)
+  const [pageError, setPageError] = useState('')
+  const [summaryTotals, setSummaryTotals] = useState(null)
+
+  const ledgerError = pageError || endpointErrors?.stockLedger || error
+
+  const productById = useMemo(() => {
+    const map = new Map()
+    products.forEach((p) => map.set(p.id, p))
+    return map
+  }, [products])
+
+  const serverFilterParams = useMemo(() => {
+    const matchedProd = selectedProductCode !== 'All'
+      ? products.find((p) => p.productCode === selectedProductCode)
+      : null
+    const matchedCat = selectedCategory !== 'All'
+      ? (categoryOptions || []).find((c) => c.name === selectedCategory)
+      : null
+    return {
+      productId: matchedProd?.id,
+      categoryId: matchedCat?.id,
+      transactionType: selectedType !== 'All' ? selectedType : undefined,
+      search: query.trim() || undefined,
+      fromDate: fromDate || undefined,
+      toDate: toDate || undefined,
+    }
+  }, [selectedProductCode, products, selectedCategory, categoryOptions, selectedType, query, fromDate, toDate])
+
+  const loadLedgerPage = useCallback(async () => {
+    setPageLoading(true)
+    setPageError('')
+    try {
+      const res = await fetchStockLedgerPageApi({
+        ...serverFilterParams,
+        page,
+        pageSize,
+      })
+      const mapped = (res.items || []).map((row) => mapLedgerRowToUi(row, productById))
+      setPagedRows(mapped)
+      setTotalCount(res.totalCount)
+      const hasFilters = Boolean(
+        serverFilterParams.productId ||
+        serverFilterParams.categoryId ||
+        serverFilterParams.transactionType ||
+        serverFilterParams.search ||
+        serverFilterParams.fromDate ||
+        serverFilterParams.toDate
+      )
+      if (!hasFilters) {
+        setUnfilteredTotalCount(res.totalCount)
+      }
+    } catch (err) {
+      setPageError(err?.friendlyMessage || err?.message || 'Failed to load stock ledger page.')
+      setPagedRows([])
+    } finally {
+      setPageLoading(false)
+    }
+  }, [serverFilterParams, page, pageSize, productById])
+
+  useEffect(() => {
+    loadLedgerPage()
+  }, [loadLedgerPage, stockLedgerRecords])
+
+  useEffect(() => {
+    let active = true
+    fetchInventorySummaryApi()
+      .then((data) => {
+        if (active && data) setSummaryTotals(data)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [stockLedgerRecords])
+
   const showToast = (msg) => {
     setToast(msg)
     setTimeout(() => setToast(''), 3000)
   }
 
-  // Summary Metrics calculated from ledger records (excluding internal location transfers from gross inward/outward)
+  // Summary Metrics from backend summary (fallback to loaded context records)
   const metrics = useMemo(() => {
+    if (summaryTotals) {
+      const inward = Number(summaryTotals.totalStockInQuantity) || 0
+      const outward = Number(summaryTotals.totalStockOutQuantity) || 0
+      return {
+        totalInward: inward,
+        totalOutward: outward,
+        netMovement: inward - outward,
+        totalEntries: unfilteredTotalCount || totalCount || stockLedgerRecords.length,
+      }
+    }
     let inward = 0
     let outward = 0
     stockLedgerRecords.forEach((r) => {
@@ -86,46 +202,14 @@ export default function StockLedger() {
       totalInward: inward,
       totalOutward: outward,
       netMovement: inward - outward,
-      totalEntries: stockLedgerRecords.length,
+      totalEntries: unfilteredTotalCount || totalCount || stockLedgerRecords.length,
     }
-  }, [stockLedgerRecords])
+  }, [summaryTotals, unfilteredTotalCount, totalCount, stockLedgerRecords])
 
-  // Filtered records
-  const filteredRecords = useMemo(() => {
-    return stockLedgerRecords.filter((record) => {
-      const q = query.trim().toLowerCase()
-      const matchesQuery =
-        !q ||
-        record.productName?.toLowerCase().includes(q) ||
-        record.productCode?.toLowerCase().includes(q) ||
-        record.transactionId?.toLowerCase().includes(q) ||
-        record.partyOrLocation?.toLowerCase().includes(q) ||
-        record.remarks?.toLowerCase().includes(q)
-
-      const matchesCategory =
-        selectedCategory === 'All' || record.category === selectedCategory
-
-      const matchesType =
-        selectedType === 'All' || record.type === selectedType
-
-      const matchesProduct =
-        selectedProductCode === 'All' || record.productCode === selectedProductCode
-
-      let matchesDate = true
-      if (fromDate && record.date < fromDate) matchesDate = false
-      if (toDate && record.date > toDate) matchesDate = false
-
-      return matchesQuery && matchesCategory && matchesType && matchesProduct && matchesDate
-    })
-  }, [stockLedgerRecords, query, selectedCategory, selectedType, selectedProductCode, fromDate, toDate])
-
-  // Pagination
-  const pageCount = Math.max(1, Math.ceil(filteredRecords.length / pageSize))
+  // Server-side Pagination calculations
+  const pageCount = Math.max(1, Math.ceil(totalCount / pageSize))
   const currentPage = Math.min(page, pageCount)
-  const pagedRecords = useMemo(() => {
-    const start = (currentPage - 1) * pageSize
-    return filteredRecords.slice(start, start + pageSize)
-  }, [filteredRecords, currentPage, pageSize])
+  const pagedRecords = pagedRows
 
   const handleResetFilters = () => {
     setQuery('')
@@ -135,13 +219,34 @@ export default function StockLedger() {
     setFromDate('')
     setToDate('')
     setPage(1)
-    showToast('Filters have been reset.')
+    showToast(t('Filters have been reset.'))
   }
 
-  // Export CSV functionality
-  const handleExportCSV = () => {
-    if (filteredRecords.length === 0) {
-      showToast('No ledger records to export.')
+  // Export CSV functionality (fetches all filtered records from backend)
+  const handleExportCSV = async () => {
+    let exportRows = pagedRecords
+    try {
+      const firstPage = await fetchStockLedgerPageApi({
+        ...serverFilterParams,
+        page: 1,
+        pageSize: 100,
+      })
+      const collected = [...(firstPage.items || [])]
+      for (let p = 2; p <= firstPage.totalPages; p += 1) {
+        const nextPage = await fetchStockLedgerPageApi({
+          ...serverFilterParams,
+          page: p,
+          pageSize: 100,
+        })
+        collected.push(...(nextPage.items || []))
+      }
+      exportRows = collected.map((row) => mapLedgerRowToUi(row, productById))
+    } catch {
+      // Fallback to currently loaded rows if export fetch fails
+    }
+
+    if (exportRows.length === 0) {
+      showToast(t('No ledger records to export.'))
       return
     }
 
@@ -162,7 +267,7 @@ export default function StockLedger() {
 
     const csvRows = [
       headers.join(','),
-      ...filteredRecords.map((r) =>
+      ...exportRows.map((r) =>
         [
           `"${r.date || ''}"`,
           `"${r.transactionId || ''}"`,
@@ -187,7 +292,7 @@ export default function StockLedger() {
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
-    showToast(`Exported ${filteredRecords.length} ledger records to CSV.`)
+    showToast(`Exported ${exportRows.length} ledger records to CSV.`)
   }
 
   return (
@@ -196,11 +301,11 @@ export default function StockLedger() {
       <div className="inv-header sl-header">
         <div className="sl-header-top">
           <div className="inv-breadcrumb">
-            <span>INVENTORY</span>
+            <span>{t('INVENTORY')}</span>
             <span>/</span>
-            <strong>STOCK LEDGER</strong>
+            <strong>{t('STOCK LEDGER')}</strong>
             <span className="inv-badge-live">
-              <i /> Real-time Audit Trail
+              <i /> {t('Real-time Audit Trail')}
             </span>
           </div>
           <div className="inv-header-actions sl-header-actions">
@@ -208,20 +313,20 @@ export default function StockLedger() {
               className="inv-secondary-btn sl-export-btn"
               type="button"
               onClick={handleExportCSV}
-              title="Download CSV"
+              title={t('Download CSV')}
             >
               <Download size={15} strokeWidth={2} aria-hidden="true" />
-              Export CSV
+              {t('Export CSV')}
             </button>
           </div>
         </div>
         <div className="sl-header-center">
           <h1>
             <BookText size={22} color="#245a36" strokeWidth={2.2} aria-hidden="true" />
-            Stock Ledger &amp; Audit Trail
+            {t('Stock Ledger & Audit Trail')}
           </h1>
           <p>
-            Complete chronologic ledger of all stock transactions. Track opening stocks, incoming receipts, farm consumption, inter-warehouse transfers, and periodic reconciliations.
+            {t('Complete chronologic ledger of all stock transactions. Track opening stocks, incoming receipts, farm consumption, inter-warehouse transfers, and periodic reconciliations.')}
           </p>
         </div>
       </div>
@@ -233,9 +338,9 @@ export default function StockLedger() {
             <PackagePlus size={20} strokeWidth={2} />
           </div>
           <div className="inv-stat-info">
-            <small>Total Inward Stock</small>
+            <small>{t('Total Inward Stock')}</small>
             <strong>+{metrics.totalInward.toLocaleString()}</strong>
-            <span>Total units received into inventory</span>
+            <span>{t('Total units received into inventory')}</span>
           </div>
         </div>
 
@@ -244,9 +349,9 @@ export default function StockLedger() {
             <PackageMinus size={20} strokeWidth={2} />
           </div>
           <div className="inv-stat-info">
-            <small>Total Outward Stock</small>
+            <small>{t('Total Outward Stock')}</small>
             <strong>-{metrics.totalOutward.toLocaleString()}</strong>
-            <span>Total units consumed / issued</span>
+            <span>{t('Total units consumed / issued')}</span>
           </div>
         </div>
 
@@ -255,12 +360,12 @@ export default function StockLedger() {
             <ArrowLeftRight size={20} strokeWidth={2} />
           </div>
           <div className="inv-stat-info">
-            <small>Net Movement</small>
+            <small>{t('Net Movement')}</small>
             <strong style={{ color: metrics.netMovement >= 0 ? '#15803d' : '#dc2626' }}>
               {metrics.netMovement >= 0 ? '+' : ''}
               {metrics.netMovement.toLocaleString()}
             </strong>
-            <span>Overall net balance variance</span>
+            <span>{t('Overall net balance variance')}</span>
           </div>
         </div>
 
@@ -269,9 +374,9 @@ export default function StockLedger() {
             <BookOpen size={20} strokeWidth={2} />
           </div>
           <div className="inv-stat-info">
-            <small>Total Ledger Entries</small>
+            <small>{t('Total Ledger Entries')}</small>
             <strong>{metrics.totalEntries}</strong>
-            <span>Recorded audit transactions</span>
+            <span>{t('Recorded audit transactions')}</span>
           </div>
         </div>
       </div>
@@ -286,9 +391,9 @@ export default function StockLedger() {
                 <Search size={16} strokeWidth={2} />
               </span>
               <input
-                aria-label="Search Stock Ledger"
+                aria-label={t('Search Stock Ledger')}
                 type="text"
-                placeholder="Search by product, code, trans ID, party or remarks..."
+                placeholder={t('Search by product, code, trans ID, party or remarks...')}
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value)
@@ -305,9 +410,9 @@ export default function StockLedger() {
                 setSelectedProductCode(e.target.value)
                 setPage(1)
               }}
-              title="Filter by Product"
+              title={t('Filter by Product')}
             >
-              <option value="All">All Products ({products.length})</option>
+              <option value="All">{t('All Products')} ({products.length})</option>
               {products.map((p) => (
                 <option key={p.id} value={p.productCode}>
                   {p.productCode} - {p.productName}
@@ -323,9 +428,9 @@ export default function StockLedger() {
                 setSelectedCategory(e.target.value)
                 setPage(1)
               }}
-              title="Filter by Category"
+              title={t('Filter by Category')}
             >
-              <option value="All">All Categories ({categories.length})</option>
+              <option value="All">{t('All Categories')} ({categories.length})</option>
               {categories.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
@@ -341,14 +446,14 @@ export default function StockLedger() {
                 setSelectedType(e.target.value)
                 setPage(1)
               }}
-              title="Filter by Transaction Type"
+              title={t('Filter by Transaction Type')}
             >
-              <option value="All">All Transaction Types</option>
-              <option value="Stock In">Stock In (Receipts)</option>
-              <option value="Stock Out">Stock Out (Issues)</option>
-              <option value="Stock Transfer">Stock Transfer</option>
-              <option value="Stock Adjustment">Stock Adjustment</option>
-              <option value="Opening Stock">Opening Stock</option>
+              <option value="All">{t('All Transaction Types')}</option>
+              <option value="Stock In">{t('Stock In (Receipts)')}</option>
+              <option value="Stock Out">{t('Stock Out (Issues)')}</option>
+              <option value="Stock Transfer">{t('Stock Transfer')}</option>
+              <option value="Stock Adjustment">{t('Stock Adjustment')}</option>
+              <option value="Opening Stock">{t('Opening Stock')}</option>
             </select>
           </div>
 
@@ -356,7 +461,7 @@ export default function StockLedger() {
             {/* Date Range */}
             <div className="sl-date-group">
               <label className="sl-date-label" htmlFor="sl-from-date">
-                From Date
+                {t('From Date')}
               </label>
               <div className="sl-date-wrap">
                 <span className="sl-date-icon" aria-hidden="true">
@@ -371,14 +476,14 @@ export default function StockLedger() {
                     setFromDate(e.target.value)
                     setPage(1)
                   }}
-                  title="From Date"
+                  title={t('From Date')}
                 />
               </div>
             </div>
 
             <div className="sl-date-group">
               <label className="sl-date-label" htmlFor="sl-to-date">
-                To Date
+                {t('To Date')}
               </label>
               <div className="sl-date-wrap">
                 <span className="sl-date-icon" aria-hidden="true">
@@ -393,7 +498,7 @@ export default function StockLedger() {
                     setToDate(e.target.value)
                     setPage(1)
                   }}
-                  title="To Date"
+                  title={t('To Date')}
                 />
               </div>
             </div>
@@ -401,13 +506,13 @@ export default function StockLedger() {
             {/* Reset Filters */}
             <button className="inv-reset-btn sl-reset-btn" type="button" onClick={handleResetFilters}>
               <RotateCcw size={15} strokeWidth={2} aria-hidden="true" />
-              Reset Filters
+              {t('Reset Filters')}
             </button>
           </div>
         </div>
 
         {/* Ledger Table */}
-        <div className="inv-table-wrap sl-table-wrap" tabIndex={0} role="region" aria-label="Stock Ledger table">
+        <div className="inv-table-wrap sl-table-wrap" tabIndex={0} role="region" aria-label={t('Stock Ledger table')}>
           <table className="inv-table sl-table">
             <colgroup>
               <col style={{ width: '118px' }} />
@@ -424,17 +529,17 @@ export default function StockLedger() {
             </colgroup>
             <thead>
               <tr>
-                <th scope="col" className="sl-col-center">Date</th>
-                <th scope="col" className="sl-col-center">Trans. ID</th>
-                <th scope="col" className="sl-col-left">Product Details</th>
-                <th scope="col" className="sl-col-center">Category</th>
-                <th scope="col" className="sl-col-center">Trans. Type</th>
-                <th scope="col" className="sl-col-right">Inward Qty</th>
-                <th scope="col" className="sl-col-right">Outward Qty</th>
-                <th scope="col" className="sl-col-right">Closing Bal.</th>
-                <th scope="col" className="sl-col-center">Unit</th>
-                <th scope="col" className="sl-col-left">Party / Location / Reference</th>
-                <th scope="col" className="sl-col-left">Remarks</th>
+                <th scope="col" className="sl-col-center">{t('Date')}</th>
+                <th scope="col" className="sl-col-center">{t('Trans. ID')}</th>
+                <th scope="col" className="sl-col-left">{t('Product Details')}</th>
+                <th scope="col" className="sl-col-center">{t('Category')}</th>
+                <th scope="col" className="sl-col-center">{t('Trans. Type')}</th>
+                <th scope="col" className="sl-col-right">{t('Inward Qty')}</th>
+                <th scope="col" className="sl-col-right">{t('Outward Qty')}</th>
+                <th scope="col" className="sl-col-right">{t('Closing Bal.')}</th>
+                <th scope="col" className="sl-col-center">{t('Unit')}</th>
+                <th scope="col" className="sl-col-left">{t('Party / Location / Reference')}</th>
+                <th scope="col" className="sl-col-left">{t('Remarks')}</th>
               </tr>
             </thead>
             <tbody>
@@ -465,7 +570,7 @@ export default function StockLedger() {
                     <td className="sl-col-center">
                       <span className={`inv-cat-pill sl-type-pill ${badge.className}`}>
                         <TypeIcon size={16} strokeWidth={2} aria-hidden="true" />
-                        {badge.label}
+                        {t(badge.label)}
                       </span>
                     </td>
                     <td className="sl-col-right">
@@ -520,26 +625,33 @@ export default function StockLedger() {
                         )}
                       </div>
                       <strong>
-                        {loading
-                          ? 'Loading stock ledger...'
+                        {loading || pageLoading
+                          ? t('Loading stock ledger...')
                           : ledgerError
-                          ? 'Unable to load stock ledger'
-                          : 'No stock ledger transactions match your criteria'}
+                          ? t('Unable to load stock ledger')
+                          : t('No stock ledger transactions match your criteria')}
                       </strong>
                       <p>
                         {ledgerError ||
-                          (stockLedgerRecords.length === 0
-                            ? 'No inventory ledger transactions have been recorded yet.'
-                            : 'Try clearing filters or searching with a different product or date range.')}
+                          (totalCount === 0
+                            ? t('No inventory ledger transactions have been recorded yet.')
+                            : t('Try clearing filters or searching with a different product or date range.'))}
                       </p>
                       <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
                         {ledgerError && (
-                          <button className="inv-secondary-btn" type="button" onClick={refreshInventoryData}>
+                          <button
+                            className="inv-secondary-btn"
+                            type="button"
+                            onClick={() => {
+                              refreshInventoryData()
+                              loadLedgerPage()
+                            }}
+                          >
                             Retry
                           </button>
                         )}
                         <button className="inv-secondary-btn" type="button" onClick={handleResetFilters}>
-                          Clear All Filters
+                          {t('Clear All Filters')}
                         </button>
                       </div>
                     </div>
@@ -553,13 +665,13 @@ export default function StockLedger() {
         {/* Footer & Pagination */}
         <div className="sl-pagination-footer">
           <span className="sl-pagination-summary">
-            Showing{' '}
+            {t('Showing')}{' '}
             <strong>
-              {filteredRecords.length ? (currentPage - 1) * pageSize + 1 : 0}–
-              {Math.min(currentPage * pageSize, filteredRecords.length)}
+              {totalCount ? (currentPage - 1) * pageSize + 1 : 0}–
+              {Math.min(currentPage * pageSize, totalCount)}
             </strong>{' '}
-            of <strong>{filteredRecords.length}</strong> transactions (
-            {stockLedgerRecords.length} total)
+            {t('of')} <strong>{totalCount}</strong> {t('transactions')} (
+            {unfilteredTotalCount || totalCount} {t('total')})
           </span>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -570,7 +682,7 @@ export default function StockLedger() {
               disabled={currentPage === 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
-              ‹ Previous
+              ‹ {t('Previous')}
             </button>
             {Array.from({ length: pageCount }, (_, i) => i + 1)
               .filter((p) => p === 1 || p === pageCount || Math.abs(p - currentPage) <= 1)
@@ -607,7 +719,7 @@ export default function StockLedger() {
               disabled={currentPage === pageCount}
               onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
             >
-              Next ›
+              {t('Next')} ›
             </button>
           </div>
         </div>
@@ -618,7 +730,7 @@ export default function StockLedger() {
         <div className="user-toast" role="status">
           <span>✓</span>
           {toast}
-          <button type="button" aria-label="Dismiss notification" onClick={() => setToast('')}>
+          <button type="button" aria-label={t('Dismiss notification')} onClick={() => setToast('')}>
             ×
           </button>
         </div>

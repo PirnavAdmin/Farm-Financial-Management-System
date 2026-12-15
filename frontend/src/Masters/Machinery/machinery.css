@@ -2451,6 +2451,11 @@ select.mch-select::-ms-expand {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
 }
 
+.mch-hub-intro-text {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
 .mch-hub-intro-text h2 {
   margin: 0 0 1px 0;
   font-family: var(--sans, 'DM Sans', 'Segoe UI', system-ui, -apple-system, sans-serif);
@@ -2474,6 +2479,8 @@ select.mch-select::-ms-expand {
   padding: 0 14px;
   font-size: 12px;
   border-radius: 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .mch-hub-grid {

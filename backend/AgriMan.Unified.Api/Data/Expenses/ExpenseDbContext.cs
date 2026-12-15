@@ -336,6 +336,8 @@ CREATE TABLE IF NOT EXISTS `expense_payments` (
                     {
                         await context.Database.ExecuteSqlRawAsync("ALTER TABLE `expense_categories` ADD COLUMN `category_group` VARCHAR(100) NULL");
                     }
+                    await AlignColumnAsync(context, "expense_categories", "owner_user_id", "OwnerUserId", "INT NULL", null);
+                    await AlignColumnAsync(context, "expense_categories", "tenant_id", "TenantId", "VARCHAR(64) NULL", null);
                 }
 
                 var expTxTableExists = await context.Database

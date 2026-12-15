@@ -222,29 +222,49 @@ function setStorage(key, data) {
 
 export const cropActivityService = {
   getActivities: async (params = {}) => {
+    const localRaw = getStorage('agriman_crop_activities', SEED_ACTIVITIES);
+    const localAttachmentsById = new Map(
+      localRaw
+        .filter((item) => item && Array.isArray(item.attachments) && item.attachments.length > 0)
+        .map((item) => [String(item.id || item.activityCode), item.attachments])
+    );
+
     try {
       const res = await api.get('/api/CropActivities', { params });
       const data = Array.isArray(res.data) ? res.data : res.data?.data;
       if (Array.isArray(data) && data.length > 0) {
-        setStorage('agriman_crop_activities', data);
-        return data;
+        const merged = data.map((item) => {
+          const hasAttachments = Array.isArray(item.attachments) && item.attachments.length > 0;
+          if (hasAttachments) return item;
+          const cached = localAttachmentsById.get(String(item.id || item.activityCode));
+          return cached ? { ...item, attachments: cached } : item;
+        });
+        const sorted = [...merged].sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
+        setStorage('agriman_crop_activities', sorted);
+        return sorted;
       }
     } catch (err) {
       console.warn('[cropActivityService] API getActivities failed, using storage:', err);
     }
-    const raw = getStorage('agriman_crop_activities', SEED_ACTIVITIES);
-    return [...raw].sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0));
+    return [...localRaw].sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
   },
 
   getActivityById: async (id) => {
+    const list = getStorage('agriman_crop_activities', SEED_ACTIVITIES);
+    const localMatch = list.find(a => Number(a.id) === Number(id) || a.activityCode === id) || null;
     try {
       const res = await api.get(`/api/CropActivities/${id}`);
-      if (res.data) return res.data?.data || res.data;
+      const live = res.data?.data || res.data;
+      if (live) {
+        const hasAttachments = Array.isArray(live.attachments) && live.attachments.length > 0;
+        return hasAttachments || !localMatch?.attachments?.length
+          ? live
+          : { ...live, attachments: localMatch.attachments };
+      }
     } catch {
       // Fallback
     }
-    const list = getStorage('agriman_crop_activities', SEED_ACTIVITIES);
-    return list.find(a => Number(a.id) === Number(id) || a.activityCode === id) || null;
+    return localMatch;
   },
 
   createActivity: async (newAct) => {
@@ -263,8 +283,17 @@ export const cropActivityService = {
     const list = getStorage('agriman_crop_activities', SEED_ACTIVITIES);
     const id = result?.id || (list.length ? Math.max(...list.map(a => Number(a.id) || 0)) + 1 : 1);
     const activityCode = result?.activityCode || newAct.activityCode || `ACT-${new Date().getFullYear()}-${String(id).padStart(2, '0')}`;
-    const record = result || { ...newAct, id, activityCode, status: newAct.status || 'In Progress' };
-    const updated = [...list.filter(v => v.id !== record.id), record];
+    const record = {
+      ...newAct,
+      ...(result || {}),
+      id,
+      activityCode,
+      status: result?.status || newAct.status || 'In Progress',
+      attachments: (Array.isArray(result?.attachments) && result.attachments.length > 0)
+        ? result.attachments
+        : (newAct.attachments || [])
+    };
+    const updated = [record, ...list.filter(v => v.id !== record.id)];
     setStorage('agriman_crop_activities', updated);
     return record;
   },
@@ -282,10 +311,17 @@ export const cropActivityService = {
       console.warn('[cropActivityService] API updateActivity failed, using storage:', err);
     }
 
+    const merged = {
+      ...updatedAct,
+      ...(result || {}),
+      attachments: (Array.isArray(result?.attachments) && result.attachments.length > 0)
+        ? result.attachments
+        : (updatedAct.attachments || [])
+    };
     const list = getStorage('agriman_crop_activities', SEED_ACTIVITIES);
-    const updated = list.map(a => (a.id === id ? { ...a, ...(result || updatedAct) } : a));
+    const updated = list.map(a => (a.id === id ? { ...a, ...merged } : a));
     setStorage('agriman_crop_activities', updated);
-    return result || updatedAct;
+    return merged;
   },
 
   deleteActivity: async (id) => {

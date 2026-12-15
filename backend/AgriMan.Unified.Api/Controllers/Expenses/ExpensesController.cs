@@ -78,6 +78,10 @@ public class ExpensesController : ControllerBase
         return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
     }
 
+    private static bool IsFinancePaymentLinked(ExpensePayment p) =>
+        !string.IsNullOrWhiteSpace(p.ReferenceNo) &&
+        p.ReferenceNo.StartsWith("PAY-", StringComparison.OrdinalIgnoreCase);
+
     private static decimal SumActivePayments(IEnumerable<ExpensePayment> payments) =>
         Math.Round(
             payments
@@ -86,6 +90,9 @@ public class ExpensesController : ControllerBase
                 .Sum(p => p.Amount),
             2,
             MidpointRounding.AwayFromZero);
+
+    private static decimal SumDirectActivePayments(IEnumerable<ExpensePayment> payments) =>
+        SumActivePayments(payments.Where(p => !IsFinancePaymentLinked(p)));
 
     private static string? ValidateLinkedAccountPair(int? bankAccountId, int? cashAccountId)
     {
@@ -234,11 +241,22 @@ public class ExpensesController : ControllerBase
             query = query.Where(t => t.PaymentMode.ToLower() == mode);
         }
 
-        // 8. Status Filter
+        // 8. Status Filter (Overdue includes Pending / Partially Paid expenses past DueDate)
         if (!string.IsNullOrWhiteSpace(parameters.Status) && !parameters.Status.Equals("All", StringComparison.OrdinalIgnoreCase))
         {
             var status = parameters.Status.Trim().ToLower();
-            query = query.Where(t => t.Status.ToLower() == status);
+            if (status == "overdue")
+            {
+                var today = DateTime.UtcNow.Date;
+                query = query.Where(t =>
+                    t.Status.ToLower() == "overdue" ||
+                    ((t.Status.ToLower() == "pending" || t.Status.ToLower() == "partially paid") &&
+                     t.DueDate.HasValue && t.DueDate.Value < today));
+            }
+            else
+            {
+                query = query.Where(t => t.Status.ToLower() == status);
+            }
         }
 
         // 9. Date Range Filters (support both StartDate/EndDate and FromDate/ToDate aliases)
@@ -300,12 +318,16 @@ public class ExpensesController : ControllerBase
             .Take(pageSize)
             .ToListAsync();
 
+        var todayUtc = DateTime.UtcNow.Date;
         var items = rawItems.Select(t =>
         {
             var isCancelled = string.Equals(t.Status, "Cancelled", StringComparison.OrdinalIgnoreCase);
             var paid = isCancelled ? 0m : SumActivePayments(t.Payments);
             var clampedPaid = Math.Min(t.Amount, Math.Max(0m, paid));
             var pending = isCancelled ? 0m : Math.Max(0m, Math.Round(t.Amount - clampedPaid, 2, MidpointRounding.AwayFromZero));
+            var isOverdue = !isCancelled && pending > 0m &&
+                (string.Equals(t.Status, "Overdue", StringComparison.OrdinalIgnoreCase) ||
+                 (t.DueDate.HasValue && t.DueDate.Value.Date < todayUtc));
 
             return new ExpenseListItemResponse
             {
@@ -326,6 +348,8 @@ public class ExpensesController : ControllerBase
                 PaymentMode = t.PaymentMode,
                 ReferenceNo = t.ReferenceNo,
                 Remarks = t.Remarks,
+                DueDate = t.DueDate,
+                IsOverdue = isOverdue,
                 Status = t.Status
             };
         }).ToList();
@@ -911,6 +935,7 @@ public class ExpensesController : ControllerBase
 
         var scope = GetScope();
         decimal previousPaid = 0m;
+        decimal directPaymentTarget = paymentAmount;
         int? previousBankAccountId = null;
         int? previousCashAccountId = null;
         int? newBankAccountId = null;
@@ -1027,9 +1052,12 @@ public class ExpensesController : ControllerBase
                     CreatedAt = p.CreatedAt
                 }).ToList();
 
+                // Exclude FinancePayment-linked (PAY-...) rows from direct BankAccountService reversal/delta
                 previousPaid = string.Equals(entity.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
                     ? 0m
-                    : SumActivePayments(entity.Payments);
+                    : SumDirectActivePayments(entity.Payments);
+                var financeLinkedPaid = SumActivePayments(entity.Payments.Where(IsFinancePaymentLinked));
+                directPaymentTarget = Math.Max(0m, Math.Round(paymentAmount - financeLinkedPaid, 2, MidpointRounding.AwayFromZero));
                 previousBankAccountId = entity.BankAccountId;
                 previousCashAccountId = entity.CashAccountId;
 
@@ -1144,14 +1172,17 @@ public class ExpensesController : ControllerBase
                     }
                 }
 
-                // Synchronize ledger payments accurately (never leave stale extra partial payment rows)
-                if (paymentAmount > 0m)
+                // Synchronize direct ledger payments accurately while preserving FinancePayment-linked (PAY-...) rows
+                var orderedDirectPayments = entity.Payments
+                    .Where(p => !IsFinancePaymentLinked(p))
+                    .OrderBy(p => p.Id)
+                    .ToList();
+                if (directPaymentTarget > 0m)
                 {
-                    var orderedPayments = entity.Payments.OrderBy(p => p.Id).ToList();
-                    var primaryPayment = orderedPayments.FirstOrDefault();
-                    if (orderedPayments.Count > 1)
+                    var primaryPayment = orderedDirectPayments.FirstOrDefault();
+                    if (orderedDirectPayments.Count > 1)
                     {
-                        var extras = orderedPayments.Skip(1).ToList();
+                        var extras = orderedDirectPayments.Skip(1).ToList();
                         _context.ExpensePayments.RemoveRange(extras);
                         foreach (var extra in extras) entity.Payments.Remove(extra);
                     }
@@ -1161,7 +1192,7 @@ public class ExpensesController : ControllerBase
                     {
                         primaryPayment.PaymentDate = entity.ExpenseDate;
                         primaryPayment.PaymentMode = entity.PaymentMode;
-                        primaryPayment.Amount = paymentAmount;
+                        primaryPayment.Amount = directPaymentTarget;
                         primaryPayment.BankOrCash = bankOrCashLabel;
                         primaryPayment.ReferenceNo = entity.ReferenceNo;
                         primaryPayment.Status = "Completed";
@@ -1173,7 +1204,7 @@ public class ExpensesController : ControllerBase
                         {
                             PaymentDate = entity.ExpenseDate,
                             PaymentMode = entity.PaymentMode,
-                            Amount = paymentAmount,
+                            Amount = directPaymentTarget,
                             BankOrCash = bankOrCashLabel,
                             ReferenceNo = entity.ReferenceNo,
                             Status = "Completed",
@@ -1182,9 +1213,9 @@ public class ExpensesController : ControllerBase
                         });
                     }
                 }
-                else if (entity.Payments.Count > 0)
+                else if (orderedDirectPayments.Count > 0)
                 {
-                    foreach (var p in entity.Payments)
+                    foreach (var p in orderedDirectPayments)
                     {
                         p.Status = "Cancelled";
                     }
@@ -1271,7 +1302,7 @@ public class ExpensesController : ControllerBase
             {
                 // Debit new account FIRST so insufficient balance fails cleanly before crediting the old account
                 bool debitedNew = false;
-                if (newKind != null && newAccId.HasValue && paymentAmount > 0m)
+                if (newKind != null && newAccId.HasValue && directPaymentTarget > 0m)
                 {
                     var (_, _, statusCode, error) = await _bankAccountService.RecordMovementAsync(
                         newKind,
@@ -1280,7 +1311,7 @@ public class ExpensesController : ControllerBase
                         new CreateBankTransactionDto
                         {
                             TransactionDate = updatedEntity.ExpenseDate,
-                            Amount = paymentAmount,
+                            Amount = directPaymentTarget,
                             TransactionType = "Expense Disbursement",
                             Category = updatedEntity.ExpenseCategory,
                             Mode = updatedEntity.PaymentMode,
@@ -1315,7 +1346,7 @@ public class ExpensesController : ControllerBase
                         });
                     if (revErr != null)
                     {
-                        if (debitedNew && newKind != null && newAccId.HasValue && paymentAmount > 0m)
+                        if (debitedNew && newKind != null && newAccId.HasValue && directPaymentTarget > 0m)
                         {
                             await _bankAccountService.RecordMovementAsync(
                                 newKind,
@@ -1324,7 +1355,7 @@ public class ExpensesController : ControllerBase
                                 new CreateBankTransactionDto
                                 {
                                     TransactionDate = DateTime.UtcNow,
-                                    Amount = paymentAmount,
+                                    Amount = directPaymentTarget,
                                     TransactionType = "Expense Reversal",
                                     Category = updatedEntity.ExpenseCategory,
                                     Mode = "Compensation",
@@ -1340,7 +1371,7 @@ public class ExpensesController : ControllerBase
             }
             else if (newKind != null && newAccId.HasValue)
             {
-                var paymentDelta = Math.Round(paymentAmount - previousPaid, 2, MidpointRounding.AwayFromZero);
+                var paymentDelta = Math.Round(directPaymentTarget - previousPaid, 2, MidpointRounding.AwayFromZero);
                 if (paymentDelta != 0m)
                 {
                     var (_, _, statusCode, error) = await _bankAccountService.RecordMovementAsync(
@@ -1780,9 +1811,10 @@ public class ExpensesController : ControllerBase
 
             prevStatus = entity.Status;
             prevPaymentStatuses = entity.Payments.ToDictionary(p => p.Id, p => p.Status);
+            // Exclude FinancePayment-linked (PAY-...) rows so cancelling the linked FinancePayment doesn't double-reverse
             amountToRefund = string.Equals(entity.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
                 ? 0m
-                : SumActivePayments(entity.Payments);
+                : SumDirectActivePayments(entity.Payments);
 
             entity.IsDeleted = true;
             entity.DeletedAt = DateTime.UtcNow;

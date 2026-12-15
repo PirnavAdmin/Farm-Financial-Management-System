@@ -1,11 +1,14 @@
 import TableActionMenu from '../../TableActionMenu';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { labourService } from '../../services/labourService';
+import { cropService } from '../../services/cropService';
+import ComboInput from '../../Sales/ComboInput.jsx';
 import {
   formatDateDDMMYYYY,
   formatDateInputYYYYMMDD,
   compareCalendarDates
 } from '../../utils/cropSeasonTimeline';
+import { useLocalization } from '../../LocalizationContext.jsx';
 import './labour.css';
 
 const LABOUR_PAGE_SIZE = 5;
@@ -16,9 +19,31 @@ const formatCurrency = (val) => {
   return '₹ ' + num.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 };
 
+const currencyToPaise = (value) => {
+  const raw = String(value ?? '').trim();
+  if (!raw) return 0;
+
+  const match = /^([+-]?)(\d+)(?:\.(\d{1,2}))?$/.exec(raw);
+  if (!match) return 0;
+
+  const sign = match[1] === '-' ? -1 : 1;
+  const rupees = Number(match[2]);
+  const paisa = Number((match[3] || '').padEnd(2, '0'));
+  return sign * (rupees * 100 + paisa);
+};
+
+const getPaymentMaximum = (balance, editingPayment, labourId) => {
+  const outstandingBalance = Math.max(0, currencyToPaise(balance?.outstandingBalance));
+  const existingPayment = editingPayment && String(editingPayment.labourId) === String(labourId)
+    ? Math.max(0, currencyToPaise(editingPayment.amountPaid))
+    : 0;
+  return (outstandingBalance + existingPayment) / 100;
+};
+
 const getTodayDate = () => new Date().toISOString().split('T')[0];
 
 export default function Labour({ initialTab = 'labourers', onNavigate }) {
+  const { t } = useLocalization();
   const [activeTab, setActiveTab] = useState(initialTab); // 'labourers' | 'attendance' | 'workTypes' | 'payments' | 'balances'
 
   // Data states
@@ -26,6 +51,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
   const [workTypesList, setWorkTypesList] = useState([]);
   const [attendanceList, setAttendanceList] = useState([]);
   const [paymentsList, setPaymentsList] = useState([]);
+  const [cropsList, setCropsList] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Search & Filters
@@ -336,16 +362,18 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [labours, workTypes, attendance, payments] = await Promise.all([
+      const [labours, workTypes, attendance, payments, crops] = await Promise.all([
         labourService.getLabours(),
         labourService.getWorkTypes(),
         labourService.getAttendance(),
-        labourService.getPayments()
+        labourService.getPayments(),
+        typeof cropService.getCrops === 'function' ? cropService.getCrops().catch(() => []) : Promise.resolve([])
       ]);
       setLaboursList(labours || []);
       setWorkTypesList(workTypes || []);
       setAttendanceList(attendance || []);
       setPaymentsList(payments || []);
+      setCropsList(Array.isArray(crops) ? crops : []);
     } catch (err) {
       console.error('[Labour] Error loading data:', err);
       showToast('Error loading labour data', 'error');
@@ -366,6 +394,29 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
   const metrics = useMemo(() => {
     return labourService.getSummaryMetrics(laboursList, attendanceList, paymentsList);
   }, [laboursList, attendanceList, paymentsList]);
+
+  const cropNameOptions = useMemo(() => {
+    const seen = new Map();
+    const add = (val) => {
+      const trimmed = String(val || '').trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) seen.set(key, trimmed);
+    };
+    (cropsList || []).forEach((c) => add(c.cropName || c.name));
+    (attendanceList || []).forEach((a) => add(a.cropName));
+    [
+      'Paddy (Rice)',
+      'Tomato',
+      'Chilli',
+      'Cotton',
+      'Sugarcane',
+      'Maize',
+      'Groundnut',
+      'General Farm Work'
+    ].forEach(add);
+    return Array.from(seen.values());
+  }, [cropsList, attendanceList]);
 
   // Active labourers list for dropdowns
   const activeLabourers = useMemo(() => {
@@ -659,7 +710,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     const worker = laboursList.find((l) => String(l.id) === String(attendanceForm.labourId));
     const payload = {
       ...attendanceForm,
-      labourName: worker ? worker.labourName : 'Unknown Labourer'
+      labourName: worker ? (worker.labourName || worker.name || 'Unknown Labourer') : 'Unknown Labourer'
     };
 
     try {
@@ -671,7 +722,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
         showToast('Attendance recorded successfully.');
       }
       setModalType(null);
-      loadData();
+      setCurrentPage(1);
+      await loadData();
     } catch (err) {
       showToast(err.message || 'Error saving attendance', 'error');
     }
@@ -720,8 +772,12 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       errors.labourId = 'Please select a labourer.';
     }
     const paidNum = Number(paymentForm.amountPaid);
+    const balanceForPayment = labourBalances.find((b) => String(b.id) === String(paymentForm.labourId));
+    const paymentMaximum = getPaymentMaximum(balanceForPayment, editingItem, paymentForm.labourId);
     if (paymentForm.amountPaid === '' || !Number.isFinite(paidNum) || paidNum <= 0) {
       errors.amountPaid = 'Payment amount must be greater than zero.';
+    } else if (currencyToPaise(paymentForm.amountPaid) > currencyToPaise(paymentMaximum)) {
+      errors.amountPaid = `Payment amount cannot exceed the pending balance of ${formatCurrency(paymentMaximum)}.`;
     }
     if (paymentForm.periodStart && paymentForm.periodEnd) {
       const cmp = compareCalendarDates(paymentForm.periodEnd, paymentForm.periodStart);
@@ -742,7 +798,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     const worker = laboursList.find((l) => String(l.id) === String(paymentForm.labourId));
     const payload = {
       ...paymentForm,
-      labourName: worker ? worker.labourName : 'Unknown Labourer'
+      labourName: worker ? (worker.labourName || worker.name || 'Unknown Labourer') : 'Unknown Labourer'
     };
 
     try {
@@ -884,6 +940,11 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     return labourBalances.find((b) => String(b.id) === String(paymentForm.labourId));
   }, [paymentForm.labourId, labourBalances]);
 
+  const paymentMaximum = useMemo(
+    () => getPaymentMaximum(selectedPaymentWorker, editingItem, paymentForm.labourId),
+    [selectedPaymentWorker, editingItem, paymentForm.labourId]
+  );
+
   const activeListLength =
     activeTab === 'labourers' ? filteredLabours.length :
     activeTab === 'attendance' ? filteredAttendance.length :
@@ -911,7 +972,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           disabled={safePage <= 1}
           onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
         >
-          Previous
+          {t('Previous')}
         </button>
         {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
           <button
@@ -929,7 +990,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           disabled={safePage >= totalPages}
           onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
         >
-          Next
+          {t('Next')}
         </button>
       </div>
     );
@@ -947,34 +1008,34 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       {/* Page Header */}
       <div className="lb-page-head">
         <div>
-          <div className="lb-eyebrow">AGRICULTURE & OPERATIONS</div>
-          <h1 className="lb-title">{activeTab === 'attendance' ? 'Labour Attendance' : 'Labour Management'}</h1>
+          <div className="lb-eyebrow">{t('AGRICULTURE & OPERATIONS')}</div>
+          <h1 className="lb-title">{activeTab === 'attendance' ? t('Labour Attendance') : t('Labour Management')}</h1>
           <p className="lb-subtitle">
             {activeTab === 'attendance'
-              ? 'Track daily workforce attendance, work assignments, and labour costs across your farm'
-              : 'Manage agricultural workers, daily attendance, work types, and wage settlements'}
+              ? t('Track daily workforce attendance, work assignments, and labour costs across your farm')
+              : t('Manage agricultural workers, daily attendance, work types, and wage settlements')}
           </p>
         </div>
         <div className="lb-head-actions">
           {activeTab === 'labourers' && (
             <button className="lb-btn-secondary lb-btn-head-sec" type="button" onClick={() => openAttendanceModal()}>
-              <span>+</span> Record Attendance
+              <span>+</span> {t('Record Attendance')}
             </button>
           )}
           {activeTab === 'attendance' && (
             <button className="lb-btn-secondary lb-btn-head-sec" type="button" onClick={openLabourModal}>
-              <span>+</span> Add Labourer
+              <span>+</span> {t('Add Labourer')}
             </button>
           )}
           <button className="lb-btn-primary" type="button" onClick={openAddModal}>
             <span>+</span>
             {activeTab === 'labourers'
-              ? 'Add Labourer'
+              ? t('Add Labourer')
               : activeTab === 'attendance'
-              ? 'Record Attendance'
+              ? t('Record Attendance')
               : activeTab === 'workTypes'
-              ? 'Add Work Type'
-              : 'Record Payment'}
+              ? t('Add Work Type')
+              : t('Record Payment')}
           </button>
         </div>
       </div>
@@ -984,47 +1045,47 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
         <div className="lb-stat-card">
           <div className="lb-stat-icon lb-stat-icon-blue">👥</div>
           <div className="lb-stat-info">
-            <span className="lb-stat-label">Total Labourers</span>
+            <span className="lb-stat-label">{t('Total Labourers')}</span>
             <span className="lb-stat-value">{metrics.totalLabourers}</span>
-            <span className="lb-stat-sub">{metrics.activeLabourers} Active in Farm</span>
+            <span className="lb-stat-sub">{metrics.activeLabourers} {t('Active in Farm')}</span>
           </div>
         </div>
 
         <div className="lb-stat-card">
           <div className="lb-stat-icon lb-stat-icon-green">📋</div>
           <div className="lb-stat-info">
-            <span className="lb-stat-label">Days Worked</span>
+            <span className="lb-stat-label">{t('Days Worked')}</span>
             <span className="lb-stat-value">{metrics.totalDaysWorked.toFixed(1)}</span>
-            <span className="lb-stat-sub">{metrics.totalAttendanceEntries} Attendance Entries</span>
+            <span className="lb-stat-sub">{metrics.totalAttendanceEntries} {t('Attendance Entries')}</span>
           </div>
         </div>
 
         <div className="lb-stat-card">
           <div className="lb-stat-icon lb-stat-icon-amber">₹</div>
           <div className="lb-stat-info">
-            <span className="lb-stat-label">Total Labour Cost</span>
+            <span className="lb-stat-label">{t('Total Labour Cost')}</span>
             <span className="lb-stat-value">{formatCurrency(metrics.totalLabourCost)}</span>
-            <span className="lb-stat-sub">Cumulative Wage Earned</span>
+            <span className="lb-stat-sub">{t('Cumulative Wage Earned')}</span>
           </div>
         </div>
 
         <div className="lb-stat-card">
           <div className="lb-stat-icon lb-stat-icon-green">💳</div>
           <div className="lb-stat-info">
-            <span className="lb-stat-label">Total Wages Paid</span>
+            <span className="lb-stat-label">{t('Total Wages Paid')}</span>
             <span className="lb-stat-value">{formatCurrency(metrics.totalPaidAmount)}</span>
-            <span className="lb-stat-sub">{paymentsList.length} Disbursed Vouchers</span>
+            <span className="lb-stat-sub">{paymentsList.length} {t('Disbursed Vouchers')}</span>
           </div>
         </div>
 
         <div className="lb-stat-card">
           <div className="lb-stat-icon lb-stat-icon-red">⏳</div>
           <div className="lb-stat-info">
-            <span className="lb-stat-label">Outstanding Balance</span>
+            <span className="lb-stat-label">{t('Outstanding Balance')}</span>
             <span className="lb-stat-value" style={{ color: metrics.totalOutstandingBalance > 0 ? '#dc2626' : '#15803d' }}>
               {formatCurrency(metrics.totalOutstandingBalance)}
             </span>
-            <span className="lb-stat-sub">{metrics.totalOutstandingBalance > 0 ? 'Pending Wages' : 'All Settled'}</span>
+            <span className="lb-stat-sub">{metrics.totalOutstandingBalance > 0 ? t('Pending Wages') : t('All Settled')}</span>
           </div>
         </div>
       </div>
@@ -1036,7 +1097,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           className={`lb-tab-btn ${activeTab === 'labourers' ? 'active' : ''}`}
           onClick={() => { setActiveTab('labourers'); setSearchQuery(''); setStatusFilter('All'); }}
         >
-          <span>👥</span> Labour Master
+          <span>👥</span> {t('Labour Master')}
           <span className="lb-tab-badge">{laboursList.length}</span>
         </button>
 
@@ -1045,7 +1106,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           className={`lb-tab-btn ${activeTab === 'attendance' ? 'active' : ''}`}
           onClick={() => { setActiveTab('attendance'); setSearchQuery(''); setLabourFilter('All'); }}
         >
-          <span>📋</span> Labour Attendance
+          <span>📋</span> {t('Labour Attendance')}
           <span className="lb-tab-badge">{attendanceList.length}</span>
         </button>
 
@@ -1054,7 +1115,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           className={`lb-tab-btn ${activeTab === 'workTypes' ? 'active' : ''}`}
           onClick={() => { setActiveTab('workTypes'); setSearchQuery(''); setStatusFilter('All'); }}
         >
-          <span>💼</span> Work Types
+          <span>💼</span> {t('Work Types')}
           <span className="lb-tab-badge">{workTypesList.length}</span>
         </button>
 
@@ -1063,7 +1124,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           className={`lb-tab-btn ${activeTab === 'payments' ? 'active' : ''}`}
           onClick={() => { setActiveTab('payments'); setSearchQuery(''); setLabourFilter('All'); }}
         >
-          <span>💳</span> Labour Payments
+          <span>💳</span> {t('Labour Payments')}
           <span className="lb-tab-badge">{paymentsList.length}</span>
         </button>
 
@@ -1072,7 +1133,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           className={`lb-tab-btn ${activeTab === 'balances' ? 'active' : ''}`}
           onClick={() => { setActiveTab('balances'); setSearchQuery(''); setStatusFilter('All'); }}
         >
-          <span>📊</span> Balances & Statements
+          <span>📊</span> {t('Balances & Statements')}
           <span className="lb-tab-badge">{labourBalances.length}</span>
         </button>
       </div>
@@ -1085,14 +1146,14 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
             className="lb-search"
             placeholder={
               activeTab === 'labourers'
-                ? 'Search by name, code, mobile, village...'
+                ? t('Search by name, code, mobile, village...')
                 : activeTab === 'attendance'
-                ? 'Search by attendance code, worker, farm, crop, work...'
+                ? t('Search by attendance code, worker, farm, crop, work...')
                 : activeTab === 'workTypes'
-                ? 'Search work types, description...'
+                ? t('Search work types, description...')
                 : activeTab === 'payments'
-                ? 'Search by voucher code, worker, payment mode...'
-                : 'Search worker statement by name, village...'
+                ? t('Search by voucher code, worker, payment mode...')
+                : t('Search worker statement by name, village...')
             }
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -1111,7 +1172,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 className={`lb-filter-btn ${statusFilter === s ? 'active' : ''}`}
                 onClick={() => setStatusFilter(s)}
               >
-                {s}
+                {t(s)}
               </button>
             ))
           )}
@@ -1123,7 +1184,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               value={labourFilter}
               onChange={(e) => setLabourFilter(e.target.value)}
             >
-              <option value="All">All Labourers</option>
+              <option value="All">{t('All Labourers')}</option>
               {laboursList.map((l) => (
                 <option key={l.id} value={String(l.id)}>
                   {l.labourName} ({l.labourCode})
@@ -1132,7 +1193,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
             </select>
           )}
 
-          <button className="lb-refresh-btn" type="button" onClick={loadData} title="Refresh records">
+          <button className="lb-refresh-btn" type="button" onClick={loadData} title={t('Refresh records')}>
             ↻
           </button>
         </div>
@@ -1145,14 +1206,14 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           <table className="lb-table lb-table-labourers">
             <thead>
               <tr>
-                <th>Labour Code</th>
-                <th>Labourer Name</th>
-                <th>Mobile</th>
-                <th>Gender</th>
-                <th>Village</th>
-                <th>Daily Rate</th>
-                <th>Status</th>
-                <th style={{ textAlign: 'center' }}>Actions</th>
+                <th>{t('Labour Code')}</th>
+                <th>{t('Labourer Name')}</th>
+                <th>{t('Mobile')}</th>
+                <th>{t('Gender')}</th>
+                <th>{t('Village')}</th>
+                <th>{t('Daily Rate')}</th>
+                <th>{t('Status')}</th>
+                <th style={{ textAlign: 'center' }}>{t('Actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -1161,7 +1222,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   <td colSpan={8} className="lb-state-cell">
                     <div className="lb-loading-state">
                       <div className="lb-spinner"></div>
-                      <span>Loading labourers directory...</span>
+                      <span>{t('Loading labourers directory...')}</span>
                     </div>
                   </td>
                 </tr>
@@ -1170,16 +1231,16 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   <td colSpan={8} className="lb-state-cell">
                     <div className="lb-empty-state">
                       <div className="lb-empty-icon">👥</div>
-                      <p>No labour records found</p>
-                      <span>Try adjusting your search query or status filter</span>
+                      <p>{t('No labour records found')}</p>
+                      <span>{t('Try adjusting your search query or status filter')}</span>
                     </div>
                   </td>
                 </tr>
               ) : (
                 pagedLabours.map((l) => (
                   <tr key={l.id}>
-                    <td data-label="Labour Code"><span className="lb-code-badge">{l.labourCode}</span></td>
-                    <td data-label="Labourer Name">
+                    <td data-label={t('Labour Code')}><span className="lb-code-badge">{l.labourCode}</span></td>
+                    <td data-label={t('Labourer Name')}>
                       <div className="lb-item-cell">
                         {l.photo ? (
                           <img src={l.photo} alt={l.labourName} className="lb-avatar-img" />
@@ -1192,28 +1253,28 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                         </div>
                       </div>
                     </td>
-                    <td data-label="Mobile">{l.mobile}</td>
-                    <td data-label="Gender">{l.gender}</td>
-                    <td data-label="Village">{l.village}</td>
-                    <td data-label="Daily Rate"><strong>{formatCurrency(l.dailyRate)}</strong> / day</td>
-                    <td data-label="Status">
+                    <td data-label={t('Mobile')}>{l.mobile}</td>
+                    <td data-label={t('Gender')}>{l.gender}</td>
+                    <td data-label={t('Village')}>{l.village}</td>
+                    <td data-label={t('Daily Rate')}><strong>{formatCurrency(l.dailyRate)}</strong> / {t('day')}</td>
+                    <td data-label={t('Status')}>
                       <button
                         type="button"
                         className={`lb-status-pill lb-status-${l.status.toLowerCase()}`}
                         onClick={() => toggleLabourStatus(l)}
-                        title={`Click to set ${l.status === 'Active' ? 'Inactive' : 'Active'}`}
+                        title={l.status === 'Active' ? t('Click to set Inactive') : t('Click to set Active')}
                       >
                         <span className="lb-status-dot"></span>
-                        {l.status}
+                        {t(l.status)}
                       </button>
                     </td>
-                    <td data-label="Actions">
+                    <td data-label={t('Actions')}>
                       <div className="lb-actions" style={{ justifyContent: 'center' }}>
                         <TableActionMenu
                           items={[
-                            { label: 'View Details', icon: 'view', onClick: () => setViewItem({ type: 'labour', data: l }) },
+                            { label: t('View Details'), icon: 'view', onClick: () => setViewItem({ type: 'labour', data: l }) },
                             {
-                              label: 'Record Attendance',
+                              label: t('Record Attendance'),
                               icon: (
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                   <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
@@ -1224,9 +1285,9 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                               ),
                               onClick: () => openAttendanceModal(l)
                             },
-                            { label: 'Pay Wage', icon: 'pay', onClick: () => openPayForLabour(l) },
-                            { label: 'Edit Labour', icon: 'edit', onClick: () => openEdit('labour', l) },
-                            { label: 'Delete Labour', icon: 'delete', danger: true, onClick: () => setDeleteTarget({ type: 'labour', item: l }) },
+                            { label: t('Pay Wage'), icon: 'pay', onClick: () => openPayForLabour(l) },
+                            { label: t('Edit Labour'), icon: 'edit', onClick: () => openEdit('labour', l) },
+                            { label: t('Delete Labour'), icon: 'delete', danger: true, onClick: () => setDeleteTarget({ type: 'labour', item: l }) },
                           ]}
                         />
                       </div>
@@ -1239,7 +1300,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           </div>
           <div className="lb-table-footer">
             <span>
-              Showing <strong>{filteredLabours.length === 0 ? 0 : pageStart + 1}</strong> to <strong>{Math.min(pageStart + LABOUR_PAGE_SIZE, filteredLabours.length)}</strong> of <strong>{filteredLabours.length}</strong> labourers
+              {t('Showing')} <strong>{filteredLabours.length === 0 ? 0 : pageStart + 1}</strong> {t('to')} <strong>{Math.min(pageStart + LABOUR_PAGE_SIZE, filteredLabours.length)}</strong> {t('of')} <strong>{filteredLabours.length}</strong> {t('labourers')}
             </span>
             {renderPagination(filteredLabours.length)}
           </div>
@@ -1253,14 +1314,14 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           <table className="lb-table lb-table-attendance">
             <thead>
               <tr>
-                <th>Code &amp; Date</th>
-                <th>Labourer</th>
-                <th>Farm &amp; Crop</th>
-                <th>Work Type</th>
-                <th>Units</th>
-                <th>Rate</th>
-                <th>Payable Amount</th>
-                <th style={{ textAlign: 'center' }}>Actions</th>
+                <th>{t('Code & Date')}</th>
+                <th>{t('Labourer')}</th>
+                <th>{t('Farm & Crop')}</th>
+                <th>{t('Work Type')}</th>
+                <th>{t('Units')}</th>
+                <th>{t('Rate')}</th>
+                <th>{t('Payable Amount')}</th>
+                <th style={{ textAlign: 'center' }}>{t('Actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -1269,7 +1330,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   <td colSpan={8} className="lb-state-cell">
                     <div className="lb-loading-state">
                       <div className="lb-spinner"></div>
-                      <span>Loading attendance records...</span>
+                      <span>{t('Loading attendance records...')}</span>
                     </div>
                   </td>
                 </tr>
@@ -1278,64 +1339,65 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   <td colSpan={8} className="lb-state-cell">
                     <div className="lb-empty-state">
                       <div className="lb-empty-icon">📋</div>
-                      <p>No attendance entries found</p>
-                      <span>Click "+ Record Attendance" to record daily labour work</span>
+                      <p>{t('No attendance entries found')}</p>
+                      <span>{t('Click "+ Record Attendance" to record daily labour work')}</span>
                     </div>
                   </td>
                 </tr>
               ) : (
                 pagedAttendance.map((a) => {
                   const worker = laboursList.find((l) => String(l.id) === String(a.labourId));
+                  const displayLabourName = a.labourName || worker?.labourName || worker?.name || 'Unknown Labourer';
                   return (
                   <tr key={a.id}>
-                    <td data-label="Code &amp; Date">
+                    <td data-label={t('Code & Date')}>
                       <div className="lb-stack-cell">
                         <span className="lb-code-badge">{a.attendanceCode}</span>
                         <span className="lb-sub-date">{formatDateDDMMYYYY(a.date)}</span>
                       </div>
                     </td>
-                    <td data-label="Labourer">
+                    <td data-label={t('Labourer')}>
                       <div className="lb-item-cell">
                         {worker?.photo ? (
-                          <img src={worker.photo} alt={a.labourName} className="lb-avatar-img" />
+                          <img src={worker.photo} alt={displayLabourName} className="lb-avatar-img" />
                         ) : (
-                          <div className="lb-avatar">{a.labourName?.charAt(0) || 'L'}</div>
+                          <div className="lb-avatar">{displayLabourName.charAt(0).toUpperCase()}</div>
                         )}
                         <div className="lb-item-info">
-                          <strong>{a.labourName}</strong>
+                          <strong>{displayLabourName}</strong>
                           {a.notes && <span>{a.notes}</span>}
                         </div>
                       </div>
                     </td>
-                    <td data-label="Farm &amp; Crop">
+                    <td data-label={t('Farm & Crop')}>
                       <div className="lb-stack-cell">
                         <strong>{a.farmName}</strong>
                         <span className="lb-sub-meta">{a.cropName}</span>
                       </div>
                     </td>
-                    <td data-label="Work Type">
+                    <td data-label={t('Work Type')}>
                       <div className="lb-stack-cell">
                         <strong>{a.workType}</strong>
                         <span className="lb-sub-meta">{a.workBasis}</span>
                       </div>
                     </td>
-                    <td data-label="Units">{a.unitsWorked} {a.workBasis?.toLowerCase()}</td>
-                    <td data-label="Rate">{formatCurrency(a.rate)}</td>
-                    <td data-label="Payable Amount">
+                    <td data-label={t('Units')}>{a.unitsWorked} {a.workBasis?.toLowerCase()}</td>
+                    <td data-label={t('Rate')}>{formatCurrency(a.rate)}</td>
+                    <td data-label={t('Payable Amount')}>
                       <strong className="lb-amount-earned">{formatCurrency(a.amount)}</strong>
                       {a.amount !== a.calculatedAmount && (
                         <span style={{ fontSize: '10.5px', color: '#64748b', display: 'block' }}>
-                          adj. from {formatCurrency(a.calculatedAmount)}
+                          {t('adj. from')} {formatCurrency(a.calculatedAmount)}
                         </span>
                       )}
                     </td>
-                    <td data-label="Actions">
+                    <td data-label={t('Actions')}>
                       <div className="lb-actions" style={{ justifyContent: 'center' }}>
                         <TableActionMenu
                           items={[
-                            { label: 'View Attendance', icon: 'view', onClick: () => setViewItem({ type: 'attendance', data: a }) },
-                            { label: 'Edit Attendance', icon: 'edit', onClick: () => openEdit('attendance', a) },
-                            { label: 'Delete Record', icon: 'delete', danger: true, onClick: () => setDeleteTarget({ type: 'attendance', item: a }) },
+                            { label: t('View Attendance'), icon: 'view', onClick: () => setViewItem({ type: 'attendance', data: a }) },
+                            { label: t('Edit Attendance'), icon: 'edit', onClick: () => openEdit('attendance', a) },
+                            { label: t('Delete Record'), icon: 'delete', danger: true, onClick: () => setDeleteTarget({ type: 'attendance', item: a }) },
                           ]}
                         />
                       </div>
@@ -1349,7 +1411,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           </div>
           <div className="lb-table-footer">
             <span>
-              Showing <strong>{filteredAttendance.length === 0 ? 0 : pageStart + 1}</strong> to <strong>{Math.min(pageStart + LABOUR_PAGE_SIZE, filteredAttendance.length)}</strong> of <strong>{filteredAttendance.length}</strong> entries · Total Cost: <strong>{formatCurrency(filteredAttendance.reduce((s, a) => s + (Number(a.amount) || 0), 0))}</strong>
+              {t('Showing')} <strong>{filteredAttendance.length === 0 ? 0 : pageStart + 1}</strong> {t('to')} <strong>{Math.min(pageStart + LABOUR_PAGE_SIZE, filteredAttendance.length)}</strong> {t('of')} <strong>{filteredAttendance.length}</strong> {t('entries')} · {t('Total Cost')}: <strong>{formatCurrency(filteredAttendance.reduce((s, a) => s + (Number(a.amount) || 0), 0))}</strong>
             </span>
             {renderPagination(filteredAttendance.length)}
           </div>
@@ -1363,13 +1425,13 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           <table className="lb-table lb-table-worktypes">
             <thead>
               <tr>
-                <th>Code</th>
-                <th>Work Type Name</th>
-                <th>Default Rate</th>
-                <th>Unit</th>
-                <th>Description</th>
-                <th>Status</th>
-                <th style={{ textAlign: 'center' }}>Actions</th>
+                <th>{t('Code')}</th>
+                <th>{t('Work Type Name')}</th>
+                <th>{t('Default Rate')}</th>
+                <th>{t('Unit')}</th>
+                <th>{t('Description')}</th>
+                <th>{t('Status')}</th>
+                <th style={{ textAlign: 'center' }}>{t('Actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -1378,7 +1440,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   <td colSpan={7} className="lb-state-cell">
                     <div className="lb-loading-state">
                       <div className="lb-spinner"></div>
-                      <span>Loading work types...</span>
+                      <span>{t('Loading work types...')}</span>
                     </div>
                   </td>
                 </tr>
@@ -1387,36 +1449,36 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   <td colSpan={7} className="lb-state-cell">
                     <div className="lb-empty-state">
                       <div className="lb-empty-icon">💼</div>
-                      <p>No work types found</p>
-                      <span>Click "+ Add Work Type" to configure new agricultural operations</span>
+                      <p>{t('No work types found')}</p>
+                      <span>{t('Click "+ Add Work Type" to configure new agricultural operations')}</span>
                     </div>
                   </td>
                 </tr>
               ) : (
                 pagedWorkTypes.map((w) => (
                   <tr key={w.id}>
-                    <td data-label="Code"><span className="lb-code-badge">{w.code}</span></td>
-                    <td data-label="Work Type Name"><strong>{w.workTypeName}</strong></td>
-                    <td data-label="Default Rate"><strong>{formatCurrency(w.defaultRate)}</strong></td>
-                    <td data-label="Unit">per {w.unit}</td>
-                    <td data-label="Description" style={{ color: '#64748b' }}>{w.description || '—'}</td>
-                    <td data-label="Status">
+                    <td data-label={t('Code')}><span className="lb-code-badge">{w.code}</span></td>
+                    <td data-label={t('Work Type Name')}><strong>{w.workTypeName}</strong></td>
+                    <td data-label={t('Default Rate')}><strong>{formatCurrency(w.defaultRate)}</strong></td>
+                    <td data-label={t('Unit')}>{t('per')} {w.unit}</td>
+                    <td data-label={t('Description')} style={{ color: '#64748b' }}>{w.description || '—'}</td>
+                    <td data-label={t('Status')}>
                       <button
                         type="button"
                         className={`lb-status-pill lb-status-${w.status.toLowerCase()}`}
                         onClick={() => toggleWorkTypeStatus(w)}
-                        title={`Click to set ${w.status === 'Active' ? 'Inactive' : 'Active'}`}
+                        title={w.status === 'Active' ? t('Click to set Inactive') : t('Click to set Active')}
                       >
                         <span className="lb-status-dot"></span>
-                        {w.status}
+                        {t(w.status)}
                       </button>
                     </td>
-                    <td data-label="Actions">
+                    <td data-label={t('Actions')}>
                       <div className="lb-actions" style={{ justifyContent: 'center' }}>
                         <TableActionMenu
                           items={[
-                            { label: 'Edit Work Type', icon: 'edit', onClick: () => openEdit('workType', w) },
-                            { label: 'Delete Work Type', icon: 'delete', danger: true, onClick: () => setDeleteTarget({ type: 'workType', item: w }) },
+                            { label: t('Edit Work Type'), icon: 'edit', onClick: () => openEdit('workType', w) },
+                            { label: t('Delete Work Type'), icon: 'delete', danger: true, onClick: () => setDeleteTarget({ type: 'workType', item: w }) },
                           ]}
                         />
                       </div>
@@ -1429,7 +1491,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           </div>
           <div className="lb-table-footer">
             <span>
-              Showing <strong>{filteredWorkTypes.length === 0 ? 0 : pageStart + 1}</strong> to <strong>{Math.min(pageStart + LABOUR_PAGE_SIZE, filteredWorkTypes.length)}</strong> of <strong>{filteredWorkTypes.length}</strong> work types
+              {t('Showing')} <strong>{filteredWorkTypes.length === 0 ? 0 : pageStart + 1}</strong> {t('to')} <strong>{Math.min(pageStart + LABOUR_PAGE_SIZE, filteredWorkTypes.length)}</strong> {t('of')} <strong>{filteredWorkTypes.length}</strong> {t('work types')}
             </span>
             {renderPagination(filteredWorkTypes.length)}
           </div>
@@ -1443,13 +1505,13 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           <table className="lb-table lb-table-payments">
             <thead>
               <tr>
-                <th>Voucher &amp; Date</th>
-                <th>Labourer</th>
-                <th>Amount Paid</th>
-                <th>Mode &amp; Ref</th>
-                <th>Period Settlement</th>
-                <th>Remarks</th>
-                <th style={{ textAlign: 'center' }}>Actions</th>
+                <th>{t('Voucher & Date')}</th>
+                <th>{t('Labourer')}</th>
+                <th>{t('Amount Paid')}</th>
+                <th>{t('Mode & Ref')}</th>
+                <th>{t('Period Settlement')}</th>
+                <th>{t('Remarks')}</th>
+                <th style={{ textAlign: 'center' }}>{t('Actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -1458,7 +1520,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   <td colSpan={7} className="lb-state-cell">
                     <div className="lb-loading-state">
                       <div className="lb-spinner"></div>
-                      <span>Loading payment records...</span>
+                      <span>{t('Loading payment records...')}</span>
                     </div>
                   </td>
                 </tr>
@@ -1467,30 +1529,37 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   <td colSpan={7} className="lb-state-cell">
                     <div className="lb-empty-state">
                       <div className="lb-empty-icon">💳</div>
-                      <p>No payment records found</p>
-                      <span>Click "+ Record Payment" to disburse wages to farm labourers</span>
+                      <p>{t('No payment records found')}</p>
+                      <span>{t('Click "+ Record Payment" to disburse wages to farm labourers')}</span>
                     </div>
                   </td>
                 </tr>
               ) : (
-                pagedPayments.map((p) => (
+                pagedPayments.map((p) => {
+                  const worker = laboursList.find((l) => String(l.id) === String(p.labourId));
+                  const displayLabourName = p.labourName || worker?.labourName || worker?.name || 'Unknown Labourer';
+                  return (
                   <tr key={p.id}>
-                    <td data-label="Voucher &amp; Date">
+                    <td data-label={t('Voucher & Date')}>
                       <div className="lb-stack-cell">
                         <span className="lb-code-badge">{p.paymentCode}</span>
                         <span className="lb-sub-date">{formatDateDDMMYYYY(p.paymentDate)}</span>
                       </div>
                     </td>
-                    <td data-label="Labourer">
+                    <td data-label={t('Labourer')}>
                       <div className="lb-item-cell">
-                        <div className="lb-avatar">{p.labourName?.charAt(0) || 'L'}</div>
+                        {worker?.photo ? (
+                          <img src={worker.photo} alt={displayLabourName} className="lb-avatar-img" />
+                        ) : (
+                          <div className="lb-avatar">{displayLabourName.charAt(0).toUpperCase()}</div>
+                        )}
                         <div className="lb-item-info">
-                          <strong>{p.labourName}</strong>
+                          <strong>{displayLabourName}</strong>
                         </div>
                       </div>
                     </td>
-                    <td data-label="Amount Paid"><strong className="lb-amount-paid">{formatCurrency(p.amountPaid)}</strong></td>
-                    <td data-label="Mode &amp; Ref">
+                    <td data-label={t('Amount Paid')}><strong className="lb-amount-paid">{formatCurrency(p.amountPaid)}</strong></td>
+                    <td data-label={t('Mode & Ref')}>
                       <div className="lb-stack-cell">
                         <span className="lb-filter-count" style={{ padding: '2px 8px', fontSize: '11px', width: 'fit-content' }}>
                           {p.paymentMode}
@@ -1498,30 +1567,31 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                         <span className="lb-sub-meta">{p.referenceNo || '—'}</span>
                       </div>
                     </td>
-                    <td data-label="Period Settlement">
-                      {p.periodStart ? `${formatDateDDMMYYYY(p.periodStart)} to ${formatDateDDMMYYYY(p.periodEnd || p.periodStart)}` : 'Wage Settlement'}
+                    <td data-label={t('Period Settlement')}>
+                      {p.periodStart ? `${formatDateDDMMYYYY(p.periodStart)} ${t('to')} ${formatDateDDMMYYYY(p.periodEnd || p.periodStart)}` : t('Wage Settlement')}
                     </td>
-                    <td data-label="Remarks" style={{ color: '#64748b' }}>{p.notes || '—'}</td>
-                    <td data-label="Actions">
+                    <td data-label={t('Remarks')} style={{ color: '#64748b' }}>{p.notes || '—'}</td>
+                    <td data-label={t('Actions')}>
                       <div className="lb-actions" style={{ justifyContent: 'center' }}>
                         <TableActionMenu
                           items={[
-                            { label: 'View Receipt', icon: 'view', onClick: () => setViewItem({ type: 'payment', data: p }) },
-                            { label: 'Edit Payment', icon: 'edit', onClick: () => openEdit('payment', p) },
-                            { label: 'Delete Payment', icon: 'delete', danger: true, onClick: () => setDeleteTarget({ type: 'payment', item: p }) },
+                            { label: t('View Receipt'), icon: 'view', onClick: () => setViewItem({ type: 'payment', data: p }) },
+                            { label: t('Edit Payment'), icon: 'edit', onClick: () => openEdit('payment', p) },
+                            { label: t('Delete Payment'), icon: 'delete', danger: true, onClick: () => setDeleteTarget({ type: 'payment', item: p }) },
                           ]}
                         />
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
           </div>
           <div className="lb-table-footer">
             <span>
-              Showing <strong>{filteredPayments.length === 0 ? 0 : pageStart + 1}</strong> to <strong>{Math.min(pageStart + LABOUR_PAGE_SIZE, filteredPayments.length)}</strong> of <strong>{filteredPayments.length}</strong> payments · Disbursed: <strong>{formatCurrency(filteredPayments.reduce((s, p) => s + (Number(p.amountPaid) || 0), 0))}</strong>
+              {t('Showing')} <strong>{filteredPayments.length === 0 ? 0 : pageStart + 1}</strong> {t('to')} <strong>{Math.min(pageStart + LABOUR_PAGE_SIZE, filteredPayments.length)}</strong> {t('of')} <strong>{filteredPayments.length}</strong> {t('payments')} · {t('Disbursed')}: <strong>{formatCurrency(filteredPayments.reduce((s, p) => s + (Number(p.amountPaid) || 0), 0))}</strong>
             </span>
             {renderPagination(filteredPayments.length)}
           </div>
@@ -1535,14 +1605,14 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           <table className="lb-table lb-table-balances">
             <thead>
               <tr>
-                <th>Code</th>
-                <th>Labourer</th>
-                <th>Village</th>
-                <th>Days Worked</th>
-                <th>Total Earned</th>
-                <th>Total Paid</th>
-                <th>Balance &amp; Last Worked</th>
-                <th style={{ textAlign: 'center' }}>Quick Action</th>
+                <th>{t('Code')}</th>
+                <th>{t('Labourer')}</th>
+                <th>{t('Village')}</th>
+                <th>{t('Days Worked')}</th>
+                <th>{t('Total Earned')}</th>
+                <th>{t('Total Paid')}</th>
+                <th>{t('Balance & Last Worked')}</th>
+                <th style={{ textAlign: 'center' }}>{t('Quick Action')}</th>
               </tr>
             </thead>
             <tbody>
@@ -1551,7 +1621,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   <td colSpan={8} className="lb-state-cell">
                     <div className="lb-loading-state">
                       <div className="lb-spinner"></div>
-                      <span>Computing financial statement...</span>
+                      <span>{t('Computing financial statement...')}</span>
                     </div>
                   </td>
                 </tr>
@@ -1560,15 +1630,15 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   <td colSpan={8} className="lb-state-cell">
                     <div className="lb-empty-state">
                       <div className="lb-empty-icon">📊</div>
-                      <p>No worker balances found</p>
+                      <p>{t('No worker balances found')}</p>
                     </div>
                   </td>
                 </tr>
               ) : (
                 pagedBalances.map((b) => (
                   <tr key={b.id}>
-                    <td data-label="Code"><span className="lb-code-badge">{b.labourCode}</span></td>
-                    <td data-label="Labourer">
+                    <td data-label={t('Code')}><span className="lb-code-badge">{b.labourCode}</span></td>
+                    <td data-label={t('Labourer')}>
                       <div className="lb-item-cell">
                         <div className="lb-avatar">{b.labourName.charAt(0)}</div>
                         <div className="lb-item-info">
@@ -1577,35 +1647,35 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                         </div>
                       </div>
                     </td>
-                    <td data-label="Village">{b.village}</td>
-                    <td data-label="Days Worked">
+                    <td data-label={t('Village')}>{b.village}</td>
+                    <td data-label={t('Days Worked')}>
                       <div className="lb-stack-cell">
-                        <strong>{b.totalDaysWorked.toFixed(1)} days</strong>
-                        <span className="lb-sub-meta">{b.attendanceCount} records</span>
+                        <strong>{b.totalDaysWorked.toFixed(1)} {t('days')}</strong>
+                        <span className="lb-sub-meta">{b.attendanceCount} {t('records')}</span>
                       </div>
                     </td>
-                    <td data-label="Total Earned"><strong className="lb-amount-earned">{formatCurrency(b.totalEarned)}</strong></td>
-                    <td data-label="Total Paid"><strong className="lb-amount-paid">{formatCurrency(b.totalPaid)}</strong></td>
-                    <td data-label="Balance">
+                    <td data-label={t('Total Earned')}><strong className="lb-amount-earned">{formatCurrency(b.totalEarned)}</strong></td>
+                    <td data-label={t('Total Paid')}><strong className="lb-amount-paid">{formatCurrency(b.totalPaid)}</strong></td>
+                    <td data-label={t('Balance')}>
                       <div className="lb-stack-cell">
                         {b.outstandingBalance > 0 ? (
-                          <span className="lb-amount-due">{formatCurrency(b.outstandingBalance)} Due</span>
+                          <span className="lb-amount-due">{formatCurrency(b.outstandingBalance)} {t('Due')}</span>
                         ) : b.outstandingBalance < 0 ? (
-                          <span style={{ color: '#2563eb', fontWeight: 600 }}>{formatCurrency(Math.abs(b.outstandingBalance))} Advance</span>
+                          <span style={{ color: '#2563eb', fontWeight: 600 }}>{formatCurrency(Math.abs(b.outstandingBalance))} {t('Advance')}</span>
                         ) : (
-                          <span className="lb-amount-cleared">✓ Fully Settled</span>
+                          <span className="lb-amount-cleared">{t('✓ Fully Settled')}</span>
                         )}
-                        <span className="lb-sub-meta">Last: {formatDateDDMMYYYY(b.lastWorkedDate)}</span>
+                        <span className="lb-sub-meta">{t('Last')}: {formatDateDDMMYYYY(b.lastWorkedDate)}</span>
                       </div>
                     </td>
-                    <td data-label="Quick Action" style={{ textAlign: 'center' }}>
+                    <td data-label={t('Quick Action')} style={{ textAlign: 'center' }}>
                       <button
                         className="lb-btn-primary"
                         style={{ padding: '5px 10px', fontSize: '11.5px', whiteSpace: 'nowrap' }}
                         type="button"
                         onClick={() => openPayForLabour(b)}
                       >
-                        {b.outstandingBalance > 0 ? `Pay ${formatCurrency(b.outstandingBalance)}` : 'Pay Wage'}
+                        {b.outstandingBalance > 0 ? `${t('Pay')} ${formatCurrency(b.outstandingBalance)}` : t('Pay Wage')}
                       </button>
                     </td>
                   </tr>
@@ -1616,7 +1686,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           </div>
           <div className="lb-table-footer">
             <span>
-              Earned: <strong>{formatCurrency(metrics.totalLabourCost)}</strong> · Paid: <strong>{formatCurrency(metrics.totalPaidAmount)}</strong> · Outstanding: <strong style={{ color: metrics.totalOutstandingBalance > 0 ? '#dc2626' : '#15803d' }}>{formatCurrency(metrics.totalOutstandingBalance)}</strong>
+              {t('Earned')}: <strong>{formatCurrency(metrics.totalLabourCost)}</strong> · {t('Paid')}: <strong>{formatCurrency(metrics.totalPaidAmount)}</strong> · {t('Outstanding')}: <strong style={{ color: metrics.totalOutstandingBalance > 0 ? '#dc2626' : '#15803d' }}>{formatCurrency(metrics.totalOutstandingBalance)}</strong>
             </span>
             {renderPagination(filteredBalances.length)}
           </div>
@@ -1631,8 +1701,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           <div className="lb-modal lb-modal-labour" onClick={(e) => e.stopPropagation()}>
             <div className="lb-modal-head">
               <div>
-                <h2>{editingItem ? 'Edit Labourer' : 'Register New Labourer'}</h2>
-                <p>Enter labour directory details, contact, and base wage rate</p>
+                <h2>{editingItem ? t('Edit Labourer') : t('Register New Labourer')}</h2>
+                <p>{t('Enter labour directory details, contact, and base wage rate')}</p>
               </div>
               <button className="lb-close" type="button" onClick={() => setModalType(null)}>✕</button>
             </div>
@@ -1645,13 +1715,13 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                       {labourForm.photo ? (
                         <img
                           src={labourForm.photo}
-                          alt="Labourer Identity Preview"
+                          alt={t('Labourer Identity Preview')}
                           className="lb-photo-preview"
                         />
                       ) : (
                         <div className="lb-photo-placeholder">
                           <span className="lb-photo-placeholder-icon">👤</span>
-                          <span className="lb-photo-placeholder-text">No Photo</span>
+                          <span className="lb-photo-placeholder-text">{t('No Photo')}</span>
                         </div>
                       )}
                     </div>
@@ -1659,9 +1729,9 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
                   <div className="lb-photo-right">
                     <div className="lb-photo-title-wrap">
-                      <label className="lb-photo-title">Labourer Photo / Identity Proof</label>
+                      <label className="lb-photo-title">{t('Labourer Photo / Identity Proof')}</label>
                       <span className="lb-photo-desc">
-                        Take a photo using device camera or choose an image file from device
+                        {t('Take a photo using device camera or choose an image file from device')}
                       </span>
                     </div>
 
@@ -1671,14 +1741,14 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                         className="lb-btn-photo-action lb-btn-camera"
                         onClick={handleStartCamera}
                       >
-                        📷 Take Photo
+                        {t('📷 Take Photo')}
                       </button>
                       <button
                         type="button"
                         className="lb-btn-photo-action lb-btn-upload"
                         onClick={() => fileInputRef.current?.click()}
                       >
-                        📁 Choose File
+                        {t('📁 Choose File')}
                       </button>
                       <input
                         ref={fileInputRef}
@@ -1701,7 +1771,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                           className="lb-btn-photo-action lb-btn-remove-photo"
                           onClick={handleRemovePhoto}
                         >
-                          ✕ Remove Photo
+                          {t('✕ Remove Photo')}
                         </button>
                       )}
                     </div>
@@ -1716,24 +1786,24 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
                 <div className="lb-labour-top-row">
                   <div className="lb-field">
-                    <label>Labour Code</label>
+                    <label>{t('Labour Code')}</label>
                     <input value={labourForm.labourCode} disabled />
                   </div>
                   <div className="lb-field">
-                    <label>Status</label>
+                    <label>{t('Status')}</label>
                     <select
                       value={labourForm.status}
                       onChange={(e) => setLabourForm({ ...labourForm, status: e.target.value })}
                     >
-                      <option value="Active">Active</option>
-                      <option value="Inactive">Inactive</option>
+                      <option value="Active">{t('Active')}</option>
+                      <option value="Inactive">{t('Inactive')}</option>
                     </select>
                   </div>
                   <div className="lb-field">
-                    <label>Labourer Name <span className="lb-req">*</span></label>
+                    <label>{t('Labourer Name')} <span className="lb-req">*</span></label>
                     <input
                       className={labourFormErrors.labourName ? 'lb-input-invalid' : ''}
-                      placeholder="e.g. Mallaiah Goud"
+                      placeholder={t('e.g. Mallaiah Goud')}
                       value={labourForm.labourName}
                       onChange={(e) => {
                         setLabourForm({ ...labourForm, labourName: e.target.value });
@@ -1746,10 +1816,10 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
                 <div className="lb-row">
                   <div className="lb-field">
-                    <label>Mobile Number <span className="lb-req">*</span></label>
+                    <label>{t('Mobile Number')} <span className="lb-req">*</span></label>
                     <input
                       className={labourFormErrors.mobile ? 'lb-input-invalid' : ''}
-                      placeholder="10-digit mobile"
+                      placeholder={t('10-digit mobile')}
                       maxLength={10}
                       value={labourForm.mobile}
                       onChange={(e) => {
@@ -1760,24 +1830,24 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     {labourFormErrors.mobile && <span className="lb-field-error">{labourFormErrors.mobile}</span>}
                   </div>
                   <div className="lb-field">
-                    <label>Gender</label>
+                    <label>{t('Gender')}</label>
                     <select
                       value={labourForm.gender}
                       onChange={(e) => setLabourForm({ ...labourForm, gender: e.target.value })}
                     >
-                      <option value="Male">Male</option>
-                      <option value="Female">Female</option>
-                      <option value="Other">Other</option>
+                      <option value="Male">{t('Male')}</option>
+                      <option value="Female">{t('Female')}</option>
+                      <option value="Other">{t('Other')}</option>
                     </select>
                   </div>
                 </div>
 
                 <div className="lb-row">
                   <div className="lb-field">
-                    <label>Village / Native Place <span className="lb-req">*</span></label>
+                    <label>{t('Village / Native Place')} <span className="lb-req">*</span></label>
                     <input
                       className={labourFormErrors.village ? 'lb-input-invalid' : ''}
-                      placeholder="e.g. Kankipadu"
+                      placeholder={t('e.g. Kankipadu')}
                       value={labourForm.village}
                       onChange={(e) => {
                         setLabourForm({ ...labourForm, village: e.target.value });
@@ -1787,7 +1857,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     {labourFormErrors.village && <span className="lb-field-error">{labourFormErrors.village}</span>}
                   </div>
                   <div className="lb-field">
-                    <label>Daily Wage Rate (₹) <span className="lb-req">*</span></label>
+                    <label>{t('Daily Wage Rate (₹)')} <span className="lb-req">*</span></label>
                     <input
                       type="number"
                       min="1"
@@ -1804,10 +1874,10 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 </div>
 
                 <div className="lb-field">
-                  <label>Skills / Operational Remarks</label>
+                  <label>{t('Skills / Operational Remarks')}</label>
                   <textarea
                     rows={2}
-                    placeholder="e.g. Expert in spraying, nursery seedling transplanting..."
+                    placeholder={t('e.g. Expert in spraying, nursery seedling transplanting...')}
                     value={labourForm.notes}
                     onChange={(e) => setLabourForm({ ...labourForm, notes: e.target.value })}
                   />
@@ -1816,10 +1886,10 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
               <div className="lb-modal-foot">
                 <button className="lb-btn-secondary" type="button" onClick={() => setModalType(null)}>
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button className="lb-btn-primary" type="submit">
-                  Save Labourer
+                  {t('Save Labourer')}
                 </button>
               </div>
             </form>
@@ -1833,8 +1903,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           <div className="lb-modal" onClick={(e) => e.stopPropagation()}>
             <div className="lb-modal-head">
               <div>
-                <h2>{editingItem ? 'Edit Labour Attendance' : 'Record Labour Attendance'}</h2>
-                <p>Record daily hours/days worked, farm plot, crop, and payable wage amount</p>
+                <h2>{editingItem ? t('Edit Labour Attendance') : t('Record Labour Attendance')}</h2>
+                <p>{t('Record daily hours/days worked, farm plot, crop, and payable wage amount')}</p>
               </div>
               <button className="lb-close" type="button" onClick={() => setModalType(null)}>✕</button>
             </div>
@@ -1842,11 +1912,11 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               <div className="lb-form-body">
                 <div className="lb-row">
                   <div className="lb-field">
-                    <label>Attendance Code</label>
+                    <label>{t('Attendance Code')}</label>
                     <input value={attendanceForm.attendanceCode} disabled />
                   </div>
                   <div className="lb-field">
-                    <label>Work Date <span className="lb-req">*</span></label>
+                    <label>{t('Work Date')} <span className="lb-req">*</span></label>
                     <input
                       type="date"
                       className={attendanceFormErrors.date ? 'lb-input-invalid' : ''}
@@ -1858,18 +1928,18 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 </div>
 
                 <div className="lb-field">
-                  <label>Labourer <span className="lb-req">*</span></label>
+                  <label>{t('Labourer')} <span className="lb-req">*</span></label>
                   <select
                     className={attendanceFormErrors.labourId ? 'lb-input-invalid' : ''}
                     value={attendanceForm.labourId}
                     onChange={(e) => handleAttendanceChange('labourId', e.target.value)}
                   >
-                    <option value="">-- Select Labourer --</option>
+                    <option value="">{t('-- Select Labourer --')}</option>
                     {laboursList
                       .filter((l) => l.status === 'Active' || String(l.id) === String(attendanceForm.labourId))
                       .map((l) => (
                         <option key={l.id} value={String(l.id)}>
-                          {l.labourName} ({l.labourCode}) — Daily Rate: ₹{l.dailyRate} ({l.village})
+                          {l.labourName} ({l.labourCode}) — {t('Daily Rate')}: ₹{l.dailyRate} ({l.village})
                         </option>
                       ))}
                   </select>
@@ -1878,7 +1948,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
                 <div className="lb-row">
                   <div className="lb-field">
-                    <label>Farm Block / Plot</label>
+                    <label>{t('Farm Block / Plot')}</label>
                     <select
                       value={attendanceForm.farmName}
                       onChange={(e) => handleAttendanceChange('farmName', e.target.value)}
@@ -1891,26 +1961,20 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     </select>
                   </div>
                   <div className="lb-field">
-                    <label>Crop</label>
-                    <select
-                      value={attendanceForm.cropName}
+                    <label>{t('Crop')}</label>
+                    <ComboInput
+                      name="cropName"
+                      value={attendanceForm.cropName || ''}
                       onChange={(e) => handleAttendanceChange('cropName', e.target.value)}
-                    >
-                      <option value="Paddy (Rice)">Paddy (Rice)</option>
-                      <option value="Tomato">Tomato</option>
-                      <option value="Chilli">Chilli</option>
-                      <option value="Cotton">Cotton</option>
-                      <option value="Sugarcane">Sugarcane</option>
-                      <option value="Maize">Maize</option>
-                      <option value="Groundnut">Groundnut</option>
-                      <option value="General Farm Work">General Farm Work</option>
-                    </select>
+                      options={cropNameOptions}
+                      placeholder={t('Select or enter Crop')}
+                    />
                   </div>
                 </div>
 
                 <div className="lb-row">
                   <div className="lb-field">
-                    <label>Labour Work Type <span className="lb-req">*</span></label>
+                    <label>{t('Labour Work Type')} <span className="lb-req">*</span></label>
                     <select
                       className={attendanceFormErrors.workType ? 'lb-input-invalid' : ''}
                       value={attendanceForm.workType}
@@ -1918,27 +1982,27 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     >
                       {workTypesList.map((w) => (
                         <option key={w.id} value={w.workTypeName}>
-                          {w.workTypeName} (Default: ₹{w.defaultRate}/{w.unit})
+                          {w.workTypeName} ({t('Default')}: ₹{w.defaultRate}/{w.unit})
                         </option>
                       ))}
                     </select>
                     {attendanceFormErrors.workType && <span className="lb-field-error">{attendanceFormErrors.workType}</span>}
                   </div>
                   <div className="lb-field">
-                    <label>Work Basis</label>
+                    <label>{t('Work Basis')}</label>
                     <select
                       value={attendanceForm.workBasis}
                       onChange={(e) => handleAttendanceChange('workBasis', e.target.value)}
                     >
-                      <option value="Days">Days (e.g. 1.0 = Full day, 0.5 = Half day)</option>
-                      <option value="Hours">Hours (e.g. 8 hrs)</option>
+                      <option value="Days">{t('Days (e.g. 1.0 = Full day, 0.5 = Half day)')}</option>
+                      <option value="Hours">{t('Hours (e.g. 8 hrs)')}</option>
                     </select>
                   </div>
                 </div>
 
                 <div className="lb-row-3">
                   <div className="lb-field">
-                    <label>{attendanceForm.workBasis === 'Days' ? 'Days Worked' : 'Hours Worked'} <span className="lb-req">*</span></label>
+                    <label>{attendanceForm.workBasis === 'Days' ? t('Days Worked') : t('Hours Worked')} <span className="lb-req">*</span></label>
                     <input
                       type="number"
                       step="0.25"
@@ -1950,7 +2014,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     {attendanceFormErrors.unitsWorked && <span className="lb-field-error">{attendanceFormErrors.unitsWorked}</span>}
                   </div>
                   <div className="lb-field">
-                    <label>Applicable Rate (₹) <span className="lb-req">*</span></label>
+                    <label>{t('Applicable Rate (₹)')} <span className="lb-req">*</span></label>
                     <input
                       type="number"
                       min="1"
@@ -1962,7 +2026,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     {attendanceFormErrors.rate && <span className="lb-field-error">{attendanceFormErrors.rate}</span>}
                   </div>
                   <div className="lb-field">
-                    <label>Payable Amount (₹) <span className="lb-req">*</span></label>
+                    <label>{t('Payable Amount (₹)')} <span className="lb-req">*</span></label>
                     <input
                       type="number"
                       min="0"
@@ -1974,14 +2038,14 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     {attendanceFormErrors.amount ? (
                       <span className="lb-field-error">{attendanceFormErrors.amount}</span>
                     ) : (
-                      <span className="lb-field-hint">Auto-calculated; editable if required</span>
+                      <span className="lb-field-hint">{t('Auto-calculated; editable if required')}</span>
                     )}
                   </div>
                 </div>
 
                 <div className="lb-highlight-box">
                   <div>
-                    <label>Calculated Payable Amount</label>
+                    <label>{t('Calculated Payable Amount')}</label>
                     <div style={{ fontSize: '11px', color: '#64748b' }}>
                       {attendanceForm.unitsWorked} {attendanceForm.workBasis} × ₹{attendanceForm.rate} = ₹{Math.round(attendanceForm.unitsWorked * attendanceForm.rate)}
                     </div>
@@ -1992,9 +2056,9 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 </div>
 
                 <div className="lb-field">
-                  <label>Field Notes / Task Completed</label>
+                  <label>{t('Field Notes / Task Completed')}</label>
                   <textarea
-                    placeholder="e.g. Weeded ridge lines along 2 acres..."
+                    placeholder={t('e.g. Weeded ridge lines along 2 acres...')}
                     value={attendanceForm.notes}
                     onChange={(e) => handleAttendanceChange('notes', e.target.value)}
                   />
@@ -2003,10 +2067,10 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
               <div className="lb-modal-foot">
                 <button className="lb-btn-secondary" type="button" onClick={() => setModalType(null)}>
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button className="lb-btn-primary" type="submit">
-                  {editingItem ? 'Update Attendance' : 'Save Attendance'}
+                  {editingItem ? t('Update Attendance') : t('Save Attendance')}
                 </button>
               </div>
             </form>
@@ -2020,8 +2084,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           <div className="lb-modal" onClick={(e) => e.stopPropagation()}>
             <div className="lb-modal-head">
               <div>
-                <h2>{editingItem ? 'Edit Labour Work Type' : 'Add Labour Work Type'}</h2>
-                <p>Configure agricultural work activities and standard wage benchmarks</p>
+                <h2>{editingItem ? t('Edit Labour Work Type') : t('Add Labour Work Type')}</h2>
+                <p>{t('Configure agricultural work activities and standard wage benchmarks')}</p>
               </div>
               <button className="lb-close" type="button" onClick={() => setModalType(null)}>✕</button>
             </div>
@@ -2029,26 +2093,26 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               <div className="lb-form-body">
                 <div className="lb-row">
                   <div className="lb-field">
-                    <label>Work Type Code</label>
+                    <label>{t('Work Type Code')}</label>
                     <input value={workTypeForm.code} disabled />
                   </div>
                   <div className="lb-field">
-                    <label>Status</label>
+                    <label>{t('Status')}</label>
                     <select
                       value={workTypeForm.status}
                       onChange={(e) => setWorkTypeForm({ ...workTypeForm, status: e.target.value })}
                     >
-                      <option value="Active">Active</option>
-                      <option value="Inactive">Inactive</option>
+                      <option value="Active">{t('Active')}</option>
+                      <option value="Inactive">{t('Inactive')}</option>
                     </select>
                   </div>
                 </div>
 
                 <div className="lb-field">
-                  <label>Work Type Name <span className="lb-req">*</span></label>
+                  <label>{t('Work Type Name')} <span className="lb-req">*</span></label>
                   <input
                     className={workTypeFormErrors.workTypeName ? 'lb-input-invalid' : ''}
-                    placeholder="e.g. Land Preparation, Harvesting, Weeding..."
+                    placeholder={t('e.g. Land Preparation, Harvesting, Weeding...')}
                     value={workTypeForm.workTypeName}
                     onChange={(e) => {
                       setWorkTypeForm({ ...workTypeForm, workTypeName: e.target.value });
@@ -2060,7 +2124,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
                 <div className="lb-row">
                   <div className="lb-field">
-                    <label>Default Wage Rate (₹) <span className="lb-req">*</span></label>
+                    <label>{t('Default Wage Rate (₹)')} <span className="lb-req">*</span></label>
                     <input
                       type="number"
                       min="1"
@@ -2075,23 +2139,23 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     {workTypeFormErrors.defaultRate && <span className="lb-field-error">{workTypeFormErrors.defaultRate}</span>}
                   </div>
                   <div className="lb-field">
-                    <label>Unit of Work</label>
+                    <label>{t('Unit of Work')}</label>
                     <select
                       value={workTypeForm.unit}
                       onChange={(e) => setWorkTypeForm({ ...workTypeForm, unit: e.target.value })}
                     >
-                      <option value="Day">Day</option>
-                      <option value="Hour">Hour</option>
-                      <option value="Acre">Acre</option>
-                      <option value="Bag">Bag / Quintal</option>
+                      <option value="Day">{t('Day')}</option>
+                      <option value="Hour">{t('Hour')}</option>
+                      <option value="Acre">{t('Acre')}</option>
+                      <option value="Bag">{t('Bag / Quintal')}</option>
                     </select>
                   </div>
                 </div>
 
                 <div className="lb-field">
-                  <label>Operation Description</label>
+                  <label>{t('Operation Description')}</label>
                   <textarea
-                    placeholder="Describe specific field activities, equipment used, or benchmarks..."
+                    placeholder={t('Describe specific field activities, equipment used, or benchmarks...')}
                     value={workTypeForm.description}
                     onChange={(e) => setWorkTypeForm({ ...workTypeForm, description: e.target.value })}
                   />
@@ -2100,10 +2164,10 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
               <div className="lb-modal-foot">
                 <button className="lb-btn-secondary" type="button" onClick={() => setModalType(null)}>
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button className="lb-btn-primary" type="submit">
-                  {editingItem ? 'Update Work Type' : 'Save Work Type'}
+                  {editingItem ? t('Update Work Type') : t('Save Work Type')}
                 </button>
               </div>
             </form>
@@ -2117,8 +2181,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           <div className="lb-modal" onClick={(e) => e.stopPropagation()}>
             <div className="lb-modal-head">
               <div>
-                <h2>{editingItem ? 'Edit Labour Payment Voucher' : 'Record Labour Wage Payment'}</h2>
-                <p>Disburse wage settlements, record payment mode, and clear outstanding balances</p>
+                <h2>{editingItem ? t('Edit Labour Payment Voucher') : t('Record Labour Wage Payment')}</h2>
+                <p>{t('Disburse wage settlements, record payment mode, and clear outstanding balances')}</p>
               </div>
               <button className="lb-close" type="button" onClick={() => setModalType(null)}>✕</button>
             </div>
@@ -2126,11 +2190,11 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               <div className="lb-form-body">
                 <div className="lb-row">
                   <div className="lb-field">
-                    <label>Voucher Code</label>
+                    <label>{t('Voucher Code')}</label>
                     <input value={paymentForm.paymentCode} disabled />
                   </div>
                   <div className="lb-field">
-                    <label>Payment Date <span className="lb-req">*</span></label>
+                    <label>{t('Payment Date')} <span className="lb-req">*</span></label>
                     <input
                       type="date"
                       className={paymentFormErrors.paymentDate ? 'lb-input-invalid' : ''}
@@ -2145,7 +2209,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 </div>
 
                 <div className="lb-field">
-                  <label>Labourer <span className="lb-req">*</span></label>
+                  <label>{t('Labourer')} <span className="lb-req">*</span></label>
                   <select
                     className={paymentFormErrors.labourId ? 'lb-input-invalid' : ''}
                     value={paymentForm.labourId}
@@ -2160,12 +2224,12 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                       setPaymentFormErrors((p) => ({ ...p, labourId: null, amountPaid: null }));
                     }}
                   >
-                    <option value="">-- Select Labourer --</option>
+                    <option value="">{t('-- Select Labourer --')}</option>
                     {laboursList.map((l) => {
                       const bal = labourBalances.find((b) => String(b.id) === String(l.id));
                       return (
                         <option key={l.id} value={String(l.id)}>
-                          {l.labourName} ({l.labourCode}) — Balance Due: ₹{bal?.outstandingBalance || 0}
+                          {l.labourName} ({l.labourCode}) — {t('Balance Due')}: ₹{bal?.outstandingBalance || 0}
                         </option>
                       );
                     })}
@@ -2177,16 +2241,16 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   <div className="lb-highlight-box" style={{ background: '#f8fafc', borderColor: '#e2e8f0' }}>
                     <div>
                       <span style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase', fontWeight: 650 }}>
-                        Worker Statement
+                        {t('Worker Statement')}
                       </span>
                       <div style={{ fontSize: '12px', color: '#1e293b', marginTop: '2px' }}>
-                        Total Earned: <strong>{formatCurrency(selectedPaymentWorker.totalEarned)}</strong> ({selectedPaymentWorker.totalDaysWorked} days)
-                        &nbsp;·&nbsp; Already Paid: <strong>{formatCurrency(selectedPaymentWorker.totalPaid)}</strong>
+                        {t('Total Earned:')} <strong>{formatCurrency(selectedPaymentWorker.totalEarned)}</strong> ({selectedPaymentWorker.totalDaysWorked} {t('days')})
+                        &nbsp;·&nbsp; {t('Already Paid:')} <strong>{formatCurrency(selectedPaymentWorker.totalPaid)}</strong>
                       </div>
                     </div>
                     <div style={{ textAlign: 'right' }}>
                       <span style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase', fontWeight: 650 }}>
-                        Pending Balance
+                        {t('Pending Balance')}
                       </span>
                       <div style={{ fontSize: '16px', fontWeight: 750, color: selectedPaymentWorker.outstandingBalance > 0 ? '#dc2626' : '#15803d' }}>
                         {formatCurrency(selectedPaymentWorker.outstandingBalance)}
@@ -2197,76 +2261,71 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
                 <div className="lb-row">
                   <div className="lb-field">
-                    <label>Amount Paid (₹) <span className="lb-req">*</span></label>
+                    <label>{t('Amount Paid (₹)')} <span className="lb-req">*</span></label>
                     <input
                       type="number"
                       min="1"
-                      step="10"
-                      placeholder="e.g. 500"
+                      max={paymentMaximum > 0 ? paymentMaximum : undefined}
+                      step="0.01"
+                      placeholder={t('e.g. 500')}
                       className={paymentFormErrors.amountPaid ? 'lb-input-invalid' : ''}
                       value={paymentForm.amountPaid}
                       onChange={(e) => {
-                        setPaymentForm({ ...paymentForm, amountPaid: e.target.value });
+                        const enteredAmount = e.target.value;
+                        const enteredPaise = currencyToPaise(enteredAmount);
+                        const maximumPaise = currencyToPaise(paymentMaximum);
+                        const amountPaid = enteredAmount !== '' && enteredPaise > maximumPaise
+                          ? paymentMaximum
+                          : enteredAmount;
+                        setPaymentForm({ ...paymentForm, amountPaid });
                         if (paymentFormErrors.amountPaid) setPaymentFormErrors((p) => ({ ...p, amountPaid: null }));
                       }}
                     />
                     {paymentFormErrors.amountPaid && <span className="lb-field-error">{paymentFormErrors.amountPaid}</span>}
                   </div>
                   <div className="lb-field">
-                    <label>Payment Mode</label>
+                    <label>{t('Payment Mode')}</label>
                     <select
                       value={paymentForm.paymentMode}
                       onChange={(e) => setPaymentForm({ ...paymentForm, paymentMode: e.target.value })}
                     >
-                      <option value="Cash">Cash</option>
-                      <option value="UPI">UPI (PhonePe / GPay / Paytm)</option>
-                      <option value="Bank Transfer">Bank Transfer (NEFT / IMPS)</option>
-                      <option value="Cheque">Cheque</option>
+                      <option value="Cash">{t('Cash')}</option>
+                      <option value="UPI">{t('UPI (PhonePe / GPay / Paytm)')}</option>
+                      <option value="Bank Transfer">{t('Bank Transfer (NEFT / IMPS)')}</option>
+                      <option value="Cheque">{t('Cheque')}</option>
                     </select>
                   </div>
                 </div>
 
                 <div className="lb-row">
                   <div className="lb-field">
-                    <label>Reference / Cheque / UTR No.</label>
+                    <label>{t('Reference / Cheque / UTR No.')}</label>
                     <input
-                      placeholder="e.g. UPI Ref / Cash Voucher #102"
+                      placeholder={t('e.g. UPI Ref / Cash Voucher #102')}
                       value={paymentForm.referenceNo}
                       onChange={(e) => setPaymentForm({ ...paymentForm, referenceNo: e.target.value })}
                     />
                   </div>
                   <div className="lb-field">
-                    <label>Settlement Period</label>
-                    <div style={{ display: 'flex', gap: '6px' }}>
-                      <input
-                        type="date"
-                        title="Start Date"
-                        className={paymentFormErrors.period ? 'lb-input-invalid' : ''}
-                        value={paymentForm.periodStart}
-                        onChange={(e) => {
-                          setPaymentForm({ ...paymentForm, periodStart: e.target.value });
-                          if (paymentFormErrors.period) setPaymentFormErrors((p) => ({ ...p, period: null }));
-                        }}
-                      />
-                      <input
-                        type="date"
-                        title="End Date"
-                        className={paymentFormErrors.period ? 'lb-input-invalid' : ''}
-                        value={paymentForm.periodEnd}
-                        onChange={(e) => {
-                          setPaymentForm({ ...paymentForm, periodEnd: e.target.value });
-                          if (paymentFormErrors.period) setPaymentFormErrors((p) => ({ ...p, period: null }));
-                        }}
-                      />
-                    </div>
+                    <label>{t('Settlement Date')}</label>
+                    <input
+                      type="date"
+                      title={t('Settlement Date')}
+                      className={paymentFormErrors.period ? 'lb-input-invalid' : ''}
+                      value={paymentForm.periodStart}
+                      onChange={(e) => {
+                        setPaymentForm({ ...paymentForm, periodStart: e.target.value, periodEnd: '' });
+                        if (paymentFormErrors.period) setPaymentFormErrors((p) => ({ ...p, period: null }));
+                      }}
+                    />
                     {paymentFormErrors.period && <span className="lb-field-error">{paymentFormErrors.period}</span>}
                   </div>
                 </div>
 
                 <div className="lb-field">
-                  <label>Remarks / Supervisor Note</label>
+                  <label>{t('Remarks / Supervisor Note')}</label>
                   <textarea
-                    placeholder="e.g. Weekly settlement cleared in presence of supervisor..."
+                    placeholder={t('e.g. Weekly settlement cleared in presence of supervisor...')}
                     value={paymentForm.notes}
                     onChange={(e) => setPaymentForm({ ...paymentForm, notes: e.target.value })}
                   />
@@ -2275,10 +2334,10 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
               <div className="lb-modal-foot">
                 <button className="lb-btn-secondary" type="button" onClick={() => setModalType(null)}>
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button className="lb-btn-primary" type="submit">
-                  {editingItem ? 'Update Payment' : 'Confirm & Save Payment'}
+                  {editingItem ? t('Update Payment') : t('Confirm & Save Payment')}
                 </button>
               </div>
             </form>
@@ -2294,12 +2353,12 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               <div>
                 <h2>
                   {viewItem.type === 'labour'
-                    ? `Labourer: ${viewItem.data.labourName}`
+                    ? `${t('Labourer')}: ${viewItem.data.labourName}`
                     : viewItem.type === 'attendance'
-                    ? `Attendance: ${viewItem.data.attendanceCode}`
-                    : `Payment: ${viewItem.data.paymentCode}`}
+                    ? `${t('Attendance')}: ${viewItem.data.attendanceCode}`
+                    : `${t('Payment')}: ${viewItem.data.paymentCode}`}
                 </h2>
-                <p>Detailed farm record information</p>
+                <p>{t('Detailed farm record information')}</p>
               </div>
               <button className="lb-close" type="button" onClick={() => setViewItem(null)}>✕</button>
             </div>
@@ -2327,51 +2386,51 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                           <span className="lb-code-badge">{viewItem.data.labourCode}</span>
                           <span className={`lb-status-pill lb-status-${(viewItem.data.status || 'Active').toLowerCase()}`}>
                             <span className="lb-status-dot"></span>
-                            {viewItem.data.status || 'Active'}
+                            {t(viewItem.data.status || 'Active')}
                           </span>
                           {viewItem.data.photo ? (
-                            <span className="lb-verified-badge">✓ Photo Verified</span>
+                            <span className="lb-verified-badge">{t('✓ Photo Verified')}</span>
                           ) : (
-                            <span className="lb-unverified-badge">No Photo Uploaded</span>
+                            <span className="lb-unverified-badge">{t('No Photo Uploaded')}</span>
                           )}
                         </div>
                       </div>
                     </div>
 
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Labour Code</span>
+                      <span className="lb-view-label">{t('Labour Code')}</span>
                       <span className="lb-view-value">{viewItem.data.labourCode}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Full Name</span>
+                      <span className="lb-view-label">{t('Full Name')}</span>
                       <span className="lb-view-value">{viewItem.data.labourName}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Mobile</span>
+                      <span className="lb-view-label">{t('Mobile')}</span>
                       <span className="lb-view-value">{viewItem.data.mobile}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Gender</span>
-                      <span className="lb-view-value">{viewItem.data.gender}</span>
+                      <span className="lb-view-label">{t('Gender')}</span>
+                      <span className="lb-view-value">{t(viewItem.data.gender)}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Village / Native Place</span>
+                      <span className="lb-view-label">{t('Village / Native Place')}</span>
                       <span className="lb-view-value">{viewItem.data.village}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Standard Daily Rate</span>
+                      <span className="lb-view-label">{t('Standard Daily Rate')}</span>
                       <span className="lb-view-value">{formatCurrency(viewItem.data.dailyRate)}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Status</span>
-                      <span className="lb-view-value">{viewItem.data.status}</span>
+                      <span className="lb-view-label">{t('Status')}</span>
+                      <span className="lb-view-value">{t(viewItem.data.status)}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Identity Photo</span>
-                      <span className="lb-view-value">{viewItem.data.photo ? 'Available (Stored on record)' : 'Not Uploaded'}</span>
+                      <span className="lb-view-label">{t('Identity Photo')}</span>
+                      <span className="lb-view-value">{viewItem.data.photo ? t('Available (Stored on record)') : t('Not Uploaded')}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Notes</span>
+                      <span className="lb-view-label">{t('Notes')}</span>
                       <span className="lb-view-value">{viewItem.data.notes || '—'}</span>
                     </div>
                   </>
@@ -2380,49 +2439,49 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 {viewItem.type === 'attendance' && (
                   <>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Attendance Code</span>
+                      <span className="lb-view-label">{t('Attendance Code')}</span>
                       <span className="lb-view-value">{viewItem.data.attendanceCode}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Date</span>
+                      <span className="lb-view-label">{t('Date')}</span>
                       <span className="lb-view-value">{formatDateDDMMYYYY(viewItem.data.date)}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Labourer Name</span>
+                      <span className="lb-view-label">{t('Labourer Name')}</span>
                       <span className="lb-view-value">{viewItem.data.labourName}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Farm Plot</span>
+                      <span className="lb-view-label">{t('Farm Plot')}</span>
                       <span className="lb-view-value">{viewItem.data.farmName}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Crop</span>
+                      <span className="lb-view-label">{t('Crop')}</span>
                       <span className="lb-view-value">{viewItem.data.cropName}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Work Type</span>
+                      <span className="lb-view-label">{t('Work Type')}</span>
                       <span className="lb-view-value">{viewItem.data.workType}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Work Basis</span>
+                      <span className="lb-view-label">{t('Work Basis')}</span>
                       <span className="lb-view-value">{viewItem.data.workBasis}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Units Worked</span>
+                      <span className="lb-view-label">{t('Units Worked')}</span>
                       <span className="lb-view-value">{viewItem.data.unitsWorked} {viewItem.data.workBasis}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Rate</span>
+                      <span className="lb-view-label">{t('Rate')}</span>
                       <span className="lb-view-value">{formatCurrency(viewItem.data.rate)}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Payable Amount</span>
+                      <span className="lb-view-label">{t('Payable Amount')}</span>
                       <span className="lb-view-value" style={{ color: '#15803d', fontWeight: 700 }}>
                         {formatCurrency(viewItem.data.amount)}
                       </span>
                     </div>
                     <div className="lb-view-row" style={{ gridColumn: '1 / -1' }}>
-                      <span className="lb-view-label">Field Notes</span>
+                      <span className="lb-view-label">{t('Field Notes')}</span>
                       <span className="lb-view-value">{viewItem.data.notes || '—'}</span>
                     </div>
                   </>
@@ -2431,39 +2490,39 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 {viewItem.type === 'payment' && (
                   <>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Voucher Code</span>
+                      <span className="lb-view-label">{t('Voucher Code')}</span>
                       <span className="lb-view-value">{viewItem.data.paymentCode}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Payment Date</span>
+                      <span className="lb-view-label">{t('Payment Date')}</span>
                       <span className="lb-view-value">{formatDateDDMMYYYY(viewItem.data.paymentDate)}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Labourer</span>
+                      <span className="lb-view-label">{t('Labourer')}</span>
                       <span className="lb-view-value">{viewItem.data.labourName}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Amount Paid</span>
+                      <span className="lb-view-label">{t('Amount Paid')}</span>
                       <span className="lb-view-value" style={{ color: '#15803d', fontWeight: 700 }}>
                         {formatCurrency(viewItem.data.amountPaid)}
                       </span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Payment Mode</span>
+                      <span className="lb-view-label">{t('Payment Mode')}</span>
                       <span className="lb-view-value">{viewItem.data.paymentMode}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Reference No</span>
+                      <span className="lb-view-label">{t('Reference No')}</span>
                       <span className="lb-view-value">{viewItem.data.referenceNo || '—'}</span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Settlement Period</span>
+                      <span className="lb-view-label">{t('Settlement Period')}</span>
                       <span className="lb-view-value">
-                        {viewItem.data.periodStart ? `${formatDateDDMMYYYY(viewItem.data.periodStart)} to ${formatDateDDMMYYYY(viewItem.data.periodEnd || viewItem.data.periodStart)}` : 'Wage Settlement'}
+                        {viewItem.data.periodStart ? `${formatDateDDMMYYYY(viewItem.data.periodStart)} ${t('to')} ${formatDateDDMMYYYY(viewItem.data.periodEnd || viewItem.data.periodStart)}` : t('Wage Settlement')}
                       </span>
                     </div>
                     <div className="lb-view-row">
-                      <span className="lb-view-label">Remarks</span>
+                      <span className="lb-view-label">{t('Remarks')}</span>
                       <span className="lb-view-value">{viewItem.data.notes || '—'}</span>
                     </div>
                   </>
@@ -2472,7 +2531,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
             </div>
             <div className="lb-modal-foot">
               <button className="lb-btn-secondary" type="button" onClick={() => setViewItem(null)}>
-                Close
+                {t('Close')}
               </button>
             </div>
           </div>
@@ -2484,16 +2543,16 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
         <div className="lb-overlay" onClick={() => setDeleteTarget(null)}>
           <div className="lb-confirm" onClick={(e) => e.stopPropagation()}>
             <div className="lb-confirm-icon">⚠</div>
-            <h3>Delete Record?</h3>
+            <h3>{t('Delete Record?')}</h3>
             <p>
-              Are you sure you want to delete this record? This action cannot be undone.
+              {t('Are you sure you want to delete this record? This action cannot be undone.')}
             </p>
             <div className="lb-confirm-btns">
               <button className="lb-btn-secondary" type="button" onClick={() => setDeleteTarget(null)}>
-                Cancel
+                {t('Cancel')}
               </button>
               <button className="lb-btn-danger" type="button" onClick={confirmDelete}>
-                Yes, Delete
+                {t('Yes, Delete')}
               </button>
             </div>
           </div>
@@ -2506,11 +2565,11 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           <div className="lb-camera-modal" onClick={(e) => e.stopPropagation()}>
             <div className="lb-modal-head">
               <div>
-                <h2>Take Labourer Photo</h2>
+                <h2>{t('Take Labourer Photo')}</h2>
                 <p>
                   {capturedPhoto
-                    ? 'Review photo. Click "Save Photo" to confirm or "Retake" to capture again'
-                    : 'Align face inside the guide frame and press capture'}
+                    ? t('Review photo. Click "Save Photo" to confirm or "Retake" to capture again')
+                    : t('Align face inside the guide frame and press capture')}
                 </p>
               </div>
               <button className="lb-close" type="button" onClick={handleCloseCamera}>✕</button>
@@ -2519,7 +2578,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               {cameraError ? (
                 <div className="lb-camera-error-box">
                   <div style={{ fontSize: '30px', marginBottom: '8px' }}>⚠️</div>
-                  <h4 style={{ margin: '0 0 8px', color: '#dc2626' }}>Camera Access Required</h4>
+                  <h4 style={{ margin: '0 0 8px', color: '#dc2626' }}>{t('Camera Access Required')}</h4>
                   <p style={{ margin: '0 0 16px', fontSize: '12px', color: '#475569', lineHeight: 1.5 }}>
                     {cameraError}
                   </p>
@@ -2532,14 +2591,14 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                         fileInputRef.current?.click();
                       }}
                     >
-                      📁 Choose from Device Files
+                      {t('📁 Choose from Device Files')}
                     </button>
                     <button
                       type="button"
                       className="lb-btn-secondary"
                       onClick={handleCloseCamera}
                     >
-                      Cancel
+                      {t('Cancel')}
                     </button>
                   </div>
                 </div>
@@ -2547,10 +2606,10 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 <div className="lb-captured-preview-wrap">
                   <img
                     src={capturedPhoto}
-                    alt="Captured Labourer Snapshot"
+                    alt={t('Captured Labourer Snapshot')}
                     className="lb-captured-preview-img"
                   />
-                  <div className="lb-captured-preview-badge">Captured Preview</div>
+                  <div className="lb-captured-preview-badge">{t('Captured Preview')}</div>
                 </div>
               ) : (
                 <div className="lb-video-wrapper">
@@ -2574,7 +2633,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   {cameraLoading && (
                     <div className="lb-camera-loading-overlay">
                       <div className="lb-spinner"></div>
-                      <span>Connecting to camera...</span>
+                      <span>{t('Connecting to camera...')}</span>
                     </div>
                   )}
                 </div>
@@ -2588,14 +2647,14 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     className="lb-btn-secondary"
                     onClick={handleRetakePhoto}
                   >
-                    🔄 Retake Photo
+                    {t('🔄 Retake Photo')}
                   </button>
                   <button
                     type="button"
                     className="lb-btn-primary lb-btn-capture"
                     onClick={handleAcceptCapturedPhoto}
                   >
-                    ✓ Save Photo
+                    {t('✓ Save Photo')}
                   </button>
                 </>
               ) : (
@@ -2605,16 +2664,16 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     className="lb-btn-secondary"
                     onClick={handleCloseCamera}
                   >
-                    Cancel
+                    {t('Cancel')}
                   </button>
                   <button
                     type="button"
                     className="lb-btn-secondary"
                     onClick={handleSwitchCamera}
-                    title="Switch front and back camera"
+                    title={t('Switch front and back camera')}
                     disabled={cameraLoading}
                   >
-                    🔄 Switch Camera
+                    {t('🔄 Switch Camera')}
                   </button>
                   <button
                     type="button"
@@ -2622,7 +2681,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     onClick={handleCaptureSnapshot}
                     disabled={cameraLoading || !!cameraError}
                   >
-                    📸 Capture Photo
+                    {t('📸 Capture Photo')}
                   </button>
                 </>
               )}

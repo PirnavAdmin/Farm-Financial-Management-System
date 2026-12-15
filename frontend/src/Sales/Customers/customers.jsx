@@ -1,9 +1,11 @@
 import TableActionMenu from '../../TableActionMenu';
 import { useEffect, useMemo, useState } from 'react';
+import { useLocalization } from '../../LocalizationContext.jsx';
 import salesService, { formatCurrency, formatDate } from '../../services/salesService';
 import './customers.css';
 
 export default function Customers({ onNavigate }) {
+  const { t } = useLocalization();
   const [buyers, setBuyers] = useState([]);
   const [sales, setSales] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -127,14 +129,22 @@ export default function Customers({ onNavigate }) {
 
   // Open Edit Modal
   const openEditModal = (buyer) => {
+    const cleanMobile = String(buyer.mobile || '')
+      .replace(/\D/g, '')
+      .replace(/^91(?=\d{10}$)/, '')
+      .slice(0, 10);
+    const cleanGstin = String(buyer.gstin || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 15);
     setFormData({
       id: buyer.id,
       buyerCode: buyer.buyerCode,
       buyerName: buyer.buyerName,
-      mobile: buyer.mobile || '',
+      mobile: cleanMobile,
       address: buyer.address || '',
       businessName: buyer.businessName || '',
-      gstin: buyer.gstin || '',
+      gstin: cleanGstin,
       openingBalance: buyer.openingBalance || 0,
       status: buyer.status || 'Active'
     });
@@ -143,7 +153,13 @@ export default function Customers({ onNavigate }) {
   };
 
   const handleFormChange = (e) => {
-    const { name, value } = e.target;
+    const { name } = e.target;
+    let { value } = e.target;
+    if (name === 'mobile') {
+      value = String(value || '').replace(/\D/g, '').slice(0, 10);
+    } else if (name === 'gstin') {
+      value = String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15);
+    }
     setFormData((prev) => ({ ...prev, [name]: value }));
     if (formErrors[name]) {
       setFormErrors((prev) => ({ ...prev, [name]: '' }));
@@ -155,8 +171,12 @@ export default function Customers({ onNavigate }) {
     if (!formData.buyerName?.trim()) errors.buyerName = 'Buyer Name is required.';
     if (!formData.mobile?.trim()) {
       errors.mobile = 'Mobile number is required.';
-    } else if (!/^[0-9+\s-]{8,15}$/.test(formData.mobile.trim())) {
-      errors.mobile = 'Enter a valid mobile phone number.';
+    } else if (!/^\d{10}$/.test(formData.mobile.trim())) {
+      errors.mobile = 'Enter a valid 10-digit mobile number.';
+    }
+
+    if (formData.gstin?.trim() && !/^[A-Z0-9]{15}$/.test(formData.gstin.trim())) {
+      errors.gstin = 'GSTIN must be 15 alphanumeric characters.';
     }
 
     if (formData.openingBalance < 0) {
@@ -257,13 +277,13 @@ export default function Customers({ onNavigate }) {
       <div className="users-title-row">
         <div>
           <div className="users-eyebrow">
-            SALES <span>/</span> CUSTOMERS
+            {t('SALES')} <span>/</span> {t('CUSTOMERS')}
           </div>
-          <h1>Customers & Buyers</h1>
-          <p>Maintain registered buyer details, business identities, GSTIN, and opening ledger balances.</p>
+          <h1>{t('Customers & Buyers')}</h1>
+          <p>{t('Maintain registered buyer details, business identities, GSTIN, and opening ledger balances.')}</p>
         </div>
         <button className="users-add" type="button" onClick={openAddModal}>
-          <span>＋</span> Add Buyer
+          <span>＋</span> {t('Add Buyer')}
         </button>
       </div>
 
@@ -272,23 +292,23 @@ export default function Customers({ onNavigate }) {
         <article className="sales-stat-card">
           <span className="sales-stat-icon sales-icon-blue">👥</span>
           <div className="sales-stat-info">
-            <small>REGISTERED BUYERS</small>
-            <strong>{totalBuyers} Customers</strong>
-            <span>Active client accounts</span>
+            <small>{t('REGISTERED BUYERS')}</small>
+            <strong>{totalBuyers} {t('Customers')}</strong>
+            <span>{t('Active client accounts')}</span>
           </div>
         </article>
 
         <article className="sales-stat-card">
           <span className="sales-stat-icon sales-icon-green">✓</span>
           <div className="sales-stat-info">
-            <small>ACTIVE ACCOUNTS</small>
-            <strong>{activeBuyers} Active</strong>
-            <span>Eligible for new sales</span>
+            <small>{t('ACTIVE ACCOUNTS')}</small>
+            <strong>{activeBuyers} {t('Active')}</strong>
+            <span>{t('Eligible for new sales')}</span>
           </div>
         </article>
 
         <article className="sales-stat-card">
-          <span className="sales-stat-icon sales-icon-amber" aria-label="Indian Rupee">
+          <span className="sales-stat-icon sales-icon-amber" aria-label={t('Indian Rupee')}>
             <svg
               width="17"
               height="17"
@@ -307,18 +327,18 @@ export default function Customers({ onNavigate }) {
             </svg>
           </span>
           <div className="sales-stat-info">
-            <small>OPENING BALANCES</small>
+            <small>{t('OPENING BALANCES')}</small>
             <strong>{formatCurrency(totalOpeningBalance)}</strong>
-            <span>Initial buyer ledger credit</span>
+            <span>{t('Initial buyer ledger credit')}</span>
           </div>
         </article>
 
         <article className="sales-stat-card">
           <span className="sales-stat-icon sales-icon-purple">▤</span>
           <div className="sales-stat-info">
-            <small>TOTAL SALES LINKED</small>
-            <strong>{totalAssociatedSales} Invoices</strong>
-            <span>Across all buyers</span>
+            <small>{t('TOTAL SALES LINKED')}</small>
+            <strong>{totalAssociatedSales} {t('Invoices')}</strong>
+            <span>{t('Across all buyers')}</span>
           </div>
         </article>
       </div>
@@ -345,7 +365,7 @@ export default function Customers({ onNavigate }) {
             </svg>
             <input
               type="text"
-              placeholder="Search by Buyer Code, Name, Mobile, Business, GSTIN..."
+              placeholder={t('Search by Buyer Code, Name, Mobile, Business, GSTIN...')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -359,21 +379,21 @@ export default function Customers({ onNavigate }) {
           <table className="sales-table customers-table">
             <thead>
               <tr>
-                <th style={{ width: '9%' }}>BUYER CODE</th>
-                <th style={{ width: '14%', textAlign: 'center' }} className="buyer-name-col">BUYER NAME</th>
-                <th style={{ width: '10%' }}>MOBILE</th>
-                <th style={{ width: '17%' }}>ADDRESS</th>
-                <th style={{ width: '14%' }}>BUSINESS NAME</th>
-                <th style={{ width: '15%', textAlign: 'center' }} className="gstin-col">GSTIN</th>
-                <th style={{ width: '13%', textAlign: 'center' }} className="opening-balance-col">OPENING BALANCE</th>
-                <th style={{ width: '8%', textAlign: 'center' }} className="actions-col">ACTIONS</th>
+                <th style={{ width: '9%' }}>{t('BUYER CODE')}</th>
+                <th style={{ width: '14%', textAlign: 'center' }} className="buyer-name-col">{t('BUYER NAME')}</th>
+                <th style={{ width: '10%' }}>{t('MOBILE')}</th>
+                <th style={{ width: '17%' }}>{t('ADDRESS')}</th>
+                <th style={{ width: '14%' }}>{t('BUSINESS NAME')}</th>
+                <th style={{ width: '15%', textAlign: 'center' }} className="gstin-col">{t('GSTIN')}</th>
+                <th style={{ width: '13%', textAlign: 'center' }} className="opening-balance-col">{t('OPENING BALANCE')}</th>
+                <th style={{ width: '8%', textAlign: 'center' }} className="actions-col">{t('ACTIONS')}</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
                   <td colSpan="8" style={{ textAlign: 'center', padding: '24px' }}>
-                    <div style={{ color: '#64748b', fontSize: '13px' }}>Loading buyers...</div>
+                    <div style={{ color: '#64748b', fontSize: '13px' }}>{t('Loading buyers...')}</div>
                   </td>
                 </tr>
               ) : pageRows.length === 0 ? (
@@ -381,10 +401,10 @@ export default function Customers({ onNavigate }) {
                   <td colSpan="8">
                     <div className="users-empty" style={{ padding: '28px' }}>
                       <span>⌕</span>
-                      <strong>No buyer records found</strong>
-                      <p>Add a new buyer or try a different search term.</p>
+                      <strong>{t('No buyer records found')}</strong>
+                      <p>{t('Add a new buyer or try a different search term.')}</p>
                       <button type="button" onClick={resetFilters}>
-                        Clear Filters
+                        {t('Clear Filters')}
                       </button>
                     </div>
                   </td>
@@ -417,9 +437,9 @@ export default function Customers({ onNavigate }) {
                       <div className="sales-actions-cell" style={{ justifyContent: 'center' }}>
                         <TableActionMenu
                           items={[
-                            { label: 'View Details', icon: 'view', onClick: () => openViewDetails(buyer) },
-                            { label: 'Edit Buyer', icon: 'edit', onClick: () => openEditModal(buyer) },
-                            { label: 'Delete Buyer', icon: 'delete', danger: true, onClick: () => setDeleteConfirm(buyer) },
+                            { label: t('View Details'), icon: 'view', onClick: () => openViewDetails(buyer) },
+                            { label: t('Edit Buyer'), icon: 'edit', onClick: () => openEditModal(buyer) },
+                            { label: t('Delete Buyer'), icon: 'delete', danger: true, onClick: () => setDeleteConfirm(buyer) },
                           ]}
                         />
                       </div>
@@ -434,7 +454,7 @@ export default function Customers({ onNavigate }) {
         {/* Footer */}
         <div className="users-table-footer">
           <span>
-            Showing <strong>{totalRecords ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, totalRecords)}</strong> of <strong>{totalRecords}</strong> buyers
+            {t('Showing')} <strong>{totalRecords ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, totalRecords)}</strong> {t('of')} <strong>{totalRecords}</strong> {t('buyers')}
           </span>
           <div className="pagination">
             <button
@@ -474,9 +494,9 @@ export default function Customers({ onNavigate }) {
           <form className="user-modal sales-modal-large" style={{ maxWidth: '640px' }} onSubmit={handleSave}>
             <header className="modal-header">
               <div>
-                <span>SALES / {buyerModal.isEdit ? 'EDIT BUYER' : 'NEW BUYER'}</span>
-                <h2>{buyerModal.isEdit ? `Edit Buyer: ${formData.buyerName}` : 'Add New Buyer'}</h2>
-                <p>Register complete customer and trade commercial profile details.</p>
+                <span>{buyerModal.isEdit ? t('SALES / EDIT BUYER') : t('SALES / NEW BUYER')}</span>
+                <h2>{buyerModal.isEdit ? `${t('Edit Buyer')}: ${formData.buyerName}` : t('Add New Buyer')}</h2>
+                <p>{t('Register complete customer and trade commercial profile details.')}</p>
               </div>
               <button
                 type="button"
@@ -491,14 +511,14 @@ export default function Customers({ onNavigate }) {
               <div className="sales-form-section">
                 <div className="sales-form-grid-2">
                   <label>
-                    Buyer Code *
+                    {t('Buyer Code')} *
                     <input
                       type="text"
                       name="buyerCode"
                       value={formData.buyerCode}
                       onChange={handleFormChange}
                       required
-                      placeholder="e.g. BUY-001"
+                      placeholder={t('e.g. BUY-001')}
                       readOnly={buyerModal.isEdit}
                       style={buyerModal.isEdit ? { background: '#f8fafc', color: '#64748b' } : {}}
                     />
@@ -506,11 +526,11 @@ export default function Customers({ onNavigate }) {
                   </label>
 
                   <label>
-                    Buyer Name *
+                    {t('Buyer Name')} *
                     <input
                       type="text"
                       name="buyerName"
-                      placeholder="e.g. K. Venkateswara Rao (Owner)"
+                      placeholder={t('e.g. K. Venkateswara Rao (Owner)')}
                       value={formData.buyerName}
                       onChange={handleFormChange}
                       required
@@ -521,11 +541,13 @@ export default function Customers({ onNavigate }) {
 
                 <div className="sales-form-grid-2" style={{ marginTop: '8px' }}>
                   <label>
-                    Mobile Number *
+                    {t('Mobile Number')} *
                     <input
                       type="tel"
                       name="mobile"
-                      placeholder="e.g. 9876543210"
+                      inputMode="numeric"
+                      maxLength={10}
+                      placeholder={t('e.g. 9876543210')}
                       value={formData.mobile}
                       onChange={handleFormChange}
                       required
@@ -534,11 +556,11 @@ export default function Customers({ onNavigate }) {
                   </label>
 
                   <label>
-                    Business Name
+                    {t('Business Name')}
                     <input
                       type="text"
                       name="businessName"
-                      placeholder="e.g. Sri Lakshmi Traders"
+                      placeholder={t('e.g. Sri Lakshmi Traders')}
                       value={formData.businessName}
                       onChange={handleFormChange}
                     />
@@ -547,24 +569,26 @@ export default function Customers({ onNavigate }) {
 
                 <div className="sales-form-grid-2" style={{ marginTop: '8px' }}>
                   <label>
-                    GSTIN
+                    {t('GSTIN')}
                     <input
                       type="text"
                       name="gstin"
-                      placeholder="e.g. 37ABCDE1234F1Z5"
+                      maxLength={15}
+                      placeholder={t('e.g. 37ABCDE1234F1Z5')}
                       value={formData.gstin}
                       onChange={handleFormChange}
                     />
+                    {formErrors.gstin && <small className="field-error">{formErrors.gstin}</small>}
                   </label>
 
                   <label>
-                    Opening Balance (₹)
+                    {t('Opening Balance (₹)')}
                     <input
                       type="number"
                       name="openingBalance"
                       step="any"
                       min="0"
-                      placeholder="e.g. 25000"
+                      placeholder={t('e.g. 25000')}
                       value={formData.openingBalance}
                       onChange={handleFormChange}
                     />
@@ -574,11 +598,11 @@ export default function Customers({ onNavigate }) {
 
                 <div style={{ marginTop: '8px' }}>
                   <label>
-                    Address
+                    {t('Address')}
                     <textarea
                       name="address"
                       rows="1"
-                      placeholder="Enter full business address, market yard, or town..."
+                      placeholder={t('Enter full business address, market yard, or town...')}
                       value={formData.address}
                       onChange={handleFormChange}
                       style={{ width: '100%', padding: '6px 11px', border: '1px solid #dcdfdc', borderRadius: '6px', fontSize: '12px', minHeight: '38px' }}
@@ -588,15 +612,15 @@ export default function Customers({ onNavigate }) {
 
                 <div className="sales-form-grid-2" style={{ marginTop: '8px' }}>
                   <label>
-                    Status
+                    {t('Status')}
                     <select
                       name="status"
                       value={formData.status}
                       onChange={handleFormChange}
                     >
-                      <option value="">Select Status</option>
-                      <option value="Active">Active</option>
-                      <option value="Inactive">Inactive</option>
+                      <option value="">{t('Select Status')}</option>
+                      <option value="Active">{t('Active')}</option>
+                      <option value="Inactive">{t('Inactive')}</option>
                     </select>
                   </label>
                 </div>
@@ -604,13 +628,13 @@ export default function Customers({ onNavigate }) {
             </div>
 
             <footer className="modal-footer">
-              <span>Required for sales billing and collection tracking</span>
+              <span>{t('Required for sales billing and collection tracking')}</span>
               <div>
                 <button type="button" onClick={() => setBuyerModal(null)}>
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button className="save-button" type="submit" disabled={saving}>
-                  {saving ? 'Saving...' : buyerModal.isEdit ? 'Update Buyer' : 'Add Buyer'}
+                  {saving ? t('Saving...') : buyerModal.isEdit ? t('Update Buyer') : t('Add Buyer')}
                 </button>
               </div>
             </footer>
@@ -627,9 +651,9 @@ export default function Customers({ onNavigate }) {
           <div className="user-modal sales-modal-large" style={{ maxWidth: '620px' }}>
             <header className="modal-header">
               <div>
-                <span>SALES / BUYER PROFILE</span>
+                <span>{t('SALES / BUYER PROFILE')}</span>
                 <h2>{viewDetails.buyerName} ({viewDetails.buyerCode})</h2>
-                <p>Commercial customer profile and linked sales transactions.</p>
+                <p>{t('Commercial customer profile and linked sales transactions.')}</p>
               </div>
               <button
                 type="button"
@@ -644,18 +668,18 @@ export default function Customers({ onNavigate }) {
               <div className="sales-detail-card">
                 <div className="sales-detail-row">
                   <div className="sales-detail-item">
-                    <small>BUYER CODE</small>
+                    <small>{t('BUYER CODE')}</small>
                     <span className="sales-code-badge">{viewDetails.buyerCode}</span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>CONTACT MOBILE</small>
+                    <small>{t('CONTACT MOBILE')}</small>
                     <span>{viewDetails.mobile || '—'}</span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>STATUS</small>
+                    <small>{t('STATUS')}</small>
                     <div>
                       <span className={`sales-status-badge ${viewDetails.status === 'Active' ? 'sales-status-paid' : 'sales-status-pending'}`}>
-                        <i /> {viewDetails.status || 'Active'}
+                        <i /> {t(viewDetails.status || 'Active')}
                       </span>
                     </div>
                   </div>
@@ -663,29 +687,29 @@ export default function Customers({ onNavigate }) {
 
                 <div className="sales-detail-row">
                   <div className="sales-detail-item">
-                    <small>BUSINESS NAME</small>
+                    <small>{t('BUSINESS NAME')}</small>
                     <strong>{viewDetails.businessName || '—'}</strong>
                   </div>
                   <div className="sales-detail-item">
-                    <small>GSTIN</small>
-                    <span>{viewDetails.gstin || 'Unregistered'}</span>
+                    <small>{t('GSTIN')}</small>
+                    <span>{viewDetails.gstin || t('Unregistered')}</span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>OPENING BALANCE</small>
+                    <small>{t('OPENING BALANCE')}</small>
                     <strong style={{ color: '#b45309' }}>{formatCurrency(viewDetails.openingBalance || 0)}</strong>
                   </div>
                 </div>
 
                 <div className="sales-detail-row">
                   <div className="sales-detail-item" style={{ gridColumn: 'span 3' }}>
-                    <small>ADDRESS</small>
+                    <small>{t('ADDRESS')}</small>
                     <span>{viewDetails.address || '—'}</span>
                   </div>
                 </div>
 
                 {/* Buyer's Sales History */}
                 <div style={{ marginTop: '10px' }}>
-                  <div className="sales-section-title">Sales History for this Buyer</div>
+                  <div className="sales-section-title">{t('Sales History for this Buyer')}</div>
                   {(() => {
                     const buyerSales = Array.isArray(viewLedgerSales)
                       ? viewLedgerSales
@@ -700,7 +724,7 @@ export default function Customers({ onNavigate }) {
                     if (buyerSales.length === 0) {
                       return (
                         <div style={{ padding: '16px', textAlign: 'center', background: '#fafafa', borderRadius: '6px', color: '#64748b', fontSize: '12px' }}>
-                          No sales transactions recorded for this buyer yet.
+                          {t('No sales transactions recorded for this buyer yet.')}
                         </div>
                       );
                     }
@@ -710,11 +734,11 @@ export default function Customers({ onNavigate }) {
                         <table className="sales-mini-table">
                           <thead>
                             <tr>
-                              <th>SALES NO</th>
-                              <th>DATE</th>
-                              <th>CROP</th>
-                              <th>NET AMOUNT</th>
-                              <th>STATUS</th>
+                              <th>{t('SALES NO')}</th>
+                              <th>{t('DATE')}</th>
+                              <th>{t('CROP')}</th>
+                              <th>{t('NET AMOUNT')}</th>
+                              <th>{t('STATUS')}</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -726,7 +750,7 @@ export default function Customers({ onNavigate }) {
                                 <td><strong>{formatCurrency(s.netAmount)}</strong></td>
                                 <td>
                                   <span className={`sales-status-badge ${s.paymentStatus === 'Paid' ? 'sales-status-paid' : s.paymentStatus?.includes('Part') ? 'sales-status-partial' : 'sales-status-pending'}`}>
-                                    <i /> {s.paymentStatus || 'Pending'}
+                                    <i /> {t(s.paymentStatus || 'Pending')}
                                   </span>
                                 </td>
                               </tr>
@@ -734,7 +758,7 @@ export default function Customers({ onNavigate }) {
                           </tbody>
                         </table>
                         <div style={{ marginTop: '10px', fontSize: '12px', fontWeight: 700, textAlign: 'right' }}>
-                          Total Invoiced Value: <span style={{ color: '#15803d' }}>{formatCurrency(totalPurchased)}</span>
+                          {t('Total Invoiced Value:')} <span style={{ color: '#15803d' }}>{formatCurrency(totalPurchased)}</span>
                         </div>
                       </div>
                     );
@@ -744,10 +768,10 @@ export default function Customers({ onNavigate }) {
             </div>
 
             <footer className="modal-footer">
-              <span>Customer Master Record</span>
+              <span>{t('Customer Master Record')}</span>
               <div>
                 <button type="button" onClick={() => setViewDetails(null)}>
-                  Close
+                  {t('Close')}
                 </button>
                 <button
                   type="button"
@@ -758,7 +782,7 @@ export default function Customers({ onNavigate }) {
                     openEditModal(target);
                   }}
                 >
-                  Edit Buyer Profile
+                  {t('Edit Buyer Profile')}
                 </button>
               </div>
             </footer>
@@ -774,12 +798,12 @@ export default function Customers({ onNavigate }) {
         >
           <div className="sales-delete-modal">
             <span className="sales-delete-icon">⚠️</span>
-            <h3>Delete Buyer?</h3>
+            <h3>{t('Delete Buyer?')}</h3>
             <p>
-              Are you sure you want to remove buyer <strong>{deleteConfirm.buyerName}</strong> ({deleteConfirm.buyerCode})?
+              {t('Are you sure you want to remove buyer')} <strong>{deleteConfirm.buyerName}</strong> ({deleteConfirm.buyerCode})?
               <br />
               <span style={{ fontSize: '11px', color: '#64748b' }}>
-                Note: Existing sales recorded under this buyer will keep their sales history intact.
+                {t('Note: Existing sales recorded under this buyer will keep their sales history intact.')}
               </span>
             </p>
             <div className="sales-delete-actions">
@@ -788,14 +812,14 @@ export default function Customers({ onNavigate }) {
                 className="sales-delete-cancel"
                 onClick={() => setDeleteConfirm(null)}
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 type="button"
                 className="sales-delete-confirm"
                 onClick={handleDelete}
               >
-                Yes, Delete Buyer
+                {t('Yes, Delete Buyer')}
               </button>
             </div>
           </div>

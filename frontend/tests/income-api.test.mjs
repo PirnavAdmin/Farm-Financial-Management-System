@@ -88,12 +88,48 @@ test('read failures and invalid response shapes propagate without demo fallback'
   await assert.rejects(service.deleteIncome(1), /Not allowed/)
 })
 
-test('category lookup does not fabricate missing master metadata', async () => {
+test('category lookup normalizes status without fabricating missing code', async () => {
   response = [{ id: 1, name: 'Crop Sales' }]
   const [category] = await service.listIncomeCategories()
   assert.equal(category.id, 1)
-  assert.equal(category.status, '')
+  assert.equal(category.status, 'Active')
   assert.equal(category.code, '')
+})
+
+test('FIN-03: buildIncomePayload forwards structured DTO fields and bank/cash IDs', () => {
+  const body = service.buildIncomePayload(
+    {
+      ...values,
+      description: 'Grade-A paddy lot',
+      incomeSource: 'Harvest Crop Sales',
+      season: 'Kharif (Monsoon)',
+      fieldParcel: 'Plot B',
+      paymentTerms: 'Net 15 Days',
+      expectedCollectionDate: '2026-11-15',
+      invoiceNo: 'INV-42',
+      bankAccountId: 3,
+    },
+    categories,
+    farmers,
+  )
+  assert.equal(body.description, 'Grade-A paddy lot')
+  assert.equal(body.incomeSource, 'Harvest Crop Sales')
+  assert.equal(body.season, 'Kharif (Monsoon)')
+  assert.equal(body.fieldParcel, 'Plot B')
+  assert.equal(body.paymentTerms, 'Net 15 Days')
+  assert.equal(body.dueDate, '2026-11-15T00:00:00')
+  assert.equal(body.invoiceNo, 'INV-42')
+  assert.equal(body.bankAccountId, 3)
+  assert.equal(body.cashAccountId, null)
+})
+
+test('FIN-12: recordIncomePayment posts to /api/Income/{id}/payments', async () => {
+  response = { id: 9, amount: 500 }
+  const res = await service.recordIncomePayment(12, { amount: 500, paymentMode: 'UPI', referenceNumber: 'UTR-1' })
+  assert.equal(res.id, 9)
+  assert.equal(requests.at(-1).method, 'post')
+  assert.equal(requests.at(-1).args[0], '/api/Income/12/payments')
+  assert.equal(requests.at(-1).args[1].amount, 500)
 })
 
 test('report retains pending entries, excludes cancelled entries, and totals only received income', () => {

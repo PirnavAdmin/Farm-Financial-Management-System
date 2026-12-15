@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   EllipsisVertical,
+  Eye,
   FileText,
   Filter,
   Package,
@@ -18,6 +19,7 @@ import {
   X
 } from 'lucide-react'
 import useInventory from '../useInventory'
+import { useLocalization } from '../../LocalizationContext.jsx'
 import '../inventory.css'
 import './purchases.css'
 
@@ -55,38 +57,47 @@ const purchaseNumberFormat = new Intl.NumberFormat('en-IN', { maximumFractionDig
 const purchaseCurrencyFormat = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
 const description = 'Record agricultural input purchases, quantities, costs, and payment status.'
 
-function InventoryField({ field, formValues, setFormValues, inventory, suppliers = [], farms = [], crops = [] }) {
+function InventoryField({ field, formValues, setFormValues, inventory, suppliers = [], farms = [], crops = [], readOnly = false }) {
+  const { t } = useLocalization()
   const rawValue = formValues[field]
   const value = rawValue === '\u2014' || rawValue === '-' ? '' : (rawValue ?? '')
 
   const handleChange = (e) => {
+    if (readOnly) return
     const val = e.target.value
     setFormValues((prev) => {
       const next = { ...prev, [field]: val }
-      if (field === 'Quantity' || field === 'Rate' || field === 'Discount' || field === 'Tax') {
+      if (field === 'Product') {
+        const matched = inventory.find((item) => item.itemName === val || String(item.inventoryId) === val)
+        if (matched?.standardCost !== undefined && matched?.standardCost !== null) {
+          next.Rate = String(matched.standardCost)
+        }
+        if (matched?.supplier && !prev.Supplier) {
+          next.Supplier = matched.supplier
+        }
+      }
+      if (field === 'Product' || field === 'Quantity' || field === 'Rate' || field === 'Discount' || field === 'Tax') {
         const q = Number(field === 'Quantity' ? val : next.Quantity) || 0
         const r = Number(field === 'Rate' ? val : next.Rate) || 0
         const d = Number(field === 'Discount' ? val : next.Discount) || 0
         const t = Number(field === 'Tax' ? val : next.Tax) || 0
         next.Total = q > 0 ? String(Math.max(0, q * r - d + t).toFixed(2)) : ''
       }
-      if (field === 'Product') {
-        const matched = inventory.find((item) => item.itemName === val || String(item.inventoryId) === val)
-        if (matched?.standardCost && !next.Rate) {
-          next.Rate = String(matched.standardCost)
-        }
-        if (matched?.supplier && !next.Supplier) {
-          next.Supplier = matched.supplier
-        }
-      }
       return next
     })
+  }
+
+  if (readOnly) {
+    const displayVal = field.toLowerCase().includes('date') && /^\d{4}-\d{2}-\d{2}/.test(String(value))
+      ? String(value).slice(0, 10)
+      : (value === '' ? '—' : String(value))
+    return <input name={field} value={displayVal} readOnly disabled />
   }
 
   if (field === 'Supplier' && suppliers.length > 0) {
     return (
       <select name={field} value={value} required onChange={handleChange}>
-        <option value="">Select supplier</option>
+        <option value="">{t('Select supplier')}</option>
         {suppliers.map((s) => (
           <option key={s.supplierId} value={s.supplierName}>
             {s.supplierName}
@@ -99,7 +110,7 @@ function InventoryField({ field, formValues, setFormValues, inventory, suppliers
   if (field === 'Product') {
     return (
       <select name={field} value={value} required onChange={handleChange}>
-        <option value="">Select product</option>
+        <option value="">{t('Select product')}</option>
         {inventory.map((item) => (
           <option key={item.inventoryId} value={item.itemName}>
             {item.itemName} (#{item.inventoryId})
@@ -112,7 +123,7 @@ function InventoryField({ field, formValues, setFormValues, inventory, suppliers
   if (field === 'Farm') {
     return (
       <select name={field} value={value} onChange={handleChange}>
-        <option value="">Select farm (optional)</option>
+        <option value="">{t('Select farm (optional)')}</option>
         {farms.map((f) => (
           <option key={f.farmId} value={f.farmName}>
             {f.farmName}
@@ -125,7 +136,7 @@ function InventoryField({ field, formValues, setFormValues, inventory, suppliers
   if (field === 'Crop') {
     return (
       <select name={field} value={value} onChange={handleChange}>
-        <option value="">Select crop (optional)</option>
+        <option value="">{t('Select crop (optional)')}</option>
         {crops.map((c) => (
           <option key={c.cropId} value={c.cropName}>
             {c.cropName} {c.cropType ? `(${c.cropType})` : ''}
@@ -138,20 +149,20 @@ function InventoryField({ field, formValues, setFormValues, inventory, suppliers
   if (field === 'Payment Status') {
     return (
       <select name={field} value={value || 'Pending'} onChange={handleChange}>
-        <option value="Pending">Pending</option>
-        <option value="Paid">Paid</option>
-        <option value="Part Paid">Part Paid</option>
-        <option value="Overdue">Overdue</option>
+        <option value="Pending">{t('Pending')}</option>
+        <option value="Paid">{t('Paid')}</option>
+        <option value="Part Paid">{t('Part Paid')}</option>
+        <option value="Overdue">{t('Overdue')}</option>
       </select>
     )
   }
 
   if (field === 'Purchase No') {
-    return <input name={field} value={value} readOnly placeholder="Generated on save" />
+    return <input name={field} value={value} readOnly placeholder={t('Generated on save')} />
   }
 
   if (field === 'Total') {
-    return <input name={field} value={value} readOnly placeholder="Auto calculated (Qty × Rate)" />
+    return <input name={field} value={value} readOnly placeholder={t('Auto calculated (Qty × Rate)')} />
   }
 
   if (field === 'Quantity' || field === 'Rate') {
@@ -163,7 +174,7 @@ function InventoryField({ field, formValues, setFormValues, inventory, suppliers
         min="0"
         value={value}
         required
-        placeholder={`Enter ${field.toLowerCase()}`}
+        placeholder={`${t('Enter')} ${t(field).toLowerCase()}`}
         onChange={handleChange}
       />
     )
@@ -178,13 +189,14 @@ function InventoryField({ field, formValues, setFormValues, inventory, suppliers
       name={field}
       type={field.toLowerCase().includes('date') ? 'date' : 'text'}
       value={field.toLowerCase().includes('date') ? dateValue : value}
-      placeholder={`Enter ${field.toLowerCase()}`}
+      placeholder={`${t('Enter')} ${t(field).toLowerCase()}`}
       onChange={handleChange}
     />
   )
 }
 
-function InventoryModal({ values, editing, onClose, onSave, inventory, suppliers, farms, crops, saving }) {
+function InventoryModal({ values, editing, viewing, onClose, onSave, inventory, suppliers, farms, crops, saving }) {
+  const { t } = useLocalization()
   const [formValues, setFormValues] = useState(() => ({ ...values }))
 
   return (
@@ -193,16 +205,30 @@ function InventoryModal({ values, editing, onClose, onSave, inventory, suppliers
         className="user-modal"
         onSubmit={(event) => {
           event.preventDefault()
+          if (viewing) {
+            onClose()
+            return
+          }
           onSave(formValues)
         }}
       >
         <header className="modal-header">
           <div>
             <span>INVENTORY / {screenName.toUpperCase()}</span>
-            <h2>{editing ? `Edit Purchase #${values['Purchase No'] || ''}` : 'Add Purchase Record'}</h2>
-            <p>Enter purchase details, farm, crop, costs, and payment status.</p>
+            <h2>
+              {viewing
+                ? `Purchase #${values['Purchase No'] || ''}`
+                : editing
+                  ? `Edit Purchase #${values['Purchase No'] || ''}`
+                  : t('Add Purchase Record')}
+            </h2>
+            <p>
+              {viewing
+                ? 'Purchase voucher details, quantities, tax, and payment status.'
+                : 'Enter purchase details, farm, crop, costs, and payment status.'}
+            </p>
           </div>
-          <button type="button" className="modal-close" aria-label="Close dialog" onClick={onClose}>
+          <button type="button" className="modal-close" aria-label={t('Close dialog')} onClick={onClose}>
             <X size={18} aria-hidden="true" />
           </button>
         </header>
@@ -214,7 +240,7 @@ function InventoryModal({ values, editing, onClose, onSave, inventory, suppliers
                   className={['Description', 'Remarks', 'Reason'].includes(field) ? 'field-wide' : ''}
                   key={field}
                 >
-                  {field}
+                  {t(field)}
                   <InventoryField
                     field={field}
                     formValues={formValues}
@@ -223,6 +249,7 @@ function InventoryModal({ values, editing, onClose, onSave, inventory, suppliers
                     suppliers={suppliers}
                     farms={farms}
                     crops={crops}
+                    readOnly={Boolean(viewing)}
                   />
                 </label>
               ))}
@@ -230,14 +257,16 @@ function InventoryModal({ values, editing, onClose, onSave, inventory, suppliers
           </div>
         </div>
         <footer className="modal-footer">
-          <span>Fields follow the backend purchase schema.</span>
+          <span>{viewing ? t('Read-only purchase record summary.') : t('Fields follow the backend purchase schema.')}</span>
           <div>
             <button type="button" onClick={onClose}>
-              Cancel
+              {viewing ? t('Close') : t('Cancel')}
             </button>
-            <button className="save-button" type="submit" disabled={saving}>
-              {saving ? 'Saving...' : (editing ? 'Update Purchase' : 'Save Record')}
-            </button>
+            {!viewing && (
+              <button className="save-button" type="submit" disabled={saving}>
+                {saving ? 'Saving...' : (editing ? 'Update Purchase' : 'Save Record')}
+              </button>
+            )}
           </div>
         </footer>
       </form>
@@ -246,6 +275,7 @@ function InventoryModal({ values, editing, onClose, onSave, inventory, suppliers
 }
 
 export default function Purchases() {
+  const { t } = useLocalization()
   const { records, inventory, suppliers, farms, crops, loading, error, saving, save, remove, reload } = useInventory(screenName)
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
@@ -287,7 +317,7 @@ export default function Purchases() {
       const success = await save(values, modal?.rawRecord)
       if (success) {
         setModal(null)
-        setToast(isEdit ? `Purchase ${modal?.rawRecord?.purchaseNo || ''} updated successfully.` : 'Purchase record saved successfully.')
+        setToast(isEdit ? `${t('Purchase')} ${modal?.rawRecord?.purchaseNo || ''} ${t('updated successfully.')}` : t('Purchase record saved successfully.'))
       }
     } catch (err) {
       setToast(err.friendlyMessage || err.message)
@@ -298,11 +328,11 @@ export default function Purchases() {
     const purchaseId = record._raw?.id ?? record._raw?.purchaseId ?? record['Purchase No']
     const displayNo = record['Purchase No'] || purchaseId
     if (!purchaseId) return
-    const confirmMsg = `Are you sure you want to delete Purchase #${displayNo} (${record.Product})?`
+    const confirmMsg = `${t('Are you sure you want to delete Purchase')} #${displayNo} (${record.Product})?`
     if (!window.confirm(confirmMsg)) return
     try {
       await remove(purchaseId)
-      setToast(`Purchase #${displayNo} deleted successfully.`)
+      setToast(`${t('Purchase')} #${displayNo} ${t('deleted successfully.')}`)
     } catch (err) {
       setToast(err.friendlyMessage || err.message)
     }
@@ -312,13 +342,13 @@ export default function Purchases() {
     <div className="inv-page purchases-page">
       <div className="inv-header">
         <div className="inv-breadcrumb">
-          <span>INVENTORY</span>
+          <span>{t('INVENTORY')}</span>
           <span>/</span>
-          <strong>{screenName.toUpperCase()}</strong>
+          <strong>{t(screenName.toUpperCase())}</strong>
         </div>
         <div className="inv-header-center">
-          <h1><ShoppingBag size={24} aria-hidden="true" /> <span>{screenName}</span></h1>
-          <p>{description}</p>
+          <h1><ShoppingBag size={24} aria-hidden="true" /> <span>{t(screenName)}</span></h1>
+          <p>{t(description)}</p>
         </div>
         <div className="inv-header-actions">
           <button
@@ -346,7 +376,7 @@ export default function Purchases() {
             }}
           >
             <Plus size={18} strokeWidth={2.2} aria-hidden="true" />
-            <span>Add Purchase</span>
+            <span>{t('Add Purchase')}</span>
           </button>
         </div>
       </div>
@@ -357,9 +387,9 @@ export default function Purchases() {
             <Package size={20} strokeWidth={2} />
           </span>
           <div className="inv-stat-info">
-            <small>TOTAL RECORDS</small>
+            <small>{t('TOTAL RECORDS')}</small>
             <strong>{records.length}</strong>
-            <span className="stat-hint">In this workspace</span>
+            <span className="stat-hint">{t('In this workspace')}</span>
           </div>
         </article>
         <article className="inv-stat-card">
@@ -367,9 +397,9 @@ export default function Purchases() {
             <FileText size={20} strokeWidth={2} />
           </span>
           <div className="inv-stat-info">
-            <small>ROWS ON PAGE</small>
+            <small>{t('ROWS ON PAGE')}</small>
             <strong>{pageRows.length}</strong>
-            <span className="stat-hint">Currently displayed</span>
+            <span className="stat-hint">{t('Currently displayed')}</span>
           </div>
         </article>
         <article className="inv-stat-card">
@@ -377,9 +407,9 @@ export default function Purchases() {
             <Search size={20} strokeWidth={2} />
           </span>
           <div className="inv-stat-info">
-            <small>MATCHING FILTERS</small>
+            <small>{t('MATCHING FILTERS')}</small>
             <strong>{filtered.length}</strong>
-            <span className="stat-hint">Search results</span>
+            <span className="stat-hint">{t('Search results')}</span>
           </div>
         </article>
       </div>
@@ -389,8 +419,8 @@ export default function Purchases() {
           <div className="inv-search">
             <Search size={18} aria-hidden="true" />
             <input
-              aria-label={`Search ${screenName}`}
-              placeholder={`Search ${screenName.toLowerCase()}...`}
+              aria-label={t(`Search ${screenName}`)}
+              placeholder={t(`Search ${screenName.toLowerCase()}...`)}
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value)
@@ -403,12 +433,12 @@ export default function Purchases() {
             type="button"
             popoverTarget="purchase-payment-filters"
           >
-            Filters
+            {t('Filters')}
             <ChevronDown size={14} className="purchases-filters-chevron" aria-hidden="true" />
           </button>
           <div className="purchases-filters" id="purchase-payment-filters" popover="auto">
             <fieldset>
-              <legend>Payment status</legend>
+              <legend>{t('Payment status')}</legend>
               <div className="purchases-filter-options">
                 {[...new Set([ALL_PAYMENT_STATUSES, 'Paid', 'Part Paid', 'Pending', 'Overdue', ...records.map((record) => record['Payment Status']).filter(Boolean)])].map((status) => (
                   <label key={status}>
@@ -421,7 +451,7 @@ export default function Purchases() {
                         setPage(1)
                       }}
                     />
-                    <span>{status === ALL_PAYMENT_STATUSES ? 'All' : status}</span>
+                    <span>{status === ALL_PAYMENT_STATUSES ? t('All') : t(status)}</span>
                     <span className="purchases-filter-count">
                       {status === ALL_PAYMENT_STATUSES ? records.length : records.filter((record) => record['Payment Status'] === status).length}
                     </span>
@@ -431,17 +461,17 @@ export default function Purchases() {
             </fieldset>
             <button className="purchases-filter-action" type="button" onClick={resetFilters}>
               <RotateCcw size={16} aria-hidden="true" />
-              Reset Filters
+              {t('Reset Filters')}
             </button>
             <button className="purchases-filter-action" type="button" disabled={loading} onClick={() => reload().catch(() => {})}>
               <RefreshCw size={16} aria-hidden="true" />
-              Refresh
+              {t('Refresh')}
             </button>
           </div>
         </div>
 
-        <div className="purchases-table-wrap" role="region" aria-label="Purchase records" tabIndex={0}>
-          <table className="inv-table purchases-table" aria-label="Purchases" role="table">
+        <div className="purchases-table-wrap" role="region" aria-label={t('Purchase records')} tabIndex={0}>
+          <table className="inv-table purchases-table" aria-label={t('Purchases')} role="table">
             <colgroup>
               {PURCHASE_COLUMNS.map((col) => (
                 <col key={col.key} style={{ width: `${col.width}%` }} />
@@ -451,11 +481,11 @@ export default function Purchases() {
             <thead role="rowgroup">
               <tr role="row">
                 {PURCHASE_COLUMNS.map((col) => (
-                  <th role="columnheader" scope="col" key={col.key} className={`col-align-${col.align}`} aria-label={col.shortLabel ? col.label : undefined} title={col.shortLabel ? col.label : undefined}>
-                    {col.shortLabel || col.label}
+                  <th role="columnheader" scope="col" key={col.key} className={`col-align-${col.align}`} aria-label={col.shortLabel ? t(col.label) : undefined} title={col.shortLabel ? t(col.label) : undefined}>
+                    {t(col.shortLabel || col.label)}
                   </th>
                 ))}
-                <th role="columnheader" scope="col" className="col-align-center purchases-actions-col">ACTIONS</th>
+                <th role="columnheader" scope="col" className="col-align-center purchases-actions-col">{t('ACTIONS')}</th>
               </tr>
             </thead>
             <tbody role="rowgroup">
@@ -489,7 +519,7 @@ export default function Purchases() {
                           className={`col-align-${col.align} ${extraClass}`.trim()}
                           title={field !== 'Payment Status' ? String(displayVal) : undefined}
                         >
-                          <span className="purchases-cell-label" aria-hidden="true">{col.label}</span>
+                          <span className="purchases-cell-label" aria-hidden="true">{t(col.label)}</span>
                           {field === 'Payment Status' ? (
                             <span
                               className={`status-badge ${
@@ -503,7 +533,7 @@ export default function Purchases() {
                               }`}
                             >
                               <i />
-                              {record[field] || 'Pending'}
+                              {t(record[field] || 'Pending')}
                             </span>
                           ) : (
                             <span className={col.align === 'left' ? undefined : 'purchases-compact-value'}>{displayVal}</span>
@@ -512,26 +542,41 @@ export default function Purchases() {
                       )
                     })}
                     <td role="cell" className="col-align-center purchases-actions-col">
-                      <span className="purchases-cell-label" aria-hidden="true">Actions</span>
+                      <span className="purchases-cell-label" aria-hidden="true">{t('Actions')}</span>
                       <div className="user-actions">
                         <TableActionMenu
-                          ariaLabel={`Actions for Purchase #${record['Purchase No'] || ''}`}
+                          ariaLabel={`${t('Actions for Purchase')} #${record['Purchase No'] || ''}`}
                           buttonClassName="purchases-action-btn"
                           items={[
                             {
-                              label: 'Edit Purchase',
-                              type: 'edit',
-                              icon: <Pencil size={18} aria-hidden="true" />,
+                              label: t('View Details'),
+                              type: 'view',
+                              icon: <Eye size={18} aria-hidden="true" />,
                               onClick: () => {
                                 setModal({
-                                  isEdit: true,
+                                  isEdit: false,
+                                  isView: true,
                                   rawRecord: record._raw,
                                   values: { ...record }
                                 })
                               }
                             },
                             {
-                              label: 'Delete Purchase',
+                              label: 'Edit Purchase',
+                              label: t('Edit Purchase'),
+                              type: 'edit',
+                              icon: <Pencil size={18} aria-hidden="true" />,
+                              onClick: () => {
+                                setModal({
+                                  isEdit: true,
+                                  isView: false,
+                                  rawRecord: record._raw,
+                                  values: { ...record }
+                                })
+                              }
+                            },
+                            {
+                              label: t('Delete Purchase'),
                               type: 'delete',
                               icon: <Trash2 size={18} aria-hidden="true" />,
                               danger: true,
@@ -555,12 +600,12 @@ export default function Purchases() {
                       </span>
                       <strong>
                         {loading
-                          ? 'Loading inventory...'
+                          ? t('Loading inventory...')
                           : error
-                          ? 'Unable to load inventory'
-                          : `No ${screenName.toLowerCase()} records found`}
+                          ? t('Unable to load inventory')
+                          : t(`No ${screenName.toLowerCase()} records found`)}
                       </strong>
-                      <p>{error || 'Add a record or change your search.'}</p>
+                      <p>{error || t('Add a record or change your search.')}</p>
                       <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
                         {error && (
                           <button
@@ -568,7 +613,7 @@ export default function Purchases() {
                             type="button"
                             onClick={() => reload().catch(() => {})}
                           >
-                            Retry
+                            {t('Retry')}
                           </button>
                         )}
                         <button
@@ -576,7 +621,7 @@ export default function Purchases() {
                           type="button"
                           onClick={resetFilters}
                         >
-                          Clear filters
+                          {t('Clear filters')}
                         </button>
                       </div>
                     </div>
@@ -589,17 +634,17 @@ export default function Purchases() {
 
         <div className="inv-table-footer">
           <span>
-            Showing{' '}
+            {t('Showing')}{' '}
             <strong>
               {filtered.length ? (currentPage - 1) * pageSize + 1 : 0}&ndash;
               {Math.min(currentPage * pageSize, filtered.length)}
             </strong>{' '}
-            of <strong>{filtered.length}</strong> records
+            {t('of')} <strong>{filtered.length}</strong> {t('records')}
           </span>
           <div className="inv-pagination">
             <button
               type="button"
-              aria-label="Previous page"
+              aria-label={t('Previous page')}
               disabled={currentPage === 1}
               onClick={() => setPage(currentPage - 1)}
             >
@@ -617,7 +662,7 @@ export default function Purchases() {
             ))}
             <button
               type="button"
-              aria-label="Next page"
+              aria-label={t('Next page')}
               disabled={currentPage === pageCount}
               onClick={() => setPage(currentPage + 1)}
             >
@@ -629,16 +674,17 @@ export default function Purchases() {
 
       <div className="users-disclaimer">
         {loading
-          ? 'Connecting to the inventory backend…'
+          ? t('Connecting to the inventory backend…')
           : error
-            ? 'Live backend unavailable.'
-            : 'Live backend synced • Purchase records update backend inventory.'}
+            ? t('Live backend unavailable.')
+            : t('Live backend synced • Purchase records update backend inventory.')}
       </div>
 
       {modal && (
         <InventoryModal
           values={modal.values}
           editing={modal.isEdit}
+          viewing={modal.isView}
           onClose={() => setModal(null)}
           onSave={saveRecord}
           inventory={inventory}
@@ -653,7 +699,7 @@ export default function Purchases() {
         <div className="user-toast" role="status">
           <span>&#10003;</span>
           {toast}
-          <button type="button" aria-label="Dismiss notification" onClick={() => setToast('')}>
+          <button type="button" aria-label={t('Dismiss notification')} onClick={() => setToast('')}>
             <X size={18} aria-hidden="true" />
           </button>
         </div>

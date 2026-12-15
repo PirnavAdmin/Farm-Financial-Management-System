@@ -1,4 +1,5 @@
 import React from 'react'
+import { useLocalization } from '../LocalizationContext.jsx'
 import './financeEnterprise.css'
 
 function ModuleHeaderIcon({ moduleKey }) {
@@ -85,14 +86,15 @@ export default function FinancePageHeader({
   description,
   actions,
 }) {
+  const { t } = useLocalization()
   return (
     <header className="fin-enterprise-header">
-      <nav className="fin-breadcrumb" aria-label="Breadcrumb">
+      <nav className="fin-breadcrumb" aria-label={t('Breadcrumb')}>
         <svg className="fin-breadcrumb-home" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
           <polyline points="9 22 9 12 15 12 15 22" />
         </svg>
-        <span className="fin-breadcrumb-root">Finance</span>
+        <span className="fin-breadcrumb-root">{t('Finance')}</span>
         <span className="fin-breadcrumb-sep" aria-hidden="true">›</span>
         <span className="fin-breadcrumb-current">{breadcrumb || title}</span>
       </nav>

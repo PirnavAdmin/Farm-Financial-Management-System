@@ -202,11 +202,18 @@ namespace FarmManagementApi.Controllers
             return await _context.CashAccounts.FirstOrDefaultAsync(c => c.Id == id);
         }
 
-        private async Task<string> GenerateNextCashCodeAsync()
+        private async Task<string> GenerateNextCashCodeAsync(FinanceCallerScope scope)
         {
-            var existingCodes = await _context.CashAccounts
+            var query = _context.CashAccounts
                 .AsNoTracking()
-                .Where(c => c.AccountCode.StartsWith("CASH-"))
+                .Where(c => c.AccountCode.StartsWith("CASH-"));
+            if (scope.IsAuthenticated)
+            {
+                query = !string.IsNullOrWhiteSpace(scope.TenantId)
+                    ? query.Where(c => c.TenantId == scope.TenantId)
+                    : query.Where(c => c.TenantId == null);
+            }
+            var existingCodes = await query
                 .Select(c => c.AccountCode)
                 .ToListAsync();
 
@@ -351,10 +358,17 @@ namespace FarmManagementApi.Controllers
                 async _ =>
                 {
                     var code = autoGenerateCode
-                        ? await GenerateNextCashCodeAsync()
+                        ? await GenerateNextCashCodeAsync(scope)
                         : Clamp(account.AccountCode, 50).ToUpperInvariant();
 
-                    var dupCode = await _context.CashAccounts.AnyAsync(c => c.AccountCode.ToLower() == code.ToLower());
+                    var dupQuery = _context.CashAccounts.Where(c => c.AccountCode.ToLower() == code.ToLower());
+                    if (scope.IsAuthenticated)
+                    {
+                        dupQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
+                            ? dupQuery.Where(c => c.TenantId == scope.TenantId)
+                            : dupQuery.Where(c => c.TenantId == null);
+                    }
+                    var dupCode = await dupQuery.AnyAsync();
                     if (dupCode)
                     {
                         if (autoGenerateCode)
@@ -454,7 +468,14 @@ namespace FarmManagementApi.Controllers
 
                     if (!newCode.Equals(entity.AccountCode, StringComparison.OrdinalIgnoreCase))
                     {
-                        var dupCode = await _context.CashAccounts.AnyAsync(c => c.Id != id && c.AccountCode.ToLower() == newCode.ToLower());
+                        var dupQuery = _context.CashAccounts.Where(c => c.Id != id && c.AccountCode.ToLower() == newCode.ToLower());
+                        if (scope.IsAuthenticated)
+                        {
+                            dupQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
+                                ? dupQuery.Where(c => c.TenantId == scope.TenantId)
+                                : dupQuery.Where(c => c.TenantId == null);
+                        }
+                        var dupCode = await dupQuery.AnyAsync();
                         if (dupCode)
                             return (false, Conflict(new { message = $"Cash account code '{newCode}' already exists." }));
                         entity.AccountCode = newCode;

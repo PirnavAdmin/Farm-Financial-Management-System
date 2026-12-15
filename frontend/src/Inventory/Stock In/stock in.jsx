@@ -12,6 +12,7 @@ import {
   Search
 } from 'lucide-react'
 import { useInventoryContext } from '../InventoryContext'
+import { useLocalization } from '../../LocalizationContext.jsx'
 import '../inventory.css'
 import './stock in.css'
 
@@ -41,10 +42,12 @@ const STOCK_IN_COLUMNS = [
 ]
 
 export default function StockIn() {
+  const { t } = useLocalization()
   const {
     products,
     categories,
     locations,
+    suppliers,
     stockInRecords,
     recordStockIn,
     loading,
@@ -73,6 +76,7 @@ export default function StockIn() {
   const [storageLocation, setStorageLocation] = useState('Main Warehouse')
   const [remarks, setRemarks] = useState('')
   const [formError, setFormError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const [toast, setToast] = useState('')
 
   // Search & filter for table
@@ -140,25 +144,42 @@ export default function StockIn() {
   // Handle save stock in
   const handleSubmitStockIn = async (e) => {
     e.preventDefault()
+    if (submitting) return
     setFormError('')
 
     if (!selectedProduct) {
-      setFormError('Please select a valid inventory product.')
+      setFormError(t('Please select a valid inventory product.'))
       return
     }
 
     const qty = Number(receivedQty)
     if (!qty || qty <= 0) {
-      setFormError('Received quantity must be greater than zero.')
+      setFormError(t('Received quantity must be greater than zero.'))
       return
     }
 
     const price = Number(unitPrice)
     if (unitPrice === '' || price < 0 || Number.isNaN(price)) {
-      setFormError('Please enter a valid non-negative unit price.')
+      setFormError(t('Please enter a valid non-negative unit price.'))
       return
     }
 
+    const normalizedRef = invoiceNumber.trim().toLowerCase()
+    if (normalizedRef) {
+      const duplicate = stockInRecords.find(
+        (rec) =>
+          String(rec.productId) === String(selectedProduct.id) &&
+          String(rec.invoiceNumber || '').trim().toLowerCase() === normalizedRef
+      )
+      if (duplicate) {
+        setFormError(
+          `Duplicate Stock In prevented: "${invoiceNumber.trim()}" is already recorded for ${selectedProduct.productName}. Purchases already credit stock automatically.`
+        )
+        return
+      }
+    }
+
+    setSubmitting(true)
     try {
       await recordStockIn({
         productId: selectedProduct.id,
@@ -175,11 +196,13 @@ export default function StockIn() {
         remarks: remarks.trim(),
       })
 
-      showToast(`Stock In recorded: +${qty} ${selectedProduct.unit} for ${selectedProduct.productName}`)
+      showToast(`${t('Stock In recorded')}: +${qty} ${selectedProduct.unit} — ${selectedProduct.productName}`)
       handleResetForm()
       setIsModalOpen(false)
     } catch (err) {
-      setFormError(err.friendlyMessage || err.message || 'Failed to save stock in entry.')
+      setFormError(err.friendlyMessage || err.message || t('Failed to save stock in entry.'))
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -220,20 +243,20 @@ export default function StockIn() {
       {/* 1. Header */}
       <div className="inv-header">
         <div className="inv-breadcrumb">
-          <span>INVENTORY</span>
+          <span>{t('INVENTORY')}</span>
           <span>/</span>
-          <strong>STOCK IN</strong>
+          <strong>{t('STOCK IN')}</strong>
           <span className="inv-badge-live">
-            <i /> Inward Receipts
+            <i /> {t('Inward Receipts')}
           </span>
         </div>
         <div className="inv-header-center">
           <h1>
             <PackagePlus size={24} strokeWidth={2.1} aria-hidden="true" />
-            <span>Stock In Management</span>
+            <span>{t('Stock In Management')}</span>
           </h1>
           <p>
-            Record incoming inventory consignments from suppliers, manage unit purchase rates, and automatically update available stock.
+            {t('Record incoming inventory consignments from suppliers, manage unit purchase rates, and automatically update available stock.')}
           </p>
         </div>
         <div className="inv-header-actions">
@@ -246,7 +269,7 @@ export default function StockIn() {
             }}
           >
             <Plus size={18} strokeWidth={2.2} aria-hidden="true" />
-            <span>Record Stock In</span>
+            <span>{t('Record Stock In')}</span>
           </button>
         </div>
       </div>
@@ -258,9 +281,9 @@ export default function StockIn() {
             <PackageCheck size={20} strokeWidth={2} />
           </div>
           <div className="inv-stat-info">
-            <small>Total Quantity Received</small>
+            <small>{t('Total Quantity Received')}</small>
             <strong>{receivedTotals.join(' \u00b7 ') || '0'}</strong>
-            <span>Totals by unit of measure</span>
+            <span>{t('Totals by unit of measure')}</span>
           </div>
         </article>
 
@@ -269,9 +292,9 @@ export default function StockIn() {
             <IndianRupee size={20} strokeWidth={2} />
           </div>
           <div className="inv-stat-info">
-            <small>Inward Stock Value</small>
+            <small>{t('Inward Stock Value')}</small>
             <strong>{stockInCurrencyFormat.format(totalValueReceived)}</strong>
-            <span>Cumulative inward valuation</span>
+            <span>{t('Cumulative inward valuation')}</span>
           </div>
         </article>
 
@@ -280,9 +303,9 @@ export default function StockIn() {
             <ClipboardList size={20} strokeWidth={2} />
           </div>
           <div className="inv-stat-info">
-            <small>Receipt Vouchers</small>
+            <small>{t('Receipt Vouchers')}</small>
             <strong>{totalEntries}</strong>
-            <span>Supplier invoices verified</span>
+            <span>{t('Supplier invoices verified')}</span>
           </div>
         </article>
       </div>
@@ -301,14 +324,14 @@ export default function StockIn() {
           <form className="user-modal" onSubmit={handleSubmitStockIn} style={{ maxWidth: '680px' }}>
             <header className="modal-header">
               <div>
-                <span>INVENTORY / STOCK IN</span>
-                <h2>Record Incoming Consignment</h2>
-                <p>Enter consignment details, supplier rates, and verified received quantities.</p>
+                <span>{t('INVENTORY / STOCK IN')}</span>
+                <h2>{t('Record Incoming Consignment')}</h2>
+                <p>{t('Enter consignment details, supplier rates, and verified received quantities.')}</p>
               </div>
               <button
                 type="button"
                 className="modal-close"
-                aria-label="Close dialog"
+                aria-label={t('Close dialog')}
                 onClick={() => {
                   setIsModalOpen(false)
                   handleResetForm()
@@ -339,14 +362,14 @@ export default function StockIn() {
                 <div className="form-grid">
                   {/* Select Product */}
                   <label className="field-wide">
-                    Select Product <em>*</em>
+                    {t('Select Product')} <em>*</em>
                     <select value={selectedProductId} onChange={handleProductChange} required>
-                      <option value="">-- Choose product from catalog --</option>
+                      <option value="">{t('-- Choose product from catalog --')}</option>
                       {products
                         .filter((p) => p.status === 'Active')
                         .map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.productName} ({p.productCode}) &bull; Current Stock: {p.currentStock} {p.unit}
+                            {p.productName} ({p.productCode}) &bull; {t('Current Stock')}: {p.currentStock} {p.unit}
                           </option>
                         ))}
                     </select>
@@ -354,7 +377,7 @@ export default function StockIn() {
 
                   {/* Category Display */}
                   <label>
-                    Category
+                    {t('Category')}
                     <input
                       readOnly
                       value={selectedProduct ? selectedProduct.category : '—'}
@@ -364,7 +387,7 @@ export default function StockIn() {
 
                   {/* Unit of Measurement */}
                   <label>
-                    Unit of Measurement
+                    {t('Unit of Measurement')}
                     <input
                       readOnly
                       value={selectedProduct ? selectedProduct.unit : '—'}
@@ -374,12 +397,12 @@ export default function StockIn() {
 
                   {/* Received Quantity */}
                   <label>
-                    Received Quantity <em>*</em>
+                    {t('Received Quantity')} <em>*</em>
                     <input
                       type="number"
                       min="0.01"
                       step="any"
-                      placeholder="e.g. 50"
+                      placeholder={t('e.g. 50')}
                       value={receivedQty}
                       onChange={(e) => {
                         setReceivedQty(e.target.value)
@@ -391,12 +414,12 @@ export default function StockIn() {
 
                   {/* Unit Price */}
                   <label>
-                    Unit Purchase Price (₹) <em>*</em>
+                    {t('Unit Purchase Price (₹)')} <em>*</em>
                     <input
                       type="number"
                       min="0"
                       step="any"
-                      placeholder="e.g. 270"
+                      placeholder={t('e.g. 270')}
                       value={unitPrice}
                       onChange={(e) => {
                         setUnitPrice(e.target.value)
@@ -408,7 +431,7 @@ export default function StockIn() {
 
                   {/* Total Value */}
                   <label>
-                    Total Value (₹)
+                    {t('Total Value (₹)')}
                     <input
                       readOnly
                       value={totalAmount > 0 ? `₹${totalAmount.toLocaleString('en-IN')}` : '₹0'}
@@ -418,18 +441,24 @@ export default function StockIn() {
 
                   {/* Supplier Name */}
                   <label>
-                    Supplier Name
+                    {t('Supplier Name')}
                     <input
                       type="text"
-                      placeholder="e.g. IFFCO Agro Center"
+                      placeholder={t('e.g. IFFCO Agro Center')}
                       value={supplierName}
+                      list="stock-in-suppliers-list"
                       onChange={(e) => setSupplierName(e.target.value)}
                     />
+                    <datalist id="stock-in-suppliers-list">
+                      {(suppliers || []).map((s) => (
+                        <option key={s.id || s.supplierName} value={s.supplierName || s.name} />
+                      ))}
+                    </datalist>
                   </label>
 
                   {/* Purchase Date */}
                   <label>
-                    Purchase / Delivery Date <em>*</em>
+                    {t('Purchase / Delivery Date')} <em>*</em>
                     <input
                       type="date"
                       value={purchaseDate}
@@ -440,7 +469,7 @@ export default function StockIn() {
 
                   {/* Storage Location */}
                   <label>
-                    Storage Location <em>*</em>
+                    {t('Storage Location')} <em>*</em>
                     <select
                       value={storageLocation}
                       onChange={(e) => setStorageLocation(e.target.value)}
@@ -456,10 +485,10 @@ export default function StockIn() {
 
                   {/* Invoice Number */}
                   <label>
-                    Invoice / Bill No
+                    {t('Invoice / Bill No')}
                     <input
                       type="text"
-                      placeholder="e.g. INV-2026-101"
+                      placeholder={t('e.g. INV-2026-101')}
                       value={invoiceNumber}
                       onChange={(e) => setInvoiceNumber(e.target.value)}
                     />
@@ -467,9 +496,9 @@ export default function StockIn() {
 
                   {/* Remarks */}
                   <label className="field-wide">
-                    Consignment Remarks
+                    {t('Consignment Remarks')}
                     <textarea
-                      placeholder="Add batch numbers, lot details, quality check notes..."
+                      placeholder={t('Add batch numbers, lot details, quality check notes...')}
                       value={remarks}
                       onChange={(e) => setRemarks(e.target.value)}
                     />
@@ -479,7 +508,7 @@ export default function StockIn() {
             </div>
 
             <footer className="modal-footer">
-              <span>Stock In increases available system balance immediately.</span>
+              <span>{t('Stock In increases available system balance immediately.')}</span>
               <div>
                 <button
                   type="button"
@@ -488,10 +517,10 @@ export default function StockIn() {
                     handleResetForm()
                   }}
                 >
-                  Cancel
+                  {t('Cancel')}
                 </button>
-                <button className="save-button" type="submit">
-                  Save Inward Consignment
+                <button className="save-button" type="submit" disabled={submitting}>
+                  {submitting ? t('Saving...') : t('Save Inward Consignment')}
                 </button>
               </div>
             </footer>
@@ -506,8 +535,8 @@ export default function StockIn() {
             <Search size={18} strokeWidth={2} aria-hidden="true" />
             <input
               type="text"
-              aria-label="Search stock in records"
-              placeholder="Search by product, code or supplier..."
+              aria-label={t('Search stock in records')}
+              placeholder={t('Search by product, code or supplier...')}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value)
@@ -517,12 +546,12 @@ export default function StockIn() {
           </div>
 
           <button className="inv-reset-btn stock-in-filter-toggle" type="button" popoverTarget="stock-in-filters">
-            Filters
+            {t('Filters')}
             <ChevronDown size={14} aria-hidden="true" />
           </button>
           <div className="stock-in-filters" id="stock-in-filters" popover="auto">
             <fieldset>
-              <legend>Category</legend>
+              <legend>{t('Category')}</legend>
               {['All', ...categoryOptions].map((category) => (
                 <label key={category}>
                   <input
@@ -534,7 +563,7 @@ export default function StockIn() {
                       setPage(1)
                     }}
                   />
-                  <span>{category === 'All' ? 'All Categories' : category}</span>
+                  <span>{category === 'All' ? t('All Categories') : category}</span>
                   <span className="stock-in-filter-count">
                     {category === 'All' ? stockInRecords.length : stockInRecords.filter((record) => record.category === category).length}
                   </span>
@@ -551,16 +580,16 @@ export default function StockIn() {
               }}
             >
               <RotateCcw size={18} strokeWidth={2} aria-hidden="true" />
-              <span>Reset Filters</span>
+              <span>{t('Reset Filters')}</span>
             </button>
             <button className="stock-in-filter-action" type="button" onClick={refreshInventoryData} disabled={loading}>
               <RefreshCw size={16} aria-hidden="true" />
-              Refresh
+              {t('Refresh')}
             </button>
           </div>
         </div>
 
-        <div className="inv-table-wrap stock-in-table-wrap" tabIndex={0} role="region" aria-label="stock in table">
+        <div className="inv-table-wrap stock-in-table-wrap" tabIndex={0} role="region" aria-label={t('stock in table')}>
           <table className="inv-table stock-in-table">
             <colgroup>
               {STOCK_IN_COLUMNS.map((col) => (
@@ -571,7 +600,7 @@ export default function StockIn() {
               <tr>
                 {STOCK_IN_COLUMNS.map((col) => (
                   <th scope="col" key={col.key} className={`col-align-${col.align}`}>
-                    {col.label}
+                    {t(col.label)}
                   </th>
                 ))}
               </tr>
@@ -637,16 +666,16 @@ export default function StockIn() {
                       </span>
                       <strong>
                         {loading
-                          ? 'Loading stock in records...'
+                          ? t('Loading stock in records...')
                           : stockInError
-                          ? 'Unable to load stock in records'
-                          : 'No stock in records found'}
+                          ? t('Unable to load stock in records')
+                          : t('No stock in records found')}
                       </strong>
-                      <p>{stockInError || 'Record a new consignment above or clear search filters.'}</p>
+                      <p>{stockInError || t('Record a new consignment above or clear search filters.')}</p>
                       <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
                         {stockInError && (
                           <button className="inv-secondary-btn" type="button" onClick={refreshInventoryData}>
-                            Retry
+                            {t('Retry')}
                           </button>
                         )}
                         <button
@@ -657,7 +686,7 @@ export default function StockIn() {
                             setSelectedCategory('All')
                           }}
                         >
-                          Clear Filters
+                          {t('Clear Filters')}
                         </button>
                       </div>
                     </div>
@@ -671,13 +700,13 @@ export default function StockIn() {
         {/* Footer */}
         <div className="inv-table-footer">
           <span>
-            Showing <strong>{filteredRecords.length ? (currentPage - 1) * pageSize + 1 : 0}&ndash;{Math.min(currentPage * pageSize, filteredRecords.length)}</strong> of <strong>{filteredRecords.length}</strong> records
+            {t('Showing')} <strong>{filteredRecords.length ? (currentPage - 1) * pageSize + 1 : 0}&ndash;{Math.min(currentPage * pageSize, filteredRecords.length)}</strong> {t('of')} <strong>{filteredRecords.length}</strong> {t('records')}
           </span>
 
           <div className="inv-pagination">
             <button
               type="button"
-              aria-label="Previous page"
+              aria-label={t('Previous page')}
               disabled={currentPage === 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
@@ -695,7 +724,7 @@ export default function StockIn() {
             ))}
             <button
               type="button"
-              aria-label="Next page"
+              aria-label={t('Next page')}
               disabled={currentPage === totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             >
@@ -710,7 +739,7 @@ export default function StockIn() {
         <div className="user-toast" role="status">
           <span>✓</span>
           {toast}
-          <button type="button" aria-label="Dismiss notification" onClick={() => setToast('')}>
+          <button type="button" aria-label={t('Dismiss notification')} onClick={() => setToast('')}>
             &times;
           </button>
         </div>

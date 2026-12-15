@@ -1,271 +1,305 @@
-/* ==========================================================================
-   HOW AGRIMAN WORKS SECTION
-   Matches the approved reference screenshot:
-   - Warm off-white background
-   - Centered leaf kicker, navy/green heading, subtitle
-   - Three equal-height/equal-width cards in one horizontal row
-   - Green circular number badges overlapping the top edge
-   - Circular arrow connectors between cards
-   - Bottom agricultural photographs with soft top blend
-   ========================================================================== */
-
-.how-it-works-section {
+.hiw {
+  --green: #16803d;
+  --gap: clamp(32px, min(3.2vw, 6.5vh), 52px);
+  --badge: clamp(42px, 4.15vw, 68px);
   position: relative;
-  width: 100%;
-  box-sizing: border-box;
-  overflow: hidden;
-  background: radial-gradient(circle at 50% 0%, #FFFFFF 0%, #F7F9F4 58%, #F4F7F0 100%);
-  padding: 38px 24px 44px;
-}
-
-.hiw-container {
-  width: 100%;
-  max-width: 940px;
-  margin: 0 auto;
-  box-sizing: border-box;
-}
-
-/* --------------------------------------------------------------------------
-   Centered Heading Block
-   -------------------------------------------------------------------------- */
-.hiw-header {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  isolation: isolate;
+  padding: clamp(32px, 2.7vw, 46px) 5% clamp(96px, 7vw, 126px);
+  color: #0f172a;
   text-align: center;
-  margin-bottom: 34px;
+  background:
+    radial-gradient(ellipse at 50% 30%, #ffffffab, transparent 75%),
+    linear-gradient(#bfdefb, #dceffc 42%, #e1ebf8 68%, #ffe4ce 88%, #ffce8b);
 }
 
-.hiw-top-leaf {
-  display: block;
-  margin-bottom: 6px;
-}
-
-.hiw-kicker-wrap {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-
-.hiw-kicker-line {
-  display: inline-block;
-  width: 34px;
-  height: 2px;
-  background-color: #2E6F20;
-  border-radius: 2px;
-}
-
-.hiw-kicker-text {
-  color: #2E6F20;
-  font-size: 11.5px;
-  font-weight: 800;
-  letter-spacing: 1.8px;
-  text-transform: uppercase;
-}
-
-.hiw-main-heading {
-  color: #0B1324;
-  font-size: clamp(28px, 2.7vw, 36px);
-  font-weight: 800;
-  line-height: 1.15;
-  letter-spacing: -0.5px;
-  margin: 0 0 8px 0;
-}
-
-.hiw-brand-highlight {
-  color: #16651A;
-}
-
-.hiw-description {
-  color: #475569;
-  font-size: 14.5px;
-  font-weight: 400;
-  line-height: 1.45;
-  margin: 0;
-  max-width: 540px;
-}
-
-/* --------------------------------------------------------------------------
-   Three Process Cards Row
-   -------------------------------------------------------------------------- */
-.hiw-cards-row {
-  display: flex;
-  align-items: stretch;
-  justify-content: center;
-  gap: 0;
-  padding-top: 20px;
-}
-
-.hiw-workflow-card {
-  position: relative;
-  flex: 1 1 0;
-  min-width: 0;
-  max-width: 280px;
-  min-height: 318px;
-  background: #FFFFFF;
-  border: 1.5px solid #DCEAD3;
-  border-radius: 18px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  align-items: center;
-  text-align: center;
-  box-shadow: 0 12px 26px rgba(22, 101, 26, 0.08), 0 2px 8px rgba(15, 23, 42, 0.04);
-  box-sizing: border-box;
-  overflow: visible;
-  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
-}
-
-.hiw-workflow-card:hover {
-  transform: translateY(-3px);
-  border-color: #B7D8A3;
-  box-shadow: 0 16px 32px rgba(22, 101, 26, 0.12), 0 4px 12px rgba(15, 23, 42, 0.05);
-}
-
-.hiw-card-badge {
+.hiw .hiw-landscape {
   position: absolute;
-  top: -21px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  background-color: #469B14;
-  color: #FFFFFF;
-  font-size: 17px;
-  font-weight: 800;
-  border: 3.5px solid #FFFFFF;
-  box-shadow: 0 4px 10px rgba(22, 101, 26, 0.24);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 4;
-}
-
-.hiw-card-top {
-  padding: 34px 18px 10px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  inset: auto 0 0;
+  z-index: -1;
   width: 100%;
-  box-sizing: border-box;
+  height: clamp(200px, 18vw, 320px);
+  object-fit: cover;
+  object-position: center 50%;
+  mask-image: linear-gradient(transparent 30%, #0005 54%, #000 77%);
+  filter: saturate(1.35);
 }
 
-.hiw-icon-container {
-  width: 60px;
-  height: 60px;
-  border-radius: 15px;
-  background-color: #F1F7EA;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 14px;
-}
-
-.hiw-icon-container svg {
-  width: 34px;
-  height: 34px;
-}
-
-.hiw-card-title {
-  color: #0B1324;
-  font-size: 18px;
-  font-weight: 800;
-  line-height: 1.25;
-  margin: 0 0 7px 0;
-}
-
-.hiw-card-desc {
-  color: #475569;
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.45;
-  margin: 0;
-  max-width: 230px;
-}
-
-/* Bottom Card Photograph with Soft Top Blend */
-.hiw-card-photo-wrap {
-  position: relative;
-  width: 100%;
-  height: 88px;
-  margin-top: auto;
-  border-bottom-left-radius: 16px;
-  border-bottom-right-radius: 16px;
-  overflow: hidden;
-  flex-shrink: 0;
-}
-
-.hiw-card-photo-wrap::before {
-  content: '';
+.hiw::after {
+  content: "";
   position: absolute;
-  inset: 0 0 auto 0;
-  height: 36px;
-  background: linear-gradient(
-    to bottom,
-    #FFFFFF 0%,
-    rgba(255, 255, 255, 0.72) 45%,
-    rgba(255, 255, 255, 0) 100%
-  );
-  z-index: 2;
+  inset: auto 0 0;
+  height: clamp(145px, 13vw, 232px);
+  z-index: -1;
+  background: radial-gradient(ellipse 24% 43% at 50% 60%, #fffddd 1%, #ffc35f80 18%, transparent 90%);
   pointer-events: none;
 }
 
-.hiw-card-photo {
-  display: block;
-  width: 100%;
+.hiw .hiw-brand,
+.hiw .hiw-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .36em;
+  width: fit-content;
+  margin: 0 auto;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.hiw .hiw-brand {
+  font-size: clamp(28px, 2.9vw, 48px);
+  letter-spacing: -.035em;
+}
+
+.hiw header svg {
+  width: 1.45em;
+  flex: none;
+  color: var(--green);
+}
+
+.hiw .hiw-label {
+  margin-top: clamp(16px, 1.8vw, 30px);
+  padding: .38em .95em;
+  font-size: clamp(14px, 1.5vw, 25px);
+  font-weight: 650;
+  color: #116c31;
+  border: 1px solid #22c55e30;
+  border-radius: 100px;
+  background: #22c55e17;
+}
+
+.hiw .hiw-label svg {
+  width: 1.1em;
+}
+
+.hiw h2 {
+  margin: clamp(15px, 1.25vw, 22px) 0 6px;
+  font-size: clamp(34px, 4.25vw, 70px);
+  font-weight: 800;
+  letter-spacing: -.035em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.hiw h2 span {
+  color: var(--green);
+}
+
+.hiw header p {
+  margin: 0;
+  color: #475569;
+  font-size: clamp(16px, 1.65vw, 27px);
+  font-weight: 500;
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
+.hiw ol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap);
+  max-width: 1440px;
+  margin: calc(var(--badge) + 12px) auto 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hiw .hiw-step {
+  position: relative;
+}
+
+.hiw .hiw-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   height: 100%;
-  object-fit: cover;
-  object-position: center 48%;
+  padding: calc(var(--badge) / 2 + 6px) 4% 3%;
+  background:
+    radial-gradient(ellipse 85% 28% at 45% 110%, #dbf9ba, transparent),
+    linear-gradient(#ffffffef, #fffffff0 53%, #f0fdf4f5);
+  border: 2px solid #fff;
+  border-radius: clamp(24px, 1.7vw, 28px);
+  box-shadow: 0 9px 22px #213d5221, 0 2px 6px #213d520b;
 }
 
-/* Circular Arrow Connectors Between Cards */
-.hiw-step-connector {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  flex-shrink: 0;
-  z-index: 5;
-}
-
-.hiw-connector-circle {
-  width: 32px;
-  height: 32px;
+.hiw .hiw-number,
+.hiw .hiw-arrow {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  width: var(--badge);
+  aspect-ratio: 1;
   border-radius: 50%;
-  background: #FFFFFF;
-  border: 1.5px solid #D9E8CF;
-  box-shadow: 0 4px 10px rgba(22, 101, 26, 0.12);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  box-shadow: 0 5px 12px #16803d30;
 }
 
-/* --------------------------------------------------------------------------
-   Responsive Behaviour
-   -------------------------------------------------------------------------- */
-@media (max-width: 960px) {
-  .how-it-works-section {
-    padding: 48px 18px 56px;
+.hiw .hiw-number {
+  top: 0;
+  left: 50%;
+  transform: translate(-50%, -56%);
+  color: white;
+  font-size: calc(var(--badge) / 2);
+  font-weight: 750;
+  border: 4px solid white;
+  background: linear-gradient(165deg, #65bf12, #079533 58%, #117332);
+}
+
+.hiw .hiw-icon {
+  color: var(--green);
+  width: clamp(42px, 4.2vw, 70px);
+  height: auto;
+}
+
+.hiw h3 {
+  margin: 6px 0 8px;
+  font-size: clamp(18px, 1.84vw, 31px);
+  letter-spacing: -.035em;
+  line-height: 1.2;
+  font-weight: 750;
+  text-wrap: balance;
+}
+
+.hiw .hiw-card p {
+  margin: 0 0 clamp(14px, 1.5vw, 26px);
+  color: #334155;
+  font-size: clamp(15px, 1.23vw, 20px);
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+.hiw .hiw-card img {
+  display: block;
+  margin-top: auto;
+  width: 100%;
+  height: auto;
+}
+
+.hiw .hiw-arrow {
+  width: var(--gap);
+  top: 48%;
+  left: 100%;
+  transform: translateY(-50%);
+  z-index: 1;
+  color: var(--green);
+  background: white;
+}
+
+.hiw .hiw-arrow svg {
+  width: 56%;
+  height: auto;
+}
+
+.hiw:not(:lang(en)) :is(h2, h3, .hiw-label) {
+  line-height: 1.45;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+
+.hiw:not(:lang(en)) p {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+/* The landing header scrolls away before this section reaches the viewport. */
+@media (min-width: 801px) {
+  #how-it-works.hiw {
+    scroll-margin-top: 0;
   }
 
-  .hiw-cards-row {
+  .hiw {
+    --badge: clamp(36px, min(7vh, 4.15vw), 68px);
+    display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 36px;
+    justify-content: center;
+    min-height: 100dvh;
+    padding-block: 3vh 10vh;
   }
 
-  .hiw-workflow-card {
+  .hiw .hiw-brand { font-size: clamp(24px, min(4.7vh, 2.9vw), 48px); }
+  .hiw .hiw-label {
+    margin-top: 1.6vh;
+    font-size: clamp(14px, min(2.65vh, 1.5vw), 25px);
+  }
+
+  .hiw h2 {
+    margin-block: 1.5vh .5vh;
+    font-size: clamp(32px, min(7vh, 4.25vw), 70px);
+  }
+
+  .hiw header p { font-size: clamp(15px, min(2.95vh, 1.65vw), 27px); }
+  .hiw ol {
     width: 100%;
-    max-width: 380px;
-    min-height: 370px;
+    max-width: min(1200px, 168vh);
+    margin-top: calc(var(--badge) + 1vh);
   }
 
-  .hiw-step-connector {
-    width: auto;
-    height: 24px;
-    transform: rotate(90deg);
+  .hiw .hiw-card { padding-block: calc(var(--badge) / 2 + .65vh) 1.25vh; }
+  .hiw .hiw-icon { width: var(--badge); }
+  .hiw h3 {
+    margin-block: .6vh .8vh;
+    font-size: clamp(18px, min(3.25vh, 1.84vw), 31px);
   }
+
+  .hiw .hiw-card p {
+    margin-bottom: 1.6vh;
+    font-size: clamp(14px, min(2.35vh, 1.23vw), 20px);
+  }
+
+  .hiw .hiw-card img {
+    max-height: 18vh;
+    object-fit: contain;
+  }
+
+  .hiw .hiw-landscape { height: 29vh; }
+  .hiw::after { height: 20vh; }
+}
+
+@media (min-width: 801px) and (max-width: 1100px) {
+  .hiw { padding-inline: 3%; }
+  .hiw h3 { min-height: 2.4em; display: grid; align-items: center; }
+}
+
+@media (max-width: 800px) {
+  .hiw {
+    --gap: 86px;
+    --badge: 50px;
+    padding-inline: 5%;
+  }
+
+  .hiw ol {
+    grid-template-columns: 1fr;
+    grid-auto-rows: 1fr;
+    max-width: 430px;
+  }
+
+  .hiw h3 { font-size: 22px; }
+  .hiw .hiw-icon { width: 52px; }
+  .hiw .hiw-card p { font-size: 16px; }
+
+  .hiw .hiw-arrow {
+    width: 38px;
+    top: calc(100% + 29px);
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(90deg);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hiw.hiw-visible > :is(header, ol) {
+    animation: hiw-enter 280ms ease-out;
+  }
+
+  .hiw .hiw-card {
+    transition: transform 270ms ease;
+  }
+
+  @media (hover: hover) {
+    .hiw .hiw-card:hover { transform: translateY(-5px); }
+  }
+}
+
+@keyframes hiw-enter {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
 }

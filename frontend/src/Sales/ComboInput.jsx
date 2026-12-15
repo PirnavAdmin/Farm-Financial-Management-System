@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import './ComboInput.css';
 
-export default function ComboInput({ name, value, onChange, options, placeholder, required }) {
+export default function ComboInput({ name, value, onChange, options, placeholder, required, className = '' }) {
   const [open, setOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const wrapRef = useRef(null);
@@ -45,7 +46,7 @@ export default function ComboInput({ name, value, onChange, options, placeholder
     <div className="sales-combo-wrap" ref={wrapRef}>
       <input
         type="text"
-        className="sales-combo-input"
+        className={`sales-combo-input${className ? ` ${className}` : ''}`}
         name={name}
         value={value}
         placeholder={placeholder}

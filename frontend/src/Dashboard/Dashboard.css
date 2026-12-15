@@ -2046,8 +2046,17 @@
 }
 
 @media (max-width: 480px) {
-  .financial-kpi-row {
+  .financial-kpi-row,
+  .more-metrics-row {
     grid-template-columns: 1fr;
+  }
+  .header-left-title-group {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .header-right-season-group {
+    flex-wrap: wrap;
+    gap: 8px;
   }
 }
 

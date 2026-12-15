@@ -1208,7 +1208,7 @@ function compareFarmerCodes(a, b) {
 
 // ─── Main Farmers Page ────────────────────────────────────────────────────────
 export default function Farmers({ profileEmail, profileName }) {
-  const { translate: t } = useLocalization()
+  const { t } = useLocalization()
   const [farmers, setFarmers]             = useState([])
   const [loading, setLoading]             = useState(true)
   const [hasLoaded, setHasLoaded]         = useState(false)

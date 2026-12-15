@@ -1519,7 +1519,7 @@
 @media (max-width: 768px) {
   .lb-page-head { flex-direction: column; align-items: flex-start; gap: 10px; }
   .lb-toolbar   { flex-direction: column; align-items: stretch; }
-  .lb-search-wrap { max-width: none; }
+  .lb-search-wrap { flex: 0 0 auto; width: 100%; min-width: 0; max-width: none; }
   .lb-row, .lb-row-3 { grid-template-columns: 1fr; }
   .lb-view-grid { grid-template-columns: 1fr; }
   .lb-photo-card { flex-direction: column; align-items: flex-start; }
