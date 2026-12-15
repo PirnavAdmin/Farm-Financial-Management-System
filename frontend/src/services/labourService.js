@@ -307,6 +307,21 @@ const STORAGE_KEYS = {
   PAYMENTS: 'agriman_labour_payments'
 };
 
+const currencyToPaise = (value) => {
+  const raw = String(value ?? '').trim();
+  if (!raw) return 0n;
+
+  const match = /^([+-]?)(\d+)(?:\.(\d{1,2}))?$/.exec(raw);
+  if (!match) return 0n;
+
+  const sign = match[1] === '-' ? -1n : 1n;
+  const rupees = BigInt(match[2]);
+  const paisa = BigInt((match[3] || '').padEnd(2, '0'));
+  return sign * (rupees * 100n + paisa);
+};
+
+const paiseToCurrency = (paise) => Number(paise) / 100;
+
 function readStorage(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
@@ -707,9 +722,11 @@ export const labourService = {
       const workerPayments = payments.filter((p) => String(p.labourId) === labourId);
 
       const totalDaysWorked = workerAttendance.reduce((sum, a) => sum + (Number(a.unitsWorked) || 0), 0);
-      const totalEarned = workerAttendance.reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
-      const totalPaid = workerPayments.reduce((sum, p) => sum + (Number(p.amountPaid) || 0), 0);
-      const outstandingBalance = Math.round((totalEarned - totalPaid) * 100) / 100;
+      const totalEarnedPaise = workerAttendance.reduce((sum, a) => sum + currencyToPaise(a.amount), 0n);
+      const totalPaidPaise = workerPayments.reduce((sum, p) => sum + currencyToPaise(p.amountPaid), 0n);
+      const totalEarned = paiseToCurrency(totalEarnedPaise);
+      const totalPaid = paiseToCurrency(totalPaidPaise);
+      const outstandingBalance = paiseToCurrency(totalEarnedPaise - totalPaidPaise);
 
       return {
         ...labour,
@@ -728,9 +745,11 @@ export const labourService = {
     const totalLabourers = labours.length;
     const activeLabourers = labours.filter((l) => l.status === 'Active').length;
     const totalDaysWorked = attendance.reduce((sum, a) => sum + (Number(a.unitsWorked) || 0), 0);
-    const totalLabourCost = attendance.reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
-    const totalPaidAmount = payments.reduce((sum, p) => sum + (Number(p.amountPaid) || 0), 0);
-    const totalOutstandingBalance = Math.round((totalLabourCost - totalPaidAmount) * 100) / 100;
+    const totalLabourCostPaise = attendance.reduce((sum, a) => sum + currencyToPaise(a.amount), 0n);
+    const totalPaidAmountPaise = payments.reduce((sum, p) => sum + currencyToPaise(p.amountPaid), 0n);
+    const totalLabourCost = paiseToCurrency(totalLabourCostPaise);
+    const totalPaidAmount = paiseToCurrency(totalPaidAmountPaise);
+    const totalOutstandingBalance = paiseToCurrency(totalLabourCostPaise - totalPaidAmountPaise);
 
     return {
       totalLabourers,

@@ -59,6 +59,17 @@ const formatRupeeText = (val) => {
   return `₹ ${Number(digits).toLocaleString('en-IN')}`;
 };
 
+const getSeasonTimestamp = (season) => {
+  const timestamp = Date.parse(season?.createdAt || season?.CreatedAt || '');
+  return Number.isFinite(timestamp) ? timestamp : null;
+};
+
+const getSeasonRecordOrder = (season) => {
+  const code = String(season?.seasonCode || season?.code || season?.id || '');
+  const numericId = Number(code.replace(/[^\d]/g, ''));
+  return Number.isFinite(numericId) ? numericId : 0;
+};
+
 /* ─── Crop Activity File & Photo Upload Utilities ─── */
 const SUPPORTED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'pdf', 'doc', 'docx', 'xls', 'xlsx'];
 const MAX_FILE_SIZE = 15 * 1024 * 1024; // 15 MB
@@ -952,6 +963,15 @@ const resolveCropType = (crop) => {
       );
       const matchStatus = sf === 'all' || status.includes(sf) || (sf === 'in progress' && status.includes('progress'));
       return matchSearch && matchStatus;
+    }).sort((a, b) => {
+      const timestampA = getSeasonTimestamp(a);
+      const timestampB = getSeasonTimestamp(b);
+      if (timestampA !== null && timestampB !== null) {
+        return timestampB - timestampA || getSeasonRecordOrder(b) - getSeasonRecordOrder(a);
+      }
+      if (timestampA !== null) return -1;
+      if (timestampB !== null) return 1;
+      return getSeasonRecordOrder(b) - getSeasonRecordOrder(a);
     });
   }, [safeSeasons, searchQuery, statusFilter, currentDate]);
 
@@ -1842,6 +1862,7 @@ const resolveCropType = (crop) => {
 
         const recordToSave = {
           ...seasonForm,
+          createdAt: editingItem ? (seasonForm.createdAt || seasonForm.CreatedAt) : new Date().toISOString(),
           farm: farmVal,
           farmName: farmVal,
           crop: cropVal,
