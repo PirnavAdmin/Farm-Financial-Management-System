@@ -1396,3 +1396,114 @@
 :where(.inv-page) .user-toast button:hover {
   color: #0f172a;
 }
+
+/* ── Responsive Fallbacks (< 768px & < 540px) ──────────────────────────────── */
+@media (max-width: 767px) {
+  .inv-page,
+  .inv-page .inv-panel {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .inv-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .inv-header {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .inv-header-center {
+    text-align: left;
+  }
+
+  .inv-header h1 {
+    justify-content: flex-start;
+  }
+
+  .inv-header p {
+    margin-inline: 0;
+  }
+
+  .inv-header-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-self: start;
+  }
+
+  .inv-toolbar {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .inv-toolbar .inv-search {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .inv-toolbar select {
+    flex: 1 1 140px;
+    max-width: 100%;
+  }
+
+  .inv-reset-btn {
+    margin-inline-start: 0;
+  }
+
+  .inv-table-footer {
+    height: auto;
+    min-height: 52px;
+    padding: 12px 14px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .inv-pagination {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .inv-detail-grid,
+  :where(.inv-page) .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  :where(.inv-page) .dialog-backdrop {
+    padding: 10px;
+  }
+
+  :where(.inv-page) .user-modal {
+    width: 100%;
+    max-height: 92dvh;
+    overflow-y: auto;
+  }
+
+  :where(.inv-page) .modal-footer {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  :where(.inv-page) .user-toast {
+    right: 12px;
+    left: 12px;
+    bottom: 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  .inv-stats-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .inv-header-actions > *,
+  .inv-toolbar select,
+  .inv-reset-btn {
+    width: 100%;
+  }
+}

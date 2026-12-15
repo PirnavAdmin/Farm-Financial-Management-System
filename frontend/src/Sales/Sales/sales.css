@@ -1670,3 +1670,57 @@
   color: #64748b;
   margin-top: 2px;
 }
+
+/* ── Responsive Adjustments for Sales Module ──────────────────────────────── */
+@media (max-width: 1180px) {
+  .sales-records-table-wrap {
+    overflow-x: auto;
+  }
+
+  .sales-records-table {
+    min-width: 980px;
+  }
+}
+
+@media (max-width: 767px) {
+  .sales-page-container {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .sales-view-switch {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .sales-toolbar {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .sales-toolbar .sales-search {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .sales-page-container .users-table-footer {
+    height: auto;
+    min-height: 48px;
+    padding: 10px 14px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .sales-modal-content {
+    max-width: calc(100vw - 24px);
+    max-height: 92dvh;
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .sales-stats-grid {
+    grid-template-columns: 1fr;
+  }
+}

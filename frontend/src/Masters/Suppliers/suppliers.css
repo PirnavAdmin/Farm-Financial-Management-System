@@ -1657,10 +1657,25 @@
   margin-left: auto;
 }
 
+@media (max-width: 1023px) {
+  .sup-ledger-table-wrap,
+  .sup-directory-table-wrap {
+    overflow-x: auto;
+  }
+
+  .sup-directory-table {
+    min-width: 860px;
+  }
+
+  .sup-ledger-table {
+    min-width: 900px;
+  }
+}
+
 @media (max-width: 768px) {
   .sup-directory-toolbar .sup-search-box {
     width: 100%;
-    flex-basis: 100%;
+    flex: 0 0 auto;
   }
 
   .sup-directory-filters {
@@ -1669,11 +1684,6 @@
 
   .sup-directory-table-wrap {
     overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .sup-directory-table-wrap::-webkit-scrollbar {
-    display: none;
   }
 
   .sup-directory-table {

@@ -9,7 +9,9 @@
   max-width: 260px;
   flex: 0 0 260px;
   height: 100vh;
+  height: 100dvh;
   max-height: 100vh;
+  max-height: 100dvh;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -23,7 +25,8 @@
   transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1),
               min-width 0.22s cubic-bezier(0.4, 0, 0.2, 1),
               max-width 0.22s cubic-bezier(0.4, 0, 0.2, 1),
-              flex 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+              flex 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+              transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .sidebar.collapsed {
@@ -49,6 +52,15 @@
 .sidebar-brand-section {
   padding: 18px 16px 12px 16px;
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sidebar-mobile-close,
+.sidebar-mobile-backdrop {
+  display: none;
 }
 
 .sidebar-brand {
@@ -349,4 +361,68 @@
 
 .sidebar-submenu-item.selected .sidebar-submenu-icon {
   color: #2C7548;
+}
+
+/* Tablet & Mobile Slide-over Drawer (< 1024px) */
+@media (max-width: 1023px) {
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(280px, 84vw);
+    min-width: 0;
+    max-width: 84vw;
+    flex: none;
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
+    z-index: 60;
+    transform: translateX(-105%);
+    visibility: hidden;
+    pointer-events: none;
+    box-shadow: 0 20px 48px rgba(15, 23, 42, 0.22);
+  }
+
+  .sidebar.mobile-open {
+    transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+  }
+
+  .sidebar-mobile-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    border: 1px solid #E6EAE5;
+    background: #FAFBF9;
+    color: #344C3A;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .sidebar-mobile-close:hover {
+    background: #EAF0E8;
+    color: #14532D;
+  }
+
+  .sidebar-mobile-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(2px);
+  }
+}
+
+@media print {
+  .sidebar,
+  .sidebar-mobile-backdrop {
+    display: none !important;
+  }
 }

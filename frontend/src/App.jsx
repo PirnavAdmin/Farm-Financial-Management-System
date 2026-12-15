@@ -186,7 +186,30 @@ function App() {
   const headerHiddenRef = useRef(false)
   const headerCooldownRef = useRef(0)
   const [unreadNotifCount, setUnreadNotifCount] = useState(0)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const sidebarCollapsed = false
+
+  useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth >= 1024) {
+        setMobileNavOpen(false)
+      } else if (headerHiddenRef.current) {
+        headerHiddenRef.current = false
+        setHeaderHidden(false)
+      }
+    }
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setMobileNavOpen(false)
+      }
+    }
+    window.addEventListener('resize', handleResize)
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('resize', handleResize)
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [])
 
   useEffect(() => {
     if (!loggedIn) return undefined
@@ -375,10 +398,11 @@ function App() {
     const lastDirections = new WeakMap()
 
     const applyHeaderHidden = (next) => {
-      if (headerHiddenRef.current === next) return
-      headerHiddenRef.current = next
+      const normalized = window.innerWidth < 1024 ? false : next
+      if (headerHiddenRef.current === normalized) return
+      headerHiddenRef.current = normalized
       headerCooldownRef.current = performance.now() + 320
-      setHeaderHidden(next)
+      setHeaderHidden(normalized)
     }
 
     const handleScroll = (e) => {
@@ -445,7 +469,7 @@ function App() {
   }, [loggedIn])
 
   useEffect(() => {
-    const shouldHideOnNavigate = active !== 'Dashboard'
+    const shouldHideOnNavigate = window.innerWidth >= 1024 && active !== 'Dashboard'
     headerHiddenRef.current = shouldHideOnNavigate
     headerCooldownRef.current = performance.now() + 320
     setHeaderHidden(shouldHideOnNavigate)
@@ -484,6 +508,7 @@ function App() {
 
   function handleLogout() {
     setLoggedIn(false)
+    setMobileNavOpen(false)
     setPublicRoute('login')
     setShowUserMenu(false)
     for (const storage of [localStorage, sessionStorage]) {
@@ -530,6 +555,7 @@ function App() {
     const groupLabel = findSidebarGroupForScreen(canonicalActive, defaultSidebarMenuGroups)
     setExpanded(groupLabel ? { [groupLabel]: true } : {})
     setShowUserMenu(false)
+    setMobileNavOpen(false)
   }
 
   function handleReportChange(reportIdOrReports) {
@@ -573,6 +599,8 @@ function App() {
         expanded={expanded}
         setExpanded={setExpanded}
         sidebarCollapsed={sidebarCollapsed}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
         notificationCount={unreadNotifCount}
       />
 
@@ -586,6 +614,8 @@ function App() {
           userInitials={userInitials}
           handleLogout={handleLogout}
           hidden={headerHidden}
+          mobileNavOpen={mobileNavOpen}
+          onToggleMobileNav={() => setMobileNavOpen((prev) => !prev)}
         />
 
         <ModuleErrorBoundary active={active}>

@@ -74,7 +74,8 @@
 .ic-toast>span { width:18px; height:18px; display:grid; place-items:center; border-radius:50%; color:#fff; background:#4b925d; }
 .ic-toast button { margin-left:9px; border:0; color:#859188; background:transparent; cursor:pointer; font-size:17px; }
 @media(max-width:850px) { .ic-toolbar { flex-wrap:wrap; }.ic-search { flex-basis:100%; }.ic-toolbar select { flex:1; } }
-@media(max-width:600px) { .ic-stats { grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; }.ic-stats article { min-height:82px; gap:7px; padding:10px 8px; }.ic-stat-icon { width:27px; height:27px; font-size:14px; }.ic-stats small { font-size:7px; letter-spacing:.25px; }.ic-stats strong { font-size:18px; }.ic-stats article span:last-child { font-size:7px; }.ic-toolbar { padding:10px; gap:7px; }.ic-toolbar select { min-width:0; font-size:9px; }.ic-table-footer { padding:0 10px; }.ic-form-grid { grid-template-columns:1fr; }.ic-wide { grid-column:auto; }.ic-dialog-head,.ic-dialog-body,.ic-dialog-foot { padding-left:16px; padding-right:16px; }.ic-dialog-foot { align-items:flex-start; flex-direction:column; } }
+@media(max-width:600px) { .ic-stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }.ic-stats article { min-height:82px; gap:10px; padding:12px; }.ic-stat-icon { width:30px; height:30px; font-size:15px; }.ic-stats small { font-size:10px; letter-spacing:.25px; }.ic-stats strong { font-size:20px; }.ic-stats article span:last-child { font-size:10px; }.ic-toolbar { padding:10px; gap:8px; }.ic-toolbar select { min-width:0; font-size:12px; }.ic-table-footer { padding:10px 12px; height:auto; flex-wrap:wrap; gap:8px; }.ic-form-grid { grid-template-columns:1fr; }.ic-wide { grid-column:auto; }.ic-dialog-head,.ic-dialog-body,.ic-dialog-foot { padding-left:16px; padding-right:16px; }.ic-dialog-foot { align-items:flex-start; flex-direction:column; } }
+@media(max-width:480px) { .ic-stats { grid-template-columns:1fr; } }
 
 .ic-page-head h1 { font-size: 24px; }
 .ic-table { min-width: 950px; table-layout: fixed; }
@@ -97,9 +98,9 @@
 .ic-actions { justify-content: center; }
 
 @media(max-width:600px) {
-  .ic-stats small { font-size: 8px; }
-  .ic-stats article span:last-child { font-size: 9px; }
-  .ic-toolbar select { font-size: 10px; }
+  .ic-stats small { font-size: 10px; }
+  .ic-stats article span:last-child { font-size: 10px; }
+  .ic-toolbar select { font-size: 12px; }
 }
 .ic-panel { border-color:#e2e8f0; border-radius:10px; box-shadow:0 1px 3px rgba(0,0,0,.02); }
 .ic-table th, .ic-table td { text-align:center; }

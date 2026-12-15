@@ -425,7 +425,7 @@
   }
   .prd-search-box {
     width: 100%;
-    flex: 1 1 100%;
+    flex: 0 0 auto;
   }
   .prd-toolbar-filters {
     width: 100%;
@@ -502,7 +502,11 @@
   border-bottom: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 1023px) {
+  .prd-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
   .prd-table {
     min-width: 900px;
   }
@@ -904,6 +908,18 @@
 }
 
 @media (max-width: 600px) {
+  .prd-modal-backdrop {
+    padding: 10px;
+  }
+  .prd-modal {
+    max-height: 92dvh;
+  }
+  .prd-modal-header {
+    padding: 14px 16px;
+  }
+  .prd-modal-body {
+    padding: 14px 16px;
+  }
   .prd-form-grid {
     grid-template-columns: 1fr;
   }

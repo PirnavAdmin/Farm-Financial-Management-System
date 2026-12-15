@@ -25,6 +25,8 @@ export default function Navbar({
   userInitials = 'U',
   handleLogout,
   hidden = false,
+  mobileNavOpen = false,
+  onToggleMobileNav,
 }) {
   const [showUserMenu, setShowUserMenu] = useState(false)
   const [showNotifMenu, setShowNotifMenu] = useState(false)
@@ -311,8 +313,21 @@ export default function Navbar({
   return (
     <>
       <header className={`navbar-container${hidden ? ' navbar-hidden' : ''}`}>
-        {/* 1. LEFT SECTION - Breadcrumb */}
+        {/* 1. LEFT SECTION - Mobile Menu Button + Breadcrumb */}
         <div className="navbar-left">
+          <button
+            type="button"
+            className="navbar-menu-toggle"
+            aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={mobileNavOpen}
+            onClick={onToggleMobileNav}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <line x1="3" y1="18" x2="21" y2="18" />
+            </svg>
+          </button>
           <div className="navbar-breadcrumb">
             <span className="breadcrumb-root">{t('Workspace')}</span>
             <span className="breadcrumb-separator" aria-hidden="true">

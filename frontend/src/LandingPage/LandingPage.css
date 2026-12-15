@@ -1272,8 +1272,9 @@ html {
 }
 
 @media (max-width: 768px) {
-  .navbar-container {
-    padding: 0 18px;
+  .landing-navbar .navbar-container {
+    padding: 0 16px;
+    box-sizing: border-box;
   }
 
   .navbar-brand-tagline {
