@@ -1017,16 +1017,6 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           </p>
         </div>
         <div className="lb-head-actions">
-          {activeTab === 'labourers' && (
-            <button className="lb-btn-secondary lb-btn-head-sec" type="button" onClick={() => openAttendanceModal()}>
-              <span>+</span> {t('Record Attendance')}
-            </button>
-          )}
-          {activeTab === 'attendance' && (
-            <button className="lb-btn-secondary lb-btn-head-sec" type="button" onClick={openLabourModal}>
-              <span>+</span> {t('Add Labourer')}
-            </button>
-          )}
           <button className="lb-btn-primary" type="button" onClick={openAddModal}>
             <span>+</span>
             {activeTab === 'labourers'
