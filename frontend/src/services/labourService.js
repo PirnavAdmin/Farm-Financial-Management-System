@@ -520,8 +520,9 @@ export const labourService = {
       const res = await api.get('/api/LabourAttendance');
       const data = Array.isArray(res.data) ? res.data : res.data?.data;
       if (Array.isArray(data) && data.length > 0) {
-        writeStorage(STORAGE_KEYS.ATTENDANCE, data);
-        return data;
+        const sorted = [...data].sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
+        writeStorage(STORAGE_KEYS.ATTENDANCE, sorted);
+        return sorted;
       }
     } catch {
       // fallback
@@ -598,8 +599,8 @@ export const labourService = {
       // Local fallback
     }
 
-    list[index] = updated;
-    writeStorage(STORAGE_KEYS.ATTENDANCE, list);
+    const nextList = [updated, ...list.filter((_, idx) => idx !== index)];
+    writeStorage(STORAGE_KEYS.ATTENDANCE, nextList);
     return updated;
   },
 

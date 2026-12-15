@@ -1,6 +1,8 @@
 import TableActionMenu from '../../TableActionMenu';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { labourService } from '../../services/labourService';
+import { cropService } from '../../services/cropService';
+import ComboInput from '../../Sales/ComboInput.jsx';
 import {
   formatDateDDMMYYYY,
   formatDateInputYYYYMMDD,
@@ -28,6 +30,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
   const [workTypesList, setWorkTypesList] = useState([]);
   const [attendanceList, setAttendanceList] = useState([]);
   const [paymentsList, setPaymentsList] = useState([]);
+  const [cropsList, setCropsList] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Search & Filters
@@ -338,16 +341,18 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [labours, workTypes, attendance, payments] = await Promise.all([
+      const [labours, workTypes, attendance, payments, crops] = await Promise.all([
         labourService.getLabours(),
         labourService.getWorkTypes(),
         labourService.getAttendance(),
-        labourService.getPayments()
+        labourService.getPayments(),
+        typeof cropService.getCrops === 'function' ? cropService.getCrops().catch(() => []) : Promise.resolve([])
       ]);
       setLaboursList(labours || []);
       setWorkTypesList(workTypes || []);
       setAttendanceList(attendance || []);
       setPaymentsList(payments || []);
+      setCropsList(Array.isArray(crops) ? crops : []);
     } catch (err) {
       console.error('[Labour] Error loading data:', err);
       showToast('Error loading labour data', 'error');
@@ -368,6 +373,29 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
   const metrics = useMemo(() => {
     return labourService.getSummaryMetrics(laboursList, attendanceList, paymentsList);
   }, [laboursList, attendanceList, paymentsList]);
+
+  const cropNameOptions = useMemo(() => {
+    const seen = new Map();
+    const add = (val) => {
+      const trimmed = String(val || '').trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) seen.set(key, trimmed);
+    };
+    (cropsList || []).forEach((c) => add(c.cropName || c.name));
+    (attendanceList || []).forEach((a) => add(a.cropName));
+    [
+      'Paddy (Rice)',
+      'Tomato',
+      'Chilli',
+      'Cotton',
+      'Sugarcane',
+      'Maize',
+      'Groundnut',
+      'General Farm Work'
+    ].forEach(add);
+    return Array.from(seen.values());
+  }, [cropsList, attendanceList]);
 
   // Active labourers list for dropdowns
   const activeLabourers = useMemo(() => {
@@ -661,7 +689,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     const worker = laboursList.find((l) => String(l.id) === String(attendanceForm.labourId));
     const payload = {
       ...attendanceForm,
-      labourName: worker ? worker.labourName : 'Unknown Labourer'
+      labourName: worker ? (worker.labourName || worker.name || 'Unknown Labourer') : 'Unknown Labourer'
     };
 
     try {
@@ -673,7 +701,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
         showToast('Attendance recorded successfully.');
       }
       setModalType(null);
-      loadData();
+      setCurrentPage(1);
+      await loadData();
     } catch (err) {
       showToast(err.message || 'Error saving attendance', 'error');
     }
@@ -744,7 +773,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     const worker = laboursList.find((l) => String(l.id) === String(paymentForm.labourId));
     const payload = {
       ...paymentForm,
-      labourName: worker ? worker.labourName : 'Unknown Labourer'
+      labourName: worker ? (worker.labourName || worker.name || 'Unknown Labourer') : 'Unknown Labourer'
     };
 
     try {
@@ -1288,6 +1317,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               ) : (
                 pagedAttendance.map((a) => {
                   const worker = laboursList.find((l) => String(l.id) === String(a.labourId));
+                  const displayLabourName = a.labourName || worker?.labourName || worker?.name || 'Unknown Labourer';
                   return (
                   <tr key={a.id}>
                     <td data-label={t('Code & Date')}>
@@ -1299,12 +1329,12 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     <td data-label={t('Labourer')}>
                       <div className="lb-item-cell">
                         {worker?.photo ? (
-                          <img src={worker.photo} alt={a.labourName} className="lb-avatar-img" />
+                          <img src={worker.photo} alt={displayLabourName} className="lb-avatar-img" />
                         ) : (
-                          <div className="lb-avatar">{a.labourName?.charAt(0) || 'L'}</div>
+                          <div className="lb-avatar">{displayLabourName.charAt(0).toUpperCase()}</div>
                         )}
                         <div className="lb-item-info">
-                          <strong>{a.labourName}</strong>
+                          <strong>{displayLabourName}</strong>
                           {a.notes && <span>{a.notes}</span>}
                         </div>
                       </div>
@@ -1475,7 +1505,10 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   </td>
                 </tr>
               ) : (
-                pagedPayments.map((p) => (
+                pagedPayments.map((p) => {
+                  const worker = laboursList.find((l) => String(l.id) === String(p.labourId));
+                  const displayLabourName = p.labourName || worker?.labourName || worker?.name || 'Unknown Labourer';
+                  return (
                   <tr key={p.id}>
                     <td data-label={t('Voucher & Date')}>
                       <div className="lb-stack-cell">
@@ -1485,9 +1518,13 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     </td>
                     <td data-label={t('Labourer')}>
                       <div className="lb-item-cell">
-                        <div className="lb-avatar">{p.labourName?.charAt(0) || 'L'}</div>
+                        {worker?.photo ? (
+                          <img src={worker.photo} alt={displayLabourName} className="lb-avatar-img" />
+                        ) : (
+                          <div className="lb-avatar">{displayLabourName.charAt(0).toUpperCase()}</div>
+                        )}
                         <div className="lb-item-info">
-                          <strong>{p.labourName}</strong>
+                          <strong>{displayLabourName}</strong>
                         </div>
                       </div>
                     </td>
@@ -1516,7 +1553,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -1894,19 +1932,13 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   </div>
                   <div className="lb-field">
                     <label>{t('Crop')}</label>
-                    <select
-                      value={attendanceForm.cropName}
+                    <ComboInput
+                      name="cropName"
+                      value={attendanceForm.cropName || ''}
                       onChange={(e) => handleAttendanceChange('cropName', e.target.value)}
-                    >
-                      <option value="Paddy (Rice)">Paddy (Rice)</option>
-                      <option value="Tomato">Tomato</option>
-                      <option value="Chilli">Chilli</option>
-                      <option value="Cotton">Cotton</option>
-                      <option value="Sugarcane">Sugarcane</option>
-                      <option value="Maize">Maize</option>
-                      <option value="Groundnut">Groundnut</option>
-                      <option value="General Farm Work">{t('General Farm Work')}</option>
-                    </select>
+                      options={cropNameOptions}
+                      placeholder={t('Select or enter Crop')}
+                    />
                   </div>
                 </div>
 
@@ -2238,29 +2270,17 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     />
                   </div>
                   <div className="lb-field">
-                    <label>{t('Settlement Period')}</label>
-                    <div style={{ display: 'flex', gap: '6px' }}>
-                      <input
-                        type="date"
-                        title={t('Start Date')}
-                        className={paymentFormErrors.period ? 'lb-input-invalid' : ''}
-                        value={paymentForm.periodStart}
-                        onChange={(e) => {
-                          setPaymentForm({ ...paymentForm, periodStart: e.target.value });
-                          if (paymentFormErrors.period) setPaymentFormErrors((p) => ({ ...p, period: null }));
-                        }}
-                      />
-                      <input
-                        type="date"
-                        title={t('End Date')}
-                        className={paymentFormErrors.period ? 'lb-input-invalid' : ''}
-                        value={paymentForm.periodEnd}
-                        onChange={(e) => {
-                          setPaymentForm({ ...paymentForm, periodEnd: e.target.value });
-                          if (paymentFormErrors.period) setPaymentFormErrors((p) => ({ ...p, period: null }));
-                        }}
-                      />
-                    </div>
+                    <label>{t('Settlement Date')}</label>
+                    <input
+                      type="date"
+                      title={t('Settlement Date')}
+                      className={paymentFormErrors.period ? 'lb-input-invalid' : ''}
+                      value={paymentForm.periodStart}
+                      onChange={(e) => {
+                        setPaymentForm({ ...paymentForm, periodStart: e.target.value, periodEnd: '' });
+                        if (paymentFormErrors.period) setPaymentFormErrors((p) => ({ ...p, period: null }));
+                      }}
+                    />
                     {paymentFormErrors.period && <span className="lb-field-error">{paymentFormErrors.period}</span>}
                   </div>
                 </div>

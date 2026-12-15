@@ -37,6 +37,7 @@ import {
   parseLeadingNumber
 } from '../../utils/cropSeasonTimeline';
 import { useLocalization } from '../../LocalizationContext.jsx';
+import ComboInput from '../../Sales/ComboInput.jsx';
 import './crops.css';
 
 const formatAgriDate = (dateStr) => {
@@ -541,8 +542,7 @@ function CropsInner({ initialTab = 'crop-management', onNavigate }) {
     seasonCode: '', farm: '', crop: '',
     variety: '', season: '',
     sowingDate: '', expectedHarvestDate: '', actualHarvestDate: '',
-    area: '', expectedYield: '', expectedRevenue: '',
-    actualYield: '', actualRevenue: '', status: ''
+    area: '', actualYield: '', actualRevenue: '', status: ''
   });
   const [activityForm, setActivityForm] = useState({
     activityCode: '',
@@ -626,6 +626,50 @@ function CropsInner({ initialTab = 'crop-management', onNavigate }) {
   const safeActivities = Array.isArray(activitiesList) ? activitiesList : [];
   const safeVarieties = Array.isArray(varietiesList) ? varietiesList : [];
   const safeCategories = Array.isArray(categoriesList) ? categoriesList : [];
+
+  const cropNameOptions = useMemo(() => {
+    const seen = new Map();
+    const add = (val) => {
+      const trimmed = String(val || '').trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) seen.set(key, trimmed);
+    };
+    safeCrops.forEach((c) => add(c.cropName || c.name));
+    safeSeasons.forEach((s) => add(s.cropName || s.crop));
+    safeActivities.forEach((a) => add(a.crop));
+    safeVarieties.forEach((v) => add(v.cropName));
+    ['Paddy (Rice)', 'Cotton', 'Chilli', 'Groundnut', 'Maize', 'Tomato', 'Sugarcane'].forEach(add);
+    return Array.from(seen.values());
+  }, [safeCrops, safeSeasons, safeActivities, safeVarieties]);
+
+  const seasonNameOptions = useMemo(() => {
+    const seen = new Map();
+    const add = (val) => {
+      const trimmed = String(val || '').trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) seen.set(key, trimmed);
+    };
+    safeSeasons.forEach((s) => add(s.season));
+    safeActivities.forEach((a) => add(a.season));
+    [
+      'Kharif 2025-26',
+      'Rabi 2025-26',
+      'Zaid 2025-26',
+      'Kharif-Rabi 2025-26',
+      'Annual 2025-26',
+      'Kharif 2026-27',
+      'Rabi 2026-27',
+      'Zaid 2026-27',
+      'Kharif',
+      'Rabi',
+      'Zaid',
+      'Annual',
+      'Perennial'
+    ].forEach(add);
+    return Array.from(seen.values());
+  }, [safeSeasons, safeActivities]);
 
   // Helper: Resolve agricultural crop type (Cereal, Vegetable, Spices, Fibre Crop, Oilseeds, Commercial, Pulses, Horticulture, etc.)
 const resolveCropType = (crop) => {
@@ -1565,9 +1609,7 @@ const resolveCropType = (crop) => {
         expectedHarvestDate: '',
         actualHarvestDate: '',
         area: '',
-        expectedYield: '',
         actualYield: '',
-        expectedRevenue: '',
         actualRevenue: '',
         status: 'In Progress'
       });
@@ -1777,26 +1819,10 @@ const resolveCropType = (crop) => {
         if (!String(seasonForm.area || '').trim() || areaNumber === null || areaNumber <= 0) {
           errors.area = 'Cultivated area must be a positive number (e.g. 10 Acres).';
         }
-        if (!seasonForm.expectedYield || !String(seasonForm.expectedYield).trim()) {
-          errors.expectedYield = 'Expected yield is required.';
-        } else {
-          const expYieldNum = parseLeadingNumber(seasonForm.expectedYield);
-          if (expYieldNum !== null && expYieldNum <= 0) {
-            errors.expectedYield = 'Expected yield must be greater than zero.';
-          }
-        }
         if (seasonForm.actualYield && String(seasonForm.actualYield).trim()) {
           const actYieldNum = parseLeadingNumber(seasonForm.actualYield);
           if (actYieldNum !== null && actYieldNum < 0) {
             errors.actualYield = 'Actual yield cannot be negative.';
-          }
-        }
-        if (!seasonForm.expectedRevenue || !String(seasonForm.expectedRevenue).trim()) {
-          errors.expectedRevenue = 'Expected revenue is required.';
-        } else {
-          const expRev = parseAmountValue(seasonForm.expectedRevenue);
-          if (expRev === null || expRev < 0) {
-            errors.expectedRevenue = 'Enter a valid non-negative revenue amount.';
           }
         }
         if (seasonForm.actualRevenue && String(seasonForm.actualRevenue).trim()) {
@@ -1913,9 +1939,13 @@ const resolveCropType = (crop) => {
       setEditingItem(null);
       await loadData();
       if (isNewRecord) {
-        const nextCount = currentList.length + 1;
-        const targetPage = Math.max(1, Math.ceil(nextCount / effectivePageSize));
-        setCurrentPage(targetPage);
+        if (activeTab === 'activities') {
+          setCurrentPage(1);
+        } else {
+          const nextCount = currentList.length + 1;
+          const targetPage = Math.max(1, Math.ceil(nextCount / effectivePageSize));
+          setCurrentPage(targetPage);
+        }
       }
     } catch (err) {
       console.error('[Crops] Error saving item:', err);
@@ -3140,12 +3170,15 @@ const resolveCropType = (crop) => {
                 <div className="cr-row">
                   <div className="cr-field">
                     <label>{t('Crop')} <span className="cr-req">*</span></label>
-                    <select
+                    <ComboInput
+                      name="crop"
                       className={seasonFormErrors.crop ? 'err' : ''}
                       value={seasonForm.crop || seasonForm.cropName || ''}
                       onChange={(e) => {
                         const selectedCrop = e.target.value;
-                        const matchVar = safeVarieties.find(v => v.cropName === selectedCrop);
+                        const matchVar = safeVarieties.find(
+                          (v) => v.cropName?.trim().toLowerCase() === String(selectedCrop || '').trim().toLowerCase()
+                        );
                         setSeasonForm({
                           ...seasonForm,
                           crop: selectedCrop,
@@ -3155,12 +3188,9 @@ const resolveCropType = (crop) => {
                         });
                         if (seasonFormErrors.crop) setSeasonFormErrors((p) => ({ ...p, crop: null }));
                       }}
-                    >
-                      <option value="">{t('Select Crop')}</option>
-                      {safeCrops.map(c => (
-                        <option key={c.id} value={c.cropName}>{c.cropName}</option>
-                      ))}
-                    </select>
+                      options={cropNameOptions}
+                      placeholder={t('Select or enter Crop')}
+                    />
                     {seasonFormErrors.crop && <span className="cr-err">{seasonFormErrors.crop}</span>}
                   </div>
                   <div className="cr-field">
@@ -3184,15 +3214,16 @@ const resolveCropType = (crop) => {
                 <div className="cr-row-3">
                   <div className="cr-field">
                     <label>{t('Season')} <span className="cr-req">*</span></label>
-                    <input
-                      type="text"
+                    <ComboInput
+                      name="season"
                       className={seasonFormErrors.season ? 'err' : ''}
-                      value={seasonForm.season}
+                      value={seasonForm.season || ''}
                       onChange={(e) => {
                         setSeasonForm({ ...seasonForm, season: e.target.value });
                         if (seasonFormErrors.season) setSeasonFormErrors((p) => ({ ...p, season: null }));
                       }}
-                      placeholder="e.g. Kharif 2025-26"
+                      options={seasonNameOptions}
+                      placeholder={t('Select or enter Season (e.g. Kharif 2025-26)')}
                     />
                     {seasonFormErrors.season && <span className="cr-err">{seasonFormErrors.season}</span>}
                   </div>
@@ -3275,20 +3306,6 @@ const resolveCropType = (crop) => {
 
                 <div className="cr-row">
                   <div className="cr-field">
-                    <label>{t('Expected Yield')} <span className="cr-req">*</span></label>
-                    <input
-                      type="text"
-                      className={seasonFormErrors.expectedYield ? 'err' : ''}
-                      value={seasonForm.expectedYield}
-                      onChange={(e) => {
-                        setSeasonForm({ ...seasonForm, expectedYield: e.target.value });
-                        if (seasonFormErrors.expectedYield) setSeasonFormErrors((p) => ({ ...p, expectedYield: null }));
-                      }}
-                      placeholder="e.g. 140 Quintals"
-                    />
-                    {seasonFormErrors.expectedYield && <span className="cr-err">{seasonFormErrors.expectedYield}</span>}
-                  </div>
-                  <div className="cr-field">
                     <label>{t('Actual Yield')}</label>
                     <input
                       type="text"
@@ -3301,23 +3318,6 @@ const resolveCropType = (crop) => {
                       placeholder="e.g. 135 Quintals"
                     />
                     {seasonFormErrors.actualYield && <span className="cr-err">{seasonFormErrors.actualYield}</span>}
-                  </div>
-                </div>
-
-                <div className="cr-row">
-                  <div className="cr-field">
-                    <label>{t('Expected Revenue (INR)')} <span className="cr-req">*</span></label>
-                    <input
-                      type="text"
-                      className={seasonFormErrors.expectedRevenue ? 'err' : ''}
-                      value={seasonForm.expectedRevenue}
-                      onChange={(e) => {
-                        setSeasonForm({ ...seasonForm, expectedRevenue: e.target.value });
-                        if (seasonFormErrors.expectedRevenue) setSeasonFormErrors((p) => ({ ...p, expectedRevenue: null }));
-                      }}
-                      placeholder="e.g. ₹ 3,80,000"
-                    />
-                    {seasonFormErrors.expectedRevenue && <span className="cr-err">{seasonFormErrors.expectedRevenue}</span>}
                   </div>
                   <div className="cr-field">
                     <label>{t('Actual Revenue (INR)')}</label>
@@ -3374,16 +3374,14 @@ const resolveCropType = (crop) => {
                   </div>
                   <div className="cr-field">
                     <label>Parent Crop <span className="cr-req">*</span></label>
-                    <select
+                    <ComboInput
+                      name="cropName"
                       value={varietyForm.cropName || ''}
                       onChange={(e) => setVarietyForm({ ...varietyForm, cropName: e.target.value })}
+                      options={cropNameOptions}
+                      placeholder={t('Select or enter Parent Crop')}
                       required
-                    >
-                      <option value="">Select Parent Crop</option>
-                      {cropsList.map(c => (
-                        <option key={c.id} value={c.cropName}>{c.cropName}</option>
-                      ))}
-                    </select>
+                    />
                   </div>
                 </div>
 
@@ -3410,11 +3408,12 @@ const resolveCropType = (crop) => {
                   </div>
                   <div className="cr-field">
                     <label>Recommended Season</label>
-                    <input
-                      type="text"
-                      value={varietyForm.season}
+                    <ComboInput
+                      name="season"
+                      value={varietyForm.season || ''}
                       onChange={(e) => setVarietyForm({ ...varietyForm, season: e.target.value })}
-                      placeholder="Kharif"
+                      options={seasonNameOptions}
+                      placeholder={t('Select or enter Season (e.g. Kharif)')}
                     />
                   </div>
                   <div className="cr-field">
@@ -3575,44 +3574,32 @@ const resolveCropType = (crop) => {
                 <div className="cr-row">
                   <div className="cr-field">
                     <label>{t('Target Crop')} <span className="cr-req">*</span></label>
-                    <select
+                    <ComboInput
+                      name="crop"
                       className={activityFormErrors.crop ? 'err' : ''}
                       value={activityForm.crop || ''}
                       onChange={(e) => {
                         setActivityForm({ ...activityForm, crop: e.target.value });
                         if (activityFormErrors.crop) setActivityFormErrors((p) => ({ ...p, crop: null }));
                       }}
-                    >
-                      <option value="">{t('Select Target Crop')}</option>
-                      {safeCrops.map(c => (
-                        <option key={c.id} value={c.cropName}>{c.cropName}</option>
-                      ))}
-                      <option value="Paddy">Paddy</option>
-                      <option value="Cotton">Cotton</option>
-                      <option value="Chilli">Chilli</option>
-                      <option value="Groundnut">Groundnut</option>
-                      <option value="Maize">Maize</option>
-                      <option value="Tomato">Tomato</option>
-                      <option value="Sugarcane">Sugarcane</option>
-                    </select>
+                      options={cropNameOptions}
+                      placeholder={t('Select or enter Target Crop')}
+                    />
                     {activityFormErrors.crop && <span className="cr-err">{activityFormErrors.crop}</span>}
                   </div>
                   <div className="cr-field">
                     <label>{t('Season Cycle')} <span className="cr-req">*</span></label>
-                    <select
+                    <ComboInput
+                      name="season"
                       className={activityFormErrors.season ? 'err' : ''}
                       value={activityForm.season || ''}
                       onChange={(e) => {
                         setActivityForm({ ...activityForm, season: e.target.value });
                         if (activityFormErrors.season) setActivityFormErrors((p) => ({ ...p, season: null }));
                       }}
-                    >
-                      <option value="">{t('Select Season Cycle')}</option>
-                      <option value="Kharif 2025-26">Kharif 2025-26</option>
-                      <option value="Kharif-Rabi 2025-26">Kharif-Rabi 2025-26</option>
-                      <option value="Rabi 2025-26">Rabi 2025-26</option>
-                      <option value="Annual 2025-26">Annual 2025-26</option>
-                    </select>
+                      options={seasonNameOptions}
+                      placeholder={t('Select or enter Season Cycle')}
+                    />
                     {activityFormErrors.season && <span className="cr-err">{activityFormErrors.season}</span>}
                   </div>
                 </div>
@@ -3917,7 +3904,7 @@ const resolveCropType = (crop) => {
       {/* ─── MODAL: DETAIL VIEW ────────────────────────────────────────── */}
       {viewTarget && (
         <div className="cr-overlay" role="dialog" aria-modal="true" onClick={() => setViewTarget(null)}>
-          <div className="cr-modal cr-modal-lg" onClick={(e) => e.stopPropagation()}>
+          <div className={`cr-modal ${viewTarget.editType === 'activity' ? 'cr-activity-view-modal' : 'cr-modal-lg'}`} onClick={(e) => e.stopPropagation()}>
             <div className="cr-modal-head">
               <div>
                 <h2>{viewTarget.title}</h2>
@@ -3928,56 +3915,84 @@ const resolveCropType = (crop) => {
 
             <div className="cr-form-body">
               <div className="cr-view-grid">
-                
-                {viewTarget.rawItem?.attachments && viewTarget.rawItem.attachments.length > 0 && (
-                  <div style={{ gridColumn: '1 / -1', marginTop: '12px', paddingTop: '12px', borderTop: '1px solid #f1f5f9' }}>
-                    <span className="cr-view-label" style={{ marginBottom: '8px', display: 'block' }}>
-                      Attached Files &amp; Photos ({viewTarget.rawItem.attachments.length})
-                    </span>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      {viewTarget.rawItem.attachments.map((file) => (
-                        <div
-                          key={file.id}
-                          className="cr-file-card clickable"
-                          onClick={() => setPreviewModalFile(file)}
-                          title={`Click to view ${file.name}`}
-                        >
-                          <div className="cr-file-preview">
-                            {file.category === 'image' && (file.previewUrl || file.fileUrl) ? (
-                              <img src={file.previewUrl || file.fileUrl} alt={file.name} />
-                            ) : (
-                              <span className="cr-file-icon-badge" style={{ background: file.iconColor || '#64748b' }}>
-                                {file.iconBadge || 'DOC'}
-                              </span>
-                            )}
-                          </div>
-                          <div className="cr-file-info">
-                            <div className="cr-file-name-row">
-                              <span className="cr-file-name">{file.name}</span>
-                              <span className="cr-file-type-pill">{file.displayType}</span>
-                              <span className="cr-file-size">{file.formattedSize}</span>
-                            </div>
-                            <div className="cr-file-meta-row">
-                              <span>📅 Upload Date: <strong>{file.uploadDate}</strong></span>
-                              <span style={{ color: '#cbd5e1' }}>•</span>
-                              <span>⏰ Upload Time: <strong>{file.uploadTime}</strong></span>
-                            </div>
-                          </div>
-                          <div className="cr-file-open-hint">
-                            <span>👁</span> View File
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-{viewTarget.fields.map((f, i) => (
+                {viewTarget.fields.map((f, i) => (
                   <div key={i} className={`cr-view-item ${f.fullWidth ? 'full-width' : ''}`}>
                     <span className="cr-view-label">{f.label}</span>
                     <span className="cr-view-value">{f.value || '-'}</span>
                   </div>
                 ))}
+
+                {viewTarget.rawItem?.attachments && viewTarget.rawItem.attachments.length > 0 && (() => {
+                  const isImageAttachment = (file) =>
+                    file?.category === 'image' ||
+                    file?.type?.startsWith('image/') ||
+                    /\.(jpg|jpeg|png|webp|gif)$/i.test(file?.name || '');
+                  const getFileSrc = (file) => file?.previewUrl || file?.fileUrl || file?.url || file?.dataUrl || '';
+                  const photoFiles = viewTarget.rawItem.attachments.filter((f) => isImageAttachment(f) && getFileSrc(f));
+                  const docFiles = viewTarget.rawItem.attachments.filter((f) => !(isImageAttachment(f) && getFileSrc(f)));
+
+                  return (
+                    <div className="cr-view-item full-width cr-view-attachments">
+                      <span className="cr-view-label">
+                        Attached Files &amp; Photos ({viewTarget.rawItem.attachments.length})
+                      </span>
+
+                      {photoFiles.length > 0 && (
+                        <div className="cr-view-photo-grid">
+                          {photoFiles.map((file) => (
+                            <button
+                              key={file.id}
+                              type="button"
+                              className="cr-view-photo-card"
+                              onClick={() => setPreviewModalFile(file)}
+                              title={`Click to view ${file.name}`}
+                            >
+                              <img src={getFileSrc(file)} alt={file.name} />
+                              <div className="cr-view-photo-caption">
+                                <span className="cr-view-photo-name">{file.name}</span>
+                                <span className="cr-view-photo-meta">{file.uploadDate}{file.uploadTime ? ` • ${file.uploadTime}` : ''}</span>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {docFiles.length > 0 && (
+                        <div className="cr-view-doc-list">
+                          {docFiles.map((file) => (
+                            <div
+                              key={file.id}
+                              className="cr-file-card clickable"
+                              onClick={() => setPreviewModalFile(file)}
+                              title={`Click to view ${file.name}`}
+                            >
+                              <div className="cr-file-preview">
+                                <span className="cr-file-icon-badge" style={{ background: file.iconColor || '#64748b' }}>
+                                  {file.iconBadge || 'DOC'}
+                                </span>
+                              </div>
+                              <div className="cr-file-info">
+                                <div className="cr-file-name-row">
+                                  <span className="cr-file-name">{file.name}</span>
+                                  <span className="cr-file-type-pill">{file.displayType}</span>
+                                  <span className="cr-file-size">{file.formattedSize}</span>
+                                </div>
+                                <div className="cr-file-meta-row">
+                                  <span>📅 Upload Date: <strong>{file.uploadDate}</strong></span>
+                                  <span style={{ color: '#cbd5e1' }}>•</span>
+                                  <span>⏰ Upload Time: <strong>{file.uploadTime}</strong></span>
+                                </div>
+                              </div>
+                              <div className="cr-file-open-hint">
+                                <span>👁</span> View File
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 
