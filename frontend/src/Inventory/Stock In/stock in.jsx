@@ -47,6 +47,7 @@ export default function StockIn() {
     products,
     categories,
     locations,
+    suppliers,
     stockInRecords,
     recordStockIn,
     loading,
@@ -75,6 +76,7 @@ export default function StockIn() {
   const [storageLocation, setStorageLocation] = useState('Main Warehouse')
   const [remarks, setRemarks] = useState('')
   const [formError, setFormError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const [toast, setToast] = useState('')
 
   // Search & filter for table
@@ -142,6 +144,7 @@ export default function StockIn() {
   // Handle save stock in
   const handleSubmitStockIn = async (e) => {
     e.preventDefault()
+    if (submitting) return
     setFormError('')
 
     if (!selectedProduct) {
@@ -161,6 +164,22 @@ export default function StockIn() {
       return
     }
 
+    const normalizedRef = invoiceNumber.trim().toLowerCase()
+    if (normalizedRef) {
+      const duplicate = stockInRecords.find(
+        (rec) =>
+          String(rec.productId) === String(selectedProduct.id) &&
+          String(rec.invoiceNumber || '').trim().toLowerCase() === normalizedRef
+      )
+      if (duplicate) {
+        setFormError(
+          `Duplicate Stock In prevented: "${invoiceNumber.trim()}" is already recorded for ${selectedProduct.productName}. Purchases already credit stock automatically.`
+        )
+        return
+      }
+    }
+
+    setSubmitting(true)
     try {
       await recordStockIn({
         productId: selectedProduct.id,
@@ -182,6 +201,8 @@ export default function StockIn() {
       setIsModalOpen(false)
     } catch (err) {
       setFormError(err.friendlyMessage || err.message || t('Failed to save stock in entry.'))
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -425,8 +446,14 @@ export default function StockIn() {
                       type="text"
                       placeholder={t('e.g. IFFCO Agro Center')}
                       value={supplierName}
+                      list="stock-in-suppliers-list"
                       onChange={(e) => setSupplierName(e.target.value)}
                     />
+                    <datalist id="stock-in-suppliers-list">
+                      {(suppliers || []).map((s) => (
+                        <option key={s.id || s.supplierName} value={s.supplierName || s.name} />
+                      ))}
+                    </datalist>
                   </label>
 
                   {/* Purchase Date */}
@@ -492,8 +519,8 @@ export default function StockIn() {
                 >
                   {t('Cancel')}
                 </button>
-                <button className="save-button" type="submit">
-                  {t('Save Inward Consignment')}
+                <button className="save-button" type="submit" disabled={submitting}>
+                  {submitting ? t('Saving...') : t('Save Inward Consignment')}
                 </button>
               </div>
             </footer>

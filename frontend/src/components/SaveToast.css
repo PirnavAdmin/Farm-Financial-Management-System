@@ -1,0 +1,146 @@
+/* Shared top-right green save confirmation toast */
+
+.ag-save-toast {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 2200;
+  width: min(390px, calc(100vw - 24px));
+  background: linear-gradient(135deg, #f0fdf4 0%, #ffffff 100%);
+  border: 1.5px solid #86efac;
+  border-radius: 12px;
+  box-shadow: 0 14px 34px rgba(21, 128, 61, 0.16), 0 4px 12px rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+  box-sizing: border-box;
+  animation: agSaveToastSlideIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes agSaveToastSlideIn {
+  from {
+    opacity: 0;
+    transform: translate3d(20px, -8px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.ag-save-toast-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 14px 12px;
+}
+
+.ag-save-toast-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: #dcfce7;
+  color: #15803d;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.ag-save-toast-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ag-save-toast-title {
+  color: #14532d;
+  font-size: 13.5px;
+  font-weight: 750;
+  line-height: 1.25;
+}
+
+.ag-save-toast-message {
+  color: #166534;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.ag-save-toast-filename {
+  margin-top: 4px;
+  display: inline-block;
+  max-width: 100%;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #dcfce7;
+  border: 1px solid #bbf7d0;
+  color: #14532d;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-sizing: border-box;
+}
+
+.ag-save-toast-close {
+  border: none;
+  background: transparent;
+  color: #4d7c5d;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.ag-save-toast-close:hover {
+  background: #dcfce7;
+  color: #14532d;
+}
+
+.ag-save-toast-progress-track {
+  width: 100%;
+  height: 3.5px;
+  background: #dcfce7;
+  overflow: hidden;
+}
+
+.ag-save-toast-progress-fill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #22c55e 0%, #15803d 100%);
+  transform-origin: left center;
+  animation-name: agSaveToastProgress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@keyframes agSaveToastProgress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@media (max-width: 480px) {
+  .ag-save-toast {
+    top: 12px;
+    right: 12px;
+    left: 12px;
+    width: auto;
+  }
+}
+
+@media print {
+  .ag-save-toast {
+    display: none !important;
+  }
+}

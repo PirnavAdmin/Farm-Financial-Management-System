@@ -44,6 +44,7 @@ import { getReportById } from './reportsCatalog';
 import { fetchReportData, exportReportToCSV, formatINR, formatDate, getTodayIST, generateSampleRows } from './reportsService';
 import { printDailyIncomeReport } from './printReportHelper';
 import { useLocalization } from '../LocalizationContext.jsx';
+import SaveToast from '../components/SaveToast';
 import './reports.css';
 
 const ICON_MAP = {
@@ -86,6 +87,7 @@ export default function ReportViewer({
   const [reportData, setReportData] = useState(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportFeedback, setExportFeedback] = useState(null);
+  const [saveToast, setSaveToast] = useState(null);
 
   // Stale request & abort controller tracking
   const requestIdRef = useRef(0);
@@ -252,6 +254,14 @@ export default function ReportViewer({
   };
 
   const handlePrint = () => {
+    const showPrintClosedToast = () => {
+      setSaveToast({
+        id: Date.now(),
+        title: 'Print preview closed.',
+        message: `${reportMeta.name} print dialog closed.`
+      });
+    };
+
     try {
       const rowsToPrint = reportData?.allFilteredRows || reportData?.rows || [];
       const totalAmount = rowsToPrint.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
@@ -273,13 +283,16 @@ export default function ReportViewer({
         cashAmount,
         bankAmount,
         txnCount,
-        summaryCards: reportData?.summaryCards || []
+        summaryCards: reportData?.summaryCards || [],
+        onAfterPrint: showPrintClosedToast
       });
     } catch (err) {
       console.error('Print dialog error:', err);
       try {
+        window.addEventListener('afterprint', showPrintClosedToast, { once: true });
         window.print();
-      } catch (fallbackErr) {
+      } catch {
+        window.removeEventListener('afterprint', showPrintClosedToast);
         setExportFeedback({
           type: 'error',
           message: 'Printing is unavailable or blocked by browser settings.'
@@ -565,13 +578,20 @@ export default function ReportViewer({
                       }}
                     />
                     <Legend
-                      formatter={(val) =>
-                        val === 'inflow' ? 'Cash Inflow' : val === 'outflow' ? 'Cash Outflow' : 'Net Cash Flow'
-                      }
+                      verticalAlign="bottom"
+                      height={28}
+                      iconType="circle"
+                      iconSize={8}
+                      itemSorter={(item) => {
+                        const order = ['inflow', 'outflow', 'netCashFlow'];
+                        const idx = order.indexOf(item?.dataKey);
+                        return idx === -1 ? 99 : idx;
+                      }}
+                      wrapperStyle={{ fontSize: '12px', paddingTop: '6px' }}
                     />
-                    <Bar dataKey="inflow" fill="#16a34a" radius={[4, 4, 0, 0]} maxBarSize={36} />
-                    <Bar dataKey="outflow" fill="#e58a2b" radius={[4, 4, 0, 0]} maxBarSize={36} />
-                    <Bar dataKey="netCashFlow" fill="#0f766e" radius={[4, 4, 0, 0]} maxBarSize={36} />
+                    <Bar dataKey="inflow" name="Cash Inflow" fill="#16a34a" radius={[4, 4, 0, 0]} maxBarSize={36} />
+                    <Bar dataKey="outflow" name="Cash Outflow" fill="#e58a2b" radius={[4, 4, 0, 0]} maxBarSize={36} />
+                    <Bar dataKey="netCashFlow" name="Net Cash Flow" fill="#0f766e" radius={[4, 4, 0, 0]} maxBarSize={36} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -606,16 +626,31 @@ export default function ReportViewer({
 
             {(reportData.cashFlowMeta.inflowSources.length > 0 || reportData.cashFlowMeta.outflowSources.length > 0) && (
               <div className="rpt-cf-sources">
-                {reportData.cashFlowMeta.inflowSources.map((s) => (
-                  <span key={`in-${s.label}`} className="rpt-cf-source-chip in">
-                    +{s.label}: {formatINR(s.amount)}
-                  </span>
-                ))}
-                {reportData.cashFlowMeta.outflowSources.map((s) => (
-                  <span key={`out-${s.label}`} className="rpt-cf-source-chip out">
-                    -{s.label}: {formatINR(s.amount)}
-                  </span>
-                ))}
+                {reportData.cashFlowMeta.inflowSources.length > 0 && (
+                  <div className="rpt-cf-source-group">
+                    <div className="rpt-cf-source-group-title in">Cash Inflow</div>
+                    <div className="rpt-cf-source-chips">
+                      {reportData.cashFlowMeta.inflowSources.map((s) => (
+                        <span key={`in-${s.label}`} className="rpt-cf-source-chip in">
+                          +{s.label}: {formatINR(s.amount)}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {reportData.cashFlowMeta.outflowSources.length > 0 && (
+                  <div className="rpt-cf-source-group">
+                    <div className="rpt-cf-source-group-title out">Cash Outflow</div>
+                    <div className="rpt-cf-source-chips">
+                      {reportData.cashFlowMeta.outflowSources.map((s) => (
+                        <span key={`out-${s.label}`} className="rpt-cf-source-chip out">
+                          -{s.label}: {formatINR(s.amount)}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1051,6 +1086,12 @@ export default function ReportViewer({
           </div>
         </div>
       </div>
+
+      <SaveToast
+        toast={saveToast}
+        onDismiss={() => setSaveToast(null)}
+        duration={3000}
+      />
     </div>
   );
 }

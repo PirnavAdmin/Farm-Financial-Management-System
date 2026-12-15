@@ -274,3 +274,43 @@ export async function postStockAdjustmentApi(payload) {
   const res = await api.post('/api/Inventory/stock-adjustment', payload)
   return res.data
 }
+
+export async function fetchStockLedgerPageApi({
+  page = 1,
+  pageSize = 10,
+  productId,
+  categoryId,
+  location,
+  transactionType,
+  search,
+  fromDate,
+  toDate
+} = {}) {
+  const params = { page, pageSize }
+  if (productId) params.productId = productId
+  if (categoryId) params.categoryId = categoryId
+  if (location) params.location = location
+  if (transactionType && transactionType !== 'All') params.transactionType = transactionType
+  if (search && search.trim()) params.search = search.trim()
+  if (fromDate) params.fromDate = fromDate
+  if (toDate) params.toDate = toDate
+
+  const res = await api.get('/api/Inventory/ledger', { params })
+  const data = res.data || {}
+  const items = Array.isArray(data) ? data : (Array.isArray(data.items) ? data.items : [])
+  const totalCount = Number(data.totalCount ?? items.length) || 0
+  const resolvedPageSize = Number(data.pageSize ?? pageSize) || pageSize
+  const totalPages = Math.max(1, Number(data.totalPages ?? Math.ceil(totalCount / resolvedPageSize)) || 1)
+  return {
+    items,
+    totalCount,
+    page: Number(data.page ?? page) || page,
+    pageSize: resolvedPageSize,
+    totalPages
+  }
+}
+
+export async function fetchInventorySummaryApi() {
+  const res = await api.get('/api/Inventory/summary')
+  return res.data || null
+}

@@ -47,6 +47,7 @@ export default function StockAdjustment() {
   const [adjustmentDate, setAdjustmentDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [remarks, setRemarks] = useState('')
   const [formError, setFormError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const [toast, setToast] = useState('')
 
   // Search & filter
@@ -59,7 +60,7 @@ export default function StockAdjustment() {
     return products.find((p) => String(p.id) === String(selectedProductId)) || null
   }, [products, selectedProductId])
 
-  const { getBookAt } = useLocationStock(selectedProduct?.id, (locs) => {
+  const { getBookAt, loadingStock } = useLocationStock(selectedProduct?.id, (locs) => {
     if (locs[0]?.storageLocation) {
       setStorageLocation(locs[0].storageLocation)
     }
@@ -100,6 +101,7 @@ export default function StockAdjustment() {
   // Handle submit adjustment
   const handleSubmitAdjustment = async (e) => {
     e.preventDefault()
+    if (submitting || loadingStock) return
     setFormError('')
 
     if (!selectedProduct) {
@@ -118,6 +120,7 @@ export default function StockAdjustment() {
       return
     }
 
+    setSubmitting(true)
     try {
       await recordStockAdjustment({
         productId: selectedProduct.id,
@@ -137,6 +140,8 @@ export default function StockAdjustment() {
       setIsModalOpen(false)
     } catch (err) {
       setFormError(err.friendlyMessage || err.message || t('Stock adjustment failed.'))
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -455,8 +460,8 @@ export default function StockAdjustment() {
                 >
                   {t('Cancel')}
                 </button>
-                <button className="save-button" type="submit">
-                  {t('Save Stock Adjustment')}
+                <button className="save-button" type="submit" disabled={submitting || loadingStock}>
+                  {submitting ? t('Saving...') : loadingStock ? t('Checking stock...') : t('Save Stock Adjustment')}
                 </button>
               </div>
             </footer>

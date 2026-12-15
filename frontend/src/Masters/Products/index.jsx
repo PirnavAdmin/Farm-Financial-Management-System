@@ -11,6 +11,7 @@ import {
   TriangleAlert
 } from 'lucide-react';
 import productService, { sortAndSequenceProducts } from '../../services/productService.js';
+import { useInventoryContext } from '../../Inventory/InventoryContext.jsx';
 import TableActionMenu from '../../TableActionMenu.jsx';
 import { useLocalization } from '../../LocalizationContext.jsx';
 import './products.css';
@@ -40,6 +41,7 @@ function formatINR(amount) {
 // ─── Main Products Master Component ──────────────────────────────────────────
 export default function Products({ onNavigate }) {
   const { t } = useLocalization();
+  const { refreshInventoryData } = useInventoryContext();
   // State: Data
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -288,7 +290,7 @@ export default function Products({ onNavigate }) {
       }
       setModalMode(null);
       setSelectedProduct(null);
-      await loadData();
+      await Promise.all([loadData(), refreshInventoryData()]);
     } catch (err) {
       setFormErrors((prev) => ({
         ...prev,
@@ -309,7 +311,7 @@ export default function Products({ onNavigate }) {
       });
       showToast(res.message || 'Product updated successfully.');
       setDeactivateProduct(null);
-      await loadData();
+      await Promise.all([loadData(), refreshInventoryData()]);
     } catch (err) {
       showToast(err.message || 'Failed to update product status.', 'error');
     } finally {

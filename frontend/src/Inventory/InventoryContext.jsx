@@ -15,7 +15,7 @@ import { emitNotificationsUpdated } from '../Notifications/notificationFeed.js'
 
 const InventoryContext = createContext(null)
 
-function mapLedgerTypeToUi(rawType = '') {
+export function mapLedgerTypeToUi(rawType = '') {
   const t = String(rawType).trim()
   if (t === 'StockIn' || t === 'Stock In') return 'Stock In'
   if (t === 'StockOut' || t === 'Stock Out') return 'Stock Out'
@@ -28,6 +28,7 @@ function mapLedgerTypeToUi(rawType = '') {
 export function InventoryProvider({ children }) {
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState([])
+  const [categoryOptions, setCategoryOptions] = useState([])
   const [locations, setLocations] = useState(['Main Warehouse', ...INVENTORY_LOCATIONS])
   const [units, setUnits] = useState([])
   const [suppliers, setSuppliers] = useState([])
@@ -65,6 +66,7 @@ export function InventoryProvider({ children }) {
       setLocations([...allLocations])
 
       if (Array.isArray(data.categories) && data.categories.length > 0) {
+        setCategoryOptions(data.categories.filter((c) => c && c.name))
         const names = [...new Set(data.categories.map((c) => c.name).filter(Boolean))]
         if (names.length > 0) setCategories(names)
       }
@@ -384,6 +386,7 @@ export function InventoryProvider({ children }) {
   const value = {
     products,
     categories,
+    categoryOptions,
     locations,
     units,
     suppliers,

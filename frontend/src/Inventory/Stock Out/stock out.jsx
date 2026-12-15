@@ -73,6 +73,7 @@ export default function StockOut() {
   const [referenceNumber, setReferenceNumber] = useState('')
   const [remarks, setRemarks] = useState('')
   const [formError, setFormError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const [toast, setToast] = useState('')
 
   // Search & filter state
@@ -85,7 +86,7 @@ export default function StockOut() {
     return products.find((p) => String(p.id) === String(selectedProductId)) || null
   }, [products, selectedProductId])
 
-  const { getAvailableAt } = useLocationStock(selectedProduct?.id, (locs) => {
+  const { getAvailableAt, loadingStock } = useLocationStock(selectedProduct?.id, (locs) => {
     const withStock = locs.find((l) => (Number(l.currentStock) || 0) - (Number(l.reservedStock) || 0) > 0)
     if (withStock?.storageLocation) {
       setStorageLocation(withStock.storageLocation)
@@ -118,6 +119,7 @@ export default function StockOut() {
   // Submit Stock Out
   const handleSubmitStockOut = async (e) => {
     e.preventDefault()
+    if (submitting || loadingStock) return
     setFormError('')
 
     if (!selectedProduct) {
@@ -139,6 +141,7 @@ export default function StockOut() {
       return
     }
 
+    setSubmitting(true)
     try {
       await recordStockOut({
         productId: selectedProduct.id,
@@ -157,6 +160,8 @@ export default function StockOut() {
       setIsModalOpen(false)
     } catch (err) {
       setFormError(err.friendlyMessage || err.message || t('Failed to record stock out.'))
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -468,8 +473,8 @@ export default function StockOut() {
                 >
                   {t('Cancel')}
                 </button>
-                <button className="save-button" type="submit">
-                  {t('Confirm Stock Out')}
+                <button className="save-button" type="submit" disabled={submitting || loadingStock}>
+                  {submitting ? t('Saving...') : loadingStock ? t('Checking stock...') : t('Confirm Stock Out')}
                 </button>
               </div>
             </footer>

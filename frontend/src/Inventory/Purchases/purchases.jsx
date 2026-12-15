@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   EllipsisVertical,
+  Eye,
   FileText,
   Filter,
   Package,
@@ -56,33 +57,41 @@ const purchaseNumberFormat = new Intl.NumberFormat('en-IN', { maximumFractionDig
 const purchaseCurrencyFormat = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
 const description = 'Record agricultural input purchases, quantities, costs, and payment status.'
 
-function InventoryField({ field, formValues, setFormValues, inventory, suppliers = [], farms = [], crops = [] }) {
+function InventoryField({ field, formValues, setFormValues, inventory, suppliers = [], farms = [], crops = [], readOnly = false }) {
   const { t } = useLocalization()
   const rawValue = formValues[field]
   const value = rawValue === '\u2014' || rawValue === '-' ? '' : (rawValue ?? '')
 
   const handleChange = (e) => {
+    if (readOnly) return
     const val = e.target.value
     setFormValues((prev) => {
       const next = { ...prev, [field]: val }
-      if (field === 'Quantity' || field === 'Rate' || field === 'Discount' || field === 'Tax') {
+      if (field === 'Product') {
+        const matched = inventory.find((item) => item.itemName === val || String(item.inventoryId) === val)
+        if (matched?.standardCost !== undefined && matched?.standardCost !== null) {
+          next.Rate = String(matched.standardCost)
+        }
+        if (matched?.supplier && !prev.Supplier) {
+          next.Supplier = matched.supplier
+        }
+      }
+      if (field === 'Product' || field === 'Quantity' || field === 'Rate' || field === 'Discount' || field === 'Tax') {
         const q = Number(field === 'Quantity' ? val : next.Quantity) || 0
         const r = Number(field === 'Rate' ? val : next.Rate) || 0
         const d = Number(field === 'Discount' ? val : next.Discount) || 0
         const t = Number(field === 'Tax' ? val : next.Tax) || 0
         next.Total = q > 0 ? String(Math.max(0, q * r - d + t).toFixed(2)) : ''
       }
-      if (field === 'Product') {
-        const matched = inventory.find((item) => item.itemName === val || String(item.inventoryId) === val)
-        if (matched?.standardCost && !next.Rate) {
-          next.Rate = String(matched.standardCost)
-        }
-        if (matched?.supplier && !next.Supplier) {
-          next.Supplier = matched.supplier
-        }
-      }
       return next
     })
+  }
+
+  if (readOnly) {
+    const displayVal = field.toLowerCase().includes('date') && /^\d{4}-\d{2}-\d{2}/.test(String(value))
+      ? String(value).slice(0, 10)
+      : (value === '' ? '—' : String(value))
+    return <input name={field} value={displayVal} readOnly disabled />
   }
 
   if (field === 'Supplier' && suppliers.length > 0) {
@@ -186,7 +195,7 @@ function InventoryField({ field, formValues, setFormValues, inventory, suppliers
   )
 }
 
-function InventoryModal({ values, editing, onClose, onSave, inventory, suppliers, farms, crops, saving }) {
+function InventoryModal({ values, editing, viewing, onClose, onSave, inventory, suppliers, farms, crops, saving }) {
   const { t } = useLocalization()
   const [formValues, setFormValues] = useState(() => ({ ...values }))
 
@@ -196,14 +205,28 @@ function InventoryModal({ values, editing, onClose, onSave, inventory, suppliers
         className="user-modal"
         onSubmit={(event) => {
           event.preventDefault()
+          if (viewing) {
+            onClose()
+            return
+          }
           onSave(formValues)
         }}
       >
         <header className="modal-header">
           <div>
-            <span>{t('INVENTORY')} / {t(screenName.toUpperCase())}</span>
-            <h2>{editing ? `${t('Edit Purchase')} #${values['Purchase No'] || ''}` : t('Add Purchase Record')}</h2>
-            <p>{t('Enter purchase details, farm, crop, costs, and payment status.')}</p>
+            <span>INVENTORY / {screenName.toUpperCase()}</span>
+            <h2>
+              {viewing
+                ? `Purchase #${values['Purchase No'] || ''}`
+                : editing
+                  ? `Edit Purchase #${values['Purchase No'] || ''}`
+                  : t('Add Purchase Record')}
+            </h2>
+            <p>
+              {viewing
+                ? 'Purchase voucher details, quantities, tax, and payment status.'
+                : 'Enter purchase details, farm, crop, costs, and payment status.'}
+            </p>
           </div>
           <button type="button" className="modal-close" aria-label={t('Close dialog')} onClick={onClose}>
             <X size={18} aria-hidden="true" />
@@ -226,6 +249,7 @@ function InventoryModal({ values, editing, onClose, onSave, inventory, suppliers
                     suppliers={suppliers}
                     farms={farms}
                     crops={crops}
+                    readOnly={Boolean(viewing)}
                   />
                 </label>
               ))}
@@ -233,14 +257,16 @@ function InventoryModal({ values, editing, onClose, onSave, inventory, suppliers
           </div>
         </div>
         <footer className="modal-footer">
-          <span>{t('Fields follow the backend purchase schema.')}</span>
+          <span>{viewing ? t('Read-only purchase record summary.') : t('Fields follow the backend purchase schema.')}</span>
           <div>
             <button type="button" onClick={onClose}>
-              {t('Cancel')}
+              {viewing ? t('Close') : t('Cancel')}
             </button>
-            <button className="save-button" type="submit" disabled={saving}>
-              {saving ? t('Saving...') : (editing ? t('Update Purchase') : t('Save Record'))}
-            </button>
+            {!viewing && (
+              <button className="save-button" type="submit" disabled={saving}>
+                {saving ? 'Saving...' : (editing ? 'Update Purchase' : 'Save Record')}
+              </button>
+            )}
           </div>
         </footer>
       </form>
@@ -523,12 +549,27 @@ export default function Purchases() {
                           buttonClassName="purchases-action-btn"
                           items={[
                             {
+                              label: t('View Details'),
+                              type: 'view',
+                              icon: <Eye size={18} aria-hidden="true" />,
+                              onClick: () => {
+                                setModal({
+                                  isEdit: false,
+                                  isView: true,
+                                  rawRecord: record._raw,
+                                  values: { ...record }
+                                })
+                              }
+                            },
+                            {
+                              label: 'Edit Purchase',
                               label: t('Edit Purchase'),
                               type: 'edit',
                               icon: <Pencil size={18} aria-hidden="true" />,
                               onClick: () => {
                                 setModal({
                                   isEdit: true,
+                                  isView: false,
                                   rawRecord: record._raw,
                                   values: { ...record }
                                 })
@@ -643,6 +684,7 @@ export default function Purchases() {
         <InventoryModal
           values={modal.values}
           editing={modal.isEdit}
+          viewing={modal.isView}
           onClose={() => setModal(null)}
           onSave={saveRecord}
           inventory={inventory}

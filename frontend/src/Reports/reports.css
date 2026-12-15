@@ -1182,6 +1182,7 @@
 .rpt-cashflow-dashboard {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  align-items: start;
   gap: 16px;
   margin-bottom: 18px;
 }
@@ -1195,6 +1196,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
 }
 
 .rpt-cf-card-head {
@@ -1219,7 +1221,7 @@
 
 .rpt-cf-chart-wrap {
   width: 100%;
-  min-height: 250px;
+  min-width: 0;
 }
 
 .rpt-cf-empty {
@@ -1234,39 +1236,47 @@
 .rpt-cf-mode-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .rpt-cf-mode-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(96px, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
   padding: 10px 12px;
-  border: 1px solid #f1f5f9;
+  border: 1px solid #e2e8f0;
   background: #f8fafc;
   border-radius: 8px;
-  flex-wrap: wrap;
 }
 
 .rpt-cf-mode-name {
   font-size: 13px;
   font-weight: 700;
   color: #1e293b;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rpt-cf-mode-metrics {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(76px, auto));
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
 }
 
 .rpt-cf-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 11.5px;
   font-weight: 600;
-  padding: 3px 8px;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 8px;
   border-radius: 999px;
+  white-space: nowrap;
 }
 
 .rpt-cf-pill.in {
@@ -1291,16 +1301,44 @@
 
 .rpt-cf-sources {
   display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.rpt-cf-source-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.rpt-cf-source-group-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.45px;
+}
+
+.rpt-cf-source-group-title.in {
+  color: #166534;
+}
+
+.rpt-cf-source-group-title.out {
+  color: #9a3412;
+}
+
+.rpt-cf-source-chips {
+  display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding-top: 6px;
-  border-top: 1px solid #f1f5f9;
 }
 
 .rpt-cf-source-chip {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
-  padding: 3px 8px;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 9px;
   border-radius: 6px;
 }
 
@@ -1319,6 +1357,27 @@
 @media (max-width: 960px) {
   .rpt-cashflow-dashboard {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .rpt-cf-card {
+    padding: 14px;
+  }
+
+  .rpt-cf-mode-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .rpt-cf-mode-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .rpt-cf-pill {
+    flex: 1 1 auto;
   }
 }
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useInventoryContext } from './InventoryContext.jsx'
 import {
   createPurchase,
   deletePurchase,
@@ -7,6 +8,7 @@ import {
 } from '../services/inventoryService'
 
 export default function useInventory(screen) {
+  const { refreshInventoryData } = useInventoryContext()
   const [records, setRecords] = useState([])
   const [inventory, setInventory] = useState([])
   const [suppliers, setSuppliers] = useState([])
@@ -74,7 +76,7 @@ export default function useInventory(screen) {
       } else {
         await createPurchase(values, inventory, farms, crops, suppliers, farmers)
       }
-      await reload()
+      await Promise.all([reload(), refreshInventoryData()])
       setError('')
       return true
     } finally {
@@ -86,7 +88,7 @@ export default function useInventory(screen) {
   async function remove(id) {
     if (screen === 'Purchases') {
       await deletePurchase(id)
-      await reload()
+      await Promise.all([reload(), refreshInventoryData()])
       return true
     }
     throw new Error('Delete is not supported for this inventory screen.')

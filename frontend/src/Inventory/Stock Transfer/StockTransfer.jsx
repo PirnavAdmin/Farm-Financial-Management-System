@@ -44,6 +44,7 @@ export default function StockTransfer() {
   const [referenceNumber, setReferenceNumber] = useState('')
   const [remarks, setRemarks] = useState('')
   const [formError, setFormError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const [toast, setToast] = useState('')
 
   // Search & filter
@@ -56,7 +57,7 @@ export default function StockTransfer() {
     return products.find((p) => String(p.id) === String(selectedProductId)) || null
   }, [products, selectedProductId])
 
-  const { getAvailableAt } = useLocationStock(selectedProduct?.id, (locs) => {
+  const { getAvailableAt, loadingStock } = useLocationStock(selectedProduct?.id, (locs) => {
     const withStock = locs.find((l) => (Number(l.currentStock) || 0) - (Number(l.reservedStock) || 0) > 0)
     if (withStock?.storageLocation) {
       setSourceLocation(withStock.storageLocation)
@@ -90,6 +91,7 @@ export default function StockTransfer() {
   // Submit transfer
   const handleSubmitTransfer = async (e) => {
     e.preventDefault()
+    if (submitting || loadingStock) return
     setFormError('')
 
     if (!selectedProduct) {
@@ -115,6 +117,24 @@ export default function StockTransfer() {
       return
     }
 
+    const normalizedRef = referenceNumber.trim().toLowerCase()
+    if (normalizedRef) {
+      const duplicate = stockTransferRecords.find(
+        (rec) =>
+          String(rec.productId) === String(selectedProduct.id) &&
+          String(rec.sourceLocation || '') === sourceLocation &&
+          String(rec.destinationLocation || '') === destinationLocation &&
+          String(rec.referenceNumber || '').trim().toLowerCase() === normalizedRef
+      )
+      if (duplicate) {
+        setFormError(
+          `Duplicate transfer prevented: Reference "${referenceNumber.trim()}" already exists for ${selectedProduct.productName}.`
+        )
+        return
+      }
+    }
+
+    setSubmitting(true)
     try {
       await recordStockTransfer({
         productId: selectedProduct.id,
@@ -132,6 +152,8 @@ export default function StockTransfer() {
       setIsModalOpen(false)
     } catch (err) {
       setFormError(err.friendlyMessage || err.message || t('Transfer failed.'))
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -428,8 +450,8 @@ export default function StockTransfer() {
                 >
                   {t('Cancel')}
                 </button>
-                <button className="save-button" type="submit">
-                  {t('Confirm Stock Transfer')}
+                <button className="save-button" type="submit" disabled={submitting || loadingStock}>
+                  {submitting ? t('Saving...') : loadingStock ? t('Checking stock...') : t('Confirm Stock Transfer')}
                 </button>
               </div>
             </footer>
