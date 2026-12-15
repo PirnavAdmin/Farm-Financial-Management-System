@@ -50,17 +50,39 @@ namespace FarmManagementApi.Controllers
 
         [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff,Farmer")]
         [HttpPost]
-        public async Task<ActionResult<Crop>> CreateCrop([FromBody] Crop crop)
+        public async Task<ActionResult<Crop>> CreateCrop([FromBody] CropUpsertDto dto)
         {
-            var scope = GetScope();
-            if (string.IsNullOrEmpty(crop.CropCode))
+            var cropName = (dto.CropName ?? dto.Name ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(cropName))
             {
-                var count = await _context.Crops.CountAsync() + 1;
-                crop.CropCode = $"CRP-{count:D3}";
+                return BadRequest(new { message = "CropName is required." });
             }
-            crop.OwnerUserId = scope.IsAuthenticated ? scope.UserId : null;
-            crop.TenantId = scope.IsAuthenticated ? scope.TenantId : null;
-            crop.CreatedAt = DateTime.UtcNow;
+
+            var scope = GetScope();
+            var existingByName = await ApplyCropReadScope(_context.Crops.Include(c => c.Category), scope)
+                .FirstOrDefaultAsync(c => c.CropName.ToLower() == cropName.ToLower());
+            if (existingByName != null)
+            {
+                return Ok(existingByName);
+            }
+
+            var cropCode = await ResolveCropCodeAsync(dto.CropCode);
+            var categoryId = await ResolveValidCategoryIdAsync(dto.CategoryId ?? dto.CropCategoryId);
+
+            var crop = new Crop
+            {
+                CategoryId = categoryId,
+                CropCode = cropCode,
+                CropName = cropName,
+                CropType = string.IsNullOrWhiteSpace(dto.CropType) ? "Kharif" : dto.CropType.Trim(),
+                DefaultUnit = string.IsNullOrWhiteSpace(dto.DefaultUnit) ? "Bags" : dto.DefaultUnit.Trim(),
+                DurationDays = dto.DurationDays ?? 120,
+                Status = string.IsNullOrWhiteSpace(dto.Status) ? "Active" : dto.Status.Trim(),
+                OwnerUserId = scope.IsAuthenticated ? scope.UserId : null,
+                TenantId = scope.IsAuthenticated ? scope.TenantId : null,
+                CreatedAt = DateTime.UtcNow
+            };
+
             _context.Crops.Add(crop);
             await _context.SaveChangesAsync();
             return CreatedAtAction(nameof(GetCrop), new { id = crop.Id }, crop);
@@ -68,20 +90,92 @@ namespace FarmManagementApi.Controllers
 
         [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
         [HttpPut("{id}")]
-        public async Task<IActionResult> UpdateCrop(int id, [FromBody] Crop crop)
+        public async Task<IActionResult> UpdateCrop(int id, [FromBody] CropUpsertDto dto)
         {
-            if (id != crop.Id) return BadRequest();
-            var existing = await _context.Crops.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id);
+            var payloadId = dto.Id ?? dto.CropId;
+            if (payloadId.HasValue && payloadId.Value != 0 && payloadId.Value != id)
+            {
+                return BadRequest(new { message = "Crop ID mismatch." });
+            }
+
+            var existing = await _context.Crops.FirstOrDefaultAsync(c => c.Id == id);
             if (existing == null) return NotFound();
             var scope = GetScope();
             if (!scope.CanAccessRecord(existing.OwnerUserId, null, existing.TenantId, forWrite: true))
                 return Forbid();
 
-            crop.OwnerUserId = existing.OwnerUserId;
-            crop.TenantId = existing.TenantId;
-            _context.Entry(crop).State = EntityState.Modified;
+            var cropName = (dto.CropName ?? dto.Name ?? existing.CropName).Trim();
+            if (string.IsNullOrWhiteSpace(cropName))
+            {
+                return BadRequest(new { message = "CropName is required." });
+            }
+
+            if (!string.IsNullOrWhiteSpace(dto.CropCode))
+            {
+                existing.CropCode = dto.CropCode.Trim();
+            }
+
+            var requestedCatId = dto.CategoryId ?? dto.CropCategoryId;
+            if (requestedCatId.HasValue)
+            {
+                existing.CategoryId = await ResolveValidCategoryIdAsync(requestedCatId) ?? existing.CategoryId;
+            }
+
+            existing.CropName = cropName;
+            if (!string.IsNullOrWhiteSpace(dto.CropType)) existing.CropType = dto.CropType.Trim();
+            if (!string.IsNullOrWhiteSpace(dto.DefaultUnit)) existing.DefaultUnit = dto.DefaultUnit.Trim();
+            if (dto.DurationDays.HasValue) existing.DurationDays = dto.DurationDays;
+            if (!string.IsNullOrWhiteSpace(dto.Status)) existing.Status = dto.Status.Trim();
+
             await _context.SaveChangesAsync();
             return NoContent();
+        }
+
+        private async Task<string> ResolveCropCodeAsync(string? requestedCode)
+        {
+            if (!string.IsNullOrWhiteSpace(requestedCode))
+            {
+                var trimmed = requestedCode.Trim();
+                var exists = await _context.Crops.AsNoTracking().AnyAsync(c => c.CropCode == trimmed);
+                if (!exists) return trimmed;
+            }
+
+            var existingCodes = await _context.Crops
+                .AsNoTracking()
+                .Where(c => c.CropCode.StartsWith("CRP-"))
+                .Select(c => c.CropCode)
+                .ToListAsync();
+
+            var maxSeq = 0;
+            foreach (var code in existingCodes)
+            {
+                var suffix = code.Substring(4);
+                if (int.TryParse(suffix, out var n) && n > maxSeq) maxSeq = n;
+            }
+
+            return $"CRP-{(maxSeq + 1):D3}";
+        }
+
+        private async Task<int?> ResolveValidCategoryIdAsync(int? candidateId)
+        {
+            if (!candidateId.HasValue || candidateId.Value <= 0) return null;
+            var exists = await _context.CropCategories.AsNoTracking().AnyAsync(c => c.Id == candidateId.Value);
+            return exists ? candidateId.Value : null;
+        }
+
+        public class CropUpsertDto
+        {
+            public int? Id { get; set; }
+            public int? CropId { get; set; }
+            public int? CategoryId { get; set; }
+            public int? CropCategoryId { get; set; }
+            public string? CropCode { get; set; }
+            public string? CropName { get; set; }
+            public string? Name { get; set; }
+            public string? CropType { get; set; }
+            public string? DefaultUnit { get; set; }
+            public int? DurationDays { get; set; }
+            public string? Status { get; set; }
         }
 
         [Authorize(Roles = "Administrator,Admin,Manager")]
