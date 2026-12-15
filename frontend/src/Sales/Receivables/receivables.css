@@ -158,23 +158,25 @@
   text-overflow: ellipsis;
 }
 
-/* Tab 1: Receivables (8 columns = 100%) */
+/* Tab 1: Receivables (9 columns = 100%) */
 .receivables-main-table th:nth-child(1),
-.receivables-main-table td:nth-child(1) { width: 15%; }
+.receivables-main-table td:nth-child(1) { width: 14%; }
 .receivables-main-table th:nth-child(2),
-.receivables-main-table td:nth-child(2) { width: 12%; }
+.receivables-main-table td:nth-child(2) { width: 11%; }
 .receivables-main-table th:nth-child(3),
-.receivables-main-table td:nth-child(3) { width: 10.5%; }
+.receivables-main-table td:nth-child(3) { width: 10%; }
 .receivables-main-table th:nth-child(4),
-.receivables-main-table td:nth-child(4) { width: 14%; }
+.receivables-main-table td:nth-child(4) { width: 12.5%; }
 .receivables-main-table th:nth-child(5),
-.receivables-main-table td:nth-child(5) { width: 13%; }
+.receivables-main-table td:nth-child(5) { width: 11.5%; }
 .receivables-main-table th:nth-child(6),
-.receivables-main-table td:nth-child(6) { width: 14%; }
+.receivables-main-table td:nth-child(6) { width: 12.5%; }
 .receivables-main-table th:nth-child(7),
-.receivables-main-table td:nth-child(7) { width: 13.5%; }
+.receivables-main-table td:nth-child(7) { width: 12%; }
 .receivables-main-table th:nth-child(8),
-.receivables-main-table td:nth-child(8) { width: 8%; }
+.receivables-main-table td:nth-child(8) { width: 9.5%; }
+.receivables-main-table th:nth-child(9),
+.receivables-main-table td:nth-child(9) { width: 7%; }
 
 .receivables-main-table td:nth-child(1) {
   white-space: normal;
@@ -184,33 +186,32 @@
 
 .receivables-main-table td:nth-child(2),
 .receivables-main-table td:nth-child(7),
-.receivables-main-table td:nth-child(8) {
+.receivables-main-table td:nth-child(8),
+.receivables-main-table td:nth-child(9) {
   overflow: visible;
 }
 
-/* Tab 2: Payment History (9 columns = 100%) */
+/* Tab 2: Payment History (8 columns = 100%) */
 .payments-history-table th:nth-child(1),
-.payments-history-table td:nth-child(1) { width: 11%; }
+.payments-history-table td:nth-child(1) { width: 12.5%; }
 .payments-history-table th:nth-child(2),
-.payments-history-table td:nth-child(2) { width: 9.5%; }
+.payments-history-table td:nth-child(2) { width: 11%; }
 .payments-history-table th:nth-child(3),
-.payments-history-table td:nth-child(3) { width: 13%; }
+.payments-history-table td:nth-child(3) { width: 15%; }
 .payments-history-table th:nth-child(4),
-.payments-history-table td:nth-child(4) { width: 11%; }
+.payments-history-table td:nth-child(4) { width: 12.5%; }
 .payments-history-table th:nth-child(5),
-.payments-history-table td:nth-child(5) { width: 11%; }
+.payments-history-table td:nth-child(5) { width: 12.5%; }
 .payments-history-table th:nth-child(6),
-.payments-history-table td:nth-child(6) { width: 10.5%; }
+.payments-history-table td:nth-child(6) { width: 14%; }
 .payments-history-table th:nth-child(7),
-.payments-history-table td:nth-child(7) { width: 13%; }
+.payments-history-table td:nth-child(7) { width: 15.5%; }
 .payments-history-table th:nth-child(8),
-.payments-history-table td:nth-child(8) { width: 14%; }
-.payments-history-table th:nth-child(9),
-.payments-history-table td:nth-child(9) { width: 7%; }
+.payments-history-table td:nth-child(8) { width: 7%; }
 
 .payments-history-table td:nth-child(3),
-.payments-history-table td:nth-child(7),
-.payments-history-table td:nth-child(8) {
+.payments-history-table td:nth-child(6),
+.payments-history-table td:nth-child(7) {
   white-space: normal;
   word-break: break-word;
   overflow: visible;
@@ -218,8 +219,7 @@
 
 .payments-history-table td:nth-child(1),
 .payments-history-table td:nth-child(4),
-.payments-history-table td:nth-child(6),
-.payments-history-table td:nth-child(9) {
+.payments-history-table td:nth-child(8) {
   overflow: visible;
 }
 

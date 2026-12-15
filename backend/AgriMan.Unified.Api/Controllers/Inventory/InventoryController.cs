@@ -156,6 +156,80 @@ public class InventoryController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// Lists all active and default physical storage locations with current item and stock summaries.
+    /// </summary>
+    [HttpGet("locations")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetLocations()
+    {
+        var defaultLocations = new[]
+        {
+            "Main Warehouse",
+            "Central Warehouse",
+            "North Field Storage Godown",
+            "Lake Farm Depot",
+            "South Orchard Shed",
+            "Green Valley Farm Store"
+        };
+
+        var activeInventories = await _context.Inventory
+            .Include(i => i.Product)
+            .AsNoTracking()
+            .ToListAsync();
+
+        var txLocations = await _context.InventoryTransactions
+            .AsNoTracking()
+            .Where(t => t.StorageLocation != null && t.StorageLocation != "")
+            .Select(t => t.StorageLocation)
+            .Distinct()
+            .ToListAsync();
+
+        var mergedNames = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddLocationName(string? name)
+        {
+            var trimmed = name?.Trim();
+            if (!string.IsNullOrWhiteSpace(trimmed) && seen.Add(trimmed))
+            {
+                mergedNames.Add(trimmed);
+            }
+        }
+
+        foreach (var d in defaultLocations) AddLocationName(d);
+        foreach (var inv in activeInventories) AddLocationName(inv.StorageLocation);
+        foreach (var txLoc in txLocations) AddLocationName(txLoc);
+
+        var items = mergedNames.Select(loc =>
+        {
+            var matches = activeInventories
+                .Where(i => string.Equals(i.StorageLocation?.Trim(), loc, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            var totalQty = matches.Sum(m => m.CurrentStock);
+            var valuation = matches.Sum(m => m.CurrentStock * (m.Product?.StandardCost ?? 0m));
+
+            return new
+            {
+                name = loc,
+                storageLocation = loc,
+                location = loc,
+                itemCount = matches.Count(m => m.CurrentStock > 0),
+                totalStockQuantity = totalQty,
+                valuation = Math.Round(valuation, 2),
+                isDefault = defaultLocations.Any(d => string.Equals(d, loc, StringComparison.OrdinalIgnoreCase))
+            };
+        }).ToList();
+
+        return Ok(new
+        {
+            items,
+            locations = mergedNames,
+            totalCount = items.Count
+        });
+    }
+
     // =========================================================================
     // 2. STOCK IN (Part 2 - Kalyan kumar vanumu)
     // =========================================================================
@@ -376,6 +450,107 @@ public class InventoryController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// Updates an existing Stock In transaction and recalculates affected product/location stock balances.
+    /// </summary>
+    [HttpPut("stock-in/{id:long}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateStockIn(long id, [FromBody] StockInDto dto)
+    {
+        if (dto.Quantity <= 0)
+            return BadRequest(new { error = "INVALID_QUANTITY", message = "Quantity must be greater than zero." });
+
+        var product = await _context.Products.AsNoTracking().FirstOrDefaultAsync(p => p.Id == dto.ProductId);
+        if (product == null)
+            return NotFound(new { error = "PRODUCT_NOT_FOUND", message = $"Product with ID {dto.ProductId} was not found." });
+        if (!product.IsActive)
+            return BadRequest(new { error = "PRODUCT_INACTIVE", message = $"Product '{product.Name}' is inactive and cannot receive stock." });
+
+        var targetLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
+        var unitPrice = dto.UnitPrice ?? product.StandardCost;
+        var notes = BuildStockInNotes(dto);
+
+        var outcome = await ExecuteInTransactionAsync<(string ReferenceNumber, decimal CurrentStock)>(async () =>
+        {
+            var txEntry = await _context.InventoryTransactions.FirstOrDefaultAsync(t => t.Id == id);
+            if (txEntry == null || !IsStockInType(txEntry.TransactionType))
+            {
+                return (false, default,
+                    (IActionResult?)NotFound(new { error = "TRANSACTION_NOT_FOUND", message = $"Stock In transaction {id} was not found." }));
+            }
+
+            var oldInv = await _context.Inventory.FirstOrDefaultAsync(
+                i => i.ProductId == txEntry.ProductId && i.StorageLocation.ToLower() == txEntry.StorageLocation.ToLower());
+
+            var reverseErr = await TryReverseStockInAsync(txEntry, validateBalance: false);
+            if (reverseErr != null)
+            {
+                return (false, default, reverseErr);
+            }
+
+            var targetInv = await GetOrCreateInventoryAsync(dto.ProductId, targetLoc);
+            targetInv.CurrentStock += dto.Quantity;
+            targetInv.LastUpdated = DateTime.UtcNow;
+
+            if (oldInv != null && (oldInv.CurrentStock < 0 || oldInv.CurrentStock < oldInv.ReservedStock))
+            {
+                var minReq = oldInv.ReservedStock;
+                return (false, default,
+                    (IActionResult?)BadRequest(new
+                    {
+                        error = "INSUFFICIENT_STOCK",
+                        message = $"Cannot update Stock In #{id} because stock at '{oldInv.StorageLocation}' would fall below zero or reserved ({oldInv.CurrentStock} < {minReq})."
+                    }));
+            }
+
+            txEntry.ProductId = dto.ProductId;
+            txEntry.TransactionDate = dto.TransactionDate ?? dto.PurchaseDate ?? txEntry.TransactionDate;
+            txEntry.Quantity = dto.Quantity;
+            txEntry.UnitPrice = unitPrice;
+            txEntry.StorageLocation = targetLoc;
+            txEntry.ReferenceType = dto.ReferenceType ?? txEntry.ReferenceType ?? "Purchase";
+            txEntry.Notes = notes;
+            txEntry.BalanceAfterTransaction = targetInv.CurrentStock;
+
+            await _context.SaveChangesAsync();
+            return (true, (ReferenceNumber: txEntry.ReferenceNumber ?? $"TX-{txEntry.Id}", CurrentStock: targetInv.CurrentStock), (IActionResult?)null);
+        });
+
+        if (!outcome.Committed) return outcome.ErrorResult!;
+
+        var actor = _auditService.GetActorFromPrincipal(User);
+        await _auditService.LogActionAsync(
+            actor.ActorUserId,
+            actor.ActorName,
+            "UpdateStockIn",
+            "Inventory",
+            outcome.Value.ReferenceNumber,
+            $"Updated Stock In #{id} to {dto.Quantity} of '{product.Name}' at '{targetLoc}'. New balance: {outcome.Value.CurrentStock}");
+
+        return Ok(new
+        {
+            message = "Stock In transaction updated successfully",
+            id,
+            transactionNo = outcome.Value.ReferenceNumber,
+            productId = dto.ProductId,
+            productName = product.Name,
+            quantity = dto.Quantity,
+            storageLocation = targetLoc,
+            currentStock = outcome.Value.CurrentStock
+        });
+    }
+
+    /// <summary>
+    /// Deletes a Stock In transaction and deducts the previously added quantity from inventory.
+    /// </summary>
+    [HttpDelete("stock-in/{id:long}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public Task<IActionResult> DeleteStockIn(long id) => DeleteTransactionByExpectedTypeAsync(id, expectedCategory: "StockIn");
+
     // =========================================================================
     // 3. STOCK OUT (Part 2 - Kalyan kumar vanumu)
     // =========================================================================
@@ -592,6 +767,100 @@ public class InventoryController : ControllerBase
             currentStock = outcome.Value.CurrentStock
         });
     }
+
+    /// <summary>
+    /// Updates an existing Stock Out transaction, restoring the previous deduction before applying the updated deduction.
+    /// </summary>
+    [HttpPut("stock-out/{id:long}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateStockOut(long id, [FromBody] StockOutDto dto)
+    {
+        if (dto.Quantity <= 0)
+            return BadRequest(new { error = "INVALID_QUANTITY", message = "Quantity must be greater than zero." });
+
+        var product = await _context.Products.AsNoTracking().FirstOrDefaultAsync(p => p.Id == dto.ProductId);
+        if (product == null)
+            return NotFound(new { error = "PRODUCT_NOT_FOUND", message = $"Product with ID {dto.ProductId} was not found." });
+
+        var targetLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
+        var notes = BuildStockOutNotes(dto);
+
+        var outcome = await ExecuteInTransactionAsync<(string ReferenceNumber, decimal CurrentStock)>(async () =>
+        {
+            var txEntry = await _context.InventoryTransactions.FirstOrDefaultAsync(t => t.Id == id);
+            if (txEntry == null || !IsStockOutType(txEntry.TransactionType))
+            {
+                return (false, default,
+                    (IActionResult?)NotFound(new { error = "TRANSACTION_NOT_FOUND", message = $"Stock Out transaction {id} was not found." }));
+            }
+
+            await ReverseStockOutAsync(txEntry);
+
+            var targetInv = await _context.Inventory
+                .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == targetLoc.ToLower());
+
+            var available = targetInv != null ? Math.Max(0, targetInv.CurrentStock - targetInv.ReservedStock) : 0;
+            if (targetInv == null || available < dto.Quantity)
+            {
+                return (false, default,
+                    (IActionResult?)BadRequest(new
+                    {
+                        error = "INSUFFICIENT_STOCK",
+                        message = $"Insufficient available stock for '{product.Name}' in '{targetLoc}'. Available: {available}, Requested: {dto.Quantity}"
+                    }));
+            }
+
+            targetInv.CurrentStock -= dto.Quantity;
+            targetInv.LastUpdated = DateTime.UtcNow;
+
+            txEntry.ProductId = dto.ProductId;
+            txEntry.TransactionDate = dto.TransactionDate ?? dto.IssueDate ?? txEntry.TransactionDate;
+            txEntry.Quantity = -dto.Quantity;
+            txEntry.UnitPrice = product.StandardCost;
+            txEntry.StorageLocation = targetLoc;
+            txEntry.ReferenceType = dto.ReferenceType ?? txEntry.ReferenceType ?? "FieldUsage";
+            txEntry.FarmId = dto.FarmId;
+            txEntry.CropId = dto.CropId;
+            txEntry.Notes = notes;
+            txEntry.BalanceAfterTransaction = targetInv.CurrentStock;
+
+            await _context.SaveChangesAsync();
+            return (true, (ReferenceNumber: txEntry.ReferenceNumber ?? $"TX-{txEntry.Id}", CurrentStock: targetInv.CurrentStock), (IActionResult?)null);
+        });
+
+        if (!outcome.Committed) return outcome.ErrorResult!;
+
+        var actor = _auditService.GetActorFromPrincipal(User);
+        await _auditService.LogActionAsync(
+            actor.ActorUserId,
+            actor.ActorName,
+            "UpdateStockOut",
+            "Inventory",
+            outcome.Value.ReferenceNumber,
+            $"Updated Stock Out #{id} to {dto.Quantity} of '{product.Name}' from '{targetLoc}'. Remaining: {outcome.Value.CurrentStock}");
+
+        return Ok(new
+        {
+            message = "Stock Out transaction updated successfully",
+            id,
+            transactionNo = outcome.Value.ReferenceNumber,
+            productId = dto.ProductId,
+            productName = product.Name,
+            quantity = dto.Quantity,
+            storageLocation = targetLoc,
+            currentStock = outcome.Value.CurrentStock
+        });
+    }
+
+    /// <summary>
+    /// Deletes a Stock Out transaction and restores the issued quantity back into inventory.
+    /// </summary>
+    [HttpDelete("stock-out/{id:long}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public Task<IActionResult> DeleteStockOut(long id) => DeleteTransactionByExpectedTypeAsync(id, expectedCategory: "StockOut");
 
     // =========================================================================
     // 4. STOCK TRANSFER (Part 2 - Kalyan kumar vanumu)
@@ -853,6 +1122,152 @@ public class InventoryController : ControllerBase
             toStock = outcome.Value.ToStock
         });
     }
+
+    /// <summary>
+    /// Updates an existing paired Stock Transfer transaction and recalculates source and destination stock balances.
+    /// </summary>
+    [HttpPut("stock-transfer/{id:long}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateStockTransfer(long id, [FromBody] StockTransferDto dto)
+    {
+        if (dto.Quantity <= 0)
+            return BadRequest(new { error = "INVALID_QUANTITY", message = "Quantity must be greater than zero." });
+
+        var fromLoc = dto.FromLocation?.Trim() ?? string.Empty;
+        var toLoc = dto.ToLocation?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(fromLoc) || string.IsNullOrWhiteSpace(toLoc))
+            return BadRequest(new { error = "INVALID_LOCATIONS", message = "Source and target locations are required." });
+        if (string.Equals(fromLoc, toLoc, StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { error = "INVALID_LOCATIONS", message = "Source and target locations must be different." });
+
+        var product = await _context.Products.AsNoTracking().FirstOrDefaultAsync(p => p.Id == dto.ProductId);
+        if (product == null)
+            return NotFound(new { error = "PRODUCT_NOT_FOUND", message = $"Product with ID {dto.ProductId} was not found." });
+
+        var cleanNotes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim();
+        var cleanRef = string.IsNullOrWhiteSpace(dto.ReferenceNumber) ? null : dto.ReferenceNumber.Trim();
+
+        var outcome = await ExecuteInTransactionAsync<(string BaseRef, decimal FromStock, decimal ToStock)>(async () =>
+        {
+            var anchorTx = await _context.InventoryTransactions.FirstOrDefaultAsync(t => t.Id == id);
+            if (anchorTx == null || !IsTransferType(anchorTx.TransactionType))
+            {
+                return (false, default,
+                    (IActionResult?)NotFound(new { error = "TRANSACTION_NOT_FOUND", message = $"Stock Transfer transaction {id} was not found." }));
+            }
+
+            var baseRef = ExtractTransferBaseRef(anchorTx.ReferenceNumber);
+            var pairedRows = await FindPairedTransferRowsAsync(anchorTx, baseRef);
+            var oldToRow = pairedRows.FirstOrDefault(r => string.Equals(r.TransactionType, "TransferIn", StringComparison.OrdinalIgnoreCase));
+            var oldToInv = oldToRow != null
+                ? await _context.Inventory.FirstOrDefaultAsync(i => i.ProductId == oldToRow.ProductId && i.StorageLocation.ToLower() == oldToRow.StorageLocation.ToLower())
+                : null;
+
+            var reverseErr = await TryReverseTransferRowsAsync(pairedRows, removeRows: false, validateBalance: false);
+            if (reverseErr != null)
+            {
+                return (false, default, reverseErr);
+            }
+
+            var fromInv = await _context.Inventory
+                .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == fromLoc.ToLower());
+
+            var availableFrom = fromInv != null ? Math.Max(0, fromInv.CurrentStock - fromInv.ReservedStock) : 0;
+            if (fromInv == null || availableFrom < dto.Quantity)
+            {
+                return (false, default,
+                    (IActionResult?)BadRequest(new
+                    {
+                        error = "INSUFFICIENT_SOURCE_STOCK",
+                        message = $"Insufficient available stock for '{product.Name}' at {fromLoc}. Available: {availableFrom}, Requested: {dto.Quantity}"
+                    }));
+            }
+
+            var toInv = await GetOrCreateInventoryAsync(dto.ProductId, toLoc);
+            fromInv.CurrentStock -= dto.Quantity;
+            fromInv.LastUpdated = DateTime.UtcNow;
+            toInv.CurrentStock += dto.Quantity;
+            toInv.LastUpdated = DateTime.UtcNow;
+
+            if (oldToInv != null && (oldToInv.CurrentStock < 0 || oldToInv.CurrentStock < oldToInv.ReservedStock))
+            {
+                return (false, default,
+                    (IActionResult?)BadRequest(new
+                    {
+                        error = "INSUFFICIENT_STOCK",
+                        message = $"Cannot update Transfer #{id} because stock at previous destination '{oldToInv.StorageLocation}' has already been consumed/reserved."
+                    }));
+            }
+
+            var txDate = dto.TransactionDate ?? dto.TransferDate ?? anchorTx.TransactionDate;
+            var outRow = pairedRows.FirstOrDefault(r => string.Equals(r.TransactionType, "TransferOut", StringComparison.OrdinalIgnoreCase));
+            var inRow = pairedRows.FirstOrDefault(r => string.Equals(r.TransactionType, "TransferIn", StringComparison.OrdinalIgnoreCase));
+
+            var outTags = new List<string> { $"To:{toLoc}" };
+            if (cleanRef != null) outTags.Add($"Ref:{cleanRef}");
+            if (cleanNotes != null) outTags.Add(cleanNotes);
+
+            if (outRow != null)
+            {
+                outRow.ProductId = dto.ProductId;
+                outRow.TransactionDate = txDate;
+                outRow.Quantity = -dto.Quantity;
+                outRow.UnitPrice = product.StandardCost;
+                outRow.StorageLocation = fromLoc;
+                outRow.Notes = string.Join(" | ", outTags);
+                outRow.BalanceAfterTransaction = fromInv.CurrentStock;
+            }
+
+            var inTags = new List<string> { $"From:{fromLoc}" };
+            if (cleanRef != null) inTags.Add($"Ref:{cleanRef}");
+            if (cleanNotes != null) inTags.Add(cleanNotes);
+
+            if (inRow != null)
+            {
+                inRow.ProductId = dto.ProductId;
+                inRow.TransactionDate = txDate;
+                inRow.Quantity = dto.Quantity;
+                inRow.UnitPrice = product.StandardCost;
+                inRow.StorageLocation = toLoc;
+                inRow.Notes = string.Join(" | ", inTags);
+                inRow.BalanceAfterTransaction = toInv.CurrentStock;
+            }
+
+            await _context.SaveChangesAsync();
+            return (true, (BaseRef: baseRef ?? $"STR-{id}", FromStock: fromInv.CurrentStock, ToStock: toInv.CurrentStock), (IActionResult?)null);
+        });
+
+        if (!outcome.Committed) return outcome.ErrorResult!;
+
+        var actor = _auditService.GetActorFromPrincipal(User);
+        await _auditService.LogActionAsync(
+            actor.ActorUserId,
+            actor.ActorName,
+            "UpdateStockTransfer",
+            "Inventory",
+            outcome.Value.BaseRef,
+            $"Updated Transfer #{id} to {dto.Quantity} of '{product.Name}' from '{fromLoc}' to '{toLoc}'.");
+
+        return Ok(new
+        {
+            message = "Transfer updated successfully",
+            id,
+            reference = outcome.Value.BaseRef,
+            fromStock = outcome.Value.FromStock,
+            toStock = outcome.Value.ToStock
+        });
+    }
+
+    /// <summary>
+    /// Deletes a paired Stock Transfer transaction and restores stock back from target location to source location.
+    /// </summary>
+    [HttpDelete("stock-transfer/{id:long}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public Task<IActionResult> DeleteStockTransfer(long id) => DeleteTransactionByExpectedTypeAsync(id, expectedCategory: "Transfer");
 
     // =========================================================================
     // 5. PART 3: STOCK ADJUSTMENTS, LEDGER, LOW STOCK & ANALYTICS (Chandana Paparao)
@@ -1482,6 +1897,315 @@ public class InventoryController : ControllerBase
             CategoryBreakdown = categoryBreakdown,
             LocationBreakdown = locationBreakdown
         });
+    }
+
+    /// <summary>
+    /// Retrieves a single inventory transaction record by ID.
+    /// </summary>
+    [HttpGet("transactions/{id:long}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetTransactionById(long id)
+    {
+        var tx = await _context.InventoryTransactions
+            .Include(t => t.Product)
+                .ThenInclude(p => p!.Category)
+            .Include(t => t.Product)
+                .ThenInclude(p => p!.Units)
+            .AsNoTracking()
+            .FirstOrDefaultAsync(t => t.Id == id);
+
+        if (tx == null)
+        {
+            return NotFound(new { error = "TRANSACTION_NOT_FOUND", message = $"Inventory transaction {id} was not found." });
+        }
+
+        return Ok(new
+        {
+            tx.Id,
+            tx.TransactionDate,
+            tx.ProductId,
+            ProductName = tx.Product?.Name ?? string.Empty,
+            ProductCode = tx.Product?.Code ?? string.Empty,
+            CategoryName = tx.Product?.Category?.Name ?? string.Empty,
+            Unit = tx.Product?.Units?.ShortCode ?? string.Empty,
+            tx.TransactionType,
+            tx.Quantity,
+            tx.UnitPrice,
+            tx.StorageLocation,
+            tx.ReferenceType,
+            tx.ReferenceNumber,
+            tx.BalanceAfterTransaction,
+            tx.FarmId,
+            tx.CropId,
+            tx.Notes
+        });
+    }
+
+    /// <summary>
+    /// Deletes an inventory transaction (StockIn, StockOut, Transfer, or Adjustment) and safely reverses stock balances.
+    /// </summary>
+    [HttpDelete("transactions/{id:long}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public Task<IActionResult> DeleteTransaction(long id) => DeleteTransactionByExpectedTypeAsync(id, expectedCategory: null);
+
+    private async Task<IActionResult> DeleteTransactionByExpectedTypeAsync(long id, string? expectedCategory)
+    {
+        var outcome = await ExecuteInTransactionAsync<(string TxType, string RefNo, string ProductName)>(async () =>
+        {
+            var txEntry = await _context.InventoryTransactions.FirstOrDefaultAsync(t => t.Id == id);
+            if (txEntry == null)
+            {
+                return (false, default,
+                    (IActionResult?)NotFound(new { error = "TRANSACTION_NOT_FOUND", message = $"Inventory transaction {id} was not found." }));
+            }
+
+            if (expectedCategory == "StockIn" && !IsStockInType(txEntry.TransactionType))
+            {
+                return (false, default,
+                    (IActionResult?)NotFound(new { error = "TRANSACTION_NOT_FOUND", message = $"Stock In transaction {id} was not found." }));
+            }
+            if (expectedCategory == "StockOut" && !IsStockOutType(txEntry.TransactionType))
+            {
+                return (false, default,
+                    (IActionResult?)NotFound(new { error = "TRANSACTION_NOT_FOUND", message = $"Stock Out transaction {id} was not found." }));
+            }
+            if (expectedCategory == "Transfer" && !IsTransferType(txEntry.TransactionType))
+            {
+                return (false, default,
+                    (IActionResult?)NotFound(new { error = "TRANSACTION_NOT_FOUND", message = $"Stock Transfer transaction {id} was not found." }));
+            }
+
+            var prodName = await _context.Products
+                .AsNoTracking()
+                .Where(p => p.Id == txEntry.ProductId)
+                .Select(p => p.Name)
+                .FirstOrDefaultAsync() ?? $"Product #{txEntry.ProductId}";
+
+            if (IsStockInType(txEntry.TransactionType))
+            {
+                var err = await TryReverseStockInAsync(txEntry);
+                if (err != null) return (false, default, err);
+                _context.InventoryTransactions.Remove(txEntry);
+            }
+            else if (IsStockOutType(txEntry.TransactionType))
+            {
+                await ReverseStockOutAsync(txEntry);
+                _context.InventoryTransactions.Remove(txEntry);
+            }
+            else if (IsTransferType(txEntry.TransactionType))
+            {
+                var baseRef = ExtractTransferBaseRef(txEntry.ReferenceNumber);
+                var paired = await FindPairedTransferRowsAsync(txEntry, baseRef);
+                var err = await TryReverseTransferRowsAsync(paired, removeRows: true);
+                if (err != null) return (false, default, err);
+            }
+            else
+            {
+                var inv = await _context.Inventory.FirstOrDefaultAsync(
+                    i => i.ProductId == txEntry.ProductId && i.StorageLocation.ToLower() == txEntry.StorageLocation.ToLower());
+                if (inv != null)
+                {
+                    var nextStock = inv.CurrentStock - txEntry.Quantity;
+                    if (nextStock < 0 || nextStock < inv.ReservedStock)
+                    {
+                        return (false, default,
+                            (IActionResult?)BadRequest(new
+                            {
+                                error = "INSUFFICIENT_STOCK",
+                                message = $"Cannot delete transaction #{id} because reversing {txEntry.Quantity} at '{txEntry.StorageLocation}' would drop stock below zero/reserved."
+                            }));
+                    }
+                    inv.CurrentStock = nextStock;
+                    inv.LastUpdated = DateTime.UtcNow;
+                }
+                _context.InventoryTransactions.Remove(txEntry);
+            }
+
+            await _context.SaveChangesAsync();
+            return (true, (TxType: txEntry.TransactionType, RefNo: txEntry.ReferenceNumber ?? $"TX-{id}", ProductName: prodName), (IActionResult?)null);
+        });
+
+        if (!outcome.Committed) return outcome.ErrorResult!;
+
+        var actor = _auditService.GetActorFromPrincipal(User);
+        await _auditService.LogActionAsync(
+            actor.ActorUserId,
+            actor.ActorName,
+            $"Delete{outcome.Value.TxType}",
+            "Inventory",
+            outcome.Value.RefNo,
+            $"Deleted {outcome.Value.TxType} transaction #{id} for '{outcome.Value.ProductName}' and reversed inventory balance.");
+
+        return Ok(new
+        {
+            message = "Inventory transaction deleted and stock reversed successfully",
+            id,
+            transactionType = outcome.Value.TxType,
+            referenceNumber = outcome.Value.RefNo
+        });
+    }
+
+    private static bool IsStockInType(string? type) =>
+        string.Equals(type, "StockIn", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(type, "Stock In", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsStockOutType(string? type) =>
+        string.Equals(type, "StockOut", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(type, "Stock Out", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsTransferType(string? type) =>
+        string.Equals(type, "TransferOut", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(type, "TransferIn", StringComparison.OrdinalIgnoreCase);
+
+    private static string BuildStockInNotes(StockInDto dto)
+    {
+        var metadataParts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(dto.ReferenceNumber)) metadataParts.Add($"Ref:{dto.ReferenceNumber.Trim()}");
+        if (dto.SupplierId.HasValue) metadataParts.Add($"SupplierId:{dto.SupplierId.Value}");
+        if (!string.IsNullOrWhiteSpace(dto.SupplierName)) metadataParts.Add($"Supplier:{dto.SupplierName}");
+        if (!string.IsNullOrWhiteSpace(dto.Notes)) metadataParts.Add(dto.Notes);
+        return metadataParts.Count > 0 ? string.Join(" | ", metadataParts) : "Standard Stock In";
+    }
+
+    private static string BuildStockOutNotes(StockOutDto dto)
+    {
+        var metadataParts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(dto.ReferenceNumber)) metadataParts.Add($"Ref:{dto.ReferenceNumber.Trim()}");
+        if (dto.FarmId.HasValue) metadataParts.Add($"FarmId:{dto.FarmId.Value}");
+        if (dto.CropId.HasValue) metadataParts.Add($"CropId:{dto.CropId.Value}");
+        if (!string.IsNullOrWhiteSpace(dto.IssuedTo)) metadataParts.Add($"IssuedTo:{dto.IssuedTo}");
+        if (!string.IsNullOrWhiteSpace(dto.Purpose)) metadataParts.Add($"Purpose:{dto.Purpose}");
+        if (!string.IsNullOrWhiteSpace(dto.Notes)) metadataParts.Add(dto.Notes);
+        return metadataParts.Count > 0 ? string.Join(" | ", metadataParts) : "Standard Stock Out";
+    }
+
+    private async Task<Inventory> GetOrCreateInventoryAsync(int productId, string location)
+    {
+        var inv = await _context.Inventory.FirstOrDefaultAsync(
+            i => i.ProductId == productId && i.StorageLocation.ToLower() == location.ToLower());
+
+        if (inv == null)
+        {
+            inv = new Inventory
+            {
+                ProductId = productId,
+                StorageLocation = location,
+                CurrentStock = 0,
+                LastUpdated = DateTime.UtcNow
+            };
+            _context.Inventory.Add(inv);
+        }
+
+        return inv;
+    }
+
+    private async Task<IActionResult?> TryReverseStockInAsync(InventoryTransaction txEntry, bool validateBalance = true)
+    {
+        var qty = Math.Abs(txEntry.Quantity);
+        var inv = await _context.Inventory.FirstOrDefaultAsync(
+            i => i.ProductId == txEntry.ProductId && i.StorageLocation.ToLower() == txEntry.StorageLocation.ToLower());
+
+        if (inv != null)
+        {
+            if (validateBalance)
+            {
+                var availableToReverse = Math.Max(0, inv.CurrentStock - inv.ReservedStock);
+                if (availableToReverse < qty)
+                {
+                    return BadRequest(new
+                    {
+                        error = "INSUFFICIENT_STOCK",
+                        message = $"Cannot reverse Stock In #{txEntry.Id} ({qty}) at '{txEntry.StorageLocation}' because available stock is only {availableToReverse}."
+                    });
+                }
+            }
+
+            inv.CurrentStock -= qty;
+            inv.LastUpdated = DateTime.UtcNow;
+        }
+
+        return null;
+    }
+
+    private async Task ReverseStockOutAsync(InventoryTransaction txEntry)
+    {
+        var qty = Math.Abs(txEntry.Quantity);
+        var inv = await GetOrCreateInventoryAsync(txEntry.ProductId, txEntry.StorageLocation);
+        inv.CurrentStock += qty;
+        inv.LastUpdated = DateTime.UtcNow;
+    }
+
+    private static string? ExtractTransferBaseRef(string? referenceNumber)
+    {
+        if (string.IsNullOrWhiteSpace(referenceNumber)) return null;
+        if (referenceNumber.EndsWith("-OUT", StringComparison.OrdinalIgnoreCase))
+            return referenceNumber.Substring(0, referenceNumber.Length - 4);
+        if (referenceNumber.EndsWith("-IN", StringComparison.OrdinalIgnoreCase))
+            return referenceNumber.Substring(0, referenceNumber.Length - 3);
+        return referenceNumber;
+    }
+
+    private async Task<List<InventoryTransaction>> FindPairedTransferRowsAsync(InventoryTransaction anchor, string? baseRef)
+    {
+        if (!string.IsNullOrWhiteSpace(baseRef))
+        {
+            var outRef = $"{baseRef}-OUT";
+            var inRef = $"{baseRef}-IN";
+            var paired = await _context.InventoryTransactions
+                .Where(t => t.ReferenceType == "Transfer" && (t.ReferenceNumber == outRef || t.ReferenceNumber == inRef))
+                .ToListAsync();
+            if (paired.Count > 0) return paired;
+        }
+
+        return new List<InventoryTransaction> { anchor };
+    }
+
+    private async Task<IActionResult?> TryReverseTransferRowsAsync(List<InventoryTransaction> rows, bool removeRows, bool validateBalance = true)
+    {
+        foreach (var row in rows)
+        {
+            if (string.Equals(row.TransactionType, "TransferIn", StringComparison.OrdinalIgnoreCase))
+            {
+                var qty = Math.Abs(row.Quantity);
+                var toInv = await _context.Inventory.FirstOrDefaultAsync(
+                    i => i.ProductId == row.ProductId && i.StorageLocation.ToLower() == row.StorageLocation.ToLower());
+                if (validateBalance)
+                {
+                    var available = toInv != null ? Math.Max(0, toInv.CurrentStock - toInv.ReservedStock) : 0;
+                    if (toInv == null || available < qty)
+                    {
+                        return BadRequest(new
+                        {
+                            error = "INSUFFICIENT_STOCK",
+                            message = $"Cannot reverse transfer at '{row.StorageLocation}' because available stock ({available}) is less than transferred quantity ({qty})."
+                        });
+                    }
+                }
+
+                if (toInv != null)
+                {
+                    toInv.CurrentStock -= qty;
+                    toInv.LastUpdated = DateTime.UtcNow;
+                }
+            }
+            else if (string.Equals(row.TransactionType, "TransferOut", StringComparison.OrdinalIgnoreCase))
+            {
+                var qty = Math.Abs(row.Quantity);
+                var fromInv = await GetOrCreateInventoryAsync(row.ProductId, row.StorageLocation);
+                fromInv.CurrentStock += qty;
+                fromInv.LastUpdated = DateTime.UtcNow;
+            }
+        }
+
+        if (removeRows && rows.Count > 0)
+        {
+            _context.InventoryTransactions.RemoveRange(rows);
+        }
+
+        return null;
     }
 
     private async Task<(bool Committed, T? Value, IActionResult? ErrorResult)> ExecuteInTransactionAsync<T>(

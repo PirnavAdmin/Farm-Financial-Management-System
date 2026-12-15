@@ -67,28 +67,269 @@ namespace FarmManagementApi.Controllers
                 activity.ActivityCode = $"ACT-{year}-{count:D2}";
             }
             activity.CreatedAt = DateTime.UtcNow;
-            _context.CropActivities.Add(activity);
-            await _context.SaveChangesAsync();
+
+            var strategy = _context.Database.CreateExecutionStrategy();
+            string? stockError = await strategy.ExecuteAsync<string?>(async () =>
+            {
+                _context.ChangeTracker.Clear();
+                await using var tx = await _context.Database.BeginTransactionAsync();
+                try
+                {
+                    var err = await ApplyActivityStockOutAsync(activity);
+                    if (err != null)
+                    {
+                        await tx.RollbackAsync();
+                        return err;
+                    }
+
+                    _context.CropActivities.Add(activity);
+                    await _context.SaveChangesAsync();
+                    await tx.CommitAsync();
+                    return null;
+                }
+                catch
+                {
+                    await tx.RollbackAsync();
+                    throw;
+                }
+            });
+
+            if (stockError != null)
+            {
+                return BadRequest(new { error = "STOCK_OUT_FAILED", message = stockError });
+            }
+
             return CreatedAtAction(nameof(GetActivity), new { id = activity.Id }, activity);
         }
 
         [HttpPut("{id}")]
         public async Task<IActionResult> UpdateActivity(int id, [FromBody] CropActivity activity)
         {
-            if (id != activity.Id) return BadRequest();
-            _context.Entry(activity).State = EntityState.Modified;
-            await _context.SaveChangesAsync();
-            return Ok(activity);
+            if (activity.Id != 0 && id != activity.Id) return BadRequest(new { message = "Activity ID mismatch." });
+
+            var strategy = _context.Database.CreateExecutionStrategy();
+            var outcome = await strategy.ExecuteAsync<(bool Found, string? Error, CropActivity? Updated)>(async () =>
+            {
+                _context.ChangeTracker.Clear();
+                await using var tx = await _context.Database.BeginTransactionAsync();
+                try
+                {
+                    var existing = await _context.CropActivities.FirstOrDefaultAsync(a => a.Id == id);
+                    if (existing == null)
+                    {
+                        await tx.RollbackAsync();
+                        return (false, null, null);
+                    }
+
+                    await ReverseActivityStockOutAsync(existing);
+
+                    existing.ActivityCode = string.IsNullOrWhiteSpace(activity.ActivityCode) ? existing.ActivityCode : activity.ActivityCode;
+                    existing.FarmId = activity.FarmId;
+                    existing.Farm = activity.Farm;
+                    existing.CropId = activity.CropId;
+                    existing.Crop = activity.Crop;
+                    existing.SeasonId = activity.SeasonId;
+                    existing.Season = activity.Season;
+                    existing.ActivityType = activity.ActivityType;
+                    existing.ActivityDate = activity.ActivityDate;
+                    existing.LabourWorkers = activity.LabourWorkers;
+                    existing.Machinery = activity.Machinery;
+                    existing.MaterialsUsed = activity.MaterialsUsed;
+                    existing.ProductId = activity.ProductId;
+                    existing.MaterialQuantity = activity.MaterialQuantity;
+                    existing.StorageLocation = activity.StorageLocation;
+                    existing.TotalCost = activity.TotalCost;
+                    existing.Status = activity.Status;
+                    existing.Supervisor = activity.Supervisor;
+                    existing.Notes = activity.Notes;
+
+                    var err = await ApplyActivityStockOutAsync(existing);
+                    if (err != null)
+                    {
+                        await tx.RollbackAsync();
+                        return (true, err, null);
+                    }
+
+                    await _context.SaveChangesAsync();
+                    await tx.CommitAsync();
+                    return (true, null, existing);
+                }
+                catch
+                {
+                    await tx.RollbackAsync();
+                    throw;
+                }
+            });
+
+            if (!outcome.Found) return NotFound();
+            if (outcome.Error != null) return BadRequest(new { error = "STOCK_OUT_FAILED", message = outcome.Error });
+
+            return Ok(outcome.Updated);
         }
 
         [HttpDelete("{id}")]
         public async Task<IActionResult> DeleteActivity(int id)
         {
-            var act = await _context.CropActivities.FindAsync(id);
-            if (act == null) return NotFound();
-            _context.CropActivities.Remove(act);
-            await _context.SaveChangesAsync();
+            var strategy = _context.Database.CreateExecutionStrategy();
+            var deleted = await strategy.ExecuteAsync(async () =>
+            {
+                _context.ChangeTracker.Clear();
+                await using var tx = await _context.Database.BeginTransactionAsync();
+                try
+                {
+                    var act = await _context.CropActivities.FirstOrDefaultAsync(a => a.Id == id);
+                    if (act == null)
+                    {
+                        await tx.RollbackAsync();
+                        return false;
+                    }
+
+                    await ReverseActivityStockOutAsync(act);
+                    _context.CropActivities.Remove(act);
+                    await _context.SaveChangesAsync();
+                    await tx.CommitAsync();
+                    return true;
+                }
+                catch
+                {
+                    await tx.RollbackAsync();
+                    throw;
+                }
+            });
+
+            if (!deleted) return NotFound();
             return NoContent();
+        }
+
+        private async Task<string?> ApplyActivityStockOutAsync(CropActivity activity)
+        {
+            activity.StockTransactionNo = null;
+
+            if (string.Equals(activity.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            if (!activity.ProductId.HasValue || activity.ProductId.Value <= 0 || activity.MaterialQuantity.GetValueOrDefault() <= 0)
+                return null;
+
+            var qty = activity.MaterialQuantity!.Value;
+            var product = await _context.Products
+                .Include(p => p.Units)
+                .FirstOrDefaultAsync(p => p.Id == activity.ProductId.Value);
+
+            if (product == null)
+                return $"Product with ID {activity.ProductId.Value} was not found.";
+
+            var loc = string.IsNullOrWhiteSpace(activity.StorageLocation) ? "Main Warehouse" : activity.StorageLocation.Trim();
+            activity.StorageLocation = loc;
+
+            var inv = await _context.Inventory.FirstOrDefaultAsync(
+                i => i.ProductId == product.Id && i.StorageLocation.ToLower() == loc.ToLower());
+
+            var available = inv != null ? Math.Max(0, inv.CurrentStock - inv.ReservedStock) : 0;
+            if (inv == null || available < qty)
+            {
+                return $"Insufficient available stock for '{product.Name}' at '{loc}'. Available: {available}, Requested: {qty}.";
+            }
+
+            inv.CurrentStock -= qty;
+            inv.LastUpdated = DateTime.UtcNow;
+
+            var year = DateTime.UtcNow.Year;
+            var prefix = $"SOUT-{year}-";
+            var txNo = await GenerateNextStockOutRefAsync(prefix, 3);
+
+            var notesParts = new List<string> { $"Ref:{activity.ActivityCode}" };
+            if (!string.IsNullOrWhiteSpace(activity.Farm)) notesParts.Add($"Farm:{activity.Farm}");
+            if (!string.IsNullOrWhiteSpace(activity.Crop)) notesParts.Add($"Crop:{activity.Crop}");
+            notesParts.Add($"Purpose:{activity.ActivityType}");
+            if (!string.IsNullOrWhiteSpace(activity.Supervisor)) notesParts.Add($"IssuedTo:{activity.Supervisor}");
+            if (!string.IsNullOrWhiteSpace(activity.Notes)) notesParts.Add(activity.Notes);
+
+            _context.InventoryTransactions.Add(new InventoryTransaction
+            {
+                ProductId = product.Id,
+                TransactionDate = activity.ActivityDate,
+                TransactionType = "StockOut",
+                Quantity = -qty,
+                UnitPrice = product.StandardCost,
+                StorageLocation = loc,
+                ReferenceType = "CropActivity",
+                ReferenceNumber = txNo,
+                FarmId = activity.FarmId,
+                CropId = activity.CropId,
+                Notes = string.Join(" | ", notesParts),
+                BalanceAfterTransaction = inv.CurrentStock
+            });
+
+            activity.StockTransactionNo = txNo;
+            if (string.IsNullOrWhiteSpace(activity.MaterialsUsed))
+            {
+                var unitCode = product.Units?.ShortCode ?? "Unit";
+                activity.MaterialsUsed = $"{product.Name} ({qty} {unitCode})";
+            }
+
+            return null;
+        }
+
+        private async Task ReverseActivityStockOutAsync(CropActivity activity)
+        {
+            if (string.IsNullOrWhiteSpace(activity.StockTransactionNo))
+                return;
+
+            var linkedTxs = await _context.InventoryTransactions
+                .Where(t => t.ReferenceType == "CropActivity" && t.ReferenceNumber == activity.StockTransactionNo)
+                .ToListAsync();
+
+            foreach (var tx in linkedTxs)
+            {
+                var restoreQty = Math.Abs(tx.Quantity);
+                var inv = await _context.Inventory.FirstOrDefaultAsync(
+                    i => i.ProductId == tx.ProductId && i.StorageLocation.ToLower() == tx.StorageLocation.ToLower());
+
+                if (inv == null)
+                {
+                    inv = new Inventory
+                    {
+                        ProductId = tx.ProductId,
+                        StorageLocation = tx.StorageLocation,
+                        CurrentStock = restoreQty,
+                        LastUpdated = DateTime.UtcNow
+                    };
+                    _context.Inventory.Add(inv);
+                }
+                else
+                {
+                    inv.CurrentStock += restoreQty;
+                    inv.LastUpdated = DateTime.UtcNow;
+                }
+            }
+
+            if (linkedTxs.Count > 0)
+            {
+                _context.InventoryTransactions.RemoveRange(linkedTxs);
+            }
+
+            activity.StockTransactionNo = null;
+        }
+
+        private async Task<string> GenerateNextStockOutRefAsync(string prefix, int padWidth)
+        {
+            var existingRefs = await _context.InventoryTransactions
+                .AsNoTracking()
+                .Where(t => t.ReferenceNumber != null && t.ReferenceNumber.StartsWith(prefix))
+                .Select(t => t.ReferenceNumber!)
+                .ToListAsync();
+
+            var maxSeq = 0;
+            foreach (var r in existingRefs)
+            {
+                var suffix = r.Substring(prefix.Length);
+                var dashIdx = suffix.IndexOf('-');
+                if (dashIdx >= 0) suffix = suffix.Substring(0, dashIdx);
+                if (int.TryParse(suffix, out var n) && n > maxSeq) maxSeq = n;
+            }
+
+            return $"{prefix}{(maxSeq + 1).ToString($"D{padWidth}")}";
         }
     }
 }

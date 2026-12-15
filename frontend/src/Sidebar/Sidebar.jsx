@@ -54,7 +54,7 @@ export const defaultSidebarMenuGroups = [
   },
   {
     label: 'Sales',
-    children: ['Sales', 'Customers', 'Receivables']
+    children: ['Customers', 'Sales', 'Receivables']
   },
   { label: 'Reports' },
   { label: 'Notifications' },

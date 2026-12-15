@@ -223,22 +223,54 @@ function normalizeNotificationTiming(item, storedTimes, now, markDirty) {
   const rawEventTs = Number(item?.eventTimestamp) || 0;
   const rawTs = Number(item?.timestamp) || 0;
 
+  const isValidForToday = (ts) =>
+    ts > 0 &&
+    ts <= now &&
+    !isUtcMidnightTimestamp(ts) &&
+    getLocalTodayDateKey(ts) === todayKey;
+
+  const isValidPastTs = (ts) =>
+    ts > 0 &&
+    ts <= now &&
+    !isUtcMidnightTimestamp(ts);
+
   let eventTs = 0;
-  if (explicitCreatedTs > 0 && explicitCreatedTs <= now && !isUtcMidnightTimestamp(explicitCreatedTs)) {
-    eventTs = explicitCreatedTs;
-  } else if (!isUpcomingDate && rawEventTs > 0 && rawEventTs <= now && !isUtcMidnightTimestamp(rawEventTs)) {
-    eventTs = rawEventTs;
-  } else if (!isUpcomingDate && rawTs > 0 && rawTs <= now && !isUtcMidnightTimestamp(rawTs)) {
-    eventTs = rawTs;
-  } else {
-    const cached = Number(storedTimes[item?.id]) || 0;
-    if (cached > 0 && cached <= now && !isUtcMidnightTimestamp(cached)) {
-      eventTs = cached;
+  if (effectiveDate === todayKey) {
+    if (isValidForToday(explicitCreatedTs)) {
+      eventTs = explicitCreatedTs;
+    } else if (!isUpcomingDate && isValidForToday(rawEventTs)) {
+      eventTs = rawEventTs;
+    } else if (!isUpcomingDate && isValidForToday(rawTs)) {
+      eventTs = rawTs;
     } else {
-      eventTs = now;
-      if (item?.id) {
-        storedTimes[item.id] = eventTs;
-        markDirty();
+      const cached = Number(storedTimes[item?.id]) || 0;
+      if (isValidForToday(cached)) {
+        eventTs = cached;
+      } else {
+        eventTs = now;
+        if (item?.id) {
+          storedTimes[item.id] = eventTs;
+          markDirty();
+        }
+      }
+    }
+  } else {
+    if (isValidPastTs(explicitCreatedTs)) {
+      eventTs = explicitCreatedTs;
+    } else if (isValidPastTs(rawEventTs)) {
+      eventTs = rawEventTs;
+    } else if (isValidPastTs(rawTs)) {
+      eventTs = rawTs;
+    } else {
+      const cached = Number(storedTimes[item?.id]) || 0;
+      if (isValidPastTs(cached)) {
+        eventTs = cached;
+      } else {
+        eventTs = now;
+        if (item?.id) {
+          storedTimes[item.id] = eventTs;
+          markDirty();
+        }
       }
     }
   }
@@ -305,30 +337,49 @@ export async function fetchNotificationsFeedMeta({
   };
 }
 
-export async function fetchUnreadNotificationCount() {
-  const response = await api.get('/api/Notifications/unread-count');
-  return {
-    unreadCount: Number(response.data?.unreadCount ?? 0) || 0,
-    totalCount: Number(response.data?.totalCount ?? 0) || 0
-  };
+export async function fetchUnreadNotificationCount(contextLowStock = []) {
+  const deletedIds = getDeletedNotificationIds();
+  try {
+    const meta = await fetchNotificationsFeedMeta({ includeCleared: true });
+    const visibleItems = (meta.items || []).filter((item) => !deletedIds.has(item.id));
+    const unreadCount = visibleItems.filter((item) => !item.isRead).length;
+    return {
+      unreadCount,
+      totalCount: visibleItems.length
+    };
+  } catch {
+    const fallbackItems = await buildClientFallbackNotifications(contextLowStock);
+    const readIds = getReadNotificationIds();
+    const visibleItems = fallbackItems.filter((item) => !deletedIds.has(item.id));
+    return {
+      unreadCount: visibleItems.filter((item) => !readIds.has(item.id)).length,
+      totalCount: visibleItems.length
+    };
+  }
 }
 
-export async function markNotificationReadApi(id, isRead = true) {
+export async function markNotificationReadApi(id, isRead = true, { emitEvent = true } = {}) {
   const action = isRead ? 'read' : 'unread';
   const response = await api.post(`/api/Notifications/${encodeURIComponent(id)}/${action}`);
-  emitNotificationsUpdated({ unreadCount: response.data?.unreadCount });
+  if (emitEvent) {
+    emitNotificationsUpdated({ refreshUnread: true });
+  }
   return response.data;
 }
 
-export async function markAllNotificationsReadApi(ids = []) {
+export async function markAllNotificationsReadApi(ids = [], { emitEvent = true } = {}) {
   const response = await api.post('/api/Notifications/mark-all-read', { ids });
-  emitNotificationsUpdated({ unreadCount: response.data?.unreadCount ?? 0 });
+  if (emitEvent) {
+    emitNotificationsUpdated({ refreshUnread: true });
+  }
   return response.data;
 }
 
-export async function clearAllNotificationsApi(ids = []) {
+export async function clearAllNotificationsApi(ids = [], { emitEvent = true } = {}) {
   const response = await api.post('/api/Notifications/clear-all', { ids });
-  emitNotificationsUpdated({ unreadCount: response.data?.unreadCount ?? 0 });
+  if (emitEvent) {
+    emitNotificationsUpdated({ refreshUnread: true });
+  }
   return response.data;
 }
 

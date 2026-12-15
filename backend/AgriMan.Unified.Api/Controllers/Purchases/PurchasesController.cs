@@ -199,69 +199,35 @@ namespace FarmManagementApi.Controllers
             purchase.BalanceAmount = Math.Max(0, purchase.TotalAmount - initialPayment);
             purchase.PaymentStatus = ComputePaymentStatus(dto.PaymentStatus, purchase.TotalAmount, purchase.PaidAmount, purchase.BalanceAmount);
 
-            _context.Purchases.Add(purchase);
-            await _context.SaveChangesAsync();
-
-            // Sync purchased items into backend Inventory & Stock Ledger when linked to a catalog product
-            var defaultLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
-            var txAdded = false;
-            foreach (var itemDto in dto.Items)
+            var strategy = _context.Database.CreateExecutionStrategy();
+            var stockSyncError = await strategy.ExecuteAsync<string?>(async () =>
             {
-                Products? matchedProduct = null;
-                if (itemDto.ProductId.HasValue && itemDto.ProductId.Value > 0)
+                await using var tx = await _context.Database.BeginTransactionAsync();
+                try
                 {
-                    matchedProduct = await _context.Products.FirstOrDefaultAsync(p => p.Id == itemDto.ProductId.Value);
-                }
-                if (matchedProduct == null && !string.IsNullOrWhiteSpace(itemDto.ProductName))
-                {
-                    var pname = itemDto.ProductName.Trim().ToLower();
-                    matchedProduct = await _context.Products.FirstOrDefaultAsync(p => p.Name.ToLower() == pname);
-                }
+                    _context.Purchases.Add(purchase);
+                    await _context.SaveChangesAsync();
 
-                if (matchedProduct != null)
-                {
-                    var loc = string.IsNullOrWhiteSpace(itemDto.StorageLocation) ? defaultLoc : itemDto.StorageLocation.Trim();
-                    var inv = await _context.Inventory.FirstOrDefaultAsync(
-                        i => i.ProductId == matchedProduct.Id && i.StorageLocation.ToLower() == loc.ToLower());
-
-                    if (inv == null)
+                    var defaultLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
+                    var txAdded = await ApplyPurchaseStockInAsync(purchase, supplier.Name ?? string.Empty, dto.Items, defaultLoc);
+                    if (txAdded)
                     {
-                        inv = new Inventory
-                        {
-                            ProductId = matchedProduct.Id,
-                            StorageLocation = loc,
-                            CurrentStock = itemDto.Quantity,
-                            LastUpdated = DateTime.UtcNow
-                        };
-                        _context.Inventory.Add(inv);
-                    }
-                    else
-                    {
-                        inv.CurrentStock += itemDto.Quantity;
-                        inv.LastUpdated = DateTime.UtcNow;
+                        await _context.SaveChangesAsync();
                     }
 
-                    _context.InventoryTransactions.Add(new InventoryTransaction
-                    {
-                        ProductId = matchedProduct.Id,
-                        TransactionDate = purchase.PurchaseDate,
-                        TransactionType = "StockIn",
-                        Quantity = itemDto.Quantity,
-                        UnitPrice = itemDto.Rate,
-                        StorageLocation = loc,
-                        ReferenceType = "Purchase",
-                        ReferenceNumber = purchase.PurchaseNo,
-                        FarmId = purchase.FarmId.HasValue ? (int?)purchase.FarmId.Value : null,
-                        CropId = purchase.CropId.HasValue ? (int?)purchase.CropId.Value : null,
-                        Notes = $"Ref:{purchase.PurchaseNo} | Supplier:{supplier.Name}" + (string.IsNullOrWhiteSpace(purchase.Notes) ? "" : $" | {purchase.Notes}"),
-                        BalanceAfterTransaction = inv.CurrentStock
-                    });
-                    txAdded = true;
+                    await tx.CommitAsync();
+                    return null;
                 }
-            }
-            if (txAdded)
+                catch
+                {
+                    await tx.RollbackAsync();
+                    throw;
+                }
+            });
+
+            if (stockSyncError != null)
             {
-                await _context.SaveChangesAsync();
+                return BadRequest(new { message = stockSyncError });
             }
 
             var created = await _context.Purchases
@@ -360,7 +326,38 @@ namespace FarmManagementApi.Controllers
             purchase.BalanceAmount = Math.Max(0, purchase.TotalAmount - purchase.PaidAmount);
             purchase.PaymentStatus = ComputePaymentStatus(dto.PaymentStatus, purchase.TotalAmount, purchase.PaidAmount, purchase.BalanceAmount);
 
-            await _context.SaveChangesAsync();
+            var strategy = _context.Database.CreateExecutionStrategy();
+            var stockError = await strategy.ExecuteAsync<string?>(async () =>
+            {
+                await using var tx = await _context.Database.BeginTransactionAsync();
+                try
+                {
+                    var touchedInventories = await ReversePurchaseStockAsync(purchase.PurchaseNo, clampToZero: false);
+                    var defaultLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
+                    await ApplyPurchaseStockInAsync(purchase, supplier.Name ?? string.Empty, dto.Items, defaultLoc, touchedInventories);
+
+                    var negativeInv = touchedInventories.FirstOrDefault(i => i.CurrentStock < 0);
+                    if (negativeInv != null)
+                    {
+                        await tx.RollbackAsync();
+                        return $"Cannot reduce purchase quantity below already issued stock at '{negativeInv.StorageLocation}' (resulting stock: {negativeInv.CurrentStock}).";
+                    }
+
+                    await _context.SaveChangesAsync();
+                    await tx.CommitAsync();
+                    return null;
+                }
+                catch
+                {
+                    await tx.RollbackAsync();
+                    throw;
+                }
+            });
+
+            if (stockError != null)
+            {
+                return BadRequest(new { error = "INSUFFICIENT_STOCK", message = stockError });
+            }
 
             var updated = await _context.Purchases
                 .Include(p => p.Supplier)
@@ -435,8 +432,19 @@ namespace FarmManagementApi.Controllers
                 return NotFound(new { message = $"Purchase with ID {id} not found." });
 
             // Reverse linked Purchase StockIn ledger entries cleanly if present
+            await ReversePurchaseStockAsync(purchase.PurchaseNo, clampToZero: true);
+
+            _context.Purchases.Remove(purchase);
+            await _context.SaveChangesAsync();
+
+            return NoContent();
+        }
+
+        private async Task<List<Inventory>> ReversePurchaseStockAsync(string purchaseNo, bool clampToZero)
+        {
+            var touched = new List<Inventory>();
             var purchaseTxs = await _context.InventoryTransactions
-                .Where(t => t.ReferenceType == "Purchase" && t.ReferenceNumber == purchase.PurchaseNo)
+                .Where(t => t.ReferenceType == "Purchase" && t.ReferenceNumber == purchaseNo)
                 .ToListAsync();
 
             foreach (var tx in purchaseTxs)
@@ -445,19 +453,95 @@ namespace FarmManagementApi.Controllers
                     i => i.ProductId == tx.ProductId && i.StorageLocation.ToLower() == tx.StorageLocation.ToLower());
                 if (inv != null)
                 {
-                    inv.CurrentStock = Math.Max(0, inv.CurrentStock - tx.Quantity);
+                    var updatedStock = inv.CurrentStock - tx.Quantity;
+                    inv.CurrentStock = clampToZero ? Math.Max(0, updatedStock) : updatedStock;
                     inv.LastUpdated = DateTime.UtcNow;
+                    if (!touched.Contains(inv))
+                    {
+                        touched.Add(inv);
+                    }
                 }
             }
+
             if (purchaseTxs.Count > 0)
             {
                 _context.InventoryTransactions.RemoveRange(purchaseTxs);
             }
 
-            _context.Purchases.Remove(purchase);
-            await _context.SaveChangesAsync();
+            return touched;
+        }
 
-            return NoContent();
+        private async Task<bool> ApplyPurchaseStockInAsync(
+            Purchase purchase,
+            string supplierName,
+            IEnumerable<PurchaseItemDto> items,
+            string defaultLocation,
+            List<Inventory>? touchedInventories = null)
+        {
+            var txAdded = false;
+            foreach (var itemDto in items)
+            {
+                Products? matchedProduct = null;
+                if (itemDto.ProductId.HasValue && itemDto.ProductId.Value > 0)
+                {
+                    matchedProduct = await _context.Products.FirstOrDefaultAsync(p => p.Id == itemDto.ProductId.Value);
+                }
+                if (matchedProduct == null && !string.IsNullOrWhiteSpace(itemDto.ProductName))
+                {
+                    var pname = itemDto.ProductName.Trim().ToLower();
+                    matchedProduct = await _context.Products.FirstOrDefaultAsync(p => p.Name.ToLower() == pname);
+                }
+
+                if (matchedProduct == null)
+                {
+                    continue;
+                }
+
+                var loc = string.IsNullOrWhiteSpace(itemDto.StorageLocation) ? defaultLocation : itemDto.StorageLocation.Trim();
+                var inv = await _context.Inventory.FirstOrDefaultAsync(
+                    i => i.ProductId == matchedProduct.Id && i.StorageLocation.ToLower() == loc.ToLower());
+
+                if (inv == null)
+                {
+                    inv = new Inventory
+                    {
+                        ProductId = matchedProduct.Id,
+                        StorageLocation = loc,
+                        CurrentStock = itemDto.Quantity,
+                        LastUpdated = DateTime.UtcNow
+                    };
+                    _context.Inventory.Add(inv);
+                }
+                else
+                {
+                    inv.CurrentStock += itemDto.Quantity;
+                    inv.LastUpdated = DateTime.UtcNow;
+                }
+
+                if (touchedInventories != null && !touchedInventories.Contains(inv))
+                {
+                    touchedInventories.Add(inv);
+                }
+
+                _context.InventoryTransactions.Add(new InventoryTransaction
+                {
+                    ProductId = matchedProduct.Id,
+                    TransactionDate = purchase.PurchaseDate,
+                    TransactionType = "StockIn",
+                    Quantity = itemDto.Quantity,
+                    UnitPrice = itemDto.Rate,
+                    StorageLocation = loc,
+                    ReferenceType = "Purchase",
+                    ReferenceNumber = purchase.PurchaseNo,
+                    FarmId = purchase.FarmId.HasValue ? (int?)purchase.FarmId.Value : null,
+                    CropId = purchase.CropId.HasValue ? (int?)purchase.CropId.Value : null,
+                    Notes = $"Ref:{purchase.PurchaseNo} | Supplier:{supplierName}" + (string.IsNullOrWhiteSpace(purchase.Notes) ? "" : $" | {purchase.Notes}"),
+                    BalanceAfterTransaction = inv.CurrentStock
+                });
+                txAdded = true;
+            }
+
+            return txAdded;
         }
     }
 }

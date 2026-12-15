@@ -343,7 +343,9 @@ export default function Sales({ onNavigate }) {
         await salesService.createSale(payload);
         setToast(`Sale #${formData.salesNo} created successfully.`);
       }
+      const wasCreate = !saleModal.isEdit;
       setSaleModal(null);
+      if (wasCreate) setPage(1);
       await loadData();
     } catch (err) {
       setToast(err.friendlyMessage || err.message || 'Failed to save sales record.');
@@ -384,7 +386,7 @@ export default function Sales({ onNavigate }) {
     return clean;
   };
 
-  // Filtered Sales (sorted in ascending Sales No order)
+  // Filtered Sales (sorted in descending Sales No order so newly added sales appear on top)
   const filteredSales = useMemo(() => {
     const q = query.trim().toLowerCase();
     return sales
@@ -416,8 +418,8 @@ export default function Sales({ onNavigate }) {
 
       return matchSearch && matchFrom && matchTo && matchBuyer && matchFarm && matchCrop && matchStatus;
     })
-      .sort(compareSalesNo);
-  }, [sales, query, fromDate, toDate, buyerFilter, farmFilter, cropFilter, statusFilter]);
+      .sort((a, b) => compareSalesNo(b, a));
+  }, [sales, displaySalesNoMap, query, fromDate, toDate, buyerFilter, farmFilter, cropFilter, statusFilter]);
 
   // Pagination calculations
   const totalRecords = filteredSales.length;

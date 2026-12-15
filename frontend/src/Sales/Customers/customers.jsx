@@ -129,14 +129,22 @@ export default function Customers({ onNavigate }) {
 
   // Open Edit Modal
   const openEditModal = (buyer) => {
+    const cleanMobile = String(buyer.mobile || '')
+      .replace(/\D/g, '')
+      .replace(/^91(?=\d{10}$)/, '')
+      .slice(0, 10);
+    const cleanGstin = String(buyer.gstin || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 15);
     setFormData({
       id: buyer.id,
       buyerCode: buyer.buyerCode,
       buyerName: buyer.buyerName,
-      mobile: buyer.mobile || '',
+      mobile: cleanMobile,
       address: buyer.address || '',
       businessName: buyer.businessName || '',
-      gstin: buyer.gstin || '',
+      gstin: cleanGstin,
       openingBalance: buyer.openingBalance || 0,
       status: buyer.status || 'Active'
     });
@@ -145,7 +153,13 @@ export default function Customers({ onNavigate }) {
   };
 
   const handleFormChange = (e) => {
-    const { name, value } = e.target;
+    const { name } = e.target;
+    let { value } = e.target;
+    if (name === 'mobile') {
+      value = String(value || '').replace(/\D/g, '').slice(0, 10);
+    } else if (name === 'gstin') {
+      value = String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15);
+    }
     setFormData((prev) => ({ ...prev, [name]: value }));
     if (formErrors[name]) {
       setFormErrors((prev) => ({ ...prev, [name]: '' }));
@@ -157,8 +171,12 @@ export default function Customers({ onNavigate }) {
     if (!formData.buyerName?.trim()) errors.buyerName = 'Buyer Name is required.';
     if (!formData.mobile?.trim()) {
       errors.mobile = 'Mobile number is required.';
-    } else if (!/^[0-9+\s-]{8,15}$/.test(formData.mobile.trim())) {
-      errors.mobile = 'Enter a valid mobile phone number.';
+    } else if (!/^\d{10}$/.test(formData.mobile.trim())) {
+      errors.mobile = 'Enter a valid 10-digit mobile number.';
+    }
+
+    if (formData.gstin?.trim() && !/^[A-Z0-9]{15}$/.test(formData.gstin.trim())) {
+      errors.gstin = 'GSTIN must be 15 alphanumeric characters.';
     }
 
     if (formData.openingBalance < 0) {
@@ -527,6 +545,8 @@ export default function Customers({ onNavigate }) {
                     <input
                       type="tel"
                       name="mobile"
+                      inputMode="numeric"
+                      maxLength={10}
                       placeholder={t('e.g. 9876543210')}
                       value={formData.mobile}
                       onChange={handleFormChange}
@@ -553,10 +573,12 @@ export default function Customers({ onNavigate }) {
                     <input
                       type="text"
                       name="gstin"
+                      maxLength={15}
                       placeholder={t('e.g. 37ABCDE1234F1Z5')}
                       value={formData.gstin}
                       onChange={handleFormChange}
                     />
+                    {formErrors.gstin && <small className="field-error">{formErrors.gstin}</small>}
                   </label>
 
                   <label>
