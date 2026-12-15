@@ -2660,12 +2660,10 @@ export default function Payments() {
                     </th>
                     <th>{t('Purpose / Category')}</th>
                     <th>{t('Payee')}</th>
-                    <th>{t('Reference')}</th>
                     <th className="pay-col-amount" onClick={() => toggleSort('totalAmount')} style={{ cursor: 'pointer' }}>
                       {t('Amount')} {sortBy === 'totalAmount' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
                     </th>
                     <th>{t('Mode & Account')}</th>
-                    <th>{t('Txn / Cheque Ref')}</th>
                     <th>{t('Status')}</th>
                     <th>{t('Actions')}</th>
                   </tr>
@@ -2673,13 +2671,13 @@ export default function Payments() {
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan="10" className="pay-empty-cell">
+                      <td colSpan="8" className="pay-empty-cell">
                         <div className="pay-loading-spinner">{t('Loading payments...')}</div>
                       </td>
                     </tr>
                   ) : loadError && records.length === 0 ? (
                     <tr>
-                      <td colSpan="10" className="pay-empty-cell">
+                      <td colSpan="8" className="pay-empty-cell">
                         <div className="pay-empty-state">
                           <strong>{t('Unable to load payment records')}</strong>
                           <p>{safeLoadError}</p>
@@ -2693,7 +2691,7 @@ export default function Payments() {
                     </tr>
                   ) : paginatedRecords.length === 0 ? (
                     <tr>
-                      <td colSpan="10" className="pay-empty-cell">
+                      <td colSpan="8" className="pay-empty-cell">
                         <div className="pay-empty-state">
                           <strong>{t('No payment records found')}</strong>
                           <p>
@@ -2733,13 +2731,6 @@ export default function Payments() {
                             <small>{t(rec.payeeType)}</small>
                           </div>
                         </td>
-                        <td>
-                          {rec.refType !== 'None' && rec.refNo ? (
-                            <span className="pay-ref-pill">{t(rec.refType)}: {rec.refNo}</span>
-                          ) : (
-                            <span className="pay-muted">—</span>
-                          )}
-                        </td>
                         <td className="pay-col-amount">
                           <strong className="pay-amount-text">{rec.totalAmountDisplay || formatCurrency(rec.totalAmount)}</strong>
                         </td>
@@ -2747,13 +2738,6 @@ export default function Payments() {
                           <div className="pay-mode-cell">
                             <span>{t(rec.paymentMode)}</span>
                             <small>{rec.bankAccount}</small>
-                          </div>
-                        </td>
-                        <td>
-                          <div className="pay-ref-cell">
-                            {rec.transactionRef && <span>{rec.transactionRef}</span>}
-                            {rec.chequeNo && <small>CHQ: {rec.chequeNo}</small>}
-                            {!rec.transactionRef && !rec.chequeNo && <span className="pay-muted">—</span>}
                           </div>
                         </td>
                         <td><StatusBadge status={rec.status} /></td>

@@ -651,13 +651,31 @@ textarea.pay-input {
 }
 
 .pay-table-wrap {
-  overflow-x: auto;
+  overflow-x: hidden;
 }
 
 .pay-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 13.5px;
+}
+
+.pay-table:not(.pay-reports-table) {
+  table-layout: fixed;
+}
+
+.pay-table:not(.pay-reports-table) th:nth-child(1) { width: 13%; }
+.pay-table:not(.pay-reports-table) th:nth-child(2) { width: 9%; }
+.pay-table:not(.pay-reports-table) th:nth-child(3) { width: 15%; }
+.pay-table:not(.pay-reports-table) th:nth-child(4) { width: 15%; }
+.pay-table:not(.pay-reports-table) th:nth-child(5) { width: 13%; }
+.pay-table:not(.pay-reports-table) th:nth-child(6) { width: 16%; }
+.pay-table:not(.pay-reports-table) th:nth-child(7) { width: 11%; }
+.pay-table:not(.pay-reports-table) th:nth-child(8) { width: 8%; }
+
+.pay-table:not(.pay-reports-table) th,
+.pay-table:not(.pay-reports-table) td {
+  padding: 14px 12px;
 }
 
 .pay-table thead {
@@ -1562,6 +1580,9 @@ textarea.pay-input {
 @media (max-width: 900px) {
   .payments-page {
     padding: 16px;
+  }
+  .pay-table-wrap {
+    overflow-x: auto;
   }
   .pay-page-header {
     flex-direction: column;
