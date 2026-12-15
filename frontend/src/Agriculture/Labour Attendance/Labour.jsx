@@ -19,6 +19,27 @@ const formatCurrency = (val) => {
   return '₹ ' + num.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 };
 
+const currencyToPaise = (value) => {
+  const raw = String(value ?? '').trim();
+  if (!raw) return 0;
+
+  const match = /^([+-]?)(\d+)(?:\.(\d{1,2}))?$/.exec(raw);
+  if (!match) return 0;
+
+  const sign = match[1] === '-' ? -1 : 1;
+  const rupees = Number(match[2]);
+  const paisa = Number((match[3] || '').padEnd(2, '0'));
+  return sign * (rupees * 100 + paisa);
+};
+
+const getPaymentMaximum = (balance, editingPayment, labourId) => {
+  const outstandingBalance = Math.max(0, currencyToPaise(balance?.outstandingBalance));
+  const existingPayment = editingPayment && String(editingPayment.labourId) === String(labourId)
+    ? Math.max(0, currencyToPaise(editingPayment.amountPaid))
+    : 0;
+  return (outstandingBalance + existingPayment) / 100;
+};
+
 const getTodayDate = () => new Date().toISOString().split('T')[0];
 
 export default function Labour({ initialTab = 'labourers', onNavigate }) {
@@ -751,8 +772,12 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       errors.labourId = 'Please select a labourer.';
     }
     const paidNum = Number(paymentForm.amountPaid);
+    const balanceForPayment = labourBalances.find((b) => String(b.id) === String(paymentForm.labourId));
+    const paymentMaximum = getPaymentMaximum(balanceForPayment, editingItem, paymentForm.labourId);
     if (paymentForm.amountPaid === '' || !Number.isFinite(paidNum) || paidNum <= 0) {
       errors.amountPaid = 'Payment amount must be greater than zero.';
+    } else if (currencyToPaise(paymentForm.amountPaid) > currencyToPaise(paymentMaximum)) {
+      errors.amountPaid = `Payment amount cannot exceed the pending balance of ${formatCurrency(paymentMaximum)}.`;
     }
     if (paymentForm.periodStart && paymentForm.periodEnd) {
       const cmp = compareCalendarDates(paymentForm.periodEnd, paymentForm.periodStart);
@@ -914,6 +939,11 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     if (!paymentForm.labourId) return null;
     return labourBalances.find((b) => String(b.id) === String(paymentForm.labourId));
   }, [paymentForm.labourId, labourBalances]);
+
+  const paymentMaximum = useMemo(
+    () => getPaymentMaximum(selectedPaymentWorker, editingItem, paymentForm.labourId),
+    [selectedPaymentWorker, editingItem, paymentForm.labourId]
+  );
 
   const activeListLength =
     activeTab === 'labourers' ? filteredLabours.length :
@@ -2235,12 +2265,19 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     <input
                       type="number"
                       min="1"
-                      step="10"
+                      max={paymentMaximum > 0 ? paymentMaximum : undefined}
+                      step="0.01"
                       placeholder={t('e.g. 500')}
                       className={paymentFormErrors.amountPaid ? 'lb-input-invalid' : ''}
                       value={paymentForm.amountPaid}
                       onChange={(e) => {
-                        setPaymentForm({ ...paymentForm, amountPaid: e.target.value });
+                        const enteredAmount = e.target.value;
+                        const enteredPaise = currencyToPaise(enteredAmount);
+                        const maximumPaise = currencyToPaise(paymentMaximum);
+                        const amountPaid = enteredAmount !== '' && enteredPaise > maximumPaise
+                          ? paymentMaximum
+                          : enteredAmount;
+                        setPaymentForm({ ...paymentForm, amountPaid });
                         if (paymentFormErrors.amountPaid) setPaymentFormErrors((p) => ({ ...p, amountPaid: null }));
                       }}
                     />
