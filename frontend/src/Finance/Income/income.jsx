@@ -74,6 +74,17 @@ function localDate() {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
+function nextInvoiceNo(rows, year) {
+  let highest = 0
+  for (const { invoiceNo } of rows) {
+    const match = invoiceNo?.trim().match(/^INV-(\d{4})-(\d+)$/i)
+    if (match?.[1] === year && Number.isSafeInteger(Number(match[2]))) {
+      highest = Math.max(highest, Number(match[2]))
+    }
+  }
+  return `INV-${year}-${String(highest + 1).padStart(3, '0')}`
+}
+
 function createEmptyForm(incomeNo = '') {
   return {
     incomeDate: localDate(),
@@ -104,6 +115,7 @@ function createEmptyForm(incomeNo = '') {
     cashAccountId: null,
     referenceNumber: '',
     invoiceNo: '',
+    autoInvoice: true,
     status: 'Received',
   }
 }
@@ -1231,6 +1243,7 @@ export default function Income() {
   const [screen, setScreen] = useState('list') // 'list' | 'add' | 'edit' | 'details'
   const [selectedRecord, setSelectedRecord] = useState(null)
   const [formValues, setFormValues] = useState(createEmptyForm())
+
   const [formErrors, setFormErrors] = useState({})
   const [formStep, setFormStep] = useState(1)
   const [reviewMode, setReviewMode] = useState(false)
@@ -1346,6 +1359,28 @@ export default function Income() {
     }, 300)
     return () => clearTimeout(timer)
   }, [search])
+
+  const invoiceYear = formValues.incomeDate?.slice(0, 4)
+  const suggestInvoice = screen === 'add' && formValues.autoInvoice
+  const invoicePending = suggestInvoice && invoiceYear && !formValues.invoiceNo
+
+  useEffect(() => {
+    if (!suggestInvoice || !invoiceYear) return
+    let active = true
+    // The table may be filtered by date or category, so search independently.
+    listIncome({ search: `INV-${invoiceYear}-` })
+      .then(rows => {
+        if (!active) return
+        const invoiceNo = nextInvoiceNo(rows, invoiceYear)
+        setFormValues(current => current.autoInvoice ? { ...current, invoiceNo } : current)
+      })
+      .catch(error => {
+        if (!active) return
+        setFormValues(current => ({ ...current, autoInvoice: false }))
+        setError(sanitizeApiError(error.friendlyMessage || error.message))
+      })
+    return () => { active = false }
+  }, [suggestInvoice, invoiceYear])
 
   // Load Data (using backend-supported query parameters on GET /api/Income)
   const loadSeqRef = useRef(0)
@@ -1545,6 +1580,10 @@ export default function Income() {
     const { name, value } = e.target
     setFormValues(curr => {
       const next = { ...curr, [name]: value }
+      if (name === 'invoiceNo') next.autoInvoice = false
+      if (name === 'incomeDate' && curr.autoInvoice && value.slice(0, 4) !== curr.incomeDate.slice(0, 4)) {
+        next.invoiceNo = ''
+      }
       // Auto-sync amountReceived when status is switched manually
       if (name === 'status') {
         if (value === 'Cancelled' || value === 'Pending' || value === 'Overdue') {
@@ -1560,7 +1599,7 @@ export default function Income() {
 
   async function submitForm(e) {
     e.preventDefault()
-    if (busyRef.current) return
+    if (busyRef.current || invoicePending) return
     clearMessages()
 
     const validationErrors = validateForm(formValues, t)
@@ -2734,7 +2773,7 @@ export default function Income() {
                           id="invoiceNo"
                           name="invoiceNo"
                           maxLength="60"
-                          placeholder="e.g. INV-2026-081"
+                          placeholder={`e.g. INV-${invoiceYear || localDate().slice(0, 4)}-081`}
                           value={formValues.invoiceNo}
                           onChange={updateField}
                         />
@@ -2859,7 +2898,7 @@ export default function Income() {
                       {t('Review & Save')} →
                     </button>
                   ) : (
-                    <button className="income-primary-button" type="submit" disabled={busy || loading}>
+                    <button className="income-primary-button" type="submit" disabled={busy || loading || invoicePending}>
                       {busy ? t('Saving...') : screen === 'edit' ? t('Confirm & Update Income') : t('Confirm & Save Income')}
                     </button>
                   )}
