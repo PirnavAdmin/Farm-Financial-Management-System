@@ -37,18 +37,13 @@ for ($i = 0; $i -lt 45; $i++) {
 
 # 2. Ensure Backend API is running (ports 5147 & 5200)
 if (-not (Test-LocalPort -Port $BackendPort)) {
-    $dllPath = Join-Path $apiDir "bin\Debug\net8.0\AgriMan.Unified.Api.dll"
-    $backendCmd = if (Test-Path $dllPath) {
-        "Set-Location '$apiDir'; while (`$true) { dotnet '$dllPath' --urls 'http://0.0.0.0:$BackendPort;http://0.0.0.0:5200' *>> '$logDir\backend-auto.log'; Start-Sleep -Seconds 3 }"
-    } else {
-        "Set-Location '$apiDir'; while (`$true) { dotnet run --no-build --urls 'http://0.0.0.0:$BackendPort;http://0.0.0.0:5200' *>> '$logDir\backend-auto.log'; Start-Sleep -Seconds 3 }"
-    }
+    $backendCmd = "Set-Location '$apiDir'; while (`$true) { dotnet run --urls 'http://0.0.0.0:$BackendPort;http://0.0.0.0:5200' *>> '$logDir\backend-auto.log'; Start-Sleep -Seconds 3 }"
     Start-Process powershell -WindowStyle Minimized -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $backendCmd | Out-Null
 }
 
 # 3. Ensure Frontend Vite server is running (port 5173)
 if (-not (Test-LocalPort -Port $FrontendPort)) {
-    $frontendCmd = "Set-Location '$frontendDir'; if (-not (Test-Path 'node_modules\vite') -or -not (Test-Path 'node_modules\i18next')) { `$env:NODE_OPTIONS='--use-system-ca'; npm install }; while (`$true) { npm run dev *>> '$logDir\frontend-auto.log'; Start-Sleep -Seconds 3 }"
+    $frontendCmd = "Set-Location '$frontendDir'; node -e `"const fs=require('fs'),p=require('./package.json');const deps=[...Object.keys(p.dependencies||{}),...Object.keys(p.devDependencies||{})];process.exit(deps.every(d=>fs.existsSync('node_modules/'+d))?0:1)`" 2>`$null; if (`$LASTEXITCODE -ne 0) { `$env:NODE_OPTIONS='--use-system-ca'; npm install }; while (`$true) { npm run dev *>> '$logDir\frontend-auto.log'; Start-Sleep -Seconds 3 }"
     Start-Process powershell -WindowStyle Minimized -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $frontendCmd | Out-Null
 }
 

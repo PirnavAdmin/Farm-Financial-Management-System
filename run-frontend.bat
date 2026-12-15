@@ -2,9 +2,8 @@
 title AgriMan Frontend (Vite)
 cd /d "%~dp0frontend"
 
-if not exist "node_modules\vite" goto :install_deps
-if not exist "node_modules\i18next" goto :install_deps
-if not exist "node_modules\react-i18next" goto :install_deps
+node -e "const fs=require('fs'),p=require('./package.json');const deps=[...Object.keys(p.dependencies||{}),...Object.keys(p.devDependencies||{})];process.exit(deps.every(d=>fs.existsSync('node_modules/'+d))?0:1)" >nul 2>&1
+if %ERRORLEVEL% NEQ 0 goto :install_deps
 goto :start_dev
 
 :install_deps
