@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import productService, { sortAndSequenceProducts } from '../../services/productService.js';
 import TableActionMenu from '../../TableActionMenu.jsx';
+import { useLocalization } from '../../LocalizationContext.jsx';
 import './products.css';
 
 // ─── Category Helper Functions ───────────────────────────────────────────────
@@ -38,6 +39,7 @@ function formatINR(amount) {
 
 // ─── Main Products Master Component ──────────────────────────────────────────
 export default function Products({ onNavigate }) {
+  const { t } = useLocalization();
   // State: Data
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -358,10 +360,10 @@ export default function Products({ onNavigate }) {
       <div className="prd-header">
         <div>
           <div className="prd-eyebrow">
-            WORKSPACE <span>/</span> MASTERS <span>/</span> INVENTORY INPUTS
+            {t('WORKSPACE')} <span>/</span> {t('MASTERS')} <span>/</span> {t('INVENTORY INPUTS')}
           </div>
           <h1 className="prd-title">
-            Products Master
+            {t('Products Master')}
             <span
               style={{
                 fontSize: '12px',
@@ -372,22 +374,22 @@ export default function Products({ onNavigate }) {
                 borderRadius: '10px'
               }}
             >
-              {products.length} Items
+              {products.length} {t('Items')}
             </span>
           </h1>
           <p className="prd-subtitle">
-            Manage agricultural inputs across seeds, fertilizers, pesticides, sprayer chemicals, spare parts, and consumables.
+            {t('Manage agricultural inputs across seeds, fertilizers, pesticides, sprayer chemicals, spare parts, and consumables.')}
           </p>
         </div>
 
         <div className="prd-head-actions">
-          <button type="button" className="prd-btn-secondary" onClick={exportToCSV} title="Export filtered products list as CSV">
+          <button type="button" className="prd-btn-secondary" onClick={exportToCSV} title={t('Export filtered products list as CSV')}>
             <Download size={14} strokeWidth={2} aria-hidden="true" />
-            Export CSV
+            {t('Export CSV')}
           </button>
           <button type="button" className="prd-btn-primary" onClick={openAddModal}>
             <Plus size={14} strokeWidth={2.5} aria-hidden="true" />
-            Add Product
+            {t('Add Product')}
           </button>
         </div>
       </div>
@@ -399,9 +401,9 @@ export default function Products({ onNavigate }) {
             <Package size={20} strokeWidth={2} aria-hidden="true" />
           </div>
           <div className="prd-stat-info">
-            <div className="prd-stat-label">Total Products</div>
+            <div className="prd-stat-label">{t('Total Products')}</div>
             <div className="prd-stat-val">{stats.total}</div>
-            <div className="prd-stat-hint">Catalog Master Records</div>
+            <div className="prd-stat-hint">{t('Catalog Master Records')}</div>
           </div>
         </div>
 
@@ -410,9 +412,9 @@ export default function Products({ onNavigate }) {
             <CheckCircle2 size={20} strokeWidth={2} aria-hidden="true" />
           </div>
           <div className="prd-stat-info">
-            <div className="prd-stat-label">Active Inputs</div>
+            <div className="prd-stat-label">{t('Active Inputs')}</div>
             <div className="prd-stat-val">{stats.active}</div>
-            <div className="prd-stat-hint">Available for Operations</div>
+            <div className="prd-stat-hint">{t('Available for Operations')}</div>
           </div>
         </div>
 
@@ -421,9 +423,9 @@ export default function Products({ onNavigate }) {
             <Ban size={20} strokeWidth={2} aria-hidden="true" />
           </div>
           <div className="prd-stat-info">
-            <div className="prd-stat-label">Inactive / Archived</div>
+            <div className="prd-stat-label">{t('Inactive / Archived')}</div>
             <div className="prd-stat-val">{stats.inactive}</div>
-            <div className="prd-stat-hint">Safely Deactivated</div>
+            <div className="prd-stat-hint">{t('Safely Deactivated')}</div>
           </div>
         </div>
 
@@ -432,9 +434,9 @@ export default function Products({ onNavigate }) {
             <LayoutGrid size={20} strokeWidth={2} aria-hidden="true" />
           </div>
           <div className="prd-stat-info">
-            <div className="prd-stat-label">Categories</div>
+            <div className="prd-stat-label">{t('Categories')}</div>
             <div className="prd-stat-val">{categories.length}</div>
-            <div className="prd-stat-hint">Seeds, Chemical & Spares</div>
+            <div className="prd-stat-hint">{t('Seeds, Chemical & Spares')}</div>
           </div>
         </div>
       </div>
@@ -450,12 +452,12 @@ export default function Products({ onNavigate }) {
             <input
               type="text"
               className="prd-search-input"
-              placeholder="Search products by code, name, category, or specs..."
+              placeholder={t('Search products by code, name, category, or specs...')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
             {searchQuery && (
-              <button type="button" className="prd-search-clear" onClick={() => setSearchQuery('')} title="Clear search">
+              <button type="button" className="prd-search-clear" onClick={() => setSearchQuery('')} title={t('Clear search')}>
                 ✕
               </button>
             )}
@@ -469,9 +471,9 @@ export default function Products({ onNavigate }) {
                 className="prd-select-filter"
                 value={selectedCategory}
                 onChange={(e) => setSelectedCategory(e.target.value)}
-                title="Filter by input category"
+                title={t('Filter by input category')}
               >
-                <option value="All">All Categories ({categories.length})</option>
+                <option value="All">{t('All Categories')} ({categories.length})</option>
                 {categories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
                     {cat.name}
@@ -487,20 +489,20 @@ export default function Products({ onNavigate }) {
                 className="prd-select-filter"
                 value={selectedStatus}
                 onChange={(e) => setSelectedStatus(e.target.value)}
-                title="Filter by active status"
+                title={t('Filter by active status')}
               >
-                <option value="All">All Statuses</option>
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
+                <option value="All">{t('All Statuses')}</option>
+                <option value="Active">{t('Active')}</option>
+                <option value="Inactive">{t('Inactive')}</option>
               </select>
               <span className="prd-select-arrow">▾</span>
             </div>
 
             {/* Reset Filters */}
             {hasActiveFilters && (
-              <button type="button" className="prd-reset-btn" onClick={resetFilters} title="Reset all search and filter conditions">
+              <button type="button" className="prd-reset-btn" onClick={resetFilters} title={t('Reset all search and filter conditions')}>
                 <RotateCcw size={12} strokeWidth={2} aria-hidden="true" />
-                Reset
+                {t('Reset')}
               </button>
             )}
           </div>
@@ -511,21 +513,21 @@ export default function Products({ onNavigate }) {
           <table className="prd-table">
             <thead>
               <tr>
-                <th style={{ width: '11%' }}>Product Code</th>
-                <th style={{ width: '22%' }}>Product Name & Specs</th>
-                <th style={{ width: '14%' }}>Category</th>
-                <th style={{ width: '14%' }}>Unit</th>
-                <th style={{ width: '12%' }}>Standard Cost</th>
-                <th style={{ width: '11%' }}>Reorder Level</th>
-                <th style={{ width: '9%' }}>Status</th>
-                <th style={{ width: '7%', textAlign: 'center' }} className="prd-actions-col">Actions</th>
+                <th style={{ width: '11%' }}>{t('Product Code')}</th>
+                <th style={{ width: '22%' }}>{t('Product Name & Specs')}</th>
+                <th style={{ width: '14%' }}>{t('Category')}</th>
+                <th style={{ width: '14%' }}>{t('Unit')}</th>
+                <th style={{ width: '12%' }}>{t('Standard Cost')}</th>
+                <th style={{ width: '11%' }}>{t('Reorder Level')}</th>
+                <th style={{ width: '9%' }}>{t('Status')}</th>
+                <th style={{ width: '7%', textAlign: 'center' }} className="prd-actions-col">{t('Actions')}</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
                   <td colSpan="8" style={{ textAlign: 'center', padding: '40px' }}>
-                    <div style={{ color: '#64748b', fontSize: '13px' }}>Loading agricultural product catalog...</div>
+                    <div style={{ color: '#64748b', fontSize: '13px' }}>{t('Loading agricultural product catalog...')}</div>
                   </td>
                 </tr>
               ) : loadError ? (
@@ -535,10 +537,10 @@ export default function Products({ onNavigate }) {
                       <div className="prd-empty-icon">
                         <TriangleAlert size={24} strokeWidth={2} aria-hidden="true" />
                       </div>
-                      <strong>Unable to load product catalog</strong>
+                      <strong>{t('Unable to load product catalog')}</strong>
                       <p>{loadError}</p>
                       <button type="button" className="prd-btn-primary" onClick={loadData}>
-                        Retry
+                        {t('Retry')}
                       </button>
                     </div>
                   </td>
@@ -548,19 +550,19 @@ export default function Products({ onNavigate }) {
                   <td colSpan="8">
                     <div className="prd-empty-state">
                       <div className="prd-empty-icon">📦</div>
-                      <strong>No products found</strong>
+                      <strong>{t('No products found')}</strong>
                       <p>
                         {hasActiveFilters
-                          ? 'No products match your current search or filter criteria.'
-                          : 'No agricultural input products have been recorded yet.'}
+                          ? t('No products match your current search or filter criteria.')
+                          : t('No agricultural input products have been recorded yet.')}
                       </p>
                       {hasActiveFilters ? (
                         <button type="button" className="prd-btn-secondary" onClick={resetFilters}>
-                          Clear Filters
+                          {t('Clear Filters')}
                         </button>
                       ) : (
                         <button type="button" className="prd-btn-primary" onClick={openAddModal}>
-                          Add First Product
+                          {t('Add First Product')}
                         </button>
                       )}
                     </div>
@@ -622,7 +624,7 @@ export default function Products({ onNavigate }) {
                       <td>
                         <span className={`prd-status-pill ${isInactive ? 'inactive' : 'active'}`}>
                           <span className="prd-status-dot" />
-                          {p.status || 'Active'}
+                          {t(p.status || 'Active')}
                         </span>
                       </td>
 
@@ -632,17 +634,17 @@ export default function Products({ onNavigate }) {
                           align="right"
                           items={[
                             {
-                              label: 'View Details',
+                              label: t('View Details'),
                               type: 'view',
                               onClick: () => setViewProduct(p)
                             },
                             {
-                              label: 'Edit Product',
+                              label: t('Edit Product'),
                               type: 'edit',
                               onClick: () => openEditModal(p)
                             },
                             {
-                              label: isInactive ? 'Delete Record' : 'Deactivate',
+                              label: isInactive ? t('Delete Record') : t('Deactivate'),
                               type: 'delete',
                               danger: true,
                               onClick: () => setDeactivateProduct(p)
@@ -662,10 +664,10 @@ export default function Products({ onNavigate }) {
         {!loading && filteredProducts.length > 0 && (
           <div className="prd-table-footer">
             <div className="prd-pagination-info">
-              Showing <strong>{(currentPage - 1) * pageSize + 1}</strong> to{' '}
-              <strong>{Math.min(currentPage * pageSize, filteredProducts.length)}</strong> of{' '}
-              <strong>{filteredProducts.length}</strong> products
-              {hasActiveFilters && ` (filtered from ${products.length} total)`}
+              {t('Showing')} <strong>{(currentPage - 1) * pageSize + 1}</strong> {t('to')}{' '}
+              <strong>{Math.min(currentPage * pageSize, filteredProducts.length)}</strong> {t('of')}{' '}
+              <strong>{filteredProducts.length}</strong> {t('products')}
+              {hasActiveFilters && ` (${t('filtered from')} ${products.length} ${t('total')})`}
             </div>
 
             <div className="prd-pagination-btns">
@@ -675,10 +677,10 @@ export default function Products({ onNavigate }) {
                 disabled={currentPage <= 1}
                 onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
               >
-                Previous
+                {t('Previous')}
               </button>
               <span className="prd-page-indicator">
-                Page {currentPage} of {totalPages}
+                {t('Page')} {currentPage} {t('of')} {totalPages}
               </span>
               <button
                 type="button"
@@ -686,7 +688,7 @@ export default function Products({ onNavigate }) {
                 disabled={currentPage >= totalPages}
                 onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
               >
-                Next
+                {t('Next')}
               </button>
             </div>
           </div>
@@ -698,12 +700,12 @@ export default function Products({ onNavigate }) {
         <div className="prd-modal-backdrop" onClick={() => !isSubmitting && setModalMode(null)}>
           <div className="prd-modal" onClick={(e) => e.stopPropagation()}>
             <div className="prd-modal-header">
-              <h3>{modalMode === 'add' ? 'Add New Agricultural Product' : `Edit Product — ${formData.code}`}</h3>
+              <h3>{modalMode === 'add' ? t('Add New Agricultural Product') : `${t('Edit Product')} — ${formData.code}`}</h3>
               <button
                 type="button"
                 className="prd-modal-close"
                 onClick={() => !isSubmitting && setModalMode(null)}
-                aria-label="Close"
+                aria-label={t('Close')}
               >
                 ✕
               </button>
@@ -732,7 +734,7 @@ export default function Products({ onNavigate }) {
                   {/* Product Code */}
                   <div className="prd-field">
                     <label className="prd-label">
-                      Product Code <span className="prd-req">*</span>
+                      {t('Product Code')} <span className="prd-req">*</span>
                     </label>
                     <input
                       type="text"
@@ -744,14 +746,14 @@ export default function Products({ onNavigate }) {
                     {formErrors.code ? (
                       <span className="prd-field-error">⚠️ {formErrors.code}</span>
                     ) : (
-                      <span className="prd-field-hint">Unique identifier for this agricultural inventory input.</span>
+                      <span className="prd-field-hint">{t('Unique identifier for this agricultural inventory input.')}</span>
                     )}
                   </div>
 
                   {/* Status */}
                   <div className="prd-field">
                     <label className="prd-label">
-                      Operational Status <span className="prd-req">*</span>
+                      {t('Operational Status')} <span className="prd-req">*</span>
                     </label>
                     <div className="prd-select-wrap" style={{ width: '100%' }}>
                       <select
@@ -760,23 +762,23 @@ export default function Products({ onNavigate }) {
                         value={formData.status}
                         onChange={(e) => handleInputChange('status', e.target.value)}
                       >
-                        <option value="Active">Active (Available for farm use)</option>
-                        <option value="Inactive">Inactive (Deactivated)</option>
+                        <option value="Active">{t('Active (Available for farm use)')}</option>
+                        <option value="Inactive">{t('Inactive (Deactivated)')}</option>
                       </select>
                       <span className="prd-select-arrow">▾</span>
                     </div>
-                    <span className="prd-field-hint">Inactive products cannot be selected in new transactions.</span>
+                    <span className="prd-field-hint">{t('Inactive products cannot be selected in new transactions.')}</span>
                   </div>
 
                   {/* Product Name */}
                   <div className="prd-field full">
                     <label className="prd-label">
-                      Product Name <span className="prd-req">*</span>
+                      {t('Product Name')} <span className="prd-req">*</span>
                     </label>
                     <input
                       type="text"
                       className={`prd-input ${formErrors.name ? 'prd-input-invalid' : ''}`}
-                      placeholder="e.g. Paddy Seeds (BPT 5204) or Urea 46% Nitrogen"
+                      placeholder={t('e.g. Paddy Seeds (BPT 5204) or Urea 46% Nitrogen')}
                       value={formData.name}
                       onChange={(e) => handleInputChange('name', e.target.value)}
                     />
@@ -786,7 +788,7 @@ export default function Products({ onNavigate }) {
                   {/* Category */}
                   <div className="prd-field">
                     <label className="prd-label">
-                      Category <span className="prd-req">*</span>
+                      {t('Category')} <span className="prd-req">*</span>
                     </label>
                     <div className="prd-select-wrap" style={{ width: '100%' }}>
                       <select
@@ -809,7 +811,7 @@ export default function Products({ onNavigate }) {
                   {/* Unit of Measurement */}
                   <div className="prd-field">
                     <label className="prd-label">
-                      Unit of Measurement <span className="prd-req">*</span>
+                      {t('Unit of Measurement')} <span className="prd-req">*</span>
                     </label>
                     <div className="prd-select-wrap" style={{ width: '100%' }}>
                       <select
@@ -831,7 +833,7 @@ export default function Products({ onNavigate }) {
 
                   {/* Standard Cost */}
                   <div className="prd-field">
-                    <label className="prd-label">Standard Cost (₹)</label>
+                    <label className="prd-label">{t('Standard Cost (₹)')}</label>
                     <input
                       type="number"
                       step="0.01"
@@ -844,13 +846,13 @@ export default function Products({ onNavigate }) {
                     {formErrors.standardCost ? (
                       <span className="prd-field-error">⚠️ {formErrors.standardCost}</span>
                     ) : (
-                      <span className="prd-field-hint">Default procurement or reference cost per unit.</span>
+                      <span className="prd-field-hint">{t('Default procurement or reference cost per unit.')}</span>
                     )}
                   </div>
 
                   {/* Reorder Level */}
                   <div className="prd-field">
-                    <label className="prd-label">Reorder Level</label>
+                    <label className="prd-label">{t('Reorder Level')}</label>
                     <input
                       type="number"
                       step="1"
@@ -863,17 +865,17 @@ export default function Products({ onNavigate }) {
                     {formErrors.reorderLevel ? (
                       <span className="prd-field-error">⚠️ {formErrors.reorderLevel}</span>
                     ) : (
-                      <span className="prd-field-hint">Minimum threshold quantity for reordering warnings.</span>
+                      <span className="prd-field-hint">{t('Minimum threshold quantity for reordering warnings.')}</span>
                     )}
                   </div>
 
                   {/* Description */}
                   <div className="prd-field full">
-                    <label className="prd-label">Description</label>
+                    <label className="prd-label">{t('Description')}</label>
                     <textarea
                       className="prd-input"
                       rows={2}
-                      placeholder="Optional specifications, grade, or usage notes..."
+                      placeholder={t('Optional specifications, grade, or usage notes...')}
                       value={formData.description || ''}
                       onChange={(e) => handleInputChange('description', e.target.value)}
                     />
@@ -889,10 +891,10 @@ export default function Products({ onNavigate }) {
                   disabled={isSubmitting}
                   onClick={() => setModalMode(null)}
                 >
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button type="submit" className="prd-btn-primary" disabled={isSubmitting}>
-                  {isSubmitting ? 'Saving...' : modalMode === 'add' ? 'Create Product' : 'Save Changes'}
+                  {isSubmitting ? t('Saving...') : modalMode === 'add' ? t('Create Product') : t('Save Changes')}
                 </button>
               </div>
             </form>
@@ -925,53 +927,53 @@ export default function Products({ onNavigate }) {
                 </span>
                 <span className={`prd-status-pill ${viewProduct.status === 'Inactive' ? 'inactive' : 'active'}`}>
                   <span className="prd-status-dot" />
-                  {viewProduct.status || 'Active'}
+                  {t(viewProduct.status || 'Active')}
                 </span>
               </div>
 
               <div className="prd-detail-grid">
                 <div className="prd-detail-item">
-                  <span className="prd-detail-label">Product Code</span>
+                  <span className="prd-detail-label">{t('Product Code')}</span>
                   <span className="prd-detail-val" style={{ fontFamily: 'monospace' }}>
                     {viewProduct.code}
                   </span>
                 </div>
 
                 <div className="prd-detail-item">
-                  <span className="prd-detail-label">Input Category</span>
+                  <span className="prd-detail-label">{t('Input Category')}</span>
                   <span className="prd-detail-val">{viewProduct.categoryName}</span>
                 </div>
 
                 <div className="prd-detail-item">
-                  <span className="prd-detail-label">Unit of Measurement</span>
+                  <span className="prd-detail-label">{t('Unit of Measurement')}</span>
                   <span className="prd-detail-val">
                     {viewProduct.unitName} ({viewProduct.unitShortCode || 'units'})
                   </span>
                 </div>
 
                 <div className="prd-detail-item">
-                  <span className="prd-detail-label">Standard Reference Cost</span>
+                  <span className="prd-detail-label">{t('Standard Reference Cost')}</span>
                   <span className="prd-detail-val">{formatINR(viewProduct.standardCost)}</span>
                 </div>
 
                 <div className="prd-detail-item">
-                  <span className="prd-detail-label">Reorder Level</span>
+                  <span className="prd-detail-label">{t('Reorder Level')}</span>
                   <span className="prd-detail-val">
                     {viewProduct.reorderLevel != null
                       ? `${viewProduct.reorderLevel} ${viewProduct.unitShortCode || 'units'}`
-                      : 'Not defined'}
+                      : t('Not defined')}
                   </span>
                 </div>
 
                 <div className="prd-detail-item">
-                  <span className="prd-detail-label">Catalog Status</span>
-                  <span className="prd-detail-val">{viewProduct.status || 'Active'}</span>
+                  <span className="prd-detail-label">{t('Catalog Status')}</span>
+                  <span className="prd-detail-val">{t(viewProduct.status || 'Active')}</span>
                 </div>
 
                 <div className="prd-detail-item full">
-                  <span className="prd-detail-label">Description & Usage Guidelines</span>
+                  <span className="prd-detail-label">{t('Description & Usage Guidelines')}</span>
                   <p className="prd-detail-desc">
-                    {viewProduct.description || 'No description or technical notes have been recorded for this product.'}
+                    {viewProduct.description || t('No description or technical notes have been recorded for this product.')}
                   </p>
                 </div>
               </div>
@@ -979,7 +981,7 @@ export default function Products({ onNavigate }) {
 
             <div className="prd-modal-footer">
               <button type="button" className="prd-btn-secondary" onClick={() => setViewProduct(null)}>
-                Close
+                {t('Close')}
               </button>
               <button
                 type="button"
@@ -990,7 +992,7 @@ export default function Products({ onNavigate }) {
                   openEditModal(target);
                 }}
               >
-                Edit Product
+                {t('Edit Product')}
               </button>
             </div>
           </div>
@@ -1003,7 +1005,7 @@ export default function Products({ onNavigate }) {
           <div className="prd-modal" style={{ maxWidth: '520px' }} onClick={(e) => e.stopPropagation()}>
             <div className="prd-modal-header">
               <h3 style={{ color: deactivateProduct.status === 'Active' ? '#b45309' : '#dc2626' }}>
-                {deactivateProduct.status === 'Active' ? 'Safe Deactivate Product' : 'Delete Product Record'}
+                {deactivateProduct.status === 'Active' ? t('Safe Deactivate Product') : t('Delete Product Record')}
               </h3>
               <button
                 type="button"
@@ -1036,20 +1038,20 @@ export default function Products({ onNavigate }) {
                   <p style={{ margin: '0 0 10px', fontSize: '13.5px', color: '#1e293b', fontWeight: '500' }}>
                     {deactivateProduct.status === 'Active' ? (
                       <>
-                        Are you sure you want to deactivate <strong>{deactivateProduct.name}</strong> (
+                        {t('Are you sure you want to deactivate')} <strong>{deactivateProduct.name}</strong> (
                         <code>{deactivateProduct.code}</code>)?
                       </>
                     ) : (
                       <>
-                        Permanently remove inactive product record <strong>{deactivateProduct.name}</strong> (
+                        {t('Permanently remove inactive product record')} <strong>{deactivateProduct.name}</strong> (
                         <code>{deactivateProduct.code}</code>)?
                       </>
                     )}
                   </p>
                   <p style={{ margin: 0, fontSize: '12px', color: '#64748b', lineHeight: '1.45' }}>
                     {deactivateProduct.status === 'Active'
-                      ? 'Safe deactivation preserves all historical expense vouchers, crop activity logs, and receipts while preventing this product from appearing in new transaction selections.'
-                      : 'This product has already been deactivated and will be permanently removed from your catalog list.'}
+                      ? t('Safe deactivation preserves all historical expense vouchers, crop activity logs, and receipts while preventing this product from appearing in new transaction selections.')
+                      : t('This product has already been deactivated and will be permanently removed from your catalog list.')}
                   </p>
                 </div>
               </div>
@@ -1062,7 +1064,7 @@ export default function Products({ onNavigate }) {
                 disabled={isSubmitting}
                 onClick={() => setDeactivateProduct(null)}
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 type="button"
@@ -1072,10 +1074,10 @@ export default function Products({ onNavigate }) {
                 onClick={confirmDeactivation}
               >
                 {isSubmitting
-                  ? 'Processing...'
+                  ? t('Processing...')
                   : deactivateProduct.status === 'Active'
-                  ? 'Deactivate Product'
-                  : 'Delete Record'}
+                  ? t('Deactivate Product')
+                  : t('Delete Record')}
               </button>
             </div>
           </div>

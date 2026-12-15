@@ -1,5 +1,6 @@
 import React from 'react';
 import './Footer.css';
+import { useLocalization } from '../LocalizationContext.jsx';
 
 /**
  * Restrained leaf divider accent above the CTA heading: — 🌿 —
@@ -39,6 +40,7 @@ function CtaBottomCurve() {
 }
 
 export default function Footer({ onNavigateToLogin, onNavClick }) {
+  const { t } = useLocalization();
   return (
     <footer className="footer-wrapper">
       {/* ====================================================================
@@ -53,11 +55,11 @@ export default function Footer({ onNavigateToLogin, onNavClick }) {
             <CtaEyebrowAccent />
 
             <h2 className="cta-banner-heading">
-              Ready to Manage Your
+              {t('landing:footer.cta.headingLine1')}
               <br />
-              Farm{' '}
+              {t('landing:footer.cta.headingLine2')}{' '}
               <span className="cta-highlight-better">
-                Better?
+                {t('landing:footer.cta.headingHighlight')}
                 <svg
                   className="cta-better-underline"
                   viewBox="0 0 160 12"
@@ -76,7 +78,7 @@ export default function Footer({ onNavigateToLogin, onNavClick }) {
             </h2>
 
             <p className="cta-banner-subtext">
-              Bring your agricultural operations together with AGRIMAN.
+              {t('landing:footer.cta.subtitle')}
             </p>
 
             <div className="cta-banner-actions">
@@ -84,9 +86,9 @@ export default function Footer({ onNavigateToLogin, onNavClick }) {
                 type="button"
                 className="cta-btn-primary"
                 onClick={onNavigateToLogin}
-                aria-label="Get Started with AGRIMAN"
+                aria-label={t('landing:footer.cta.getStarted')}
               >
-                <span>Get Started</span>
+                <span>{t('landing:footer.cta.getStarted')}</span>
                 <svg
                   width="17"
                   height="17"
@@ -107,14 +109,14 @@ export default function Footer({ onNavigateToLogin, onNavClick }) {
                 type="button"
                 className="cta-btn-secondary"
                 onClick={() => onNavClick && onNavClick('how-it-works')}
-                aria-label="Watch AGRIMAN Demo"
+                aria-label={t('landing:footer.cta.watchDemo')}
               >
                 <span className="cta-play-circle" aria-hidden="true">
                   <svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor">
                     <path d="M4.5 2.8v10.4L13 8 4.5 2.8z" />
                   </svg>
                 </span>
-                <span>Watch Demo</span>
+                <span>{t('landing:footer.cta.watchDemo')}</span>
               </button>
             </div>
           </div>
@@ -137,13 +139,13 @@ export default function Footer({ onNavigateToLogin, onNavClick }) {
                 className="footer-brand-logo"
               />
               <div className="footer-brand-titles">
-                <span className="footer-brand-name">AGRIMAN</span>
-                <span className="footer-brand-subtitle">Farm Management Platform</span>
+                <span className="footer-brand-name">{t('landing:footer.brand.name')}</span>
+                <span className="footer-brand-subtitle">{t('landing:footer.brand.subtitle')}</span>
               </div>
             </div>
 
             <p className="footer-brand-description">
-              A comprehensive farm management platform to organize crops, land, finance, inventory and daily farming operations.
+              {t('landing:footer.brand.description')}
             </p>
 
             <div className="footer-social-links" aria-label="Social Links">
@@ -199,7 +201,7 @@ export default function Footer({ onNavigateToLogin, onNavClick }) {
 
           {/* COLUMN 2: Quick Links */}
           <div className="footer-col footer-col-links">
-            <h4 className="footer-col-title">Quick Links</h4>
+            <h4 className="footer-col-title">{t('landing:footer.quickLinks.title')}</h4>
             <div className="footer-title-bar" aria-hidden="true" />
 
             <ul className="footer-quick-links-list">
@@ -210,7 +212,7 @@ export default function Footer({ onNavigateToLogin, onNavClick }) {
                   onClick={() => onNavClick && onNavClick('about')}
                 >
                   <span className="footer-link-chevron" aria-hidden="true">›</span>
-                  <span>About</span>
+                  <span>{t('landing:footer.quickLinks.about')}</span>
                 </button>
               </li>
 
@@ -221,7 +223,7 @@ export default function Footer({ onNavigateToLogin, onNavClick }) {
                   onClick={() => onNavClick && onNavClick('features')}
                 >
                   <span className="footer-link-chevron" aria-hidden="true">›</span>
-                  <span>Features</span>
+                  <span>{t('landing:footer.quickLinks.features')}</span>
                 </button>
               </li>
 
@@ -232,7 +234,7 @@ export default function Footer({ onNavigateToLogin, onNavClick }) {
                   onClick={() => onNavClick && onNavClick('how-it-works')}
                 >
                   <span className="footer-link-chevron" aria-hidden="true">›</span>
-                  <span>How It Works</span>
+                  <span>{t('landing:footer.quickLinks.howItWorks')}</span>
                 </button>
               </li>
             </ul>
@@ -242,7 +244,7 @@ export default function Footer({ onNavigateToLogin, onNavClick }) {
 
           {/* COLUMN 3: Agricultural Operations */}
           <div className="footer-col footer-col-operations">
-            <h4 className="footer-col-title">Agricultural Operations</h4>
+            <h4 className="footer-col-title">{t('landing:footer.operations.title')}</h4>
             <div className="footer-title-bar" aria-hidden="true" />
 
             <div className="footer-operations-photo-wrap">
@@ -255,7 +257,7 @@ export default function Footer({ onNavigateToLogin, onNavClick }) {
             </div>
 
             <p className="footer-operations-caption">
-              Built for farmers, landowners, and agricultural managers across India.
+              {t('landing:footer.operations.caption')}
             </p>
           </div>
         </div>
@@ -267,7 +269,7 @@ export default function Footer({ onNavigateToLogin, onNavClick }) {
       <section className="footer-bottom-bar">
         <div className="footer-bottom-container">
           <p className="footer-copyright-text">
-            © 2026 AGRIMAN Farm Management. All rights reserved.
+            {t('landing:footer.copyright')}
           </p>
 
           <div className="footer-tagline-wrap">
@@ -277,7 +279,7 @@ export default function Footer({ onNavigateToLogin, onNavClick }) {
               <path d="M4 18Q12 12 22 4" stroke="#84CC16" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
             <span className="footer-tagline-text">
-              From Traditional Wisdom to Modern Management.
+              {t('landing:footer.tagline')}
             </span>
           </div>
         </div>

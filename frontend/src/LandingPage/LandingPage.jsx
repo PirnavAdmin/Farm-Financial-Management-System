@@ -1,14 +1,19 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import './LandingPage.css'
 import heroFarmBg from '../assets/hero-sunrise-tractor.jpg'
 import HowItWorks from './HowItWorks'
 import EssentialTools from './EssentialTools'
 import AboutSection from './AboutSection'
 import Footer from './Footer'
+import { useLocalization } from '../LocalizationContext.jsx'
 
 export default function LandingPage({ onNavigateToLogin }) {
+  const { language, setLanguage, t, languages } = useLocalization()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [activeNav, setActiveNav] = useState('home')
+  const [langMenuOpen, setLangMenuOpen] = useState(false)
+  const langRef = useRef(null)
+  const currentLangObj = languages.find((l) => l.code === language) || languages[0]
 
   // Dynamic scroll unlock on mount & cleanup on unmount
   useEffect(() => {
@@ -35,6 +40,30 @@ export default function LandingPage({ onNavigateToLogin }) {
     }
   }, [])
 
+  // Close language dropdown on outside click or Escape
+  useEffect(() => {
+    if (!langMenuOpen) return undefined
+    const handleOutside = (e) => {
+      if (langRef.current && !langRef.current.contains(e.target)) {
+        setLangMenuOpen(false)
+      }
+    }
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') setLangMenuOpen(false)
+    }
+    document.addEventListener('mousedown', handleOutside)
+    document.addEventListener('keydown', handleEsc)
+    return () => {
+      document.removeEventListener('mousedown', handleOutside)
+      document.removeEventListener('keydown', handleEsc)
+    }
+  }, [langMenuOpen])
+
+  const handleSelectLanguage = (code) => {
+    setLanguage(code)
+    setLangMenuOpen(false)
+  }
+
   const handleNavClick = (sectionId) => {
     setMobileMenuOpen(false)
     setActiveNav(sectionId)
@@ -53,13 +82,7 @@ export default function LandingPage({ onNavigateToLogin }) {
         <div className="navbar-container hero-ref-nav-container">
           <div className="navbar-brand">
             <a href="#home" className="navbar-brand-link" onClick={(e) => { e.preventDefault(); handleNavClick('home') }}>
-              <svg className="hero-ref-leaf-icon" width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M17 8C8 10 5.9 16.17 3.82 21.34L5.71 22l1-2.3A4.49 4.49 0 0 0 8 20C19 20 22 3 22 3c-1 2-8 2.25-13 3.25S2 11.5 2 13.5s1.75 3.75 1.75 3.75" fill="#22C55E" />
-              </svg>
-              <span className="hero-ref-brand-wordmark">
-                <span className="brand-white">AGRI</span>
-                <span className="brand-green">MAN</span>
-              </span>
+              <img src="/agriman-logo.png" alt="AGRIMAN Farm Management" className="hero-ref-logo-img" />
             </a>
             <span className="hero-ref-nav-divider" aria-hidden="true" />
           </div>
@@ -70,52 +93,87 @@ export default function LandingPage({ onNavigateToLogin }) {
               className={`nav-link ${activeNav === 'home' ? 'active' : ''}`}
               onClick={() => handleNavClick('home')}
             >
-              Home
+              {t('landing:navbar.home')}
             </button>
             <button
               type="button"
               className={`nav-link ${activeNav === 'features' ? 'active' : ''}`}
               onClick={() => handleNavClick('features')}
             >
-              Features <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
+              {t('landing:navbar.features')}
             </button>
             <button
               type="button"
               className={`nav-link ${activeNav === 'how-it-works' ? 'active' : ''}`}
               onClick={() => handleNavClick('how-it-works')}
             >
-              Solutions <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
+              {t('landing:navbar.solutions')}
             </button>
             <button
               type="button"
               className={`nav-link ${activeNav === 'about' ? 'active' : ''}`}
               onClick={() => handleNavClick('about')}
             >
-              About
-            </button>
-            <button
-              type="button"
-              className={`nav-link ${activeNav === 'contact' ? 'active' : ''}`}
-              onClick={() => handleNavClick('contact')}
-            >
-              Contact
+              {t('landing:navbar.about')}
             </button>
           </nav>
 
           <div className="nav-actions hero-ref-nav-actions">
+            <div className="hero-ref-lang-wrap" ref={langRef}>
+              <button
+                type="button"
+                className="hero-ref-lang-btn"
+                aria-haspopup="listbox"
+                aria-expanded={langMenuOpen}
+                aria-label={t('landing:navbar.selectLanguage')}
+                onClick={() => setLangMenuOpen((open) => !open)}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="2" y1="12" x2="22" y2="12" />
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                </svg>
+                <span>{currentLangObj.shortLabel}</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
+
+              {langMenuOpen && (
+                <div className="hero-ref-lang-menu" role="listbox" aria-label="Supported languages">
+                  {languages.map((item) => {
+                    const selected = item.code === language
+                    return (
+                      <button
+                        key={item.code}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        className={`hero-ref-lang-option ${selected ? 'selected' : ''}`}
+                        onClick={() => handleSelectLanguage(item.code)}
+                      >
+                        <span>{item.native}</span>
+                        {selected && <span className="hero-ref-lang-check" aria-hidden="true">✓</span>}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               className="hero-ref-login-btn"
               onClick={onNavigateToLogin}
             >
-              Login
+              {t('landing:navbar.login')}
             </button>
             <button
               type="button"
               className="hero-ref-get-started-btn"
               onClick={onNavigateToLogin}
             >
-              Get Started
+              {t('landing:navbar.getStarted')}
             </button>
           </div>
 
@@ -144,34 +202,43 @@ export default function LandingPage({ onNavigateToLogin }) {
         {mobileMenuOpen && (
           <div className="mobile-nav-drawer" role="dialog" aria-modal="true">
             <button type="button" className="mobile-nav-link" onClick={() => handleNavClick('home')}>
-              Home
+              {t('landing:navbar.home')}
             </button>
             <button type="button" className="mobile-nav-link" onClick={() => handleNavClick('features')}>
-              Features
+              {t('landing:navbar.features')}
             </button>
             <button type="button" className="mobile-nav-link" onClick={() => handleNavClick('how-it-works')}>
-              Solutions
+              {t('landing:navbar.solutions')}
             </button>
             <button type="button" className="mobile-nav-link" onClick={() => handleNavClick('about')}>
-              About
+              {t('landing:navbar.about')}
             </button>
-            <button type="button" className="mobile-nav-link" onClick={() => handleNavClick('contact')}>
-              Contact
-            </button>
+            <div className="mobile-lang-row">
+              {languages.map((item) => (
+                <button
+                  key={item.code}
+                  type="button"
+                  className={`mobile-lang-pill ${item.code === language ? 'selected' : ''}`}
+                  onClick={() => handleSelectLanguage(item.code)}
+                >
+                  {item.shortLabel}
+                </button>
+              ))}
+            </div>
             <div className="mobile-drawer-actions">
               <button
                 type="button"
                 className="mobile-login-btn"
                 onClick={() => { setMobileMenuOpen(false); onNavigateToLogin(); }}
               >
-                Login
+                {t('landing:navbar.login')}
               </button>
               <button
                 type="button"
                 className="hero-ref-get-started-btn"
                 onClick={() => { setMobileMenuOpen(false); onNavigateToLogin(); }}
               >
-                Get Started
+                {t('landing:navbar.getStarted')}
               </button>
             </div>
           </div>
@@ -180,10 +247,6 @@ export default function LandingPage({ onNavigateToLogin }) {
 
       {/* ====================================================================
           2. CINEMATIC AGRICULTURAL HERO SECTION
-             - Traditional & Modern Farming Backgrounds
-             - Traditional-to-Modern Transition Animation
-             - Independent Foreground Moving Tractor with Wheels & Dust
-             - Navigation Controls & Slide Indicators
           ==================================================================== */}
       <section
         id="home"
@@ -195,15 +258,15 @@ export default function LandingPage({ onNavigateToLogin }) {
         <div className="hero-ref-inner">
           <div className="hero-ref-content">
             <h1 className="hero-ref-title">
-              Manage Your Farm.
+              {t('landing:hero.titleLine1')}
               <br />
-              Grow Your Future.
+              {t('landing:hero.titleLine2')}
             </h1>
 
             <p className="hero-ref-description">
-              Manage your crops, land, finances, inventory and{' '}
+              {t('landing:hero.descLine1')}{' '}
               <br className="hero-ref-desc-break" />
-              farm operations, all in one place.
+              {t('landing:hero.descLine2')}
             </p>
 
             <div className="hero-ref-ctas">
@@ -212,14 +275,14 @@ export default function LandingPage({ onNavigateToLogin }) {
                 className="hero-ref-cta-primary"
                 onClick={onNavigateToLogin}
               >
-                Get Started <span aria-hidden="true">→</span>
+                {t('landing:navbar.getStarted')} <span aria-hidden="true">→</span>
               </button>
               <button
                 type="button"
                 className="hero-ref-cta-secondary"
                 onClick={() => handleNavClick('features')}
               >
-                Explore Features
+                {t('landing:hero.exploreFeatures')}
               </button>
             </div>
 
@@ -231,9 +294,9 @@ export default function LandingPage({ onNavigateToLogin }) {
                   <path d="M12 15c0-4-3-6.5-7-6.5 0 4 3 6.5 7 6.5Z" fill="#ffffff" fillOpacity="0.2" />
                 </svg>
                 <span>
-                  Complete
+                  {t('landing:hero.hl1Line1')}
                   <br />
-                  Farm Management
+                  {t('landing:hero.hl1Line2')}
                 </span>
               </div>
 
@@ -247,9 +310,9 @@ export default function LandingPage({ onNavigateToLogin }) {
                   <circle cx="17" cy="15" r="4" />
                 </svg>
                 <span>
-                  Financial
+                  {t('landing:hero.hl2Line1')}
                   <br />
-                  Management
+                  {t('landing:hero.hl2Line2')}
                 </span>
               </div>
 
@@ -262,9 +325,9 @@ export default function LandingPage({ onNavigateToLogin }) {
                   <path d="M12 22V12" />
                 </svg>
                 <span>
-                  Crop &amp; Inventory
+                  {t('landing:hero.hl3Line1')}
                   <br />
-                  Management
+                  {t('landing:hero.hl3Line2')}
                 </span>
               </div>
             </div>

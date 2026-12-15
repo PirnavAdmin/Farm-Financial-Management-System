@@ -5,31 +5,30 @@ import {
   Settings,
 } from 'lucide-react';
 import './AboutSection.css';
+import { useLocalization } from '../LocalizationContext.jsx';
 
 const ABOUT_FEATURES = [
   {
     id: 'records',
-    title: 'Organized Farm Records',
-    description: 'Maintain structured registries for farmers, land survey numbers, and ownership.',
+    keyPrefix: 'landing:aboutSection.features.records',
     icon: ClipboardCheck,
   },
   {
     id: 'operations',
-    title: 'Simplified Operational Management',
-    description: 'Coordinate daily labor attendance, machinery maintenance, and seasonal activities.',
+    keyPrefix: 'landing:aboutSection.features.operations',
     icon: Settings,
   },
   {
     id: 'financial',
-    title: 'Better Financial Visibility',
-    description: 'Track crop input costs, harvest income, supplier vouchers, and profitability.',
+    keyPrefix: 'landing:aboutSection.features.financial',
     icon: Coins,
   },
 ];
 
 export default function AboutSection() {
+  const { t } = useLocalization();
   return (
-    <section id="about" className="about-platform-section" aria-label="About AGRIMAN">
+    <section id="about" className="about-platform-section" aria-label={t('landing:aboutSection.badge')}>
       <div className="about-container">
         <div className="about-split-layout">
           {/* Left Section (~45%): Badge, Heading, Copy & Three Feature Cards */}
@@ -39,13 +38,13 @@ export default function AboutSection() {
                 <path d="M19.5 4.5C12.5 4.5 6.5 8.5 5.2 15.8C5 16.9 5.9 17.8 7 17.6C14.3 16.3 19.5 11.2 19.5 4.5Z" fill="#4EA822" />
                 <path d="M5 19.5C7.2 16 11 12.2 16.5 8.2" stroke="#08752D" strokeWidth="1.8" strokeLinecap="round" />
               </svg>
-              <span>About AGRIMAN</span>
+              <span>{t('landing:aboutSection.badge')}</span>
             </div>
 
             <h2 className="about-main-heading">
-              <span>About</span>{' '}
+              <span>{t('landing:aboutSection.headingPrefix')}</span>{' '}
               <span className="about-brand-highlight">
-                AGRIMAN
+                {t('landing:aboutSection.headingBrand')}
                 <svg className="about-brand-underline" viewBox="0 0 180 12" fill="none" preserveAspectRatio="none" aria-hidden="true">
                   <path d="M2 8.5C58 2.5 122 2.5 178 8" stroke="#53A824" strokeWidth="3.2" strokeLinecap="round" />
                 </svg>
@@ -53,11 +52,11 @@ export default function AboutSection() {
             </h2>
 
             <p className="about-lead-copy">
-              AGRIMAN is a farm management platform designed to organize everyday agricultural operations.
+              {t('landing:aboutSection.leadCopy')}
             </p>
 
             <p className="about-sub-copy">
-              It brings essential farming activities, financial records and resource management together in one centralized platform.
+              {t('landing:aboutSection.subCopy')}
             </p>
 
             <div className="about-feature-cards">
@@ -70,8 +69,8 @@ export default function AboutSection() {
                     </div>
                     <span className="about-card-divider" aria-hidden="true" />
                     <div className="about-card-content">
-                      <h3 className="about-card-title">{item.title}</h3>
-                      <p className="about-card-desc">{item.description}</p>
+                      <h3 className="about-card-title">{t(`${item.keyPrefix}.title`)}</h3>
+                      <p className="about-card-desc">{t(`${item.keyPrefix}.description`)}</p>
                     </div>
                   </article>
                 );

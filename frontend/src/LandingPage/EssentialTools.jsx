@@ -8,52 +8,47 @@ import {
   Wallet,
 } from 'lucide-react';
 import './EssentialTools.css';
+import { useLocalization } from '../LocalizationContext.jsx';
 
 const FEATURE_CARDS = [
   {
     id: 'inventory-machinery',
-    title: 'Inventory & Machinery',
-    description: 'Track seeds, fertilizers, fuel stock levels, maintenance schedules, and agricultural machinery usage in real time.',
+    keyPrefix: 'landing:essentialTools.cards.inventoryMachinery',
     icon: Tractor,
     imageSrc: '/hiw-step-3.jpg',
     imageAlt: 'Green agricultural tractor in farm field',
   },
   {
     id: 'farm-analytics',
-    title: 'Farm Analytics',
-    description: 'Review crop profitability, seasonal cash flow, and operational performance through organized summaries, charts, and reports.',
+    keyPrefix: 'landing:essentialTools.cards.farmAnalytics',
     icon: BarChart3,
     imageSrc: '/et-card-2.jpg',
     imageAlt: 'Laptop displaying farm analytics charts',
   },
   {
     id: 'crop-management',
-    title: 'Crop Management',
-    description: 'Plan seasonal sowing cycles, monitor growth stages, log field activities, and record harvest yields across every plot.',
+    keyPrefix: 'landing:essentialTools.cards.cropManagement',
     icon: Sprout,
     imageSrc: '/et-card-3.jpg',
     imageAlt: 'Fresh green crop seedling in soil',
   },
   {
     id: 'farm-land',
-    title: 'Farm & Land Management',
-    description: 'Maintain farm profiles, parcel boundaries, soil types, irrigation sources, and land ownership records in one place.',
+    keyPrefix: 'landing:essentialTools.cards.farmLand',
     icon: Home,
     imageSrc: '/et-card-4.jpg',
     imageAlt: 'Aerial view of green agricultural farmland',
   },
   {
     id: 'income-expenditure',
-    title: 'Income & Expenditure',
-    description: 'Record harvest revenue, subsidies, and daily farm expenses while monitoring payables, receivables, and bank balances.',
+    keyPrefix: 'landing:essentialTools.cards.incomeExpenditure',
     icon: Wallet,
     imageSrc: '/et-card-5.jpg',
     imageAlt: 'Coins stacked in soil with sprouting plant',
   },
   {
     id: 'purchase-sales',
-    title: 'Purchase & Sales',
-    description: 'Manage supplier purchase orders, wholesale buyer invoices, payment settlements, and complete transaction histories.',
+    keyPrefix: 'landing:essentialTools.cards.purchaseSales',
     icon: ShoppingCart,
     imageSrc: '/hero-modern-farming.jpg',
     imageAlt: 'Agricultural produce and modern farming',
@@ -74,7 +69,7 @@ function TopLeftFoliage() {
   );
 }
 
-function FeatureCard({ card }) {
+function FeatureCard({ card, t }) {
   const Icon = card.icon;
   return (
     <div className="et-card-item">
@@ -84,9 +79,9 @@ function FeatureCard({ card }) {
             <span className="et-card-icon-box" aria-hidden="true">
               <Icon size={18} strokeWidth={2.2} />
             </span>
-            <h3 className="et-card-title">{card.title}</h3>
+            <h3 className="et-card-title">{t(`${card.keyPrefix}.title`)}</h3>
           </div>
-          <p className="et-card-desc">{card.description}</p>
+          <p className="et-card-desc">{t(`${card.keyPrefix}.description`)}</p>
         </div>
 
         <div className="et-card-right">
@@ -103,8 +98,9 @@ function FeatureCard({ card }) {
 }
 
 export default function EssentialTools() {
+  const { t } = useLocalization();
   return (
-    <section id="features" className="essential-tools-section" aria-label="Essential Tools">
+    <section id="features" className="essential-tools-section" aria-label={t('landing:essentialTools.kicker')}>
       <TopLeftFoliage />
 
       <div className="et-content-container">
@@ -117,14 +113,14 @@ export default function EssentialTools() {
 
           <div className="et-kicker-wrap">
             <span className="et-kicker-line" aria-hidden="true" />
-            <span className="et-kicker-text">ESSENTIAL TOOLS</span>
+            <span className="et-kicker-text">{t('landing:essentialTools.kicker')}</span>
             <span className="et-kicker-line" aria-hidden="true" />
           </div>
 
           <h2 className="et-main-heading">
-            <span>Everything Your</span>{' '}
+            <span>{t('landing:essentialTools.headingPrefix')}</span>{' '}
             <span className="et-heading-highlight">
-              Farm Needs
+              {t('landing:essentialTools.headingHighlight')}
               <svg className="et-heading-swoosh" viewBox="0 0 180 12" fill="none" preserveAspectRatio="none" aria-hidden="true">
                 <path d="M2 9C55 2 125 2 178 8" stroke="#3D8B16" strokeWidth="2.8" strokeLinecap="round" />
               </svg>
@@ -136,7 +132,7 @@ export default function EssentialTools() {
           </h2>
 
           <p className="et-subtitle">
-            Essential tools to manage your agricultural operations in one place.
+            {t('landing:essentialTools.subtitle')}
           </p>
         </header>
 
@@ -145,12 +141,12 @@ export default function EssentialTools() {
           <div className="et-marquee-track">
             <div className="et-marquee-group">
               {FEATURE_CARDS.map((card) => (
-                <FeatureCard key={`g1-${card.id}`} card={card} />
+                <FeatureCard key={`g1-${card.id}`} card={card} t={t} />
               ))}
             </div>
             <div className="et-marquee-group" aria-hidden="true">
               {FEATURE_CARDS.map((card) => (
-                <FeatureCard key={`g2-${card.id}`} card={card} />
+                <FeatureCard key={`g2-${card.id}`} card={card} t={t} />
               ))}
             </div>
           </div>

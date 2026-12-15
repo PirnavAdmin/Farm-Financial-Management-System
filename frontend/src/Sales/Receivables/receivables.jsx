@@ -1,10 +1,12 @@
 import TableActionMenu from '../../TableActionMenu';
 import { useEffect, useMemo, useState, useRef } from 'react';
+import { useLocalization } from '../../LocalizationContext.jsx';
 import salesService, { formatCurrency, formatDate } from '../../services/salesService';
 import ComboInput from '../ComboInput';
 import './receivables.css';
 
 export default function Receivables({ onNavigate }) {
+  const { t } = useLocalization();
   // Active Tab: 'receivables' | 'payments'
   const [activeTab, setActiveTab] = useState('receivables');
 
@@ -487,22 +489,22 @@ export default function Receivables({ onNavigate }) {
   const validateForm = () => {
     const errors = {};
     if (activeTab === 'payments') {
-      if (!formData.paymentDate) errors.paymentDate = 'Payment Date is required.';
-      if (!formData.buyer?.trim()) errors.buyer = 'Buyer is required.';
-      if (!formData.salesNo?.trim()) errors.salesNo = 'Reference Sales Number is required.';
+      if (!formData.paymentDate) errors.paymentDate = t('Payment Date is required.');
+      if (!formData.buyer?.trim()) errors.buyer = t('Buyer is required.');
+      if (!formData.salesNo?.trim()) errors.salesNo = t('Reference Sales Number is required.');
       const amt = parseFloat(formData.paymentAmount);
-      if (isNaN(amt) || amt <= 0) errors.paymentAmount = 'Enter a valid payment amount greater than 0.';
-      if (!formData.paymentMode?.trim()) errors.paymentMode = 'Payment Mode is required.';
+      if (isNaN(amt) || amt <= 0) errors.paymentAmount = t('Enter a valid payment amount greater than 0.');
+      if (!formData.paymentMode?.trim()) errors.paymentMode = t('Payment Mode is required.');
     } else {
-      if (!formData.buyer?.trim()) errors.buyer = 'Buyer is required.';
-      if (!formData.salesNo?.trim()) errors.salesNo = 'Sales Number is required.';
-      if (!formData.salesDate) errors.salesDate = 'Sales Date is required.';
+      if (!formData.buyer?.trim()) errors.buyer = t('Buyer is required.');
+      if (!formData.salesNo?.trim()) errors.salesNo = t('Sales Number is required.');
+      if (!formData.salesDate) errors.salesDate = t('Sales Date is required.');
 
       const total = parseFloat(formData.totalSalesAmount);
-      if (isNaN(total) || total < 0) errors.totalSalesAmount = 'Enter a valid Total Sales Amount.';
+      if (isNaN(total) || total < 0) errors.totalSalesAmount = t('Enter a valid Total Sales Amount.');
 
       const rec = parseFloat(formData.amountReceived);
-      if (isNaN(rec) || rec < 0) errors.amountReceived = 'Enter a valid Amount Received.';
+      if (isNaN(rec) || rec < 0) errors.amountReceived = t('Enter a valid Amount Received.');
     }
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
@@ -577,20 +579,20 @@ export default function Receivables({ onNavigate }) {
       <div className="users-title-row">
         <div>
           <div className="users-eyebrow">
-            SALES <span>/</span> PAYMENTS & RECEIVABLES
+            {t('SALES')} <span>/</span> {t('PAYMENTS & RECEIVABLES')}
           </div>
-          <h1>Payments & Receivables</h1>
-          <p>Monitor buyer outstanding ledger balances, payment history, and collection reconciliations.</p>
+          <h1>{t('Payments & Receivables')}</h1>
+          <p>{t('Monitor buyer outstanding ledger balances, payment history, and collection reconciliations.')}</p>
         </div>
         <button className="users-add" type="button" onClick={() => openRecordPaymentModal()}>
-          <span>＋</span> Record Payment
+          <span>＋</span> {t('Record Payment')}
         </button>
       </div>
 
       {/* KPI Stats Cards */}
       <div className="sales-stats-grid">
         <article className="sales-stat-card">
-          <span className="sales-stat-icon sales-icon-blue" aria-label="Indian Rupee">
+          <span className="sales-stat-icon sales-icon-blue" aria-label={t('Indian Rupee')}>
             <svg
               width="17"
               height="17"
@@ -609,38 +611,38 @@ export default function Receivables({ onNavigate }) {
             </svg>
           </span>
           <div className="sales-stat-info">
-            <small>TOTAL RECEIVABLES</small>
+            <small>{t('TOTAL RECEIVABLES')}</small>
             <strong>{formatCurrency(totalReceivablesInvoiced)}</strong>
-            <span>Net invoiced harvest value</span>
+            <span>{t('Net invoiced harvest value')}</span>
           </div>
         </article>
 
         <article className="sales-stat-card">
           <span className="sales-stat-icon sales-icon-green">✓</span>
           <div className="sales-stat-info">
-            <small>AMOUNT COLLECTED</small>
+            <small>{t('AMOUNT COLLECTED')}</small>
             <strong>{formatCurrency(totalAmountReceived)}</strong>
-            <span>Total payments received</span>
+            <span>{t('Total payments received')}</span>
           </div>
         </article>
 
         <article className="sales-stat-card">
           <span className="sales-stat-icon sales-icon-rose">⏳</span>
           <div className="sales-stat-info">
-            <small>OUTSTANDING BALANCE</small>
+            <small>{t('OUTSTANDING BALANCE')}</small>
             <strong style={{ color: totalOutstanding > 0 ? '#b91c1c' : '#15803d' }}>
               {formatCurrency(totalOutstanding)}
             </strong>
-            <span>Remaining balance due</span>
+            <span>{t('Remaining balance due')}</span>
           </div>
         </article>
 
         <article className="sales-stat-card">
           <span className="sales-stat-icon sales-icon-amber">▤</span>
           <div className="sales-stat-info">
-            <small>PENDING INVOICES</small>
-            <strong>{pendingInvoicesCount} Pending</strong>
-            <span>Awaiting full settlement</span>
+            <small>{t('PENDING INVOICES')}</small>
+            <strong>{pendingInvoicesCount} {t('Pending')}</strong>
+            <span>{t('Awaiting full settlement')}</span>
           </div>
         </article>
       </div>
@@ -652,7 +654,7 @@ export default function Receivables({ onNavigate }) {
           className={activeTab === 'receivables' ? 'selected' : ''}
           onClick={() => setActiveTab('receivables')}
         >
-          <span>Receivables & Outstanding Balances</span>
+          <span>{t('Receivables & Outstanding Balances')}</span>
           <span className="tab-count">{receivables.length}</span>
         </button>
         <button
@@ -660,7 +662,7 @@ export default function Receivables({ onNavigate }) {
           className={activeTab === 'payments' ? 'selected' : ''}
           onClick={() => setActiveTab('payments')}
         >
-          <span>Payment History Records</span>
+          <span>{t('Payment History Records')}</span>
           <span className="tab-count">{payments.length}</span>
         </button>
       </div>
@@ -689,8 +691,8 @@ export default function Receivables({ onNavigate }) {
               type="text"
               placeholder={
                 activeTab === 'receivables'
-                  ? 'Search by Buyer, Sales No, Crop...'
-                  : 'Search by Voucher No, Buyer, Sales No, Ref...'
+                  ? t('Search by Buyer, Sales No, Crop...')
+                  : t('Search by Voucher No, Buyer, Sales No, Ref...')
               }
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -704,11 +706,11 @@ export default function Receivables({ onNavigate }) {
                 type="button"
                 className={`sales-filters-btn ${isFilterOpen ? 'active' : ''} ${activeFiltersCount > 0 ? 'has-active' : ''}`}
                 onClick={() => setIsFilterOpen((prev) => !prev)}
-                title={activeTab === 'receivables' ? 'Filter by Buyer and Payment Status' : 'Filter by Buyer, Payment Mode and Payment Date'}
+                title={activeTab === 'receivables' ? t('Filter by Buyer and Payment Status') : t('Filter by Buyer, Payment Mode and Payment Date')}
                 aria-haspopup="true"
                 aria-expanded={isFilterOpen}
               >
-                <span>Filters</span>
+                <span>{t('Filters')}</span>
                 {activeFiltersCount > 0 && (
                   <span className="sales-filters-count-badge">{activeFiltersCount}</span>
                 )}
@@ -728,7 +730,7 @@ export default function Receivables({ onNavigate }) {
                 <div className="sales-filters-dropdown-menu">
                   <div className="sales-filters-dropdown-header">
                     <div className="sales-filters-header-title">
-                      <span>Filters</span>
+                      <span>{t('Filters')}</span>
                     </div>
                     {activeFiltersCount > 0 && (
                       <button
@@ -741,7 +743,7 @@ export default function Receivables({ onNavigate }) {
                           setDateFilter('');
                         }}
                       >
-                        Clear all
+                        {t('Clear all')}
                       </button>
                     )}
                   </div>
@@ -749,13 +751,13 @@ export default function Receivables({ onNavigate }) {
                   <div className="sales-filters-dropdown-body">
                     {/* Option 1: Buyer */}
                     <div className="sales-filter-group">
-                      <label className="sales-filter-group-label">Buyer</label>
+                      <label className="sales-filter-group-label">{t('Buyer')}</label>
                       <select
                         value={buyerFilter}
                         onChange={(e) => setBuyerFilter(e.target.value)}
-                        title="Filter by Buyer"
+                        title={t('Filter by Buyer')}
                       >
-                        <option value="All">All Buyers</option>
+                        <option value="All">{t('All Buyers')}</option>
                         {buyers.map((b) => (
                           <option key={b.id || b.buyerCode} value={b.buyerName}>
                             {b.buyerName}
@@ -767,41 +769,41 @@ export default function Receivables({ onNavigate }) {
                     {/* Option 2: Payment Status */}
                     {activeTab === 'receivables' ? (
                       <div className="sales-filter-group">
-                        <label className="sales-filter-group-label">Payment Status</label>
+                        <label className="sales-filter-group-label">{t('Payment Status')}</label>
                         <select
                           value={statusFilter}
                           onChange={(e) => setStatusFilter(e.target.value)}
-                          title="Filter by payment status"
+                          title={t('Filter by payment status')}
                         >
-                          <option value="All">All Payment Statuses</option>
-                          <option value="Pending">Pending</option>
-                          <option value="Partially Paid">Partially Paid</option>
-                          <option value="Paid">Paid</option>
+                          <option value="All">{t('All Payment Statuses')}</option>
+                          <option value="Pending">{t('Pending')}</option>
+                          <option value="Partially Paid">{t('Partially Paid')}</option>
+                          <option value="Paid">{t('Paid')}</option>
                         </select>
                       </div>
                     ) : (
                       <>
                         <div className="sales-filter-group">
-                          <label className="sales-filter-group-label">Payment Mode</label>
+                          <label className="sales-filter-group-label">{t('Payment Mode')}</label>
                           <select
                             value={modeFilter}
                             onChange={(e) => setModeFilter(e.target.value)}
-                            title="Filter by payment mode"
+                            title={t('Filter by payment mode')}
                           >
-                            <option value="All">All Payment Modes</option>
-                            <option value="Bank">Bank Transfer</option>
-                            <option value="UPI">UPI</option>
-                            <option value="Cash">Cash</option>
+                            <option value="All">{t('All Payment Modes')}</option>
+                            <option value="Bank">{t('Bank Transfer')}</option>
+                            <option value="UPI">{t('UPI')}</option>
+                            <option value="Cash">{t('Cash')}</option>
                           </select>
                         </div>
 
                         <div className="sales-filter-group">
-                          <label className="sales-filter-group-label">Payment Date</label>
+                          <label className="sales-filter-group-label">{t('Payment Date')}</label>
                           <input
                             type="date"
                             value={dateFilter}
                             onChange={(e) => setDateFilter(e.target.value)}
-                            title="Filter by payment date"
+                            title={t('Filter by payment date')}
                           />
                         </div>
                       </>
@@ -814,7 +816,7 @@ export default function Receivables({ onNavigate }) {
                       className="sales-filters-apply-action"
                       onClick={() => setIsFilterOpen(false)}
                     >
-                      Done
+                      {t('Done')}
                     </button>
                   </div>
                 </div>
@@ -830,21 +832,21 @@ export default function Receivables({ onNavigate }) {
             <table className="sales-table receivables-main-table">
               <thead>
                 <tr>
-                  <th>BUYER</th>
-                  <th>SALES NUMBER</th>
-                  <th>SALES DATE</th>
-                  <th>TOTAL SALES AMOUNT</th>
-                  <th>AMOUNT RECEIVED</th>
-                  <th>OUTSTANDING AMOUNT</th>
-                  <th>PAYMENT STATUS</th>
-                  <th style={{ textAlign: 'center' }}>ACTIONS</th>
+                  <th>{t('BUYER')}</th>
+                  <th>{t('SALES NUMBER')}</th>
+                  <th>{t('SALES DATE')}</th>
+                  <th>{t('TOTAL SALES AMOUNT')}</th>
+                  <th>{t('AMOUNT RECEIVED')}</th>
+                  <th>{t('OUTSTANDING AMOUNT')}</th>
+                  <th>{t('PAYMENT STATUS')}</th>
+                  <th style={{ textAlign: 'center' }}>{t('ACTIONS')}</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
                     <td colSpan="8" style={{ textAlign: 'center', padding: '36px' }}>
-                      <div style={{ color: '#64748b', fontSize: '13px' }}>Loading receivables...</div>
+                      <div style={{ color: '#64748b', fontSize: '13px' }}>{t('Loading receivables...')}</div>
                     </td>
                   </tr>
                 ) : pageRows.length === 0 ? (
@@ -852,10 +854,10 @@ export default function Receivables({ onNavigate }) {
                     <td colSpan="8">
                       <div className="users-empty">
                         <span>⌕</span>
-                        <strong>No receivables records found</strong>
-                        <p>No sales match your search or filter criteria.</p>
+                        <strong>{t('No receivables records found')}</strong>
+                        <p>{t('No sales match your search or filter criteria.')}</p>
                         <button type="button" onClick={resetFilters}>
-                          Clear Filters
+                          {t('Clear Filters')}
                         </button>
                       </div>
                     </td>
@@ -893,15 +895,15 @@ export default function Receivables({ onNavigate }) {
                                 : 'sales-status-pending'
                             }`}
                           >
-                            <i /> {item.computedStatus}
+                            <i /> {t(item.computedStatus)}
                           </span>
                         </td>
                         <td>
                           <div className="sales-actions-cell" style={{ justifyContent: 'center' }}>
                             <TableActionMenu
                               items={[
-                                { label: 'Record Payment', icon: 'pay', onClick: () => openRecordPaymentModal(item) },
-                                { label: 'View Sale Details', icon: 'view', onClick: () => setViewSale(item) },
+                                { label: t('Record Payment'), icon: 'pay', onClick: () => openRecordPaymentModal(item) },
+                                { label: t('View Sale Details'), icon: 'view', onClick: () => setViewSale(item) },
                               ]}
                             />
                           </div>
@@ -919,22 +921,22 @@ export default function Receivables({ onNavigate }) {
             <table className="sales-table payments-history-table">
               <thead>
                 <tr>
-                  <th>PAYMENT NUMBER</th>
-                  <th>PAYMENT DATE</th>
-                  <th>BUYER</th>
-                  <th>REFERENCE SALES NO</th>
-                  <th>PAYMENT AMOUNT</th>
-                  <th>PAYMENT MODE</th>
-                  <th>REFERENCE NO</th>
-                  <th>REMARKS</th>
-                  <th style={{ textAlign: 'center' }}>ACTIONS</th>
+                  <th>{t('PAYMENT NUMBER')}</th>
+                  <th>{t('PAYMENT DATE')}</th>
+                  <th>{t('BUYER')}</th>
+                  <th>{t('REFERENCE SALES NO')}</th>
+                  <th>{t('PAYMENT AMOUNT')}</th>
+                  <th>{t('PAYMENT MODE')}</th>
+                  <th>{t('REFERENCE NO')}</th>
+                  <th>{t('REMARKS')}</th>
+                  <th style={{ textAlign: 'center' }}>{t('ACTIONS')}</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
                     <td colSpan="9" style={{ textAlign: 'center', padding: '36px' }}>
-                      <div style={{ color: '#64748b', fontSize: '13px' }}>Loading payment vouchers...</div>
+                      <div style={{ color: '#64748b', fontSize: '13px' }}>{t('Loading payment vouchers...')}</div>
                     </td>
                   </tr>
                 ) : pageRows.length === 0 ? (
@@ -942,10 +944,10 @@ export default function Receivables({ onNavigate }) {
                     <td colSpan="9">
                       <div className="users-empty">
                         <span>⌕</span>
-                        <strong>No payment vouchers found</strong>
-                        <p>Record a payment or adjust your search filters.</p>
+                        <strong>{t('No payment vouchers found')}</strong>
+                        <p>{t('Record a payment or adjust your search filters.')}</p>
                         <button type="button" onClick={resetFilters}>
-                          Clear Filters
+                          {t('Clear Filters')}
                         </button>
                       </div>
                     </td>
@@ -1007,8 +1009,8 @@ export default function Receivables({ onNavigate }) {
                         <div className="sales-actions-cell" style={{ justifyContent: 'center' }}>
                           <TableActionMenu
                             items={[
-                              { label: 'View Voucher Slip', icon: 'view', onClick: () => setViewPayment(payment) },
-                              { label: 'Delete Voucher', icon: 'delete', danger: true, onClick: () => setDeleteConfirm(payment) },
+                              { label: t('View Voucher Slip'), icon: 'view', onClick: () => setViewPayment(payment) },
+                              { label: t('Delete Voucher'), icon: 'delete', danger: true, onClick: () => setDeleteConfirm(payment) },
                             ]}
                           />
                         </div>
@@ -1024,7 +1026,7 @@ export default function Receivables({ onNavigate }) {
         {/* Footer & Pagination */}
         <div className="users-table-footer">
           <span>
-            Showing <strong>{totalRecords ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, totalRecords)}</strong> of <strong>{totalRecords}</strong> {activeTab === 'receivables' ? 'sales balances' : 'payment vouchers'}
+            {t('Showing')} <strong>{totalRecords ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, totalRecords)}</strong> {t('of')} <strong>{totalRecords}</strong> {activeTab === 'receivables' ? t('sales balances') : t('payment vouchers')}
           </span>
           <div className="pagination">
             <button
@@ -1067,9 +1069,9 @@ export default function Receivables({ onNavigate }) {
               <>
                 <header className="modal-header">
                   <div>
-                    <span>SALES / RECORD PAYMENT</span>
-                    <h2>Record Payment</h2>
-                    <p>Fields match the screen columns: Payment Number, Payment Date, Buyer, Reference Sales No, Payment Amount, Payment Mode, Reference No, Remarks.</p>
+                    <span>{t('SALES / RECORD PAYMENT')}</span>
+                    <h2>{t('Record Payment')}</h2>
+                    <p>{t('Fields match the screen columns: Payment Number, Payment Date, Buyer, Reference Sales No, Payment Amount, Payment Mode, Reference No, Remarks.')}</p>
                   </div>
                   <button
                     type="button"
@@ -1085,18 +1087,18 @@ export default function Receivables({ onNavigate }) {
                     {/* 1. Payment Number & 2. Payment Date */}
                     <div className="sales-form-grid-2">
                       <label>
-                        Payment Number
+                        {t('Payment Number')}
                         <input
                           type="text"
                           name="paymentNo"
                           value={formData.paymentNo || ''}
                           onChange={handleFormChange}
-                          placeholder="e.g. SPAY-2026-002"
+                          placeholder={t('e.g. SPAY-2026-002')}
                         />
                       </label>
 
                       <label>
-                        Payment Date *
+                        {t('Payment Date')} *
                         <input
                           type="date"
                           name="paymentDate"
@@ -1111,26 +1113,26 @@ export default function Receivables({ onNavigate }) {
                     {/* 3. Buyer & 4. Reference Sales No */}
                     <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
                       <label>
-                        Buyer *
+                        {t('Buyer')} *
                         <ComboInput
                           name="buyer"
                           value={formData.buyer || ''}
                           onChange={handleBuyerSelect}
                           options={buyerOptions}
-                          placeholder="Select or enter Buyer"
+                          placeholder={t('Select or enter Buyer')}
                           required
                         />
                         {formErrors.buyer && <small className="field-error">{formErrors.buyer}</small>}
                       </label>
 
                       <label>
-                        Reference Sales No *
+                        {t('Reference Sales No')} *
                         <ComboInput
                           name="salesNo"
                           value={formData.salesNo || ''}
                           onChange={handleSaleSelect}
                           options={paymentSalesNoOptions}
-                          placeholder="Select or enter Reference Sales No"
+                          placeholder={t('Select or enter Reference Sales No')}
                           required
                         />
                         {formErrors.salesNo && <small className="field-error">{formErrors.salesNo}</small>}
@@ -1140,13 +1142,13 @@ export default function Receivables({ onNavigate }) {
                     {/* 5. Payment Amount & 6. Payment Mode */}
                     <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
                       <label>
-                        Payment Amount (₹) *
+                        {t('Payment Amount (₹)')} *
                         <input
                           type="number"
                           name="paymentAmount"
                           step="any"
                           min="0.01"
-                          placeholder="Enter payment amount"
+                          placeholder={t('Enter payment amount')}
                           value={formData.paymentAmount ?? ''}
                           onChange={handleFormChange}
                           required
@@ -1155,16 +1157,16 @@ export default function Receivables({ onNavigate }) {
                       </label>
 
                       <label>
-                        Payment Mode *
+                        {t('Payment Mode')} *
                         <select
                           name="paymentMode"
                           value={formData.paymentMode || 'Bank'}
                           onChange={handleFormChange}
                           required
                         >
-                          <option value="Bank">Bank Transfer</option>
-                          <option value="UPI">UPI</option>
-                          <option value="Cash">Cash</option>
+                          <option value="Bank">{t('Bank Transfer')}</option>
+                          <option value="UPI">{t('UPI')}</option>
+                          <option value="Cash">{t('Cash')}</option>
                         </select>
                         {formErrors.paymentMode && <small className="field-error">{formErrors.paymentMode}</small>}
                       </label>
@@ -1173,22 +1175,22 @@ export default function Receivables({ onNavigate }) {
                     {/* 7. Reference No & 8. Remarks */}
                     <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
                       <label>
-                        Reference No
+                        {t('Reference No')}
                         <input
                           type="text"
                           name="referenceNo"
-                          placeholder="UTR / Cheque No"
+                          placeholder={t('UTR / Cheque No')}
                           value={formData.referenceNo || ''}
                           onChange={handleFormChange}
                         />
                       </label>
 
                       <label>
-                        Remarks
+                        {t('Remarks')}
                         <input
                           type="text"
                           name="remarks"
-                          placeholder="Payment remarks"
+                          placeholder={t('Payment remarks')}
                           value={formData.remarks || ''}
                           onChange={handleFormChange}
                         />
@@ -1199,14 +1201,14 @@ export default function Receivables({ onNavigate }) {
 
                 <footer className="modal-footer">
                   <span style={{ fontSize: '13px', color: '#475569', fontWeight: 600 }}>
-                    {formData.paymentAmount ? `Payment Amount: ${formatCurrency(formData.paymentAmount)}` : ''}
+                    {formData.paymentAmount ? `${t('Payment Amount:')} ${formatCurrency(formData.paymentAmount)}` : ''}
                   </span>
                   <div>
                     <button type="button" onClick={() => setPaymentModal(null)}>
-                      Cancel
+                      {t('Cancel')}
                     </button>
                     <button className="save-button" type="submit" disabled={saving}>
-                      {saving ? 'Saving...' : 'Record Payment'}
+                      {saving ? t('Saving...') : t('Record Payment')}
                     </button>
                   </div>
                 </footer>
@@ -1216,9 +1218,9 @@ export default function Receivables({ onNavigate }) {
               <>
                 <header className="modal-header">
                   <div>
-                    <span>SALES / RECORD PAYMENT</span>
-                    <h2>Record Payment & Receivable Details</h2>
-                    <p>Fields match the screen columns: Buyer, Sales No, Sales Date, Amounts, and Status.</p>
+                    <span>{t('SALES / RECORD PAYMENT')}</span>
+                    <h2>{t('Record Payment & Receivable Details')}</h2>
+                    <p>{t('Fields match the screen columns: Buyer, Sales No, Sales Date, Amounts, and Status.')}</p>
                   </div>
                   <button
                     type="button"
@@ -1234,26 +1236,26 @@ export default function Receivables({ onNavigate }) {
                     {/* 1. Buyer & 2. Sales Number */}
                     <div className="sales-form-grid-2">
                       <label>
-                        Buyer *
+                        {t('Buyer')} *
                         <ComboInput
                           name="buyer"
                           value={formData.buyer || ''}
                           onChange={handleBuyerSelect}
                           options={buyerOptions}
-                          placeholder="Select or enter Buyer"
+                          placeholder={t('Select or enter Buyer')}
                           required
                         />
                         {formErrors.buyer && <small className="field-error">{formErrors.buyer}</small>}
                       </label>
 
                       <label>
-                        Sales Number *
+                        {t('Sales Number')} *
                         <ComboInput
                           name="salesNo"
                           value={formData.salesNo || ''}
                           onChange={handleSaleSelect}
                           options={receivableSalesNoOptions}
-                          placeholder="Select or enter Sales Number"
+                          placeholder={t('Select or enter Sales Number')}
                           required
                         />
                         {formErrors.salesNo && <small className="field-error">{formErrors.salesNo}</small>}
@@ -1263,7 +1265,7 @@ export default function Receivables({ onNavigate }) {
                     {/* 3. Sales Date & 4. Total Sales Amount */}
                     <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
                       <label>
-                        Sales Date *
+                        {t('Sales Date')} *
                         <input
                           type="date"
                           name="salesDate"
@@ -1275,13 +1277,13 @@ export default function Receivables({ onNavigate }) {
                       </label>
 
                       <label>
-                        Total Sales Amount (₹) *
+                        {t('Total Sales Amount (₹)')} *
                         <input
                           type="number"
                           name="totalSalesAmount"
                           step="any"
                           min="0"
-                          placeholder="e.g. 220000"
+                          placeholder={t('e.g. 220000')}
                           value={formData.totalSalesAmount ?? ''}
                           onChange={handleTotalSalesAmountChange}
                           required
@@ -1293,13 +1295,13 @@ export default function Receivables({ onNavigate }) {
                     {/* 5. Amount Received & 6. Outstanding Amount */}
                     <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
                       <label>
-                        Amount Received (₹) *
+                        {t('Amount Received (₹)')} *
                         <input
                           type="number"
                           name="amountReceived"
                           step="any"
                           min="0"
-                          placeholder="Enter amount received"
+                          placeholder={t('Enter amount received')}
                           value={formData.amountReceived ?? ''}
                           onChange={handleAmountReceivedChange}
                           required
@@ -1308,7 +1310,7 @@ export default function Receivables({ onNavigate }) {
                       </label>
 
                       <label>
-                        Outstanding Amount (₹)
+                        {t('Outstanding Amount (₹)')}
                         <input
                           type="number"
                           name="outstandingAmount"
@@ -1319,7 +1321,7 @@ export default function Receivables({ onNavigate }) {
                             fontWeight: 750,
                             color: Number(formData.outstandingAmount) > 0 ? '#b91c1c' : '#15803d'
                           }}
-                          title="Auto-calculated: Total Sales Amount − Amount Received"
+                          title={t('Auto-calculated: Total Sales Amount − Amount Received')}
                         />
                       </label>
                     </div>
@@ -1327,16 +1329,16 @@ export default function Receivables({ onNavigate }) {
                     {/* 7. Payment Status */}
                     <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
                       <label>
-                        Payment Status *
+                        {t('Payment Status')} *
                         <select
                           name="paymentStatus"
                           value={formData.paymentStatus || 'Pending'}
                           onChange={handleFormChange}
                           required
                         >
-                          <option value="Paid">Paid</option>
-                          <option value="Partially Paid">Partially Paid</option>
-                          <option value="Pending">Pending</option>
+                          <option value="Paid">{t('Paid')}</option>
+                          <option value="Partially Paid">{t('Partially Paid')}</option>
+                          <option value="Pending">{t('Pending')}</option>
                         </select>
                       </label>
                     </div>
@@ -1345,14 +1347,14 @@ export default function Receivables({ onNavigate }) {
 
                 <footer className="modal-footer">
                   <span>
-                    Outstanding Amount = {formatCurrency(formData.totalSalesAmount || 0)} − {formatCurrency(formData.amountReceived || 0)} = {formatCurrency(formData.outstandingAmount || 0)}
+                    {t('Outstanding Amount')} = {formatCurrency(formData.totalSalesAmount || 0)} − {formatCurrency(formData.amountReceived || 0)} = {formatCurrency(formData.outstandingAmount || 0)}
                   </span>
                   <div>
                     <button type="button" onClick={() => setPaymentModal(null)}>
-                      Cancel
+                      {t('Cancel')}
                     </button>
                     <button className="save-button" type="submit" disabled={saving}>
-                      {saving ? 'Saving...' : 'Record Payment'}
+                      {saving ? t('Saving...') : t('Record Payment')}
                     </button>
                   </div>
                 </footer>
@@ -1371,9 +1373,9 @@ export default function Receivables({ onNavigate }) {
           <div className="user-modal sales-modal-large" style={{ maxWidth: '540px' }}>
             <header className="modal-header">
               <div>
-                <span>SALES / PAYMENT RECEIPT VOUCHER</span>
-                <h2>Voucher #{viewPayment.paymentNo}</h2>
-                <p>Recorded cash/bank collection receipt voucher.</p>
+                <span>{t('SALES / PAYMENT RECEIPT VOUCHER')}</span>
+                <h2>{t('Voucher')} #{viewPayment.paymentNo}</h2>
+                <p>{t('Recorded cash/bank collection receipt voucher.')}</p>
               </div>
               <button
                 type="button"
@@ -1388,30 +1390,30 @@ export default function Receivables({ onNavigate }) {
               <div className="sales-detail-card">
                 <div className="sales-detail-row">
                   <div className="sales-detail-item">
-                    <small>VOUCHER NO</small>
+                    <small>{t('VOUCHER NO')}</small>
                     <span className="sales-code-badge">{viewPayment.paymentNo}</span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>PAYMENT DATE</small>
+                    <small>{t('PAYMENT DATE')}</small>
                     <span>{formatDate(viewPayment.paymentDate)}</span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>PAYMENT MODE</small>
+                    <small>{t('PAYMENT MODE')}</small>
                     <strong style={{ color: '#2563eb' }}>{viewPayment.paymentMode}</strong>
                   </div>
                 </div>
 
                 <div className="sales-detail-row">
                   <div className="sales-detail-item">
-                    <small>BUYER / PAYEE</small>
+                    <small>{t('BUYER / PAYEE')}</small>
                     <strong>{getDisplayBuyerName(viewPayment.buyer)}</strong>
                   </div>
                   <div className="sales-detail-item">
-                    <small>REFERENCE SALE</small>
+                    <small>{t('REFERENCE SALE')}</small>
                     <span className="sales-code-badge">{viewPayment.salesNo}</span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>AMOUNT RECEIVED</small>
+                    <small>{t('AMOUNT RECEIVED')}</small>
                     <strong style={{ color: '#15803d', fontSize: '18px' }}>
                       {formatCurrency(viewPayment.paymentAmount)}
                     </strong>
@@ -1420,22 +1422,22 @@ export default function Receivables({ onNavigate }) {
 
                 <div className="sales-detail-row">
                   <div className="sales-detail-item">
-                    <small>TRANSACTION / UTR NO</small>
+                    <small>{t('TRANSACTION / UTR NO')}</small>
                     <code>{viewPayment.referenceNo || '—'}</code>
                   </div>
                   <div className="sales-detail-item" style={{ gridColumn: 'span 2' }}>
-                    <small>REMARKS</small>
-                    <span>{viewPayment.remarks || 'None'}</span>
+                    <small>{t('REMARKS')}</small>
+                    <span>{viewPayment.remarks || t('None')}</span>
                   </div>
                 </div>
               </div>
             </div>
 
             <footer className="modal-footer">
-              <span>Collection Receipt</span>
+              <span>{t('Collection Receipt')}</span>
               <div>
                 <button type="button" onClick={() => setViewPayment(null)}>
-                  Close
+                  {t('Close')}
                 </button>
                 <button
                   type="button"
@@ -1448,7 +1450,7 @@ export default function Receivables({ onNavigate }) {
                     }
                   }}
                 >
-                  View Related Sale
+                  {t('View Related Sale')}
                 </button>
               </div>
             </footer>
@@ -1465,9 +1467,9 @@ export default function Receivables({ onNavigate }) {
           <div className="user-modal sales-modal-large" style={{ maxWidth: '620px' }}>
             <header className="modal-header">
               <div>
-                <span>SALES / SALE DETAILS</span>
-                <h2>Sale #{viewSale.salesNo}</h2>
-                <p>Complete sales invoice details and collection status.</p>
+                <span>{t('SALES / SALE DETAILS')}</span>
+                <h2>{t('Sale')} #{viewSale.salesNo}</h2>
+                <p>{t('Complete sales invoice details and collection status.')}</p>
               </div>
               <button
                 type="button"
@@ -1482,32 +1484,32 @@ export default function Receivables({ onNavigate }) {
               <div className="sales-detail-card">
                 <div className="sales-detail-row">
                   <div className="sales-detail-item">
-                    <small>SALES NO</small>
+                    <small>{t('SALES NO')}</small>
                     <span className="sales-code-badge">{viewSale.salesNo}</span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>DATE</small>
+                    <small>{t('DATE')}</small>
                     <span>{formatDate(viewSale.salesDate)}</span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>BUYER</small>
+                    <small>{t('BUYER')}</small>
                     <strong>{getDisplayBuyerName(viewSale.buyer)}</strong>
                   </div>
                 </div>
 
                 <div className="sales-detail-row">
                   <div className="sales-detail-item">
-                    <small>CROP</small>
+                    <small>{t('CROP')}</small>
                     <span className="sales-crop-pill">{viewSale.crop}</span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>QUANTITY & RATE</small>
+                    <small>{t('QUANTITY & RATE')}</small>
                     <span>
                       {(Number(viewSale.quantity) || 0).toLocaleString('en-IN')} {viewSale.unit} @ {formatCurrency(viewSale.rate)}
                     </span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>NET INVOICE VALUE</small>
+                    <small>{t('NET INVOICE VALUE')}</small>
                     <strong style={{ color: '#15803d', fontSize: '16px' }}>
                       {formatCurrency(viewSale.netAmount)}
                     </strong>
@@ -1516,15 +1518,15 @@ export default function Receivables({ onNavigate }) {
 
                 <div className="sales-detail-row" style={{ background: '#f8fafc', padding: '10px' }}>
                   <div className="sales-detail-item">
-                    <small>GROSS AMOUNT</small>
+                    <small>{t('GROSS AMOUNT')}</small>
                     <span>{formatCurrency(viewSale.grossAmount)}</span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>COMMISSION</small>
+                    <small>{t('COMMISSION')}</small>
                     <span>− {formatCurrency(viewSale.commission || 0)}</span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>TRANSPORT</small>
+                    <small>{t('TRANSPORT')}</small>
                     <span>− {formatCurrency(viewSale.transport || 0)}</span>
                   </div>
                 </div>
@@ -1532,10 +1534,10 @@ export default function Receivables({ onNavigate }) {
             </div>
 
             <footer className="modal-footer">
-              <span>View-only details</span>
+              <span>{t('View-only details')}</span>
               <div>
                 <button type="button" onClick={() => setViewSale(null)}>
-                  Close
+                  {t('Close')}
                 </button>
                 <button
                   type="button"
@@ -1546,7 +1548,7 @@ export default function Receivables({ onNavigate }) {
                     openRecordPaymentModal(target);
                   }}
                 >
-                  Record Payment For This Sale
+                  {t('Record Payment For This Sale')}
                 </button>
               </div>
             </footer>
@@ -1562,12 +1564,12 @@ export default function Receivables({ onNavigate }) {
         >
           <div className="sales-delete-modal">
             <span className="sales-delete-icon">⚠️</span>
-            <h3>Delete Payment Voucher?</h3>
+            <h3>{t('Delete Payment Voucher?')}</h3>
             <p>
-              Are you sure you want to delete payment voucher <strong>#{deleteConfirm.paymentNo}</strong> for <strong>{getDisplayBuyerName(deleteConfirm.buyer)}</strong> ({formatCurrency(deleteConfirm.paymentAmount)})?
+              {t('Are you sure you want to delete payment voucher')} <strong>#{deleteConfirm.paymentNo}</strong> {t('for')} <strong>{getDisplayBuyerName(deleteConfirm.buyer)}</strong> ({formatCurrency(deleteConfirm.paymentAmount)})?
               <br />
               <span style={{ fontSize: '11px', color: '#b91c1c' }}>
-                The outstanding balance for sale #{deleteConfirm.salesNo} will be restored automatically.
+                {t('The outstanding balance for sale')} #{deleteConfirm.salesNo} {t('will be restored automatically.')}
               </span>
             </p>
             <div className="sales-delete-actions">
@@ -1576,14 +1578,14 @@ export default function Receivables({ onNavigate }) {
                 className="sales-delete-cancel"
                 onClick={() => setDeleteConfirm(null)}
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 type="button"
                 className="sales-delete-confirm"
                 onClick={handleDeletePayment}
               >
-                Yes, Delete Payment
+                {t('Yes, Delete Payment')}
               </button>
             </div>
           </div>

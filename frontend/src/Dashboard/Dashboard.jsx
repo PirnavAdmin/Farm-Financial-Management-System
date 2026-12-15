@@ -44,7 +44,7 @@ import './Dashboard.css';
 import { useLocalization } from '../LocalizationContext.jsx'
 
 export default function Dashboard({ onNavigate, userName, profileEmail }) {
-  const { translate: t } = useLocalization()
+  const { t } = useLocalization()
   const [txFilter, setTxFilter] = useState('All');
   const [selectedSeason, setSelectedSeason] = useState('Kharif 2025');
   const [showSeasonDropdown, setShowSeasonDropdown] = useState(false);
@@ -352,7 +352,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
           <div className="chart-body-container">
             {monthlyCashflowData.length === 0 ? (
               <div className="chart-empty-state">
-                <p>No monthly transaction records available for this season.</p>
+                <p>{t('No monthly transaction records available for this season.')}</p>
               </div>
             ) : (
               <ResponsiveContainer width="100%" height={300}>
@@ -386,7 +386,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
                   <Tooltip
                     formatter={(val, name) => [
                       `₹ ${Number(val).toLocaleString('en-IN')}`,
-                      name === 'income' ? 'Income' : 'Expense'
+                      name === 'income' ? t('Income') : t('Expense')
                     ]}
                     contentStyle={{
                       backgroundColor: '#ffffff',
@@ -436,8 +436,8 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
               <ChartNoAxesCombinedIcon size={20} strokeWidth={2.2} />
             </span>
             <div>
-              <h3 className="more-metrics-title">More Farm Metrics</h3>
-              <p className="more-metrics-sub">Sales, purchases, receivables and operating costs.</p>
+              <h3 className="more-metrics-title">{t('More Farm Metrics')}</h3>
+              <p className="more-metrics-sub">{t('Sales, purchases, receivables and operating costs.')}</p>
             </div>
           </div>
         </div>
@@ -588,7 +588,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
           <div className="panel-box-header">
             <div>
               <h3 className="panel-title">{t('Crop Performance')}</h3>
-              <span className="panel-sub">Cultivated area and profitability by crop.</span>
+              <span className="panel-sub">{t('Cultivated area and profitability by crop.')}</span>
             </div>
             <div className="crop-metric-toggle">
               <button
@@ -612,7 +612,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
             {cropProfitData.length === 0 ? (
               <div className="dashboard-empty-card-state">
                 <SproutIcon size={28} strokeWidth={1.8} className="empty-state-icon" />
-                <p>{loading ? 'Loading crop performance data...' : 'No crop performance records available.'}</p>
+                <p>{loading ? t('Loading crop performance data...') : t('No crop performance records available.')}</p>
               </div>
             ) : cropMetric === 'area' ? (
               /* Area View: Horizontal progress bars */
@@ -636,7 +636,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
                       <div className="crop-area-meta">
                         <span className="crop-area-name">{item.crop}</span>
                         <div className="crop-area-numbers">
-                          <strong className="crop-area-val">{acres} Acres</strong>
+                          <strong className="crop-area-val">{acres} {t('Acres')}</strong>
                           <span className="crop-area-pct">({pct}%)</span>
                         </div>
                       </div>
@@ -695,7 +695,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
           <div className="panel-box-header">
             <div>
               <h3 className="panel-title">{t('Active Crops')}</h3>
-              <span className="panel-sub">Current standing crop cycles.</span>
+              <span className="panel-sub">{t('Current standing crop cycles.')}</span>
             </div>
             <button
               type="button"
@@ -710,20 +710,20 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
             <table className="clean-table">
               <thead>
                 <tr>
-                  <th>Crop &amp; Variety</th>
-                  <th>Farm Parcel</th>
-                  <th>Area</th>
-                  <th>Sowing</th>
-                  <th>Harvest</th>
-                  <th>Exp. Revenue</th>
-                  <th>Status</th>
+                  <th>{t('Crop & Variety')}</th>
+                  <th>{t('Farm Parcel')}</th>
+                  <th>{t('Area')}</th>
+                  <th>{t('Sowing')}</th>
+                  <th>{t('Harvest')}</th>
+                  <th>{t('Exp. Revenue')}</th>
+                  <th>{t('Status')}</th>
                 </tr>
               </thead>
               <tbody>
                 {activeCrops.length === 0 ? (
                   <tr>
                     <td colSpan="7" className="dashboard-table-empty">
-                      {loading ? 'Loading active crops...' : 'No active crop cycles found.'}
+                      {loading ? t('Loading active crops...') : t('No active crop cycles found.')}
                     </td>
                   </tr>
                 ) : (
@@ -767,15 +767,15 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
         <div className="panel-box upcoming-payments-panel">
           <div className="panel-box-header">
             <div>
-              <h3 className="panel-title">Upcoming Payments</h3>
-              <span className="panel-sub">Loan EMIs, input dealer and labour dues.</span>
+              <h3 className="panel-title">{t('Upcoming Payments')}</h3>
+              <span className="panel-sub">{t('Loan EMIs, input dealer and labour dues.')}</span>
             </div>
             <button
               type="button"
               className="panel-link-btn"
               onClick={() => onNavigate && onNavigate('Payments')}
             >
-              Payments Ledger →
+              {t('Payments Ledger')} →
             </button>
           </div>
 
@@ -783,7 +783,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
             {upcomingPayments.length === 0 ? (
               <div className="dashboard-empty-card-state">
                 <CalendarIcon size={32} strokeWidth={1.8} className="empty-state-icon" />
-                <p>No upcoming payments scheduled.</p>
+                <p>{t('No upcoming payments scheduled.')}</p>
               </div>
             ) : (
               upcomingPayments.map((p) => {
@@ -819,7 +819,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
           <div className="panel-box-header">
             <div>
               <h3 className="panel-title">{t('Recent Transactions')}</h3>
-              <span className="panel-sub">Latest cash and bank log.</span>
+              <span className="panel-sub">{t('Latest cash and bank log.')}</span>
             </div>
             <div className="tx-filter-pills">
               {['All', 'Income', 'Expense'].map((f) => (
@@ -839,19 +839,19 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
             <table className="clean-table">
               <thead>
                 <tr>
-                  <th>Voucher</th>
-                  <th>Date</th>
-                  <th>Description / Party</th>
-                  <th>Type</th>
-                  <th>Payment Mode</th>
-                  <th>Amount</th>
+                  <th>{t('Voucher')}</th>
+                  <th>{t('Date')}</th>
+                  <th>{t('Description / Party')}</th>
+                  <th>{t('Type')}</th>
+                  <th>{t('Payment Mode')}</th>
+                  <th>{t('Amount')}</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredTransactions.length === 0 ? (
                   <tr>
                     <td colSpan="6" className="dashboard-table-empty">
-                      {loading ? 'Loading recent transactions...' : `No transactions found for "${txFilter}".`}
+                      {loading ? t('Loading recent transactions...') : `${t('No transactions found for')} "${t(txFilter)}".`}
                     </td>
                   </tr>
                 ) : (
@@ -869,7 +869,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
                         </td>
                         <td>
                           <span className={`tx-type-badge ${isIncome ? 'in' : 'out'}`}>
-                            {isIncome ? '↗ Income' : '↘ Expense'}
+                            {isIncome ? `↗ ${t('Income')}` : `↘ ${t('Expense')}`}
                           </span>
                         </td>
                         <td>{tx.mode}</td>
@@ -894,14 +894,14 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
           <div className="panel-box-header">
             <div>
               <h3 className="panel-title">{t('Low Stock Items')}</h3>
-              <span className="panel-sub">Critical inventory replenishment alerts.</span>
+              <span className="panel-sub">{t('Critical inventory replenishment alerts.')}</span>
             </div>
             <button
               type="button"
               className="panel-link-btn"
               onClick={() => onNavigate && onNavigate('Inventory')}
             >
-              Inventory Ledger →
+              {t('Inventory Ledger')} →
             </button>
           </div>
 
@@ -909,11 +909,11 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
             <table className="clean-table low-stock-table">
               <thead>
                 <tr>
-                  <th>Item Description</th>
-                  <th>Category</th>
-                  <th>Current Stock</th>
-                  <th>Min. Threshold</th>
-                  <th>Status</th>
+                  <th>{t('Item Description')}</th>
+                  <th>{t('Category')}</th>
+                  <th>{t('Current Stock')}</th>
+                  <th>{t('Min. Threshold')}</th>
+                  <th>{t('Status')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -922,7 +922,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
                     <td colSpan="5" className="dashboard-table-empty">
                       <div className="empty-inline-box">
                         <CheckCircleIcon size={18} strokeWidth={2} className="text-green" />
-                        <span>All inventory items are within safe stock levels.</span>
+                        <span>{t('All inventory items are within safe stock levels.')}</span>
                       </div>
                     </td>
                   </tr>

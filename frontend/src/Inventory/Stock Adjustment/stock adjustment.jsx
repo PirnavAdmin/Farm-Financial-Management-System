@@ -2,6 +2,7 @@ import { ChartNoAxesColumn, Check, ChevronLeft, ChevronRight, ClipboardList, Pac
 import { useMemo, useState } from 'react'
 import { useInventoryContext } from '../InventoryContext'
 import useLocationStock from '../useLocationStock.js'
+import { useLocalization } from '../../LocalizationContext.jsx'
 import '../inventory.css'
 
 function getCategoryClass(cat = '') {
@@ -15,6 +16,7 @@ function getCategoryClass(cat = '') {
 }
 
 export default function StockAdjustment() {
+  const { t } = useLocalization()
   const {
     products,
     categories,
@@ -101,18 +103,18 @@ export default function StockAdjustment() {
     setFormError('')
 
     if (!selectedProduct) {
-      setFormError('Please select a product for stock reconciliation.')
+      setFormError(t('Please select a product for stock reconciliation.'))
       return
     }
 
     if (physicalStockInput === '' || Number.isNaN(Number(physicalStockInput))) {
-      setFormError('Please enter the actual physical stock count.')
+      setFormError(t('Please enter the actual physical stock count.'))
       return
     }
 
     const physical = Number(physicalStockInput)
     if (physical < 0) {
-      setFormError('Actual physical stock count cannot be negative.')
+      setFormError(t('Actual physical stock count cannot be negative.'))
       return
     }
 
@@ -129,12 +131,12 @@ export default function StockAdjustment() {
       })
 
       showToast(
-        `Reconciliation saved: ${selectedProduct.productName} balance updated to ${physical} ${selectedProduct.unit} (${difference >= 0 ? '+' : ''}${difference})`
+        `${t('Reconciliation saved')}: ${selectedProduct.productName} ${t('balance updated to')} ${physical} ${selectedProduct.unit} (${difference >= 0 ? '+' : ''}${difference})`
       )
       handleResetForm()
       setIsModalOpen(false)
     } catch (err) {
-      setFormError(err.friendlyMessage || err.message || 'Stock adjustment failed.')
+      setFormError(err.friendlyMessage || err.message || t('Stock adjustment failed.'))
     }
   }
 
@@ -167,20 +169,20 @@ export default function StockAdjustment() {
       {/* 1. Header */}
       <div className="inv-header">
         <div className="inv-breadcrumb">
-          <span>INVENTORY</span>
+          <span>{t('INVENTORY')}</span>
           <span>/</span>
-          <strong>STOCK ADJUSTMENT</strong>
+          <strong>{t('STOCK ADJUSTMENT')}</strong>
           <span className="inv-badge-live">
-            <i /> Physical Reconciliation
+            <i /> {t('Physical Reconciliation')}
           </span>
         </div>
         <div className="inv-header-center">
           <h1>
             <SlidersHorizontal size={24} aria-hidden="true" />
-            <span>Stock Adjustment & Reconciliation</span>
+            <span>{t('Stock Adjustment & Reconciliation')}</span>
           </h1>
           <p>
-            Reconcile physical stock counts with system recorded balances. Automatically calculate inventory gain or loss variances.
+            {t('Reconcile physical stock counts with system recorded balances. Automatically calculate inventory gain or loss variances.')}
           </p>
         </div>
         <div className="inv-header-actions">
@@ -192,7 +194,7 @@ export default function StockAdjustment() {
               setIsModalOpen(true)
             }}
           >
-            <Plus size={18} aria-hidden="true" /> Record Stock Adjustment
+            <Plus size={18} aria-hidden="true" /> {t('Record Stock Adjustment')}
           </button>
         </div>
       </div>
@@ -202,29 +204,29 @@ export default function StockAdjustment() {
         <article className="inv-stat-card">
           <div className="inv-stat-icon inv-icon-orange"><Scale size={20} aria-hidden="true" /></div>
           <div className="inv-stat-info">
-            <small>Total Audit Reconciliations</small>
+            <small>{t('Total Audit Reconciliations')}</small>
             <strong>{totalAdjustments}</strong>
-            <span>Recorded physical counts</span>
+            <span>{t('Recorded physical counts')}</span>
           </div>
         </article>
 
         <article className="inv-stat-card">
           <div className="inv-stat-icon inv-icon-blue"><ChartNoAxesColumn size={20} aria-hidden="true" /></div>
           <div className="inv-stat-info">
-            <small>Net Stock Variance</small>
+            <small>{t('Net Stock Variance')}</small>
             <strong style={{ color: netVariance >= 0 ? '#15803d' : '#dc2626' }}>
               {netVariance >= 0 ? `+${netVariance}` : netVariance}
             </strong>
-            <span>Cumulative unit discrepancy</span>
+            <span>{t('Cumulative unit discrepancy')}</span>
           </div>
         </article>
 
         <article className="inv-stat-card">
           <div className="inv-stat-icon inv-icon-purple"><ClipboardList size={20} aria-hidden="true" /></div>
           <div className="inv-stat-info">
-            <small>Reconciliation Reasons</small>
+            <small>{t('Reconciliation Reasons')}</small>
             <strong>{adjustmentReasons.length}</strong>
-            <span>Discrepancy classifications</span>
+            <span>{t('Discrepancy classifications')}</span>
           </div>
         </article>
       </div>
@@ -243,13 +245,14 @@ export default function StockAdjustment() {
           <form className="user-modal" onSubmit={handleSubmitAdjustment} style={{ maxWidth: '680px' }}>
             <header className="modal-header">
               <div>
-                <span>INVENTORY / STOCK ADJUSTMENT</span>
-                <h2>Record Physical Stock Reconciliation</h2>
-                <p>Enter physical verification count to automatically determine variances.</p>
+                <span>{t('INVENTORY / STOCK ADJUSTMENT')}</span>
+                <h2>{t('Record Physical Stock Reconciliation')}</h2>
+                <p>{t('Enter physical verification count to automatically determine variances.')}</p>
               </div>
               <button
                 type="button"
                 className="modal-close"
+                aria-label={t('Close dialog')}
                 onClick={() => {
                   setIsModalOpen(false)
                   handleResetForm()
@@ -280,7 +283,7 @@ export default function StockAdjustment() {
                 <div className="form-grid">
                   {/* Select Product */}
                   <label className="field-wide">
-                    Select Product to Reconcile <em>*</em>
+                    {t('Select Product to Reconcile')} <em>*</em>
                     <select
                       value={selectedProductId}
                       onChange={(e) => {
@@ -289,12 +292,12 @@ export default function StockAdjustment() {
                       }}
                       required
                     >
-                      <option value="">-- Choose inventory item --</option>
+                      <option value="">{t('-- Choose inventory item --')}</option>
                       {products
                         .filter((p) => p.status === 'Active')
                         .map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.productName} ({p.productCode}) &bull; Total Stock: {p.currentStock} {p.unit}
+                            {p.productName} ({p.productCode}) &bull; {t('Total Stock')}: {p.currentStock} {p.unit}
                           </option>
                         ))}
                     </select>
@@ -302,7 +305,7 @@ export default function StockAdjustment() {
 
                   {/* Storage Location */}
                   <label>
-                    Storage Location <em>*</em>
+                    {t('Storage Location')} <em>*</em>
                     <select
                       value={storageLocation}
                       onChange={(e) => {
@@ -321,13 +324,13 @@ export default function StockAdjustment() {
 
                   {/* System Stock */}
                   <label>
-                    System Recorded Stock ({storageLocation})
+                    {t('System Recorded Stock')} ({storageLocation})
                     <input
                       readOnly
                       value={
                         selectedProduct
                           ? `${bookStockAtLocation} ${selectedProduct.unit}`
-                          : 'Select a product first'
+                          : t('Select a product first')
                       }
                       style={{ background: '#f8fafc', color: '#475569', fontWeight: 600 }}
                     />
@@ -335,12 +338,12 @@ export default function StockAdjustment() {
 
                   {/* Actual Physical Stock Count */}
                   <label>
-                    Actual Physical Count <em>*</em>
+                    {t('Actual Physical Count')} <em>*</em>
                     <input
                       type="number"
                       min="0"
                       step="any"
-                      placeholder="Enter verified stock"
+                      placeholder={t('Enter verified stock')}
                       value={physicalStockInput}
                       onChange={(e) => {
                         setPhysicalStockInput(e.target.value)
@@ -352,7 +355,7 @@ export default function StockAdjustment() {
 
                   {/* Calculated Difference */}
                   <label>
-                    Calculated Variance / Difference
+                    {t('Calculated Variance / Difference')}
                     <div style={{ display: 'flex', alignItems: 'center', height: '38px' }}>
                       {selectedProduct && physicalStockInput !== '' ? (
                         <span
@@ -365,11 +368,11 @@ export default function StockAdjustment() {
                           }`}
                         >
                           {difference > 0 ? `+${difference}` : difference} {selectedProduct.unit} (
-                          {autoType})
+                          {t(autoType)})
                         </span>
                       ) : (
                         <span style={{ color: '#94a3b8', fontSize: '12px' }}>
-                          Auto-calculated on physical count
+                          {t('Auto-calculated on physical count')}
                         </span>
                       )}
                     </div>
@@ -377,10 +380,10 @@ export default function StockAdjustment() {
 
                   {/* Adjustment Type Display */}
                   <label>
-                    Adjustment Type
+                    {t('Adjustment Type')}
                     <input
                       readOnly
-                      value={autoType}
+                      value={t(autoType)}
                       style={{
                         background: '#f8fafc',
                         fontWeight: 700,
@@ -391,10 +394,10 @@ export default function StockAdjustment() {
 
                   {/* Approved By */}
                   <label>
-                    Approved By
+                    {t('Approved By')}
                     <input
                       type="text"
-                      placeholder="e.g. Warehouse Manager"
+                      placeholder={t('e.g. Warehouse Manager')}
                       value={approvedBy}
                       onChange={(e) => setApprovedBy(e.target.value)}
                     />
@@ -402,7 +405,7 @@ export default function StockAdjustment() {
 
                   {/* Adjustment Reason */}
                   <label>
-                    Discrepancy Reason <em>*</em>
+                    {t('Discrepancy Reason')} <em>*</em>
                     <select
                       value={adjustmentReason}
                       onChange={(e) => setAdjustmentReason(e.target.value)}
@@ -410,7 +413,7 @@ export default function StockAdjustment() {
                     >
                       {adjustmentReasons.map((r) => (
                         <option key={r} value={r}>
-                          {r}
+                          {t(r)}
                         </option>
                       ))}
                     </select>
@@ -418,7 +421,7 @@ export default function StockAdjustment() {
 
                   {/* Adjustment Date */}
                   <label>
-                    Reconciliation Date <em>*</em>
+                    {t('Reconciliation Date')} <em>*</em>
                     <input
                       type="date"
                       value={adjustmentDate}
@@ -429,9 +432,9 @@ export default function StockAdjustment() {
 
                   {/* Remarks */}
                   <label className="field-wide">
-                    Audit Verification Remarks
+                    {t('Audit Verification Remarks')}
                     <textarea
-                      placeholder="e.g. Physical godown audit performed by verification officer"
+                      placeholder={t('e.g. Physical godown audit performed by verification officer')}
                       value={remarks}
                       onChange={(e) => setRemarks(e.target.value)}
                     />
@@ -441,7 +444,7 @@ export default function StockAdjustment() {
             </div>
 
             <footer className="modal-footer">
-              <span>Adjustment directly reconciles system balance to physical count.</span>
+              <span>{t('Adjustment directly reconciles system balance to physical count.')}</span>
               <div>
                 <button
                   type="button"
@@ -450,10 +453,10 @@ export default function StockAdjustment() {
                     handleResetForm()
                   }}
                 >
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button className="save-button" type="submit">
-                  Save Stock Adjustment
+                  {t('Save Stock Adjustment')}
                 </button>
               </div>
             </footer>
@@ -467,9 +470,9 @@ export default function StockAdjustment() {
           <div className="inv-search">
             <Search size={18} aria-hidden="true" />
             <input
-              aria-label="Search Stock Adjustment"
+              aria-label={t('Search Stock Adjustment')}
               type="text"
-              placeholder="Search by product, code, reason or voucher..."
+              placeholder={t('Search by product, code, reason or voucher...')}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value)
@@ -479,13 +482,14 @@ export default function StockAdjustment() {
           </div>
 
           <select
+            aria-label={t('Filter by Category')}
             value={selectedCategory}
             onChange={(e) => {
               setSelectedCategory(e.target.value)
               setPage(1)
             }}
           >
-            <option value="All">All Categories</option>
+            <option value="All">{t('All Categories')}</option>
             {categoryOptions.map((cat) => (
               <option key={cat} value={cat}>
                 {cat}
@@ -502,11 +506,11 @@ export default function StockAdjustment() {
               setPage(1)
             }}
           >
-            <RotateCcw size={18} aria-hidden="true" /> Reset Filters
+            <RotateCcw size={18} aria-hidden="true" /> {t('Reset Filters')}
           </button>
         </div>
 
-        <div className="inv-table-wrap" tabIndex={0} role="region" aria-label="Stock Adjustment table">
+        <div className="inv-table-wrap" tabIndex={0} role="region" aria-label={t('Stock Adjustment table')}>
           <table className="inv-table" style={{ minWidth: 1825 }}>
             <colgroup>
               <col style={{ width: 165 }} />
@@ -522,16 +526,16 @@ export default function StockAdjustment() {
             </colgroup>
             <thead>
               <tr>
-                <th scope="col" className="col-align-center">Voucher No</th>
-                <th scope="col" className="col-align-center">Reconciled Date</th>
-                <th scope="col" className="col-align-left">Product Details</th>
-                <th scope="col" className="col-align-center">Category</th>
-                <th scope="col" className="col-align-right cell-nowrap">Pre-Audit System</th>
-                <th scope="col" className="col-align-right cell-nowrap">Physical Verified</th>
-                <th scope="col" className="col-align-right cell-nowrap">Variance / Difference</th>
-                <th scope="col" className="col-align-center">Adjustment Type</th>
-                <th scope="col" className="col-align-left">Reason</th>
-                <th scope="col" className="col-align-left">Remarks</th>
+                <th scope="col" className="col-align-center">{t('Voucher No')}</th>
+                <th scope="col" className="col-align-center">{t('Reconciled Date')}</th>
+                <th scope="col" className="col-align-left">{t('Product Details')}</th>
+                <th scope="col" className="col-align-center">{t('Category')}</th>
+                <th scope="col" className="col-align-right cell-nowrap">{t('Pre-Audit System')}</th>
+                <th scope="col" className="col-align-right cell-nowrap">{t('Physical Verified')}</th>
+                <th scope="col" className="col-align-right cell-nowrap">{t('Variance / Difference')}</th>
+                <th scope="col" className="col-align-center">{t('Adjustment Type')}</th>
+                <th scope="col" className="col-align-left">{t('Reason')}</th>
+                <th scope="col" className="col-align-left">{t('Remarks')}</th>
               </tr>
             </thead>
             <tbody>
@@ -578,12 +582,12 @@ export default function StockAdjustment() {
                         fontWeight: 650,
                       }}
                     >
-                      {record.adjustmentType}
+                      {t(record.adjustmentType)}
                     </span>
                   </td>
                   <td className="col-align-left">
                     <span style={{ color: '#334155', fontWeight: 550, fontSize: '11.5px' }}>
-                      {record.reason}
+                      {t(record.reason)}
                     </span>
                   </td>
                   <td className="col-align-left">
@@ -611,16 +615,16 @@ export default function StockAdjustment() {
                       </span>
                       <strong>
                         {loading
-                          ? 'Loading adjustment records...'
+                          ? t('Loading adjustment records...')
                           : adjustmentError
-                          ? 'Unable to load adjustment records'
-                          : 'No adjustment records found'}
+                          ? t('Unable to load adjustment records')
+                          : t('No adjustment records found')}
                       </strong>
-                      <p>{adjustmentError || 'Record a new reconciliation above or clear search filters.'}</p>
+                      <p>{adjustmentError || t('Record a new reconciliation above or clear search filters.')}</p>
                       <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
                         {adjustmentError && (
                           <button className="inv-secondary-btn" type="button" onClick={refreshInventoryData}>
-                            Retry
+                            {t('Retry')}
                           </button>
                         )}
                         <button
@@ -631,7 +635,7 @@ export default function StockAdjustment() {
                             setSelectedCategory('All')
                           }}
                         >
-                          Clear Filters
+                          {t('Clear Filters')}
                         </button>
                       </div>
                     </div>
@@ -645,12 +649,13 @@ export default function StockAdjustment() {
         {/* Footer */}
         <div className="inv-table-footer">
           <span>
-            Showing <strong>{filteredRecords.length ? (currentPage - 1) * pageSize + 1 : 0}&ndash;{Math.min(currentPage * pageSize, filteredRecords.length)}</strong> of <strong>{filteredRecords.length}</strong> records
+            {t('Showing')} <strong>{filteredRecords.length ? (currentPage - 1) * pageSize + 1 : 0}&ndash;{Math.min(currentPage * pageSize, filteredRecords.length)}</strong> {t('of')} <strong>{filteredRecords.length}</strong> {t('records')}
           </span>
 
           <div className="inv-pagination">
             <button
               type="button"
+              aria-label={t('Previous page')}
               disabled={currentPage === 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
@@ -668,6 +673,7 @@ export default function StockAdjustment() {
             ))}
             <button
               type="button"
+              aria-label={t('Next page')}
               disabled={currentPage === totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             >
@@ -682,7 +688,7 @@ export default function StockAdjustment() {
         <div className="user-toast" role="status">
           <span><Check size={14} aria-hidden="true" /></span>
           {toast}
-          <button type="button" onClick={() => setToast('')}>
+          <button type="button" aria-label={t('Dismiss notification')} onClick={() => setToast('')}>
             &times;
           </button>
         </div>

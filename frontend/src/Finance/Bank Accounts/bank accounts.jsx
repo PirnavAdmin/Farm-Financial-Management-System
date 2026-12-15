@@ -1,4 +1,5 @@
 ﻿import React, { useEffect, useMemo, useState } from 'react';
+import { useLocalization } from '../../LocalizationContext.jsx';
 import TableActionMenu from '../../TableActionMenu';
 import './bank accounts.css';
 import { bankAccountService } from './bankAccountService';
@@ -73,6 +74,7 @@ const PAYMENT_MODES = [
 ];
 
 export default function BankAccounts() {
+  const { t } = useLocalization();
   const [view, setView] = useState('accounts'); // 'accounts' | 'transactions' | 'transfers' | 'reconciliation' | 'reports'
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -869,9 +871,9 @@ export default function BankAccounts() {
       {/* 1. Standard Enterprise Header */}
       <FinancePageHeader
         moduleKey="bank-accounts"
-        breadcrumb="Bank Accounts"
-        title="Bank Accounts"
-        description="Manage agricultural bank accounts, monitor balances, track deposits & withdrawals, view transaction history, and reconcile statements."
+        breadcrumb={t('Bank Accounts')}
+        title={t('Bank Accounts')}
+        description={t('Manage agricultural bank accounts, monitor balances, track deposits & withdrawals, view transaction history, and reconcile statements.')}
         actions={
           <>
             <div className="bank-txn-dropdown-wrap" ref={txnMenuRef}>
@@ -884,11 +886,11 @@ export default function BankAccounts() {
                 aria-expanded={txnMenuOpen}
               >
                 <ArrowLeftRightIcon size={15} />
-                <span>Transactions</span>
+                <span>{t('Transactions')}</span>
                 <span aria-hidden="true" style={{ fontSize: '11px', opacity: 0.75 }}>▾</span>
               </button>
               {txnMenuOpen && (
-                <div className="bank-txn-menu" role="menu" aria-label="Bank transaction actions">
+                <div className="bank-txn-menu" role="menu" aria-label={t('Bank transaction actions')}>
                   <button
                     type="button"
                     role="menuitem"
@@ -897,7 +899,7 @@ export default function BankAccounts() {
                     disabled={loading || !accounts.length}
                   >
                     <ArrowDownLeftIcon size={14} />
-                    <span>Record Deposit</span>
+                    <span>{t('Record Deposit')}</span>
                   </button>
                   <button
                     type="button"
@@ -907,7 +909,7 @@ export default function BankAccounts() {
                     disabled={loading || !accounts.length}
                   >
                     <ArrowUpRightIcon size={14} />
-                    <span>Record Withdrawal</span>
+                    <span>{t('Record Withdrawal')}</span>
                   </button>
                   <button
                     type="button"
@@ -917,18 +919,18 @@ export default function BankAccounts() {
                     disabled={loading || accounts.length < 2}
                   >
                     <ArrowLeftRightIcon size={14} />
-                    <span>Internal Transfer</span>
+                    <span>{t('Internal Transfer')}</span>
                   </button>
                 </div>
               )}
             </div>
             {view === 'reports' && (
               <button className="fin-btn-secondary" type="button" onClick={handleExportCSV}>
-                <DownloadSvgIcon /> Export CSV
+                <DownloadSvgIcon /> {t('Export CSV')}
               </button>
             )}
             <button className="fin-btn-primary" type="button" onClick={handleOpenAddAccount} disabled={loading}>
-              <PlusSvgIcon /> Add Bank Account
+              <PlusSvgIcon /> {t('Add Bank Account')}
             </button>
           </>
         }
@@ -942,7 +944,7 @@ export default function BankAccounts() {
             {errorBanner}
           </div>
           <button type="button" onClick={loadData}>
-            <RefreshIcon size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} /> Retry
+            <RefreshIcon size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} /> {t('Retry')}
           </button>
         </div>
       )}
@@ -951,30 +953,30 @@ export default function BankAccounts() {
       <div className="finance-view-switch">
         <button className={view === 'accounts' ? 'selected' : ''} type="button" onClick={() => handleTabSwitch('accounts')}>
           <LandmarkIcon size={15} />
-          Bank Accounts Registry
+          {t('Bank Accounts Registry')}
           <span className="tab-count">{accounts.length}</span>
         </button>
 
         <button className={view === 'transactions' ? 'selected' : ''} type="button" onClick={() => handleTabSwitch('transactions')}>
           <FileTextIcon size={15} />
-          Ledger &amp; Transactions
+          {t('Ledger & Transactions')}
           <span className="tab-count">{transactions.length}</span>
         </button>
 
         <button className={view === 'transfers' ? 'selected' : ''} type="button" onClick={() => handleTabSwitch('transfers')}>
           <ArrowLeftRightIcon size={15} />
-          Internal Transfers
+          {t('Internal Transfers')}
           <span className="tab-count">{transferTransactions.length}</span>
         </button>
 
         <button className={view === 'reconciliation' ? 'selected' : ''} type="button" onClick={() => handleTabSwitch('reconciliation')}>
           <ShieldCheckIcon size={15} />
-          Bank Reconciliation
+          {t('Bank Reconciliation')}
         </button>
 
         <button className={view === 'reports' ? 'selected' : ''} type="button" onClick={() => handleTabSwitch('reports')}>
           <DownloadIcon size={15} />
-          Financial Reports
+          {t('Financial Reports')}
         </button>
       </div>
 
@@ -985,9 +987,9 @@ export default function BankAccounts() {
             <LandmarkIcon size={20} />
           </div>
           <div className="bank-stat-info">
-            <small>Total Bank Accounts</small>
-            <strong>{summaryKpis.activeAccountsCount} Active</strong>
-            <span>{summaryKpis.totalAccounts} total registered accounts</span>
+            <small>{t('Total Bank Accounts')}</small>
+            <strong>{summaryKpis.activeAccountsCount} {t('Active')}</strong>
+            <span>{summaryKpis.totalAccounts} {t('total registered accounts')}</span>
           </div>
         </div>
 
@@ -996,9 +998,9 @@ export default function BankAccounts() {
             <WalletIcon size={20} />
           </div>
           <div className="bank-stat-info">
-            <small>Total Available Balance</small>
+            <small>{t('Total Available Balance')}</small>
             <strong>{bankAccountService.formatCurrency(summaryKpis.totalAvailableBalance)}</strong>
-            <span>Across all active bank & cash accounts</span>
+            <span>{t('Across all active bank & cash accounts')}</span>
           </div>
         </div>
 
@@ -1007,9 +1009,9 @@ export default function BankAccounts() {
             <ArrowDownLeftIcon size={20} />
           </div>
           <div className="bank-stat-info">
-            <small>Total Money Received</small>
+            <small>{t('Total Money Received')}</small>
             <strong>{bankAccountService.formatCurrency(summaryKpis.totalMoneyReceived)}</strong>
-            <span>All confirmed collections & deposits</span>
+            <span>{t('All confirmed collections & deposits')}</span>
           </div>
         </div>
 
@@ -1018,9 +1020,9 @@ export default function BankAccounts() {
             <ArrowUpRightIcon size={20} />
           </div>
           <div className="bank-stat-info">
-            <small>Total Money Paid</small>
+            <small>{t('Total Money Paid')}</small>
             <strong>{bankAccountService.formatCurrency(summaryKpis.totalMoneyPaid)}</strong>
-            <span>All confirmed payouts & disbursements</span>
+            <span>{t('All confirmed payouts & disbursements')}</span>
           </div>
         </div>
       </div>
@@ -1034,8 +1036,8 @@ export default function BankAccounts() {
             <div className="bank-search-wrap">
               <SearchIcon size={14} color="#6a7d6e" />
               <input
-                aria-label="Search Bank Accounts"
-                placeholder="Search by account name, bank, masked number, or holder..."
+                aria-label={t('Search Bank Accounts')}
+                placeholder={t('Search by account name, bank, masked number, or holder...')}
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
@@ -1045,21 +1047,21 @@ export default function BankAccounts() {
             </div>
 
             <select className="bank-filter-select" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
-              <option value="All">All Statuses</option>
-              <option value="Active">Active</option>
-              <option value="Inactive">Inactive</option>
-              <option value="Closed">Closed</option>
+              <option value="All">{t('All Statuses')}</option>
+              <option value="Active">{t('Active')}</option>
+              <option value="Inactive">{t('Inactive')}</option>
+              <option value="Closed">{t('Closed')}</option>
             </select>
 
             <select className="bank-filter-select" value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}>
-              <option value="All">All Account Types</option>
-              {ACCOUNT_TYPES.map((t) => (
-                <option key={t} value={t}>{t}</option>
+              <option value="All">{t('All Account Types')}</option>
+              {ACCOUNT_TYPES.map((at) => (
+                <option key={at} value={at}>{t(at)}</option>
               ))}
             </select>
 
             <select className="bank-filter-select" value={bankFilter} onChange={(e) => { setBankFilter(e.target.value); setPage(1); }}>
-              <option value="All">All Banks</option>
+              <option value="All">{t('All Banks')}</option>
               {distinctBanks.map((b) => (
                 <option key={b} value={b}>{b}</option>
               ))}
@@ -1076,7 +1078,7 @@ export default function BankAccounts() {
                 setPage(1);
               }}
             >
-              <RefreshIcon size={12} /> Reset Filters
+              <RefreshIcon size={12} /> {t('Reset Filters')}
             </button>
           </div>
 
@@ -1084,15 +1086,15 @@ export default function BankAccounts() {
             <table className="users-table bank-registry-table">
               <thead>
                 <tr>
-                  <th>ACCOUNT NAME</th>
-                  <th>BANK NAME</th>
-                  <th>ACCOUNT NUMBER</th>
-                  <th>ACCOUNT TYPE</th>
-                  <th>BRANCH / IFSC</th>
-                  <th className="bank-col-amount">OPENING BAL</th>
-                  <th className="bank-col-amount">CURRENT BALANCE</th>
-                  <th>STATUS</th>
-                  <th>ACTIONS</th>
+                  <th>{t('ACCOUNT NAME')}</th>
+                  <th>{t('BANK NAME')}</th>
+                  <th>{t('ACCOUNT NUMBER')}</th>
+                  <th>{t('ACCOUNT TYPE')}</th>
+                  <th>{t('BRANCH / IFSC')}</th>
+                  <th className="bank-col-amount">{t('OPENING BAL')}</th>
+                  <th className="bank-col-amount">{t('CURRENT BALANCE')}</th>
+                  <th>{t('STATUS')}</th>
+                  <th>{t('ACTIONS')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1113,7 +1115,7 @@ export default function BankAccounts() {
                           <button
                             type="button"
                             className="account-reveal-btn"
-                            title={isRevealed ? 'Mask account number' : 'Reveal account number'}
+                            title={isRevealed ? t('Mask account number') : t('Reveal account number')}
                             onClick={() => toggleRevealAccount(acc.accountNumber)}
                           >
                             {isRevealed ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
@@ -1121,7 +1123,7 @@ export default function BankAccounts() {
                         </div>
                       </td>
                       <td>
-                        <span className="account-type-badge">{acc.accountType}</span>
+                        <span className="account-type-badge">{t(acc.accountType)}</span>
                       </td>
                       <td>
                         <div className="bank-cell-ellipsis" title={acc.branch || 'Main Branch'}>{acc.branch || 'Main Branch'}</div>
@@ -1134,33 +1136,33 @@ export default function BankAccounts() {
                         </strong>
                       </td>
                       <td>
-                        <span className={`status-badge ${acc.status.toLowerCase()}`}>{acc.status}</span>
+                        <span className={`status-badge ${acc.status.toLowerCase()}`}>{t(acc.status)}</span>
                       </td>
                       <td>
                         <TableActionMenu
                           items={[
                             {
-                              label: 'View Statement / Details',
+                              label: t('View Statement / Details'),
                               icon: 'view',
                               onClick: () => setDetailModal(acc),
                             },
                             {
-                              label: 'Record Deposit',
+                              label: t('Record Deposit'),
                               icon: 'add',
                               onClick: () => handleOpenDeposit(acc),
                             },
                             {
-                              label: 'Record Withdrawal',
+                              label: t('Record Withdrawal'),
                               icon: 'transfer',
                               onClick: () => handleOpenWithdrawal(acc),
                             },
                             {
-                              label: 'Edit Account Details',
+                              label: t('Edit Account Details'),
                               icon: 'edit',
                               onClick: () => handleOpenEditAccount(acc),
                             },
                             {
-                              label: 'Delete Account',
+                              label: t('Delete Account'),
                               icon: 'delete',
                               danger: true,
                               onClick: () => handleDeleteAccount(acc),
@@ -1177,8 +1179,8 @@ export default function BankAccounts() {
                     <td colSpan={9}>
                       <div className="users-empty">
                         <span>⌕</span>
-                        <strong>No bank accounts found</strong>
-                        <p>Adjust your search filters or register a new bank account.</p>
+                        <strong>{t('No bank accounts found')}</strong>
+                        <p>{t('Adjust your search filters or register a new bank account.')}</p>
                       </div>
                     </td>
                   </tr>
@@ -1189,10 +1191,10 @@ export default function BankAccounts() {
 
           <div className="users-table-footer">
             <span>
-              Showing <strong>{filteredAccounts.length ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, filteredAccounts.length)}</strong> of <strong>{filteredAccounts.length}</strong> accounts
+              {t('Showing')} <strong>{filteredAccounts.length ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, filteredAccounts.length)}</strong> {t('of')} <strong>{filteredAccounts.length}</strong> {t('accounts')}
             </span>
             <div className="pagination">
-              <button type="button" aria-label="Previous page" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>
+              <button type="button" aria-label={t('Previous page')} disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>
                 ‹
               </button>
               {Array.from({ length: pageCount }, (_, index) => (
@@ -1200,7 +1202,7 @@ export default function BankAccounts() {
                   {index + 1}
                 </button>
               ))}
-              <button type="button" aria-label="Next page" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>
+              <button type="button" aria-label={t('Next page')} disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>
                 ›
               </button>
             </div>
@@ -1215,13 +1217,13 @@ export default function BankAccounts() {
             <input
               type="text"
               className="bank-search-input"
-              placeholder="Search transactions..."
+              placeholder={t('Search transactions...')}
               value={txnSearch}
               onChange={(e) => { setTxnSearch(e.target.value); }}
-              aria-label="Search transactions"
+              aria-label={t('Search transactions')}
             />
             <select className="bank-filter-select" value={selectedAccountFilter} onChange={(e) => setSelectedAccountFilter(e.target.value)}>
-              <option value="All">All Bank Accounts</option>
+              <option value="All">{t('All Bank Accounts')}</option>
               {accounts.map((a) => (
                 <option key={`${a.accountKind || 'Bank'}-${a.id}-${a.accountNumber}`} value={a.accountNumber}>
                   {a.bankName} - {a.accountName} ({bankAccountService.maskAccountNumber(a.accountNumber, false)})
@@ -1230,30 +1232,30 @@ export default function BankAccounts() {
             </select>
 
             <select className="bank-filter-select" value={txnTypeFilter} onChange={(e) => setTxnTypeFilter(e.target.value)}>
-              <option value="All">All Transaction Types</option>
-              <option value="Cash Deposit">Cash Deposit</option>
-              <option value="Cash Withdrawal">Cash Withdrawal</option>
-              <option value="Direct Deposit">Direct Deposit</option>
-              <option value="Direct Withdrawal">Direct Withdrawal</option>
-              <option value="Loan Disbursement">Loan Disbursement</option>
-              <option value="Loan Repayment">Loan Repayment</option>
-              <option value="Loan Closure Settlement">Loan Closure Settlement</option>
-              <option value="Receipt Collection">Receipt Collection</option>
-              <option value="Payment Disbursement">Payment Disbursement</option>
-              <option value="Transfer In">Transfer In</option>
-              <option value="Transfer Out">Transfer Out</option>
+              <option value="All">{t('All Transaction Types')}</option>
+              <option value="Cash Deposit">{t('Cash Deposit')}</option>
+              <option value="Cash Withdrawal">{t('Cash Withdrawal')}</option>
+              <option value="Direct Deposit">{t('Direct Deposit')}</option>
+              <option value="Direct Withdrawal">{t('Direct Withdrawal')}</option>
+              <option value="Loan Disbursement">{t('Loan Disbursement')}</option>
+              <option value="Loan Repayment">{t('Loan Repayment')}</option>
+              <option value="Loan Closure Settlement">{t('Loan Closure Settlement')}</option>
+              <option value="Receipt Collection">{t('Receipt Collection')}</option>
+              <option value="Payment Disbursement">{t('Payment Disbursement')}</option>
+              <option value="Transfer In">{t('Transfer In')}</option>
+              <option value="Transfer Out">{t('Transfer Out')}</option>
             </select>
 
             <select className="bank-filter-select" value={txnDirectionFilter} onChange={(e) => setTxnDirectionFilter(e.target.value)}>
-              <option value="All">All Directions</option>
-              <option value="Credit">Money In (Credits)</option>
-              <option value="Debit">Money Out (Debits)</option>
+              <option value="All">{t('All Directions')}</option>
+              <option value="Credit">{t('Money In (Credits)')}</option>
+              <option value="Debit">{t('Money Out (Debits)')}</option>
             </select>
 
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '11px', color: '#55695a' }}>
-              <span>From:</span>
+              <span>{t('From')}:</span>
               <input type="date" className="bank-filter-select" value={dateFromFilter} onChange={(e) => setDateFromFilter(e.target.value)} />
-              <span>To:</span>
+              <span>{t('To')}:</span>
               <input type="date" className="bank-filter-select" value={dateToFilter} onChange={(e) => setDateToFilter(e.target.value)} />
             </div>
 
@@ -1269,7 +1271,7 @@ export default function BankAccounts() {
                 setDateToFilter('');
               }}
             >
-              <RefreshIcon size={12} /> Reset
+              <RefreshIcon size={12} /> {t('Reset')}
             </button>
           </div>
 
@@ -1277,55 +1279,55 @@ export default function BankAccounts() {
             <table className="users-table">
               <thead>
                 <tr>
-                  <th>DATE</th>
-                  <th>REF NO</th>
-                  <th>DESCRIPTION & PARTICULARS</th>
-                  <th>ACCOUNT / BANK</th>
-                  <th>TYPE</th>
-                  <th>MONEY IN (CREDIT)</th>
-                  <th>MONEY OUT (DEBIT)</th>
-                  <th>RUNNING BALANCE</th>
-                  <th>STATUS</th>
+                  <th>{t('DATE')}</th>
+                  <th>{t('REF NO')}</th>
+                  <th>{t('DESCRIPTION & PARTICULARS')}</th>
+                  <th>{t('ACCOUNT / BANK')}</th>
+                  <th>{t('TYPE')}</th>
+                  <th>{t('MONEY IN (CREDIT)')}</th>
+                  <th>{t('MONEY OUT (DEBIT)')}</th>
+                  <th>{t('RUNNING BALANCE')}</th>
+                  <th>{t('STATUS')}</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredTransactions.map((t) => (
-                  <tr key={t.id}>
-                    <td>{bankAccountService.formatDate(t.date)}</td>
+                {filteredTransactions.map((txn) => (
+                  <tr key={txn.id}>
+                    <td>{bankAccountService.formatDate(txn.date)}</td>
                     <td className="user-id">
-                      <strong>{t.referenceNo}</strong>
-                      {t.linkedRef && <div style={{ fontSize: '10px', color: '#7a8c7e' }}>Link: {t.linkedRef}</div>}
+                      <strong>{txn.referenceNo}</strong>
+                      {txn.linkedRef && <div style={{ fontSize: '10px', color: '#7a8c7e' }}>{t('Link')}: {txn.linkedRef}</div>}
                     </td>
                     <td>
-                      <div>{t.description}</div>
-                      <small style={{ color: '#728476', fontSize: '10.5px' }}>{t.category}</small>
+                      <div>{txn.description}</div>
+                      <small style={{ color: '#728476', fontSize: '10.5px' }}>{txn.category}</small>
                     </td>
                     <td>
-                      <strong>{t.bankName}</strong>
-                      <div style={{ fontSize: '10.5px', color: '#687b6d' }}>{bankAccountService.maskAccountNumber(t.accountNumber, false)}</div>
+                      <strong>{txn.bankName}</strong>
+                      <div style={{ fontSize: '10.5px', color: '#687b6d' }}>{bankAccountService.maskAccountNumber(txn.accountNumber, false)}</div>
                     </td>
                     <td>
-                      <span className="account-type-badge">{t.type}</span>
+                      <span className="account-type-badge">{t(txn.type)}</span>
                     </td>
                     <td>
-                      {Number(t.credit) > 0 ? (
-                        <span className="money-in">+{bankAccountService.formatCurrency(t.credit)}</span>
+                      {Number(txn.credit) > 0 ? (
+                        <span className="money-in">+{bankAccountService.formatCurrency(txn.credit)}</span>
                       ) : (
                         '—'
                       )}
                     </td>
                     <td>
-                      {Number(t.debit) > 0 ? (
-                        <span className="money-out">-{bankAccountService.formatCurrency(t.debit)}</span>
+                      {Number(txn.debit) > 0 ? (
+                        <span className="money-out">-{bankAccountService.formatCurrency(txn.debit)}</span>
                       ) : (
                         '—'
                       )}
                     </td>
                     <td>
-                      <strong className="running-balance-cell">{bankAccountService.formatCurrency(t.runningBalance)}</strong>
+                      <strong className="running-balance-cell">{bankAccountService.formatCurrency(txn.runningBalance)}</strong>
                     </td>
                     <td>
-                      <span className={`status-badge ${t.status.toLowerCase()}`}>{t.status}</span>
+                      <span className={`status-badge ${txn.status.toLowerCase()}`}>{t(txn.status)}</span>
                     </td>
                   </tr>
                 ))}
@@ -1335,8 +1337,8 @@ export default function BankAccounts() {
                     <td colSpan={9}>
                       <div className="users-empty">
                         <span>⌕</span>
-                        <strong>No transactions found</strong>
-                        <p>No financial movements match the active criteria.</p>
+                        <strong>{t('No transactions found')}</strong>
+                        <p>{t('No financial movements match the active criteria.')}</p>
                       </div>
                     </td>
                   </tr>
@@ -1352,19 +1354,19 @@ export default function BankAccounts() {
         <section className="users-panel">
           <div className="bank-toolbar" style={{ justifyContent: 'space-between' }}>
             <div style={{ fontSize: '12px', color: '#3a5040' }}>
-              <strong>Internal Account Transfers</strong> — Moves funds between accounts without altering the overall cash position of the agricultural business.
+              <strong>{t('Internal Account Transfers')}</strong> — {t('Moves funds between accounts without altering the overall cash position of the agricultural business.')}
             </div>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
               <input
                 type="text"
                 className="bank-search-input"
-                placeholder="Search transfers..."
+                placeholder={t('Search transfers...')}
                 value={transfersSearch}
                 onChange={(e) => setTransfersSearch(e.target.value)}
-                aria-label="Search transfers"
+                aria-label={t('Search transfers')}
               />
               <button className="bank-btn-primary" type="button" onClick={handleOpenTransfer} disabled={accounts.length < 2}>
-                <PlusIcon size={15} /> New Internal Transfer
+                <PlusIcon size={15} /> {t('New Internal Transfer')}
               </button>
             </div>
           </div>
@@ -1373,41 +1375,41 @@ export default function BankAccounts() {
             <table className="users-table">
               <thead>
                 <tr>
-                  <th>TRANSFER REF</th>
-                  <th>DATE</th>
-                  <th>SOURCE ACCOUNT (DEBITED)</th>
-                  <th>DESTINATION ACCOUNT (CREDITED)</th>
-                  <th>AMOUNT TRANSFERRED</th>
-                  <th>DESCRIPTION</th>
-                  <th>STATUS</th>
+                  <th>{t('TRANSFER REF')}</th>
+                  <th>{t('DATE')}</th>
+                  <th>{t('SOURCE ACCOUNT (DEBITED)')}</th>
+                  <th>{t('DESTINATION ACCOUNT (CREDITED)')}</th>
+                  <th>{t('AMOUNT TRANSFERRED')}</th>
+                  <th>{t('DESCRIPTION')}</th>
+                  <th>{t('STATUS')}</th>
                 </tr>
               </thead>
               <tbody>
-                {transferTransactions.map((t) => {
+                {transferTransactions.map((txn) => {
                   // Find paired incoming credit transaction
                   const paired = transactions.find(
-                    (p) => (p.type === 'Internal Transfer In' || p.type === 'Transfer In') && p.referenceNo === t.referenceNo
+                    (p) => (p.type === 'Internal Transfer In' || p.type === 'Transfer In') && p.referenceNo === txn.referenceNo
                   );
                   return (
-                    <tr key={t.id}>
+                    <tr key={txn.id}>
                       <td className="user-id">
-                        <strong>{t.referenceNo}</strong>
+                        <strong>{txn.referenceNo}</strong>
                       </td>
-                      <td>{bankAccountService.formatDate(t.date)}</td>
+                      <td>{bankAccountService.formatDate(txn.date)}</td>
                       <td>
-                        <strong>{t.bankName}</strong>
-                        <div style={{ fontSize: '11px', color: '#687b6d' }}>{bankAccountService.maskAccountNumber(t.accountNumber, false)}</div>
+                        <strong>{txn.bankName}</strong>
+                        <div style={{ fontSize: '11px', color: '#687b6d' }}>{bankAccountService.maskAccountNumber(txn.accountNumber, false)}</div>
                       </td>
                       <td>
-                        <strong>{paired ? paired.bankName : 'Destination Account'}</strong>
+                        <strong>{paired ? paired.bankName : t('Destination Account')}</strong>
                         <div style={{ fontSize: '11px', color: '#687b6d' }}>{paired ? bankAccountService.maskAccountNumber(paired.accountNumber, false) : '—'}</div>
                       </td>
                       <td>
-                        <strong className="running-balance-cell">{bankAccountService.formatCurrency(t.debit)}</strong>
+                        <strong className="running-balance-cell">{bankAccountService.formatCurrency(txn.debit)}</strong>
                       </td>
-                      <td>{t.description}</td>
+                      <td>{txn.description}</td>
                       <td>
-                        <span className="status-badge active">Completed</span>
+                        <span className="status-badge active">{t('Completed')}</span>
                       </td>
                     </tr>
                   );
@@ -1418,8 +1420,8 @@ export default function BankAccounts() {
                     <td colSpan={7}>
                       <div className="users-empty">
                         <span>⌕</span>
-                        <strong>No internal transfers recorded</strong>
-                        <p>Transfer funds between accounts to record capital reallocations or petty cash top-ups.</p>
+                        <strong>{t('No internal transfers recorded')}</strong>
+                        <p>{t('Transfer funds between accounts to record capital reallocations or petty cash top-ups.')}</p>
                       </div>
                     </td>
                   </tr>
@@ -1435,17 +1437,17 @@ export default function BankAccounts() {
         <section className="users-panel" style={{ padding: '20px' }}>
           <div style={{ marginBottom: 16 }}>
             <h2 style={{ fontSize: '16px', fontWeight: 700, color: '#1f3022', margin: '0 0 6px' }}>
-              Bank Statement Reconciliation
+              {t('Bank Statement Reconciliation')}
             </h2>
             <p style={{ fontSize: '12px', color: '#657768', margin: 0 }}>
-              Compare system records against the official bank statement to verify that all deposits, withdrawals, and bank charges match.
+              {t('Compare system records against the official bank statement to verify that all deposits, withdrawals, and bank charges match.')}
             </p>
           </div>
 
           <div className="form-grid-3" style={{ marginBottom: 20 }}>
             <div>
               <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#4a5d4e', marginBottom: 4 }}>
-                SELECT BANK ACCOUNT
+                {t('SELECT BANK ACCOUNT')}
               </label>
               <select
                 className="bank-filter-select"
@@ -1467,7 +1469,7 @@ export default function BankAccounts() {
 
             <div>
               <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#4a5d4e', marginBottom: 4 }}>
-                STATEMENT CUT-OFF DATE
+                {t('STATEMENT CUT-OFF DATE')}
               </label>
               <input
                 type="date"
@@ -1480,14 +1482,14 @@ export default function BankAccounts() {
 
             <div>
               <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#4a5d4e', marginBottom: 4 }}>
-                STATEMENT CLOSING BALANCE (₹)
+                {t('STATEMENT CLOSING BALANCE')} (₹)
               </label>
               <input
                 type="number"
                 step="any"
                 className="bank-filter-select"
                 style={{ width: '100%' }}
-                placeholder="Enter bank statement balance"
+                placeholder={t('Enter bank statement balance')}
                 value={reconClosingBal}
                 onChange={(e) => setReconClosingBal(e.target.value)}
               />
@@ -1497,7 +1499,7 @@ export default function BankAccounts() {
           <div className="form-grid-3" style={{ marginBottom: 16 }}>
             <div>
               <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#4a5d4e', marginBottom: 4 }}>
-                STATEMENT OPENING BALANCE (₹)
+                {t('STATEMENT OPENING BALANCE')} (₹)
               </label>
               <input
                 type="number"
@@ -1511,26 +1513,26 @@ export default function BankAccounts() {
             </div>
             <div>
               <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#4a5d4e', marginBottom: 4 }}>
-                RECONCILIATION NOTES
+                {t('RECONCILIATION NOTES')}
               </label>
               <input
                 type="text"
                 className="bank-filter-select"
                 style={{ width: '100%' }}
-                placeholder="Optional statement notes or remarks..."
+                placeholder={t('Optional statement notes or remarks...')}
                 value={reconNotes}
                 onChange={(e) => setReconNotes(e.target.value)}
               />
             </div>
             <div>
               <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#4a5d4e', marginBottom: 4 }}>
-                SEARCH TRANSACTIONS
+                {t('SEARCH TRANSACTIONS')}
               </label>
               <input
                 type="text"
                 className="bank-search-input"
                 style={{ width: '100%' }}
-                placeholder="Search recon transactions..."
+                placeholder={t('Search recon transactions...')}
                 value={reconSearch}
                 onChange={(e) => setReconSearch(e.target.value)}
               />
@@ -1540,26 +1542,26 @@ export default function BankAccounts() {
           {/* Reconciliation Balance Comparison Bar */}
           <div className="recon-summary-bar">
             <div className="recon-box">
-              <small>SYSTEM BOOK BALANCE</small>
+              <small>{t('SYSTEM BOOK BALANCE')}</small>
               <strong>{bankAccountService.formatCurrency(reconSystemBalance)}</strong>
             </div>
 
             <div className="recon-box">
-              <small>STATEMENT CLOSING BALANCE</small>
+              <small>{t('STATEMENT CLOSING BALANCE')}</small>
               <strong>{bankAccountService.formatCurrency(reconStatementNum)}</strong>
             </div>
 
             <div className="recon-box">
-              <small>DIFFERENCE AMOUNT</small>
+              <small>{t('DIFFERENCE AMOUNT')}</small>
               <strong className={isReconBalanced ? 'recon-diff-balanced' : 'recon-diff-warning'}>
                 {bankAccountService.formatCurrency(reconDifference)}
               </strong>
             </div>
 
             <div className="recon-box">
-              <small>MATCHED TRANSACTIONS</small>
+              <small>{t('MATCHED TRANSACTIONS')}</small>
               <strong>
-                {reconMatchedCount} of {reconTransactions.length}
+                {reconMatchedCount} {t('of')} {reconTransactions.length}
               </strong>
             </div>
           </div>
@@ -1569,48 +1571,48 @@ export default function BankAccounts() {
             <table className="users-table">
               <thead>
                 <tr>
-                  <th style={{ width: 40 }}>RECON</th>
-                  <th>DATE</th>
-                  <th>REF NO</th>
-                  <th>DESCRIPTION</th>
-                  <th>MONEY IN</th>
-                  <th>MONEY OUT</th>
-                  <th>STATUS</th>
+                  <th style={{ width: 40 }}>{t('RECON')}</th>
+                  <th>{t('DATE')}</th>
+                  <th>{t('REF NO')}</th>
+                  <th>{t('DESCRIPTION')}</th>
+                  <th>{t('MONEY IN')}</th>
+                  <th>{t('MONEY OUT')}</th>
+                  <th>{t('STATUS')}</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredReconTransactions.map((t) => (
-                  <tr key={t.id}>
+                {filteredReconTransactions.map((txn) => (
+                  <tr key={txn.id}>
                     <td>
                       <input
                         type="checkbox"
-                        checked={Boolean(t.reconciled)}
-                        onChange={() => handleToggleReconcile(t.id, t.reconciled)}
+                        checked={Boolean(txn.reconciled)}
+                        onChange={() => handleToggleReconcile(txn.id, txn.reconciled)}
                         style={{ cursor: 'pointer', transform: 'scale(1.15)' }}
                       />
                     </td>
-                    <td>{bankAccountService.formatDate(t.date)}</td>
+                    <td>{bankAccountService.formatDate(txn.date)}</td>
                     <td className="user-id">
-                      <strong>{t.referenceNo}</strong>
+                      <strong>{txn.referenceNo}</strong>
                     </td>
-                    <td>{t.description}</td>
+                    <td>{txn.description}</td>
                     <td>
-                      {Number(t.credit) > 0 ? (
-                        <span className="money-in">+{bankAccountService.formatCurrency(t.credit)}</span>
+                      {Number(txn.credit) > 0 ? (
+                        <span className="money-in">+{bankAccountService.formatCurrency(txn.credit)}</span>
                       ) : (
                         '—'
                       )}
                     </td>
                     <td>
-                      {Number(t.debit) > 0 ? (
-                        <span className="money-out">-{bankAccountService.formatCurrency(t.debit)}</span>
+                      {Number(txn.debit) > 0 ? (
+                        <span className="money-out">-{bankAccountService.formatCurrency(txn.debit)}</span>
                       ) : (
                         '—'
                       )}
                     </td>
                     <td>
-                      <span className={`status-badge ${t.reconciled ? 'reconciled' : 'inactive'}`}>
-                        {t.reconciled ? 'Reconciled' : 'Unmatched'}
+                      <span className={`status-badge ${txn.reconciled ? 'reconciled' : 'inactive'}`}>
+                        {txn.reconciled ? t('Reconciled') : t('Unmatched')}
                       </span>
                     </td>
                   </tr>
@@ -1620,7 +1622,7 @@ export default function BankAccounts() {
                     <td colSpan={7}>
                       <div className="users-empty">
                         <span>✓</span>
-                        <strong>No transactions found for this account</strong>
+                        <strong>{t('No transactions found for this account')}</strong>
                       </div>
                     </td>
                   </tr>
@@ -1631,26 +1633,26 @@ export default function BankAccounts() {
 
           <div style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
             <button className="bank-btn-primary" type="button" onClick={handleSaveReconStatement}>
-              <CheckCircleIcon size={16} /> Finalize Reconciliation Session
+              <CheckCircleIcon size={16} /> {t('Finalize Reconciliation Session')}
             </button>
           </div>
 
           <div style={{ marginTop: 24 }}>
             <h3 style={{ marginBottom: 12, fontSize: 15, fontWeight: 700, color: '#0f172a' }}>
-              Saved Reconciliation History ({reconciliations.length})
+              {t('Saved Reconciliation History')} ({reconciliations.length})
             </h3>
             <div className="users-table-wrap">
               <table className="users-table">
                 <thead>
                   <tr>
-                    <th>Statement Date</th>
-                    <th>Account</th>
-                    <th>Account No</th>
-                    <th>Statement Closing</th>
-                    <th>System Balance</th>
-                    <th>Difference</th>
-                    <th>Matched / Unmatched</th>
-                    <th>Status</th>
+                    <th>{t('Statement Date')}</th>
+                    <th>{t('Account')}</th>
+                    <th>{t('Account No')}</th>
+                    <th>{t('Statement Closing')}</th>
+                    <th>{t('System Balance')}</th>
+                    <th>{t('Difference')}</th>
+                    <th>{t('Matched / Unmatched')}</th>
+                    <th>{t('Status')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1667,7 +1669,7 @@ export default function BankAccounts() {
                       <td>{rec.matchedCount} / {rec.unmatchedCount}</td>
                       <td>
                         <span className={`status-badge ${rec.status === 'Balanced' || rec.status === 'Reconciled' ? 'reconciled' : 'inactive'}`}>
-                          {rec.status}
+                          {t(rec.status)}
                         </span>
                       </td>
                     </tr>
@@ -1677,7 +1679,7 @@ export default function BankAccounts() {
                       <td colSpan={8}>
                         <div className="users-empty">
                           <span>✓</span>
-                          <strong>No saved reconciliation sessions yet</strong>
+                          <strong>{t('No saved reconciliation sessions yet')}</strong>
                         </div>
                       </td>
                     </tr>
@@ -1694,37 +1696,37 @@ export default function BankAccounts() {
         <section className="users-panel bank-reports-panel">
           <div className="bank-reports-header">
             <div className="bank-reports-heading">
-              <h2>Bank &amp; Cash Accounts Financial Reports</h2>
+              <h2>{t('Bank & Cash Accounts Financial Reports')}</h2>
               <p>
-                Comprehensive financial reporting and audit exports for farm bank accounts and liquidity.
+                {t('Comprehensive financial reporting and audit exports for farm bank accounts and liquidity.')}
               </p>
             </div>
             <button className="bank-btn-primary" type="button" onClick={handleExportCSV}>
-              <DownloadIcon size={15} /> Download CSV Report
+              <DownloadIcon size={15} /> {t('Download CSV Report')}
             </button>
           </div>
 
           <div className="bank-reports-filters">
             <div className="bank-report-field">
-              <label htmlFor="bank-report-type">Select Report Type</label>
+              <label htmlFor="bank-report-type">{t('Select Report Type')}</label>
               <select id="bank-report-type" className="bank-filter-select" value={reportType} onChange={(e) => setReportType(e.target.value)}>
-                <option value="summary">1. Bank Account Summary</option>
-                <option value="balance">2. Account-wise Balance Report</option>
-                <option value="history">3. Complete Transaction History</option>
-                <option value="deposits">4. Monthly Deposits Report</option>
-                <option value="withdrawals">5. Monthly Withdrawals Report</option>
-                <option value="moneyin">6. Incoming Transactions (Money In)</option>
-                <option value="moneyout">7. Outgoing Transactions (Money Out)</option>
-                <option value="transfers">8. Account Transfer History</option>
-                <option value="reconciliation">9. Bank Reconciliation Report</option>
-                <option value="statement">10. Account Statement</option>
+                <option value="summary">{t('1. Bank Account Summary')}</option>
+                <option value="balance">{t('2. Account-wise Balance Report')}</option>
+                <option value="history">{t('3. Complete Transaction History')}</option>
+                <option value="deposits">{t('4. Monthly Deposits Report')}</option>
+                <option value="withdrawals">{t('5. Monthly Withdrawals Report')}</option>
+                <option value="moneyin">{t('6. Incoming Transactions (Money In)')}</option>
+                <option value="moneyout">{t('7. Outgoing Transactions (Money Out)')}</option>
+                <option value="transfers">{t('8. Account Transfer History')}</option>
+                <option value="reconciliation">{t('9. Bank Reconciliation Report')}</option>
+                <option value="statement">{t('10. Account Statement')}</option>
               </select>
             </div>
 
             <div className="bank-report-field">
-              <label htmlFor="bank-report-account">Target Account</label>
+              <label htmlFor="bank-report-account">{t('Target Account')}</label>
               <select id="bank-report-account" className="bank-filter-select" value={reportAccountNo} onChange={(e) => setReportAccountNo(e.target.value)}>
-                <option value="All">All Bank Accounts</option>
+                <option value="All">{t('All Bank Accounts')}</option>
                 {accounts.map((a) => (
                   <option key={`${a.accountKind || 'Bank'}-${a.id}-${a.accountNumber}`} value={a.accountNumber}>
                     {a.bankName} - {a.accountName}
@@ -1734,12 +1736,12 @@ export default function BankAccounts() {
             </div>
 
             <div className="bank-report-field">
-              <label htmlFor="bank-report-search">Search Report</label>
+              <label htmlFor="bank-report-search">{t('Search Report')}</label>
               <input
                 id="bank-report-search"
                 type="text"
                 className="bank-search-input"
-                placeholder="Search report rows..."
+                placeholder={t('Search report rows...')}
                 value={reportsSearch}
                 onChange={(e) => setReportsSearch(e.target.value)}
               />
@@ -1751,9 +1753,9 @@ export default function BankAccounts() {
               <table className="users-table">
                 <thead>
                   <tr>
-                    <th>MONTH (YYYY-MM)</th>
-                    <th>TRANSACTIONS COUNT</th>
-                    <th>{reportType === 'deposits' ? 'TOTAL DEPOSITS' : 'TOTAL WITHDRAWALS'}</th>
+                    <th>{t('MONTH (YYYY-MM)')}</th>
+                    <th>{t('TRANSACTIONS COUNT')}</th>
+                    <th>{reportType === 'deposits' ? t('TOTAL DEPOSITS') : t('TOTAL WITHDRAWALS')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1775,27 +1777,27 @@ export default function BankAccounts() {
               <thead>
                 {reportType === 'summary' || reportType === 'balance' ? (
                   <tr>
-                    <th>Account Name</th>
-                    <th>Bank</th>
-                    <th>Account Number</th>
-                    <th>Type</th>
-                    <th className="bank-col-amount">Opening Balance</th>
-                    <th className="bank-col-amount">Total Credits</th>
-                    <th className="bank-col-amount">Total Debit</th>
-                    <th className="bank-col-amount">Current Balance</th>
-                    <th>Status</th>
+                    <th>{t('Account Name')}</th>
+                    <th>{t('Bank')}</th>
+                    <th>{t('Account Number')}</th>
+                    <th>{t('Type')}</th>
+                    <th className="bank-col-amount">{t('Opening Balance')}</th>
+                    <th className="bank-col-amount">{t('Total Credits')}</th>
+                    <th className="bank-col-amount">{t('Total Debit')}</th>
+                    <th className="bank-col-amount">{t('Current Balance')}</th>
+                    <th>{t('Status')}</th>
                   </tr>
                 ) : (
                   <tr>
-                    <th>Date</th>
-                    <th>Ref No</th>
-                    <th>Description</th>
-                    <th>Bank Account</th>
-                    <th>Type</th>
-                    <th className="bank-col-amount">Money In</th>
-                    <th className="bank-col-amount">Money Out</th>
-                    <th className="bank-col-amount">Balance</th>
-                    <th>Status</th>
+                    <th>{t('Date')}</th>
+                    <th>{t('Ref No')}</th>
+                    <th>{t('Description')}</th>
+                    <th>{t('Bank Account')}</th>
+                    <th>{t('Type')}</th>
+                    <th className="bank-col-amount">{t('Money In')}</th>
+                    <th className="bank-col-amount">{t('Money Out')}</th>
+                    <th className="bank-col-amount">{t('Balance')}</th>
+                    <th>{t('Status')}</th>
                   </tr>
                 )}
               </thead>
@@ -1808,7 +1810,7 @@ export default function BankAccounts() {
                         </td>
                         <td>{a.bankName}</td>
                         <td>{bankAccountService.maskAccountNumber(a.accountNumber, false)}</td>
-                        <td>{a.accountType}</td>
+                        <td>{t(a.accountType)}</td>
                         <td className="bank-col-amount">{bankAccountService.formatCurrency(a.openingBalance)}</td>
                         <td className="bank-col-amount">
                           <span className="money-in">+{bankAccountService.formatCurrency(a.totalCredits)}</span>
@@ -1820,28 +1822,28 @@ export default function BankAccounts() {
                           <strong className="running-balance-cell">{bankAccountService.formatCurrency(a.currentBalance)}</strong>
                         </td>
                         <td>
-                          <span className={`status-badge ${a.status.toLowerCase()}`}>{a.status}</span>
+                          <span className={`status-badge ${a.status.toLowerCase()}`}>{t(a.status)}</span>
                         </td>
                       </tr>
                     ))
-                  : reportTransactions.map((t) => (
-                      <tr key={t.id}>
-                        <td>{bankAccountService.formatDate(t.date)}</td>
+                  : reportTransactions.map((txn) => (
+                      <tr key={txn.id}>
+                        <td>{bankAccountService.formatDate(txn.date)}</td>
                         <td className="user-id">
-                          <strong>{t.referenceNo}</strong>
+                          <strong>{txn.referenceNo}</strong>
                         </td>
                         <td>
-                          <span className="bank-account-name-cell" title={t.description}>{t.description}</span>
+                          <span className="bank-account-name-cell" title={txn.description}>{txn.description}</span>
                         </td>
-                        <td>{t.bankName}</td>
-                        <td>{t.type}</td>
-                        <td className="bank-col-amount">{Number(t.credit) > 0 ? `+${bankAccountService.formatCurrency(t.credit)}` : '—'}</td>
-                        <td className="bank-col-amount">{Number(t.debit) > 0 ? `-${bankAccountService.formatCurrency(t.debit)}` : '—'}</td>
+                        <td>{txn.bankName}</td>
+                        <td>{t(txn.type)}</td>
+                        <td className="bank-col-amount">{Number(txn.credit) > 0 ? `+${bankAccountService.formatCurrency(txn.credit)}` : '—'}</td>
+                        <td className="bank-col-amount">{Number(txn.debit) > 0 ? `-${bankAccountService.formatCurrency(txn.debit)}` : '—'}</td>
                         <td className="bank-col-amount">
-                          <strong>{bankAccountService.formatCurrency(t.runningBalance)}</strong>
+                          <strong>{bankAccountService.formatCurrency(txn.runningBalance)}</strong>
                         </td>
                         <td>
-                          <span className={`status-badge ${t.status.toLowerCase()}`}>{t.status}</span>
+                          <span className={`status-badge ${txn.status.toLowerCase()}`}>{t(txn.status)}</span>
                         </td>
                       </tr>
                     ))}
@@ -1859,9 +1861,9 @@ export default function BankAccounts() {
           <form className="user-modal bank-modal-wide" onSubmit={handleSaveAccount}>
             <header className="modal-header">
               <div>
-                <span>FINANCE / BANK ACCOUNTS</span>
-                <h2>{accountModal.isEdit ? 'Edit Bank Account' : 'Add New Bank Account'}</h2>
-                <p>Register bank accounts, cash vaults, and credit facilities for your agricultural operations.</p>
+                <span>{t('FINANCE / BANK ACCOUNTS')}</span>
+                <h2>{accountModal.isEdit ? t('Edit Bank Account') : t('Add New Bank Account')}</h2>
+                <p>{t('Register bank accounts, cash vaults, and credit facilities for your agricultural operations.')}</p>
               </div>
               <button type="button" className="modal-close" onClick={() => setAccountModal(null)}>
                 ×
@@ -1870,11 +1872,11 @@ export default function BankAccounts() {
 
             <div className="modal-body">
               {/* Section A: Basic Account Information */}
-              <div className="form-section-title">A. Basic Account Information</div>
+              <div className="form-section-title">A. {t('Basic Account Information')}</div>
               <div className="form-grid-2">
                 <div>
                   <label>
-                    Account Name *
+                    {t('Account Name')} *
                     <input
                       name="accountName"
                       required
@@ -1886,7 +1888,7 @@ export default function BankAccounts() {
 
                 <div>
                   <label>
-                    Bank Name *
+                    {t('Bank Name')} *
                     <select name="bankName" defaultValue={accountModal.data.bankName}>
                       {COMMON_BANKS.map((b) => (
                         <option key={b} value={b}>{b}</option>
@@ -1897,10 +1899,10 @@ export default function BankAccounts() {
 
                 <div>
                   <label>
-                    Account Type *
+                    {t('Account Type')} *
                     <select name="accountType" defaultValue={accountModal.data.accountType}>
-                      {ACCOUNT_TYPES.map((t) => (
-                        <option key={t} value={t}>{t}</option>
+                      {ACCOUNT_TYPES.map((at) => (
+                        <option key={at} value={at}>{t(at)}</option>
                       ))}
                     </select>
                   </label>
@@ -1908,7 +1910,7 @@ export default function BankAccounts() {
 
                 <div>
                   <label>
-                    Account Holder / Farmer Association *
+                    {t('Account Holder / Farmer Association')} *
                     <select name="farmerId" defaultValue={accountModal.data.farmerId}>
                       {farmers.map((f) => (
                         <option key={f.id} value={f.id}>
@@ -1921,7 +1923,7 @@ export default function BankAccounts() {
 
                 <div>
                   <label>
-                    Account Number *
+                    {t('Account Number')} *
                     <input
                       name="accountNumber"
                       required
@@ -1933,23 +1935,23 @@ export default function BankAccounts() {
 
                 <div>
                   <label>
-                    Confirm Account Number *
+                    {t('Confirm Account Number')} *
                     <input
                       name="confirmAccountNumber"
                       required
                       defaultValue={accountModal.data.confirmAccountNumber}
-                      placeholder="Re-enter account number"
+                      placeholder={t('Re-enter account number')}
                     />
                   </label>
                 </div>
               </div>
 
               {/* Section B: Bank Details */}
-              <div className="form-section-title">B. Bank Details</div>
+              <div className="form-section-title">B. {t('Bank Details')}</div>
               <div className="form-grid-2">
                 <div>
                   <label>
-                    IFSC Code *
+                    {t('IFSC Code')} *
                     <input
                       name="ifsc"
                       defaultValue={accountModal.data.ifsc}
@@ -1961,7 +1963,7 @@ export default function BankAccounts() {
 
                 <div>
                   <label>
-                    Branch Name
+                    {t('Branch Name')}
                     <input
                       name="branch"
                       defaultValue={accountModal.data.branch}
@@ -1972,7 +1974,7 @@ export default function BankAccounts() {
 
                 <div className="full-width-field">
                   <label>
-                    Branch Address
+                    {t('Branch Address')}
                     <input
                       name="branchAddress"
                       defaultValue={accountModal.data.branchAddress}
@@ -1983,11 +1985,11 @@ export default function BankAccounts() {
               </div>
 
               {/* Section C: Financial Information */}
-              <div className="form-section-title">C. Financial Information</div>
+              <div className="form-section-title">C. {t('Financial Information')}</div>
               <div className="form-grid-3">
                 <div>
                   <label>
-                    Opening Balance (₹) *
+                    {t('Opening Balance')} (₹) *
                     <input
                       name="openingBalance"
                       type="number"
@@ -1997,12 +1999,12 @@ export default function BankAccounts() {
                       placeholder="0.00"
                     />
                   </label>
-                  <div className="form-notice">Starting funds at opening date</div>
+                  <div className="form-notice">{t('Starting funds at opening date')}</div>
                 </div>
 
                 <div>
                   <label>
-                    Opening Balance Date *
+                    {t('Opening Balance Date')} *
                     <input
                       name="openingBalanceDate"
                       type="date"
@@ -2014,7 +2016,7 @@ export default function BankAccounts() {
 
                 <div>
                   <label>
-                    Minimum Balance (₹)
+                    {t('Minimum Balance')} (₹)
                     <input
                       name="minimumBalance"
                       type="number"
@@ -2027,26 +2029,26 @@ export default function BankAccounts() {
               </div>
 
               {/* Section D: Account Status & Remarks */}
-              <div className="form-section-title">D. Account Status & Remarks</div>
+              <div className="form-section-title">D. {t('Account Status & Remarks')}</div>
               <div className="form-grid-2">
                 <div>
                   <label>
-                    Account Status
+                    {t('Account Status')}
                     <select name="status" defaultValue={accountModal.data.status}>
-                      <option value="Active">Active</option>
-                      <option value="Inactive">Inactive</option>
-                      <option value="Closed">Closed</option>
+                      <option value="Active">{t('Active')}</option>
+                      <option value="Inactive">{t('Inactive')}</option>
+                      <option value="Closed">{t('Closed')}</option>
                     </select>
                   </label>
                 </div>
 
                 <div className="full-width-field">
                   <label>
-                    Remarks / Operational Notes
+                    {t('Remarks / Operational Notes')}
                     <input
                       name="remarks"
                       defaultValue={accountModal.data.remarks}
-                      placeholder="e.g. Primary settlement account for crop sales"
+                      placeholder={t('e.g. Primary settlement account for crop sales')}
                     />
                   </label>
                 </div>
@@ -2054,13 +2056,13 @@ export default function BankAccounts() {
             </div>
 
             <footer className="modal-footer">
-              <span>All account data is protected and masked across standard views.</span>
+              <span>{t('All account data is protected and masked across standard views.')}</span>
               <div>
                 <button type="button" onClick={() => setAccountModal(null)}>
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button className="save-button" type="submit" disabled={saving}>
-                  {accountModal.isEdit ? 'Update Account' : 'Save Account'}
+                  {accountModal.isEdit ? t('Update Account') : t('Save Account')}
                 </button>
               </div>
             </footer>
@@ -2074,9 +2076,9 @@ export default function BankAccounts() {
           <form className="user-modal" onSubmit={handleSaveDeposit}>
             <header className="modal-header">
               <div>
-                <span>FINANCE / DIRECT DEPOSIT</span>
-                <h2>Record Direct Deposit</h2>
-                <p>Deposit funds directly into a bank account or farm cash vault.</p>
+                <span>{t('FINANCE / DIRECT DEPOSIT')}</span>
+                <h2>{t('Record Direct Deposit')}</h2>
+                <p>{t('Deposit funds directly into a bank account or farm cash vault.')}</p>
               </div>
               <button type="button" className="modal-close" onClick={() => setDepositModal(null)}>
                 ×
@@ -2087,7 +2089,7 @@ export default function BankAccounts() {
               <div className="form-grid-2">
                 <div>
                   <label>
-                    Deposit Into Account *
+                    {t('Deposit Into Account')} *
                     <select name="accountId" defaultValue={depositModal.data.accountId}>
                       {accounts.filter((a) => a.status === 'Active').map((a) => (
                         <option key={a.id} value={a.id}>
@@ -2100,24 +2102,24 @@ export default function BankAccounts() {
 
                 <div>
                   <label>
-                    Deposit Date *
+                    {t('Deposit Date')} *
                     <input name="depositDate" type="date" required defaultValue={depositModal.data.depositDate} />
                   </label>
                 </div>
 
                 <div>
                   <label>
-                    Deposit Amount (₹) *
-                    <input name="amount" type="number" step="any" required placeholder="Enter amount" />
+                    {t('Deposit Amount')} (₹) *
+                    <input name="amount" type="number" step="any" required placeholder={t('Enter amount')} />
                   </label>
                 </div>
 
                 <div>
                   <label>
-                    Deposit Mode *
+                    {t('Deposit Mode')} *
                     <select name="mode" defaultValue={depositModal.data.mode}>
                       {PAYMENT_MODES.map((m) => (
-                        <option key={m} value={m}>{m}</option>
+                        <option key={m} value={m}>{t(m)}</option>
                       ))}
                     </select>
                   </label>
@@ -2125,10 +2127,10 @@ export default function BankAccounts() {
 
                 <div>
                   <label>
-                    Deposit Category *
+                    {t('Deposit Category')} *
                     <select name="category" defaultValue={depositModal.data.category}>
                       {DEPOSIT_CATEGORIES.map((c) => (
-                        <option key={c} value={c}>{c}</option>
+                        <option key={c} value={c}>{t(c)}</option>
                       ))}
                     </select>
                   </label>
@@ -2136,35 +2138,35 @@ export default function BankAccounts() {
 
                 <div>
                   <label>
-                    Reference / Challan No
+                    {t('Reference / Challan No')}
                     <input name="referenceNo" placeholder="e.g. CHN-998811 or UTR" />
                   </label>
                 </div>
 
                 <div className="full-width-field">
                   <label>
-                    Description / Purpose *
+                    {t('Description / Purpose')} *
                     <input name="description" required defaultValue={depositModal.data.description} />
                   </label>
                 </div>
 
                 <div className="full-width-field">
                   <label>
-                    Remarks
-                    <input name="remarks" placeholder="Optional notes" />
+                    {t('Remarks')}
+                    <input name="remarks" placeholder={t('Optional notes')} />
                   </label>
                 </div>
               </div>
             </div>
 
             <footer className="modal-footer">
-              <span>Deposits are recorded as confirmed credits in the account ledger.</span>
+              <span>{t('Deposits are recorded as confirmed credits in the account ledger.')}</span>
               <div>
                 <button type="button" onClick={() => setDepositModal(null)}>
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button className="save-button" type="submit" disabled={saving}>
-                  Record Deposit
+                  {t('Record Deposit')}
                 </button>
               </div>
             </footer>
@@ -2178,9 +2180,9 @@ export default function BankAccounts() {
           <form className="user-modal" onSubmit={handleSaveWithdrawal}>
             <header className="modal-header">
               <div>
-                <span>FINANCE / DIRECT WITHDRAWAL</span>
-                <h2>Record Direct Withdrawal</h2>
-                <p>Withdraw cash or funds from a bank account.</p>
+                <span>{t('FINANCE / DIRECT WITHDRAWAL')}</span>
+                <h2>{t('Record Direct Withdrawal')}</h2>
+                <p>{t('Withdraw cash or funds from a bank account.')}</p>
               </div>
               <button type="button" className="modal-close" onClick={() => setWithdrawalModal(null)}>
                 ×
@@ -2191,11 +2193,11 @@ export default function BankAccounts() {
               <div className="form-grid-2">
                 <div>
                   <label>
-                    Withdraw From Account *
+                    {t('Withdraw From Account')} *
                     <select name="accountId" defaultValue={withdrawalModal.data.accountId}>
                       {accounts.filter((a) => a.status === 'Active').map((a) => (
                         <option key={a.id} value={a.id}>
-                          {a.bankName} - {a.accountName} (Bal: {bankAccountService.formatCurrency(a.currentBalance)})
+                          {a.bankName} - {a.accountName} ({t('Bal')}: {bankAccountService.formatCurrency(a.currentBalance)})
                         </option>
                       ))}
                     </select>
@@ -2204,24 +2206,24 @@ export default function BankAccounts() {
 
                 <div>
                   <label>
-                    Withdrawal Date *
+                    {t('Withdrawal Date')} *
                     <input name="withdrawalDate" type="date" required defaultValue={withdrawalModal.data.withdrawalDate} />
                   </label>
                 </div>
 
                 <div>
                   <label>
-                    Withdrawal Amount (₹) *
-                    <input name="amount" type="number" step="any" required placeholder="Enter amount" />
+                    {t('Withdrawal Amount')} (₹) *
+                    <input name="amount" type="number" step="any" required placeholder={t('Enter amount')} />
                   </label>
                 </div>
 
                 <div>
                   <label>
-                    Withdrawal Mode *
+                    {t('Withdrawal Mode')} *
                     <select name="mode" defaultValue={withdrawalModal.data.mode}>
                       {PAYMENT_MODES.map((m) => (
-                        <option key={m} value={m}>{m}</option>
+                        <option key={m} value={m}>{t(m)}</option>
                       ))}
                     </select>
                   </label>
@@ -2229,10 +2231,10 @@ export default function BankAccounts() {
 
                 <div>
                   <label>
-                    Withdrawal Category *
+                    {t('Withdrawal Category')} *
                     <select name="category" defaultValue={withdrawalModal.data.category}>
                       {WITHDRAWAL_CATEGORIES.map((c) => (
-                        <option key={c} value={c}>{c}</option>
+                        <option key={c} value={c}>{t(c)}</option>
                       ))}
                     </select>
                   </label>
@@ -2240,35 +2242,35 @@ export default function BankAccounts() {
 
                 <div>
                   <label>
-                    Cheque / Slip / ATM Reference
+                    {t('Cheque / Slip / ATM Reference')}
                     <input name="referenceNo" placeholder="e.g. CHQ-40012 or ATM-Slip" />
                   </label>
                 </div>
 
                 <div className="full-width-field">
                   <label>
-                    Description / Purpose *
+                    {t('Description / Purpose')} *
                     <input name="description" required defaultValue={withdrawalModal.data.description} />
                   </label>
                 </div>
 
                 <div className="full-width-field">
                   <label>
-                    Remarks
-                    <input name="remarks" placeholder="Optional notes" />
+                    {t('Remarks')}
+                    <input name="remarks" placeholder={t('Optional notes')} />
                   </label>
                 </div>
               </div>
             </div>
 
             <footer className="modal-footer">
-              <span>Withdrawals decrease the account balance and record an auditable debit.</span>
+              <span>{t('Withdrawals decrease the account balance and record an auditable debit.')}</span>
               <div>
                 <button type="button" onClick={() => setWithdrawalModal(null)}>
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button className="save-button" type="submit" disabled={saving}>
-                  Record Withdrawal
+                  {t('Record Withdrawal')}
                 </button>
               </div>
             </footer>
@@ -2282,9 +2284,9 @@ export default function BankAccounts() {
           <form className="user-modal" onSubmit={handleSaveTransfer}>
             <header className="modal-header">
               <div>
-                <span>FINANCE / INTERNAL TRANSFER</span>
-                <h2>Transfer Between Accounts</h2>
-                <p>Transfer funds between your bank accounts without impacting overall farm profitability.</p>
+                <span>{t('FINANCE / INTERNAL TRANSFER')}</span>
+                <h2>{t('Transfer Between Accounts')}</h2>
+                <p>{t('Transfer funds between your bank accounts without impacting overall farm profitability.')}</p>
               </div>
               <button type="button" className="modal-close" onClick={() => setTransferModal(null)}>
                 ×
@@ -2295,11 +2297,11 @@ export default function BankAccounts() {
               <div className="form-grid-2">
                 <div>
                   <label>
-                    Source Account (From) *
+                    {t('Source Account (From)')} *
                     <select name="fromAccountId" defaultValue={transferModal.data.fromAccountId}>
                       {accounts.filter((a) => a.status === 'Active').map((a) => (
                         <option key={a.id} value={a.id}>
-                          {a.bankName} - {a.accountName} (Avail: {bankAccountService.formatCurrency(a.currentBalance)})
+                          {a.bankName} - {a.accountName} ({t('Avail')}: {bankAccountService.formatCurrency(a.currentBalance)})
                         </option>
                       ))}
                     </select>
@@ -2308,7 +2310,7 @@ export default function BankAccounts() {
 
                 <div>
                   <label>
-                    Destination Account (To) *
+                    {t('Destination Account (To)')} *
                     <select name="toAccountId" defaultValue={transferModal.data.toAccountId}>
                       {accounts.filter((a) => a.status === 'Active').map((a) => (
                         <option key={a.id} value={a.id}>
@@ -2321,28 +2323,28 @@ export default function BankAccounts() {
 
                 <div>
                   <label>
-                    Transfer Date *
+                    {t('Transfer Date')} *
                     <input name="transferDate" type="date" required defaultValue={transferModal.data.transferDate} />
                   </label>
                 </div>
 
                 <div>
                   <label>
-                    Transfer Amount (₹) *
-                    <input name="amount" type="number" step="any" required placeholder="Enter amount" />
+                    {t('Transfer Amount')} (₹) *
+                    <input name="amount" type="number" step="any" required placeholder={t('Enter amount')} />
                   </label>
                 </div>
 
                 <div>
                   <label>
-                    Transfer Reference *
+                    {t('Transfer Reference')} *
                     <input name="referenceNo" required defaultValue={transferModal.data.referenceNo} />
                   </label>
                 </div>
 
                 <div className="full-width-field">
                   <label>
-                    Description / Transfer Reason *
+                    {t('Description / Transfer Reason')} *
                     <input name="description" required defaultValue={transferModal.data.description} />
                   </label>
                 </div>
@@ -2350,13 +2352,13 @@ export default function BankAccounts() {
             </div>
 
             <footer className="modal-footer">
-              <span>Transfers are cash-neutral and atomic across source and destination ledgers.</span>
+              <span>{t('Transfers are cash-neutral and atomic across source and destination ledgers.')}</span>
               <div>
                 <button type="button" onClick={() => setTransferModal(null)}>
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button className="save-button" type="submit" disabled={saving}>
-                  Execute Transfer
+                  {t('Execute Transfer')}
                 </button>
               </div>
             </footer>
@@ -2370,9 +2372,9 @@ export default function BankAccounts() {
           <div className="user-modal bank-modal-wide">
             <header className="modal-header">
               <div>
-                <span>ACCOUNT DETAILS & STATEMENT</span>
+                <span>{t('ACCOUNT DETAILS & STATEMENT')}</span>
                 <h2>{detailModal.accountName}</h2>
-                <p>{detailModal.bankName} — {detailModal.accountType}</p>
+                <p>{detailModal.bankName} — {t(detailModal.accountType)}</p>
               </div>
               <button type="button" className="modal-close" onClick={() => setDetailModal(null)}>
                 ×
@@ -2387,35 +2389,35 @@ export default function BankAccounts() {
                       {detailModal.accountName}
                     </h3>
                     <div style={{ color: '#687b6d', fontSize: '12px' }}>
-                      Holder: <strong>{detailModal.accountHolderName}</strong>
+                      {t('Holder')}: <strong>{detailModal.accountHolderName}</strong>
                     </div>
                   </div>
-                  <span className={`status-badge ${detailModal.status.toLowerCase()}`}>{detailModal.status}</span>
+                  <span className={`status-badge ${detailModal.status.toLowerCase()}`}>{t(detailModal.status)}</span>
                 </div>
 
                 <div className="account-detail-meta">
                   <div className="account-detail-item">
-                    <small>Account Number</small>
+                    <small>{t('Account Number')}</small>
                     <strong>{detailModal.accountNumber}</strong>
                   </div>
 
                   <div className="account-detail-item">
-                    <small>IFSC Code</small>
+                    <small>{t('IFSC Code')}</small>
                     <strong>{detailModal.ifsc}</strong>
                   </div>
 
                   <div className="account-detail-item">
-                    <small>Branch</small>
+                    <small>{t('Branch')}</small>
                     <strong>{detailModal.branch || 'Main Branch'}</strong>
                   </div>
 
                   <div className="account-detail-item">
-                    <small>Opening Balance</small>
+                    <small>{t('Opening Balance')}</small>
                     <strong>{bankAccountService.formatCurrency(detailModal.openingBalance)}</strong>
                   </div>
 
                   <div className="account-detail-item">
-                    <small>Current Balance</small>
+                    <small>{t('Current Balance')}</small>
                     <strong style={{ color: '#1e6d30', fontSize: '15px' }}>
                       {bankAccountService.formatCurrency(detailModal.currentBalance)}
                     </strong>
@@ -2425,33 +2427,33 @@ export default function BankAccounts() {
 
               {/* Account Recent Statement */}
               <div style={{ margin: '14px 0 8px', fontWeight: 700, fontSize: '12px', color: '#273b2a' }}>
-                Recent Account Statement Activity
+                {t('Recent Account Statement Activity')}
               </div>
               <div className="users-table-wrap">
                 <table className="users-table">
                   <thead>
                     <tr>
-                      <th>DATE</th>
-                      <th>REF NO</th>
-                      <th>DESCRIPTION</th>
-                      <th>MONEY IN</th>
-                      <th>MONEY OUT</th>
-                      <th>STATUS</th>
+                      <th>{t('DATE')}</th>
+                      <th>{t('REF NO')}</th>
+                      <th>{t('DESCRIPTION')}</th>
+                      <th>{t('MONEY IN')}</th>
+                      <th>{t('MONEY OUT')}</th>
+                      <th>{t('STATUS')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {transactions
-                      .filter((t) => t.accountId === detailModal.id || String(t.accountNumber) === String(detailModal.accountNumber))
+                      .filter((txn) => txn.accountId === detailModal.id || String(txn.accountNumber) === String(detailModal.accountNumber))
                       .slice(0, 5)
-                      .map((t) => (
-                        <tr key={t.id}>
-                          <td>{bankAccountService.formatDate(t.date)}</td>
-                          <td>{t.referenceNo}</td>
-                          <td>{t.description}</td>
-                          <td>{Number(t.credit) > 0 ? `+${bankAccountService.formatCurrency(t.credit)}` : '—'}</td>
-                          <td>{Number(t.debit) > 0 ? `-${bankAccountService.formatCurrency(t.debit)}` : '—'}</td>
+                      .map((txn) => (
+                        <tr key={txn.id}>
+                          <td>{bankAccountService.formatDate(txn.date)}</td>
+                          <td>{txn.referenceNo}</td>
+                          <td>{txn.description}</td>
+                          <td>{Number(txn.credit) > 0 ? `+${bankAccountService.formatCurrency(txn.credit)}` : '—'}</td>
+                          <td>{Number(txn.debit) > 0 ? `-${bankAccountService.formatCurrency(txn.debit)}` : '—'}</td>
                           <td>
-                            <span className={`status-badge ${t.status.toLowerCase()}`}>{t.status}</span>
+                            <span className={`status-badge ${txn.status.toLowerCase()}`}>{t(txn.status)}</span>
                           </td>
                         </tr>
                       ))}
@@ -2461,10 +2463,10 @@ export default function BankAccounts() {
             </div>
 
             <footer className="modal-footer">
-              <span>Account history is synchronized with the unified finance ledger.</span>
+              <span>{t('Account history is synchronized with the unified finance ledger.')}</span>
               <div>
                 <button type="button" onClick={() => setDetailModal(null)}>
-                  Close
+                  {t('Close')}
                 </button>
               </div>
             </footer>

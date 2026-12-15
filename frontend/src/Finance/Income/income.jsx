@@ -1,5 +1,6 @@
 import TableActionMenu from '../../TableActionMenu'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useLocalization } from '../../LocalizationContext.jsx'
 import { downloadBlobFile, escapeCsvCell } from '../financeCsvUtils'
 import FinancePageHeader, { DownloadSvgIcon, PlusSvgIcon } from '../FinancePageHeader'
 import {
@@ -190,17 +191,17 @@ function computeIncomeDateRange(preset, now = new Date()) {
   }
 }
 
-function formatSelectedPeriodLabel(preset, dateFrom, dateTo) {
+function formatSelectedPeriodLabel(preset, dateFrom, dateTo, t = (k) => k) {
   const found = INCOME_DATE_PRESETS.find(p => p.value === preset)
-  if (preset === 'all_time') return 'All Time'
+  if (preset === 'all_time') return t('All Time')
   if (preset === 'custom') {
     if (dateFrom && dateTo) return `${isoToDisplayDate(dateFrom)} – ${isoToDisplayDate(dateTo)}`
-    if (dateFrom) return `From ${isoToDisplayDate(dateFrom)}`
-    if (dateTo) return `Until ${isoToDisplayDate(dateTo)}`
-    return 'Custom Range'
+    if (dateFrom) return `${t('From')} ${isoToDisplayDate(dateFrom)}`
+    if (dateTo) return `${t('Until')} ${isoToDisplayDate(dateTo)}`
+    return t('Custom Range')
   }
   const range = dateFrom && dateTo ? `${isoToDisplayDate(dateFrom)} – ${isoToDisplayDate(dateTo)}` : ''
-  return found ? (range ? `${found.label} (${range})` : found.label) : 'All Time'
+  return found ? (range ? `${t(found.label)} (${range})` : t(found.label)) : t('All Time')
 }
 
 const CALENDAR_MONTHS = [
@@ -239,6 +240,7 @@ function IncomeDateRangeFilter({
   dateTo,
   compact = false,
 }) {
+  const { t } = useLocalization()
   const wrapRef = useRef(null)
   const [open, setOpen] = useState(false)
   const [showCalendar, setShowCalendar] = useState(false)
@@ -355,15 +357,15 @@ function IncomeDateRangeFilter({
       return `${isoToDisplayDate(dateFrom)} – ${isoToDisplayDate(dateTo)}`
     }
     const found = INCOME_DATE_PRESETS.find(p => p.value === preset)
-    return found ? found.label : 'All Time'
-  }, [preset, dateFrom, dateTo])
+    return found ? t(found.label) : t('All Time')
+  }, [preset, dateFrom, dateTo, t])
 
   return (
     <div ref={wrapRef} className={`income-date-dropdown-wrap ${compact ? 'is-compact' : ''}`}>
       <button
         type="button"
         className={`income-date-trigger ${open ? 'is-open' : ''} ${preset !== 'all_time' ? 'has-value' : ''}`}
-        aria-label="Date Range"
+        aria-label={t('Date Range')}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={openPopover}
@@ -381,8 +383,8 @@ function IncomeDateRangeFilter({
       </button>
 
       {open && (
-        <div className={`income-date-popover ${showCalendar ? 'with-calendar' : ''}`} role="dialog" aria-label="Select date range">
-          <ul className="income-date-preset-list" role="listbox" aria-label="Date range presets">
+        <div className={`income-date-popover ${showCalendar ? 'with-calendar' : ''}`} role="dialog" aria-label={t('Select date range')}>
+          <ul className="income-date-preset-list" role="listbox" aria-label={t('Date range presets')}>
             {INCOME_DATE_PRESETS.map(opt => {
               const isSelected = opt.value === 'custom' ? showCalendar : (!showCalendar && preset === opt.value)
               return (
@@ -394,7 +396,7 @@ function IncomeDateRangeFilter({
                     className={`income-date-preset-item ${isSelected ? 'active' : ''}`}
                     onClick={() => handlePresetClick(opt.value)}
                   >
-                    <span>{opt.label}</span>
+                    <span>{t(opt.label)}</span>
                     {opt.value === 'custom' && (
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                         <polyline points="9 18 15 12 9 6" />
@@ -410,32 +412,32 @@ function IncomeDateRangeFilter({
             <div className="income-cal-panel">
               <div className="income-cal-selected-bar">
                 <div className="income-cal-selected-chip">
-                  <small>Start Date</small>
-                  <strong>{draftFrom ? isoToDisplayDate(draftFrom) : 'Select date'}</strong>
+                  <small>{t('Start Date')}</small>
+                  <strong>{draftFrom ? isoToDisplayDate(draftFrom) : t('Select date')}</strong>
                 </div>
                 <span className="income-cal-arrow" aria-hidden="true">→</span>
                 <div className="income-cal-selected-chip">
-                  <small>End Date</small>
-                  <strong>{draftTo ? isoToDisplayDate(draftTo) : (draftFrom ? 'Select end date' : 'Select date')}</strong>
+                  <small>{t('End Date')}</small>
+                  <strong>{draftTo ? isoToDisplayDate(draftTo) : (draftFrom ? t('Select end date') : t('Select date'))}</strong>
                 </div>
               </div>
 
               <div className="income-cal-header">
-                <button type="button" className="income-cal-nav-btn" aria-label="Previous month" onClick={prevMonth}>
+                <button type="button" className="income-cal-nav-btn" aria-label={t('Previous month')} onClick={prevMonth}>
                   ‹
                 </button>
                 <div className="income-cal-selectors">
                   <select
-                    aria-label="Calendar month"
+                    aria-label={t('Calendar month')}
                     value={viewMonth}
                     onChange={(e) => setViewMonth(Number(e.target.value))}
                   >
                     {CALENDAR_MONTHS.map((mName, idx) => (
-                      <option key={mName} value={idx}>{mName}</option>
+                      <option key={mName} value={idx}>{t(mName)}</option>
                     ))}
                   </select>
                   <select
-                    aria-label="Calendar year"
+                    aria-label={t('Calendar year')}
                     value={viewYear}
                     onChange={(e) => setViewYear(Number(e.target.value))}
                   >
@@ -444,18 +446,18 @@ function IncomeDateRangeFilter({
                     ))}
                   </select>
                 </div>
-                <button type="button" className="income-cal-nav-btn" aria-label="Next month" onClick={nextMonth}>
+                <button type="button" className="income-cal-nav-btn" aria-label={t('Next month')} onClick={nextMonth}>
                   ›
                 </button>
               </div>
 
               <div className="income-cal-weekdays" aria-hidden="true">
                 {CALENDAR_WEEKDAYS.map(wd => (
-                  <span key={wd}>{wd}</span>
+                  <span key={wd}>{t(wd)}</span>
                 ))}
               </div>
 
-              <div className="income-cal-grid" role="grid" aria-label="Calendar dates">
+              <div className="income-cal-grid" role="grid" aria-label={t('Calendar dates')}>
                 {cells.map(cell => {
                   const isStart = Boolean(draftFrom && cell.iso === draftFrom)
                   const isEnd = Boolean(draftTo && cell.iso === draftTo)
@@ -491,7 +493,7 @@ function IncomeDateRangeFilter({
 
               <div className="income-cal-footer">
                 <button type="button" className="income-cal-cancel-btn" onClick={handleCancel}>
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button
                   type="button"
@@ -499,7 +501,7 @@ function IncomeDateRangeFilter({
                   disabled={!draftFrom || !draftTo || draftFrom > draftTo}
                   onClick={handleApply}
                 >
-                  Apply
+                  {t('Apply')}
                 </button>
               </div>
             </div>
@@ -536,66 +538,66 @@ function amounts(values) {
   return { grossAmount, netAmount, amountReceived: received, pendingAmount: pending }
 }
 
-function validateForm(values) {
+function validateForm(values, t = (k) => k) {
   const errors = {}
   const { grossAmount, netAmount } = amounts(values)
 
-  if (!values.incomeDate) errors.incomeDate = 'Income date is mandatory.'
-  if (!values.incomeType) errors.incomeType = 'Select an income category.'
-  if (!values.farm?.trim()) errors.farm = 'Select or enter a farm.'
+  if (!values.incomeDate) errors.incomeDate = t('Income date is mandatory.')
+  if (!values.incomeType) errors.incomeType = t('Select an income category.')
+  if (!values.farm?.trim()) errors.farm = t('Select or enter a farm.')
 
   if (values.calcMode === 'direct') {
     const direct = Number(values.directAmount)
     if (!values.directAmount || !Number.isFinite(direct) || direct <= 0) {
-      errors.directAmount = 'Enter a valid direct amount greater than ₹0.'
+      errors.directAmount = t('Enter a valid direct amount greater than ₹0.')
     }
   } else {
     const quantity = Number(values.quantity)
     const rate = Number(values.rate)
     if (!values.quantity || !Number.isFinite(quantity) || quantity <= 0) {
-      errors.quantity = 'Quantity must be greater than 0.'
+      errors.quantity = t('Quantity must be greater than 0.')
     }
-    if (!values.unit?.trim()) errors.unit = 'Unit of measurement is required.'
+    if (!values.unit?.trim()) errors.unit = t('Unit of measurement is required.')
     if (values.rate === '' || !Number.isFinite(rate) || rate < 0.01) {
-      errors.rate = 'Enter a valid rate per unit (at least ₹0.01).'
+      errors.rate = t('Enter a valid rate per unit (at least ₹0.01).')
     }
   }
 
   const discount = Number(values.discount || 0)
   const otherCharges = Number(values.otherCharges || 0)
-  if (!Number.isFinite(discount) || discount < 0) errors.discount = 'Discount cannot be negative.'
-  if (!Number.isFinite(otherCharges) || otherCharges < 0) errors.otherCharges = 'Charges cannot be negative.'
-  if (discount > grossAmount && grossAmount > 0) errors.discount = 'Discount cannot exceed gross amount.'
+  if (!Number.isFinite(discount) || discount < 0) errors.discount = t('Discount cannot be negative.')
+  if (!Number.isFinite(otherCharges) || otherCharges < 0) errors.otherCharges = t('Charges cannot be negative.')
+  if (discount > grossAmount && grossAmount > 0) errors.discount = t('Discount cannot exceed gross amount.')
 
   if (netAmount <= 0) {
     if (values.calcMode === 'direct') {
-      errors.directAmount = 'Final net income amount must be greater than ₹0.'
+      errors.directAmount = t('Final net income amount must be greater than ₹0.')
     } else {
-      errors.rate = 'Final net income amount must be greater than ₹0.'
+      errors.rate = t('Final net income amount must be greater than ₹0.')
     }
   }
 
-  if (!values.buyer?.trim()) errors.buyer = 'Select or enter a buyer / customer.'
-  if (!values.paymentMode) errors.paymentMode = 'Select a payment mode.'
+  if (!values.buyer?.trim()) errors.buyer = t('Select or enter a buyer / customer.')
+  if (!values.paymentMode) errors.paymentMode = t('Select a payment mode.')
 
   const statusLower = String(values.status || '').trim().toLowerCase()
   const hasAmountReceived = values.amountReceived !== '' && values.amountReceived != null
   const rawReceived = hasAmountReceived ? Number(values.amountReceived) : null
   if (hasAmountReceived && (!Number.isFinite(rawReceived) || rawReceived < 0)) {
-    errors.amountReceived = 'Amount received cannot be negative.'
+    errors.amountReceived = t('Amount received cannot be negative.')
   } else if (hasAmountReceived && rawReceived > netAmount) {
-    errors.amountReceived = 'Amount received cannot exceed net income amount.'
+    errors.amountReceived = t('Amount received cannot exceed net income amount.')
   } else if (statusLower === 'partially paid') {
     if (!hasAmountReceived || rawReceived <= 0 || rawReceived >= netAmount) {
-      errors.amountReceived = 'Partially Paid status requires amount received > ₹0 and < net amount.'
+      errors.amountReceived = t('Partially Paid status requires amount received > ₹0 and < net amount.')
     }
   } else if (statusLower === 'received' || statusLower === 'paid' || statusLower === 'completed') {
     if (hasAmountReceived && Math.abs(rawReceived - netAmount) > 0.01) {
-      errors.amountReceived = 'Received status requires full net amount or leave empty.'
+      errors.amountReceived = t('Received status requires full net amount or leave empty.')
     }
   } else if (statusLower === 'pending' || statusLower === 'overdue' || statusLower === 'cancelled') {
     if (hasAmountReceived && rawReceived > 0) {
-      errors.amountReceived = `${values.status} status requires amount received to be 0 or empty.`
+      errors.amountReceived = `${t(values.status)} ${t('status requires amount received to be 0 or empty.')}`
     }
   }
 
@@ -610,8 +612,8 @@ const INCOME_FORM_STEPS = [
   { id: 5, key: 'supporting', label: 'Supporting Information', subtitle: 'Invoice / bill number and transaction audit remarks.' },
 ]
 
-function validateStep(step, values) {
-  const all = validateForm(values)
+function validateStep(step, values, t = (k) => k) {
+  const all = validateForm(values, t)
   const stepFields = {
     1: ['incomeDate', 'incomeType'],
     2: ['farm'],
@@ -741,6 +743,7 @@ function createEmptyCategoryForm() {
 }
 
 function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
+  const { t } = useLocalization()
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -834,7 +837,7 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
     if (saving) return
     const trimmedName = form.name.trim()
     if (!trimmedName) {
-      setError('Category name is required.')
+      setError(t('Category name is required.'))
       setSuccess('')
       return
     }
@@ -844,10 +847,10 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
     try {
       if (editingId != null) {
         await updateIncomeCategory(editingId, { ...form, name: trimmedName })
-        setSuccess(`Category "${trimmedName}" updated.`)
+        setSuccess(`${t('Category')} "${trimmedName}" ${t('updated')}.`)
       } else {
         await createIncomeCategory({ ...form, name: trimmedName })
-        setSuccess(`Category "${trimmedName}" added.`)
+        setSuccess(`${t('Category')} "${trimmedName}" ${t('added')}.`)
       }
       resetForm()
       await loadCategories()
@@ -928,15 +931,15 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
       >
         <div className="income-modal-header">
           <div>
-            <h2 id="income-cat-modal-title">Manage Income Categories</h2>
-            <p>Add, edit, activate, deactivate, or delete income categories used across the registry.</p>
+            <h2 id="income-cat-modal-title">{t('Manage Income Categories')}</h2>
+            <p>{t('Add, edit, activate, deactivate, or delete income categories used across the registry.')}</p>
           </div>
           <button
             type="button"
             className="modal-close"
             disabled={saving}
             onClick={onClose}
-            aria-label="Close category manager"
+            aria-label={t('Close category manager')}
           >
             ×
           </button>
@@ -946,9 +949,9 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
           {error && (
             <div className="income-error income-cat-banner" role="alert">
               <div className="income-error-content">
-                <strong>Error:</strong> {error}
+                <strong>{t('Error')}:</strong> {error}
               </div>
-              <button type="button" onClick={() => setError('')} aria-label="Dismiss error">
+              <button type="button" onClick={() => setError('')} aria-label={t('Dismiss error')}>
                 ×
               </button>
             </div>
@@ -961,7 +964,7 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
                 type="button"
                 className="income-notice-dismiss"
                 onClick={() => setSuccess('')}
-                aria-label="Dismiss notice"
+                aria-label={t('Dismiss notice')}
               >
                 ×
               </button>
@@ -970,7 +973,7 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
 
           <form className="income-cat-form" onSubmit={handleSubmit}>
             <div className="income-cat-form-header">
-              <strong>{editingId != null ? 'Edit Category' : 'Add New Category'}</strong>
+              <strong>{editingId != null ? t('Edit Category') : t('Add New Category')}</strong>
               {editingId != null && (
                 <button
                   type="button"
@@ -978,19 +981,19 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
                   disabled={saving}
                   onClick={resetForm}
                 >
-                  Cancel Edit
+                  {t('Cancel Edit')}
                 </button>
               )}
             </div>
 
             <div className="income-cat-form-grid">
               <div className="income-field">
-                <label htmlFor="catCode">Code</label>
+                <label htmlFor="catCode">{t('Code')}</label>
                 <input
                   id="catCode"
                   name="code"
                   maxLength={32}
-                  placeholder={editingId != null ? 'e.g. INC-01' : 'Auto-generated if blank'}
+                  placeholder={editingId != null ? 'e.g. INC-01' : t('Auto-generated if blank')}
                   value={form.code}
                   disabled={saving}
                   onChange={(e) => setForm(prev => ({ ...prev, code: e.target.value }))}
@@ -999,13 +1002,13 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
 
               <div className="income-field">
                 <label htmlFor="catName">
-                  Name <span aria-hidden="true">*</span>
+                  {t('Name')} <span aria-hidden="true">*</span>
                 </label>
                 <input
                   id="catName"
                   name="name"
                   maxLength={100}
-                  placeholder="e.g. Crop Sales"
+                  placeholder={t('e.g. Crop Sales')}
                   value={form.name}
                   disabled={saving}
                   required
@@ -1014,13 +1017,13 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
               </div>
 
               <div className="income-field">
-                <label htmlFor="catSource">Source</label>
+                <label htmlFor="catSource">{t('Source')}</label>
                 <input
                   id="catSource"
                   name="source"
                   list="income-category-source-list"
                   maxLength={120}
-                  placeholder="e.g. Harvest Crop Sales"
+                  placeholder={t('e.g. Harvest Crop Sales')}
                   value={form.source}
                   disabled={saving}
                   onChange={(e) => setForm(prev => ({ ...prev, source: e.target.value }))}
@@ -1031,7 +1034,7 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
               </div>
 
               <div className="income-field">
-                <label htmlFor="catStatus">Status</label>
+                <label htmlFor="catStatus">{t('Status')}</label>
                 <select
                   id="catStatus"
                   name="status"
@@ -1039,18 +1042,18 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
                   disabled={saving}
                   onChange={(e) => setForm(prev => ({ ...prev, status: e.target.value }))}
                 >
-                  <option value="Active">Active</option>
-                  <option value="Inactive">Inactive</option>
+                  <option value="Active">{t('Active')}</option>
+                  <option value="Inactive">{t('Inactive')}</option>
                 </select>
               </div>
 
               <div className="income-field income-field-full">
-                <label htmlFor="catDescription">Description</label>
+                <label htmlFor="catDescription">{t('Description')}</label>
                 <input
                   id="catDescription"
                   name="description"
                   maxLength={250}
-                  placeholder="Optional description or usage notes"
+                  placeholder={t('Optional description or usage notes')}
                   value={form.description}
                   disabled={saving}
                   onChange={(e) => setForm(prev => ({ ...prev, description: e.target.value }))}
@@ -1061,10 +1064,10 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
             <div className="income-cat-form-actions">
               <button type="submit" className="income-primary-button" disabled={saving}>
                 {saving
-                  ? 'Saving...'
+                  ? t('Saving...')
                   : editingId != null
-                    ? 'Update Category'
-                    : 'Add Category'}
+                    ? t('Update Category')
+                    : t('Add Category')}
               </button>
             </div>
           </form>
@@ -1078,15 +1081,15 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
                 </svg>
               </span>
               <input
-                aria-label="Search categories"
-                placeholder="Search by code, name, or source..."
+                aria-label={t('Search categories')}
+                placeholder={t('Search by code, name, or source...')}
                 value={searchQuery}
                 disabled={loading}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
             </label>
 
-            <div className="income-cat-status-filter" role="group" aria-label="Filter categories by status">
+            <div className="income-cat-status-filter" role="group" aria-label={t('Filter categories by status')}>
               {['All', 'Active', 'Inactive'].map(statusOpt => (
                 <button
                   key={statusOpt}
@@ -1094,7 +1097,7 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
                   className={`income-cat-filter-pill${statusFilter === statusOpt ? ' active' : ''}`}
                   onClick={() => setStatusFilter(statusOpt)}
                 >
-                  {statusOpt}
+                  {t(statusOpt)}
                 </button>
               ))}
             </div>
@@ -1102,21 +1105,21 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
 
           <div className="income-cat-table-wrap">
             {loading ? (
-              <div className="income-cat-empty">Loading categories...</div>
+              <div className="income-cat-empty">{t('Loading categories...')}</div>
             ) : filteredItems.length === 0 ? (
               <div className="income-cat-empty">
-                {items.length === 0 ? 'No income categories found.' : 'No categories match your search or status filter.'}
+                {items.length === 0 ? t('No income categories found.') : t('No categories match your search or status filter.')}
               </div>
             ) : (
               <table className="income-cat-table">
                 <thead>
                   <tr>
-                    <th>Code</th>
-                    <th>Name</th>
-                    <th>Source</th>
-                    <th>Transactions</th>
-                    <th>Status</th>
-                    <th className="income-cat-actions-col">Actions</th>
+                    <th>{t('Code')}</th>
+                    <th>{t('Name')}</th>
+                    <th>{t('Source')}</th>
+                    <th>{t('Transactions')}</th>
+                    <th>{t('Status')}</th>
+                    <th className="income-cat-actions-col">{t('Actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1131,20 +1134,20 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
                       <td>{cat.transactionCount ?? 0}</td>
                       <td>
                         <span className={`income-cat-status-badge ${cat.isActive ? 'is-active' : 'is-inactive'}`}>
-                          {cat.isActive ? 'Active' : 'Inactive'}
+                          {cat.isActive ? t('Active') : t('Inactive')}
                         </span>
                       </td>
                       <td className="income-cat-actions-cell">
                         {confirmDeleteId === cat.id ? (
                           <div className="income-cat-confirm-row">
-                            <span>Delete?</span>
+                            <span>{t('Delete?')}</span>
                             <button
                               type="button"
                               className="income-cat-btn is-danger"
                               disabled={saving}
                               onClick={() => handleDelete(cat)}
                             >
-                              {saving ? '...' : 'Confirm'}
+                              {saving ? '...' : t('Confirm')}
                             </button>
                             <button
                               type="button"
@@ -1152,7 +1155,7 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
                               disabled={saving}
                               onClick={() => setConfirmDeleteId(null)}
                             >
-                              Cancel
+                              {t('Cancel')}
                             </button>
                           </div>
                         ) : (
@@ -1163,7 +1166,7 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
                               disabled={saving}
                               onClick={() => startEdit(cat)}
                             >
-                              Edit
+                              {t('Edit')}
                             </button>
                             <button
                               type="button"
@@ -1171,7 +1174,7 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
                               disabled={saving}
                               onClick={() => handleToggleStatus(cat)}
                             >
-                              {cat.isActive ? 'Deactivate' : 'Activate'}
+                              {cat.isActive ? t('Deactivate') : t('Activate')}
                             </button>
                             <button
                               type="button"
@@ -1179,7 +1182,7 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
                               disabled={saving}
                               onClick={() => setConfirmDeleteId(cat.id)}
                             >
-                              Delete
+                              {t('Delete')}
                             </button>
                           </div>
                         )}
@@ -1194,7 +1197,7 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
 
         <div className="income-form-footer">
           <span className="income-cat-count-note">
-            Showing {filteredItems.length} of {items.length} {items.length === 1 ? 'category' : 'categories'}
+            {t('Showing')} {filteredItems.length} {t('of')} {items.length} {items.length === 1 ? t('category') : t('categories')}
           </span>
           <div>
             <button
@@ -1203,7 +1206,7 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
               disabled={saving}
               onClick={onClose}
             >
-              Close
+              {t('Close')}
             </button>
           </div>
         </div>
@@ -1213,6 +1216,7 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
 }
 
 export default function Income() {
+  const { t } = useLocalization()
   const [activeTab, setActiveTab] = useState('registry') // 'registry' | 'reports'
   const [records, setRecords] = useState([])
   const [categories, setCategories] = useState([])
@@ -1496,7 +1500,7 @@ export default function Income() {
 
   function handleStepContinue() {
     clearMessages()
-    const stepErrs = validateStep(formStep, formValues)
+    const stepErrs = validateStep(formStep, formValues, t)
     if (Object.keys(stepErrs).length > 0) {
       setFormErrors(curr => ({ ...curr, ...stepErrs }))
       return
@@ -1527,7 +1531,7 @@ export default function Income() {
 
   function handleEnterReview() {
     clearMessages()
-    const validationErrors = validateForm(formValues)
+    const validationErrors = validateForm(formValues, t)
     setFormErrors(validationErrors)
     if (Object.keys(validationErrors).length > 0) {
       setReviewMode(false)
@@ -1559,7 +1563,7 @@ export default function Income() {
     if (busyRef.current) return
     clearMessages()
 
-    const validationErrors = validateForm(formValues)
+    const validationErrors = validateForm(formValues, t)
     setFormErrors(validationErrors)
     if (Object.keys(validationErrors).length > 0) return
 
@@ -1571,15 +1575,15 @@ export default function Income() {
         await updateIncome(selectedRecord.id, recordPayload, categories, farmers, selectedRecord)
         setDataVersion(v => v + 1)
         await loadData()
-        returnToList('Income record updated successfully.')
+        returnToList(t('Income record updated successfully.'))
       } else {
         await createIncome(recordPayload, categories, farmers)
         setDataVersion(v => v + 1)
         await loadData()
-        returnToList('Income record registered successfully.')
+        returnToList(t('Income record registered successfully.'))
       }
     } catch (err) {
-      setError(err.friendlyMessage || err.message || 'Failed to save income record.')
+      setError(err.friendlyMessage || err.message || t('Failed to save income record.'))
     } finally {
       busyRef.current = false
       setBusy(false)
@@ -1594,9 +1598,9 @@ export default function Income() {
       await deleteIncome(pendingDelete.id)
       setDataVersion(v => v + 1)
       await loadData()
-      returnToList(`Income record ${pendingDelete.incomeNo} was deleted.`)
+      returnToList(`${t('Income record')} ${pendingDelete.incomeNo} ${t('was deleted.')}`)
     } catch (err) {
-      setError(err.friendlyMessage || err.message || 'Failed to delete record.')
+      setError(err.friendlyMessage || err.message || t('Failed to delete record.'))
     } finally {
       busyRef.current = false
       setBusy(false)
@@ -1625,7 +1629,7 @@ export default function Income() {
     setError('')
     const collAmt = Number(collectionForm.amount)
     if (!collAmt || !Number.isFinite(collAmt) || collAmt <= 0) {
-      setError('Please enter a collection amount greater than ₹0.')
+      setError(t('Please enter a collection amount greater than ₹0.'))
       return
     }
 
@@ -1675,13 +1679,13 @@ export default function Income() {
   }
 
   const activeAdvancedFilters = [
-    farmFilter ? { key: 'farm', label: `Farm: ${farmFilter}`, clear: () => { setFarmFilter(''); setPage(1) } } : null,
-    cropFilter ? { key: 'crop', label: `Crop: ${cropFilter}`, clear: () => { setCropFilter(''); setPage(1) } } : null,
-    seasonFilter ? { key: 'season', label: `Season: ${seasonFilter}`, clear: () => { setSeasonFilter(''); setPage(1) } } : null,
-    sourceFilter ? { key: 'source', label: `Source: ${sourceFilter}`, clear: () => { setSourceFilter(''); setPage(1) } } : null,
+    farmFilter ? { key: 'farm', label: `${t('Farm')}: ${farmFilter}`, clear: () => { setFarmFilter(''); setPage(1) } } : null,
+    cropFilter ? { key: 'crop', label: `${t('Crop')}: ${cropFilter}`, clear: () => { setCropFilter(''); setPage(1) } } : null,
+    seasonFilter ? { key: 'season', label: `${t('Season')}: ${t(seasonFilter)}`, clear: () => { setSeasonFilter(''); setPage(1) } } : null,
+    sourceFilter ? { key: 'source', label: `${t('Source')}: ${t(sourceFilter)}`, clear: () => { setSourceFilter(''); setPage(1) } } : null,
   ].filter(Boolean)
 
-  const selectedPeriodLabel = formatSelectedPeriodLabel(datePreset, dateFrom, dateTo)
+  const selectedPeriodLabel = formatSelectedPeriodLabel(datePreset, dateFrom, dateTo, t)
 
   const hasAnyActiveFilter = Boolean(
     search || datePreset !== 'all_time' || dateFrom || dateTo || typeFilter || statusFilter || activeAdvancedFilters.length > 0
@@ -1738,20 +1742,20 @@ export default function Income() {
           {/* Header */}
           <FinancePageHeader
             moduleKey="income"
-            breadcrumb="Income Management"
-            title="Income Management"
-            description="Track harvest crop sales, dairy revenue, government subsidies, equipment rentals, and operational farm income."
+            breadcrumb={t('Income Management')}
+            title={t('Income Management')}
+            description={t('Track harvest crop sales, dairy revenue, government subsidies, equipment rentals, and operational farm income.')}
             actions={
               <>
                 {activeTab === 'registry' && (
-                  <button className="fin-btn-secondary" type="button" onClick={exportRegistryCSV} title="Export current records to CSV">
+                  <button className="fin-btn-secondary" type="button" onClick={exportRegistryCSV} title={t('Export current records to CSV')}>
                     <DownloadSvgIcon />
-                    Export CSV
+                    {t('Export CSV')}
                   </button>
                 )}
                 <button className="fin-btn-primary" type="button" onClick={openAdd}>
                   <PlusSvgIcon />
-                  Record Income
+                  {t('Record Income')}
                 </button>
               </>
             }
@@ -1769,7 +1773,7 @@ export default function Income() {
                 <path d="M3 9h18" />
                 <path d="M9 21V9" />
               </svg>
-              Income Registry &amp; Ledger
+              {t('Income Registry & Ledger')}
             </button>
             <button
               type="button"
@@ -1781,22 +1785,22 @@ export default function Income() {
                 <line x1="12" y1="20" x2="12" y2="4" />
                 <line x1="6" y1="20" x2="6" y2="14" />
               </svg>
-              Reports &amp; Analytics
+              {t('Reports & Analytics')}
             </button>
           </div>
 
           {activeTab === 'registry' ? (
             <>
               {/* 4 Summary Cards */}
-              <section className="income-summary" aria-label="Income KPI summary">
+              <section className="income-summary" aria-label={t('Income KPI summary')}>
                 <article className="income-summary-card">
                   <span className="income-summary-icon income-icon-total" aria-hidden="true">
                     ₹
                   </span>
                   <div className="income-summary-info">
-                    <small>Total Income</small>
+                    <small>{t('Total Income')}</small>
                     <strong>{formatCurrency(totalIncome)}</strong>
-                    <span>{eligibleRecords.length} active {eligibleRecords.length === 1 ? 'transaction' : 'transactions'}</span>
+                    <span>{eligibleRecords.length} {eligibleRecords.length === 1 ? t('active transaction') : t('active transactions')}</span>
                   </div>
                 </article>
 
@@ -1808,9 +1812,9 @@ export default function Income() {
                     </svg>
                   </span>
                   <div className="income-summary-info">
-                    <small>Amount Received</small>
+                    <small>{t('Amount Received')}</small>
                     <strong>{formatCurrency(totalReceived)}</strong>
-                    <span>{countReceived} settled in full</span>
+                    <span>{countReceived} {t('settled in full')}</span>
                   </div>
                 </article>
 
@@ -1822,9 +1826,9 @@ export default function Income() {
                     </svg>
                   </span>
                   <div className="income-summary-info">
-                    <small>Pending Receivables</small>
+                    <small>{t('Pending Receivables')}</small>
                     <strong>{formatCurrency(totalPending)}</strong>
-                    <span>{countPending + countPartially + countOverdue} with outstanding dues</span>
+                    <span>{countPending + countPartially + countOverdue} {t('with outstanding dues')}</span>
                   </div>
                 </article>
 
@@ -1838,9 +1842,9 @@ export default function Income() {
                     </svg>
                   </span>
                   <div className="income-summary-info">
-                    <small>This Month</small>
+                    <small>{t('This Month')}</small>
                     <strong>{formatCurrency(thisMonthIncome)}</strong>
-                    <span>{monthRecords.length} records in current month</span>
+                    <span>{monthRecords.length} {t('records in current month')}</span>
                   </div>
                 </article>
               </section>
@@ -1849,11 +1853,11 @@ export default function Income() {
               <section className="income-panel">
                 <div className="income-panel-heading">
                   <div>
-                    <h2>Income Transactions Registry</h2>
-                    <p>Audited ledger of harvest sales, agricultural by-products, subsidies, and collections.</p>
+                    <h2>{t('Income Transactions Registry')}</h2>
+                    <p>{t('Audited ledger of harvest sales, agricultural by-products, subsidies, and collections.')}</p>
                   </div>
                   <span className="income-record-count">
-                    {filteredRecords.length} {filteredRecords.length === 1 ? 'transaction' : 'transactions'}
+                    {filteredRecords.length} {filteredRecords.length === 1 ? t('transaction') : t('transactions')}
                   </span>
                 </div>
 
@@ -1868,8 +1872,8 @@ export default function Income() {
                         </svg>
                       </span>
                       <input
-                        aria-label="Search income records"
-                        placeholder="Search Income No, Farmer, Buyer, Crop..."
+                        aria-label={t('Search income records')}
+                        placeholder={t('Search Income No, Farmer, Buyer, Crop...')}
                         value={search}
                         onChange={(e) => { setSearch(e.target.value); setPage(1) }}
                       />
@@ -1885,32 +1889,32 @@ export default function Income() {
 
                     <div className="income-toolbar-category-group">
                       <select
-                        aria-label="Filter by category"
+                        aria-label={t('Filter by category')}
                         className="income-toolbar-select"
                         value={typeFilter}
                         onChange={(e) => { setTypeFilter(e.target.value); setPage(1) }}
                       >
-                        <option value="">All Categories</option>
-                        {incomeTypes.map(t => <option key={t} value={t}>{t}</option>)}
+                        <option value="">{t('All Categories')}</option>
+                        {incomeTypes.map(item => <option key={item} value={item}>{item}</option>)}
                       </select>
                       <button
                         type="button"
                         className="income-manage-categories-btn"
                         onClick={() => setCategoryManagerOpen(true)}
-                        title="Manage income categories"
+                        title={t('Manage income categories')}
                       >
-                        Manage Categories
+                        {t('Manage Categories')}
                       </button>
                     </div>
 
                     <select
-                      aria-label="Filter by status"
+                      aria-label={t('Filter by status')}
                       className="income-toolbar-select"
                       value={statusFilter}
                       onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
                     >
-                      <option value="">All Statuses</option>
-                      {statuses.map(s => <option key={s} value={s}>{s}</option>)}
+                      <option value="">{t('All Statuses')}</option>
+                      {statuses.map(s => <option key={s} value={s}>{t(s)}</option>)}
                     </select>
 
                     <button
@@ -1922,7 +1926,7 @@ export default function Income() {
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
                       </svg>
-                      More Filters
+                      {t('More Filters')}
                       {activeAdvancedFilters.length > 0 && (
                         <span className="income-filter-badge">{activeAdvancedFilters.length}</span>
                       )}
@@ -1933,63 +1937,63 @@ export default function Income() {
                       type="button"
                       onClick={resetFilters}
                       disabled={!hasAnyActiveFilter}
-                      title="Reset all filters"
+                      title={t('Reset all filters')}
                     >
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                         <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
                       </svg>
-                      Reset
+                      {t('Reset')}
                     </button>
                   </div>
 
                   {/* Expandable Advanced Filters */}
                   {showMoreFilters && (
-                    <div className="income-advanced-filters" aria-label="Advanced income filters">
+                    <div className="income-advanced-filters" aria-label={t('Advanced income filters')}>
                       <label className="income-filter-field">
-                        <span>Farm</span>
+                        <span>{t('Farm')}</span>
                         <select
-                          aria-label="Filter by farm"
+                          aria-label={t('Filter by farm')}
                           value={farmFilter}
                           onChange={(e) => { setFarmFilter(e.target.value); setPage(1) }}
                         >
-                          <option value="">All Farms</option>
+                          <option value="">{t('All Farms')}</option>
                           {commonFarmsList.map(f => <option key={f} value={f}>{f}</option>)}
                         </select>
                       </label>
 
                       <label className="income-filter-field">
-                        <span>Crop</span>
+                        <span>{t('Crop')}</span>
                         <select
-                          aria-label="Filter by crop"
+                          aria-label={t('Filter by crop')}
                           value={cropFilter}
                           onChange={(e) => { setCropFilter(e.target.value); setPage(1) }}
                         >
-                          <option value="">All Crops</option>
+                          <option value="">{t('All Crops')}</option>
                           {commonCropsList.map(c => <option key={c} value={c}>{c}</option>)}
                         </select>
                       </label>
 
                       <label className="income-filter-field">
-                        <span>Season</span>
+                        <span>{t('Season')}</span>
                         <select
-                          aria-label="Filter by season"
+                          aria-label={t('Filter by season')}
                           value={seasonFilter}
                           onChange={(e) => { setSeasonFilter(e.target.value); setPage(1) }}
                         >
-                          <option value="">All Seasons</option>
-                          {seasons.map(s => <option key={s} value={s}>{s}</option>)}
+                          <option value="">{t('All Seasons')}</option>
+                          {seasons.map(s => <option key={s} value={s}>{t(s)}</option>)}
                         </select>
                       </label>
 
                       <label className="income-filter-field">
-                        <span>Income Source</span>
+                        <span>{t('Income Source')}</span>
                         <select
-                          aria-label="Filter by income source"
+                          aria-label={t('Filter by income source')}
                           value={sourceFilter}
                           onChange={(e) => { setSourceFilter(e.target.value); setPage(1) }}
                         >
-                          <option value="">All Sources</option>
-                          {incomeSources.map(src => <option key={src} value={src}>{src}</option>)}
+                          <option value="">{t('All Sources')}</option>
+                          {incomeSources.map(src => <option key={src} value={src}>{t(src)}</option>)}
                         </select>
                       </label>
                     </div>
@@ -1998,17 +2002,17 @@ export default function Income() {
                   {/* Active Selected Period / Advanced Filter Chips */}
                   {(datePreset !== 'all_time' || activeAdvancedFilters.length > 0) && (
                     <div className="income-active-chips">
-                      <span className="income-chips-label">Active Filters:</span>
+                      <span className="income-chips-label">{t('Active Filters')}:</span>
                       {datePreset !== 'all_time' && (
                         <span className="income-filter-chip">
-                          Period: {selectedPeriodLabel}
-                          <button type="button" aria-label="Clear period filter" onClick={() => handleDatePresetChange('all_time')}>×</button>
+                          {t('Period')}: {selectedPeriodLabel}
+                          <button type="button" aria-label={t('Clear period filter')} onClick={() => handleDatePresetChange('all_time')}>×</button>
                         </span>
                       )}
                       {activeAdvancedFilters.map(chip => (
                         <span key={chip.key} className="income-filter-chip">
                           {chip.label}
-                          <button type="button" aria-label={`Remove ${chip.label}`} onClick={chip.clear}>×</button>
+                          <button type="button" aria-label={`${t('Remove')} ${chip.label}`} onClick={chip.clear}>×</button>
                         </span>
                       ))}
                     </div>
@@ -2018,7 +2022,7 @@ export default function Income() {
                 {notice && (
                   <div className="income-notice" role="status">
                     <span>✓ {notice}</span>
-                    <button type="button" className="income-notice-dismiss" onClick={() => setNotice('')} aria-label="Dismiss notice">
+                    <button type="button" className="income-notice-dismiss" onClick={() => setNotice('')} aria-label={t('Dismiss notice')}>
                       ✕
                     </button>
                   </div>
@@ -2034,7 +2038,7 @@ export default function Income() {
                       </svg>
                       <span>{error}</span>
                     </div>
-                    <button type="button" onClick={loadData}>Retry</button>
+                    <button type="button" onClick={loadData}>{t('Retry')}</button>
                   </div>
                 )}
 
@@ -2043,29 +2047,29 @@ export default function Income() {
                   <table className="income-table">
                     <thead>
                       <tr>
-                        <th>Date</th>
-                        <th>Income No</th>
-                        <th>Category</th>
-                        <th>Source &amp; Buyer</th>
-                        <th>Farm &amp; Crop</th>
-                        <th className="income-number-cell">Total Income</th>
-                        <th className="income-number-cell">Received</th>
-                        <th className="income-number-cell">Pending</th>
-                        <th>Status</th>
-                        <th style={{ textAlign: 'center' }}>Actions</th>
+                        <th>{t('Date')}</th>
+                        <th>{t('Income No')}</th>
+                        <th>{t('Category')}</th>
+                        <th>{t('Source & Buyer')}</th>
+                        <th>{t('Farm & Crop')}</th>
+                        <th className="income-number-cell">{t('Total Income')}</th>
+                        <th className="income-number-cell">{t('Received')}</th>
+                        <th className="income-number-cell">{t('Pending')}</th>
+                        <th>{t('Status')}</th>
+                        <th style={{ textAlign: 'center' }}>{t('Actions')}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {loading ? (
-                        <tr><td className="income-empty-cell" colSpan="10">Loading income ledger...</td></tr>
+                        <tr><td className="income-empty-cell" colSpan="10">{t('Loading income ledger...')}</td></tr>
                       ) : error && safeRecords.length === 0 ? (
                         <tr>
                           <td colSpan="10">
                             <div className="income-empty income-empty-error">
                               <span className="income-empty-icon is-error" aria-hidden="true">!</span>
-                              <strong>Unable to load income records</strong>
+                              <strong>{t('Unable to load income records')}</strong>
                               <p>{error}</p>
-                              <button type="button" onClick={loadData}>Retry Connection</button>
+                              <button type="button" onClick={loadData}>{t('Retry Connection')}</button>
                             </div>
                           </td>
                         </tr>
@@ -2074,16 +2078,16 @@ export default function Income() {
                           <td colSpan="10">
                             <div className="income-empty">
                               <span className="income-empty-icon" aria-hidden="true">₹</span>
-                              <strong>{safeRecords.length ? 'No transactions match your filters' : 'No income records found'}</strong>
+                              <strong>{safeRecords.length ? t('No transactions match your filters') : t('No income records found')}</strong>
                               <p>
                                 {safeRecords.length
-                                  ? 'Try adjusting your search terms, date range, or clear active filters.'
-                                  : 'Start tracking your farm revenue by recording your first income transaction.'}
+                                  ? t('Try adjusting your search terms, date range, or clear active filters.')
+                                  : t('Start tracking your farm revenue by recording your first income transaction.')}
                               </p>
                               {safeRecords.length ? (
-                                <button type="button" onClick={resetFilters}>Reset Filters</button>
+                                <button type="button" onClick={resetFilters}>{t('Reset Filters')}</button>
                               ) : (
-                                <button type="button" onClick={openAdd}>＋ Record First Income</button>
+                                <button type="button" onClick={openAdd}>＋ {t('Record First Income')}</button>
                               )}
                             </div>
                           </td>
@@ -2096,7 +2100,7 @@ export default function Income() {
                               <button
                                 className="income-id-link"
                                 type="button"
-                                title="Click to view full details"
+                                title={t('Click to view full details')}
                                 onClick={() => openDetails(record)}
                               >
                                 {record.incomeNo || '—'}
@@ -2104,19 +2108,19 @@ export default function Income() {
                             </td>
                             <td>
                               <span className={`income-type-tag ${getCategoryClass(record.incomeType)}`}>
-                                {record.incomeType || 'Income'}
+                                {record.incomeType || t('Income')}
                               </span>
                             </td>
                             <td>
                               <div className="income-farmer-cell">
-                                <span className="income-farmer-name">{record.incomeSource || record.buyer || 'Direct Sale'}</span>
-                                <span className="income-farm-name">{record.buyer ? `Buyer: ${record.buyer}` : 'Direct / Mandi'}</span>
+                                <span className="income-farmer-name">{record.incomeSource || record.buyer || t('Direct Sale')}</span>
+                                <span className="income-farm-name">{record.buyer ? `${t('Buyer')}: ${record.buyer}` : t('Direct / Mandi')}</span>
                               </div>
                             </td>
                             <td>
                               <div className="income-farmer-cell">
-                                <span className="income-farmer-name">{record.crop || record.farm || 'Farm Income'}</span>
-                                <span className="income-farm-name">{record.farm || 'General Farm'} {record.season ? `(${record.season})` : ''}</span>
+                                <span className="income-farmer-name">{record.crop || record.farm || t('Farm Income')}</span>
+                                <span className="income-farm-name">{record.farm || t('General Farm')} {record.season ? `(${record.season})` : ''}</span>
                               </div>
                             </td>
                             <td className="income-number-cell income-amount">
@@ -2135,14 +2139,14 @@ export default function Income() {
                               <div className="income-row-actions" style={{ justifyContent: 'center' }}>
                                 <TableActionMenu
                                   items={[
-                                    { label: 'View Details', icon: 'view', onClick: () => openDetails(record) },
-                                    { label: 'Edit Income', icon: 'edit', onClick: () => openEdit(record) },
+                                    { label: t('View Details'), icon: 'view', onClick: () => openDetails(record) },
+                                    { label: t('Edit Income'), icon: 'edit', onClick: () => openEdit(record) },
                                     (record.pendingAmount > 0 || record.status === 'Partially Paid') && record.status !== 'Cancelled' ? {
-                                      label: 'Record Collection',
+                                      label: t('Record Collection'),
                                       icon: 'pay',
                                       onClick: () => openCollectionModal(record),
                                     } : null,
-                                    { label: 'Delete Income', icon: 'delete', danger: true, onClick: () => setPendingDelete(record) },
+                                    { label: t('Delete Income'), icon: 'delete', danger: true, onClick: () => setPendingDelete(record) },
                                   ]}
                                 />
                               </div>
@@ -2157,18 +2161,18 @@ export default function Income() {
                 {/* Pagination */}
                 <footer className="income-table-footer">
                   <span>
-                    Showing{' '}
+                    {t('Showing')}{' '}
                     <strong>
                       {filteredRecords.length ? (currentPage - 1) * pageSize + 1 : 0}–
                       {Math.min(currentPage * pageSize, filteredRecords.length)}
                     </strong>{' '}
-                    of <strong>{filteredRecords.length}</strong> transactions
+                    {t('of')} <strong>{filteredRecords.length}</strong> {t('transactions')}
                   </span>
                   <div className="income-pagination">
                     <label>
-                      Rows per page{' '}
+                      {t('Rows per page')}{' '}
                       <select
-                        aria-label="Rows per page"
+                        aria-label={t('Rows per page')}
                         value={pageSize}
                         onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1) }}
                       >
@@ -2177,18 +2181,18 @@ export default function Income() {
                     </label>
                     <button
                       type="button"
-                      aria-label="Previous page"
+                      aria-label={t('Previous page')}
                       disabled={currentPage <= 1}
                       onClick={() => setPage(c => Math.max(1, c - 1))}
                     >
                       ‹
                     </button>
                     <span>
-                      Page {currentPage} of {pageCount}
+                      {t('Page')} {currentPage} {t('of')} {pageCount}
                     </span>
                     <button
                       type="button"
-                      aria-label="Next page"
+                      aria-label={t('Next page')}
                       disabled={currentPage >= pageCount}
                       onClick={() => setPage(c => Math.min(pageCount, c + 1))}
                     >
@@ -2216,32 +2220,32 @@ export default function Income() {
         /* 5-Step Guided Income Form */
         <section className="income-form-screen">
           <button className="income-back-link" type="button" disabled={busy} onClick={() => returnToList()}>
-            ← Back to Income Ledger
+            ← {t('Back to Income Ledger')}
           </button>
 
           <header className="income-page-heading income-wizard-header">
             <div>
               <div className="income-breadcrumb">
-                <span>Finance</span>
+                <span>{t('Finance')}</span>
                 <span>/</span>
-                <span>Income Management</span>
+                <span>{t('Income Management')}</span>
                 <span>/</span>
-                <strong>{screen === 'edit' ? 'Edit Income' : 'Record Income'}</strong>
+                <strong>{screen === 'edit' ? t('Edit Income') : t('Record Income')}</strong>
               </div>
-              <h1>{screen === 'edit' ? 'Edit Income' : 'Record Income'}</h1>
+              <h1>{screen === 'edit' ? t('Edit Income') : t('Record Income')}</h1>
               <p>
                 {screen === 'edit'
-                  ? `Update financial values, crop particulars, and settlement terms for ${selectedRecord?.incomeNo || 'this record'}.`
-                  : 'Create a new income transaction with agricultural and collection details.'}
+                  ? `${t('Update financial values, crop particulars, and settlement terms for')} ${selectedRecord?.incomeNo || t('this record')}.`
+                  : t('Create a new income transaction with agricultural and collection details.')}
               </p>
             </div>
             <div className="income-step-counter" aria-live="polite">
-              {reviewMode ? 'Final Review' : `Step ${formStep} of 5`}
+              {reviewMode ? t('Final Review') : `${t('Step')} ${formStep} ${t('of')} 5`}
             </div>
           </header>
 
           {/* Horizontal 5-Step Progress Indicator */}
-          <nav className="income-stepper" aria-label="Income form progress">
+          <nav className="income-stepper" aria-label={t('Income form progress')}>
             {INCOME_FORM_STEPS.map((step, idx) => {
               const isCompleted = reviewMode || step.id < formStep
               const isCurrent = !reviewMode && step.id === formStep
@@ -2258,7 +2262,7 @@ export default function Income() {
                     <span className="income-step-circle">
                       {isCompleted ? '✓' : step.id}
                     </span>
-                    <span className="income-step-label">{step.label}</span>
+                    <span className="income-step-label">{t(step.label)}</span>
                   </button>
                   {idx < INCOME_FORM_STEPS.length - 1 && (
                     <span
@@ -2300,15 +2304,15 @@ export default function Income() {
                   <div className="income-section-heading">
                     <span className="income-section-step">{formStep}</span>
                     <div>
-                      <h2>{INCOME_FORM_STEPS[formStep - 1].label}</h2>
-                      <p>{INCOME_FORM_STEPS[formStep - 1].subtitle}</p>
+                      <h2>{t(INCOME_FORM_STEPS[formStep - 1].label)}</h2>
+                      <p>{t(INCOME_FORM_STEPS[formStep - 1].subtitle)}</p>
                     </div>
                   </div>
 
                   {/* STEP 1: BASIC INFORMATION */}
                   {formStep === 1 && (
                     <div className="income-form-grid">
-                      <FormField label="Income Date" name="incomeDate" error={formErrors.incomeDate} required>
+                      <FormField label={t('Income Date')} name="incomeDate" error={formErrors.incomeDate} required>
                         <input
                           id="incomeDate"
                           name="incomeDate"
@@ -2320,20 +2324,20 @@ export default function Income() {
                       </FormField>
 
                       <FormField
-                        label="Income Number"
+                        label={t('Income Number')}
                         name="incomeNo"
-                        hint="Auto-generated by backend on save"
+                        hint={t('Auto-generated by backend on save')}
                       >
                         <input
                           id="incomeNo"
                           name="incomeNo"
-                          value={formValues.incomeNo || 'Auto-generated on save'}
+                          value={formValues.incomeNo || t('Auto-generated on save')}
                           readOnly
                         />
                       </FormField>
 
                       <FormField
-                        label="Income Category"
+                        label={t('Income Category')}
                         name="incomeType"
                         error={formErrors.incomeType}
                         required
@@ -2343,7 +2347,7 @@ export default function Income() {
                             className="income-inline-manage-btn"
                             onClick={() => setCategoryManagerOpen(true)}
                           >
-                            Manage Categories
+                            {t('Manage Categories')}
                           </button>
                         }
                       >
@@ -2354,28 +2358,28 @@ export default function Income() {
                           onChange={updateField}
                           aria-invalid={Boolean(formErrors.incomeType)}
                         >
-                          <option value="">Select category</option>
-                          {incomeTypes.map(t => <option key={t} value={t}>{t}</option>)}
+                          <option value="">{t('Select category')}</option>
+                          {incomeTypes.map(item => <option key={item} value={item}>{item}</option>)}
                         </select>
                       </FormField>
 
-                      <FormField label="Income Source" name="incomeSource" hint="Commercial channel or revenue origin">
+                      <FormField label={t('Income Source')} name="incomeSource" hint={t('Commercial channel or revenue origin')}>
                         <select
                           id="incomeSource"
                           name="incomeSource"
                           value={formValues.incomeSource}
                           onChange={updateField}
                         >
-                          {incomeSources.map(s => <option key={s} value={s}>{s}</option>)}
+                          {incomeSources.map(s => <option key={s} value={s}>{t(s)}</option>)}
                         </select>
                       </FormField>
 
-                      <FormField label="Description / Title" name="description" full hint="Short summary of the transaction">
+                      <FormField label={t('Description / Title')} name="description" full hint={t('Short summary of the transaction')}>
                         <input
                           id="description"
                           name="description"
                           maxLength="200"
-                          placeholder="e.g. Sona Masoori Paddy bulk sale from North Field Lot 1"
+                          placeholder={t('e.g. Sona Masoori Paddy bulk sale from North Field Lot 1')}
                           value={formValues.description}
                           onChange={updateField}
                         />
@@ -2386,14 +2390,14 @@ export default function Income() {
                   {/* STEP 2: AGRICULTURAL INFORMATION */}
                   {formStep === 2 && (
                     <div className="income-form-grid">
-                      <FormField label="Farmer / Operator" name="farmer" hint="Registered grower or manager">
+                      <FormField label={t('Farmer / Operator')} name="farmer" hint={t('Registered grower or manager')}>
                         <select
                           id="farmer"
                           name="farmer"
                           value={formValues.farmer}
                           onChange={updateField}
                         >
-                          <option value="">Select farmer</option>
+                          <option value="">{t('Select farmer')}</option>
                           {farmers.map((f) => {
                             const hasDuplicateName = farmers.filter((other) => other.name === f.name).length > 1
                             const val = hasDuplicateName ? `${f.name} (#${f.id})` : f.name
@@ -2410,14 +2414,14 @@ export default function Income() {
                         </select>
                       </FormField>
 
-                      <FormField label="Farm" name="farm" hint="Originating farm parcel">
+                      <FormField label={t('Farm')} name="farm" hint={t('Originating farm parcel')}>
                         <select
                           id="farm"
                           name="farm"
                           value={formValues.farm}
                           onChange={updateField}
                         >
-                          <option value="">Select farm</option>
+                          <option value="">{t('Select farm')}</option>
                           {commonFarmsList.map((f) => (
                             <option key={f} value={f}>{f}</option>
                           ))}
@@ -2427,25 +2431,25 @@ export default function Income() {
                         </select>
                       </FormField>
 
-                      <FormField label="Field / Parcel" name="fieldParcel" hint="Specific plot, block, or greenhouse">
+                      <FormField label={t('Field / Parcel')} name="fieldParcel" hint={t('Specific plot, block, or greenhouse')}>
                         <input
                           id="fieldParcel"
                           name="fieldParcel"
                           maxLength="80"
-                          placeholder="e.g. Plot A-1, Block 4, Polyhouse 2"
+                          placeholder={t('e.g. Plot A-1, Block 4, Polyhouse 2')}
                           value={formValues.fieldParcel}
                           onChange={updateField}
                         />
                       </FormField>
 
-                      <FormField label="Crop / Produce" name="crop" hint="Harvest produce or commodity (optional for non-crop)">
+                      <FormField label={t('Crop / Produce')} name="crop" hint={t('Harvest produce or commodity (optional for non-crop)')}>
                         <select
                           id="crop"
                           name="crop"
                           value={formValues.crop}
                           onChange={updateField}
                         >
-                          <option value="">Select crop / produce</option>
+                          <option value="">{t('Select crop / produce')}</option>
                           {commonCropsList.map((c) => (
                             <option key={c} value={c}>{c}</option>
                           ))}
@@ -2455,15 +2459,15 @@ export default function Income() {
                         </select>
                       </FormField>
 
-                      <FormField label="Agricultural Season" name="season" full hint="Harvest or production season">
+                      <FormField label={t('Agricultural Season')} name="season" full hint={t('Harvest or production season')}>
                         <select
                           id="season"
                           name="season"
                           value={formValues.season}
                           onChange={updateField}
                         >
-                          <option value="">Select Season</option>
-                          {seasons.map(s => <option key={s} value={s}>{s}</option>)}
+                          <option value="">{t('Select Season')}</option>
+                          {seasons.map(s => <option key={s} value={s}>{t(s)}</option>)}
                         </select>
                       </FormField>
                     </div>
@@ -2472,27 +2476,27 @@ export default function Income() {
                   {/* STEP 3: AMOUNT & CALCULATION */}
                   {formStep === 3 && (
                     <div>
-                      <div className="income-calc-mode-switch" role="group" aria-label="Calculation mode">
+                      <div className="income-calc-mode-switch" role="group" aria-label={t('Calculation mode')}>
                         <button
                           type="button"
                           className={`income-mode-btn ${formValues.calcMode === 'rate' ? 'active' : ''}`}
                           onClick={() => setFormValues(curr => ({ ...curr, calcMode: 'rate' }))}
                         >
-                          Quantity × Unit Rate Calculation
+                          {t('Quantity × Unit Rate Calculation')}
                         </button>
                         <button
                           type="button"
                           className={`income-mode-btn ${formValues.calcMode === 'direct' ? 'active' : ''}`}
                           onClick={() => setFormValues(curr => ({ ...curr, calcMode: 'direct' }))}
                         >
-                          Direct Lump Sum Entry (Subsidies / Grants)
+                          {t('Direct Lump Sum Entry (Subsidies / Grants)')}
                         </button>
                       </div>
 
                       <div className="income-form-grid">
                         {formValues.calcMode === 'rate' ? (
                           <>
-                            <FormField label="Quantity" name="quantity" error={formErrors.quantity} required>
+                            <FormField label={t('Quantity')} name="quantity" error={formErrors.quantity} required>
                               <input
                                 id="quantity"
                                 name="quantity"
@@ -2506,7 +2510,7 @@ export default function Income() {
                               />
                             </FormField>
 
-                            <FormField label="Unit of Measurement" name="unit" error={formErrors.unit} required>
+                            <FormField label={t('Unit of Measurement')} name="unit" error={formErrors.unit} required>
                               <select
                                 id="unit"
                                 name="unit"
@@ -2514,9 +2518,9 @@ export default function Income() {
                                 onChange={updateField}
                                 aria-invalid={Boolean(formErrors.unit)}
                               >
-                                <option value="">Select unit</option>
+                                <option value="">{t('Select unit')}</option>
                                 {commonUnits.map((u) => (
-                                  <option key={u} value={u}>{u}</option>
+                                  <option key={u} value={u}>{t(u)}</option>
                                 ))}
                                 {formValues.unit && !commonUnits.includes(formValues.unit) && (
                                   <option value={formValues.unit}>{formValues.unit}</option>
@@ -2524,14 +2528,14 @@ export default function Income() {
                               </select>
                             </FormField>
 
-                            <FormField label="Rate per Unit (₹)" name="rate" error={formErrors.rate} required full>
+                            <FormField label={t('Rate per Unit (₹)')} name="rate" error={formErrors.rate} required full>
                               <input
                                 id="rate"
                                 name="rate"
                                 type="number"
                                 min="0.01"
                                 step="any"
-                                placeholder="Rate in ₹"
+                                placeholder={t('Rate in ₹')}
                                 value={formValues.rate}
                                 onChange={updateField}
                                 aria-invalid={Boolean(formErrors.rate)}
@@ -2539,14 +2543,14 @@ export default function Income() {
                             </FormField>
                           </>
                         ) : (
-                          <FormField label="Direct Gross Amount (₹)" name="directAmount" error={formErrors.directAmount} required full>
+                          <FormField label={t('Direct Gross Amount (₹)')} name="directAmount" error={formErrors.directAmount} required full>
                             <input
                               id="directAmount"
                               name="directAmount"
                               type="number"
                               min="1"
                               step="any"
-                              placeholder="Enter direct grant or lump sum amount in ₹"
+                              placeholder={t('Enter direct grant or lump sum amount in ₹')}
                               value={formValues.directAmount}
                               onChange={updateField}
                               aria-invalid={Boolean(formErrors.directAmount)}
@@ -2554,27 +2558,27 @@ export default function Income() {
                           </FormField>
                         )}
 
-                        <FormField label="Discount / Deductions (₹)" name="discount" error={formErrors.discount}>
+                        <FormField label={t('Discount / Deductions (₹)')} name="discount" error={formErrors.discount}>
                           <input
                             id="discount"
                             name="discount"
                             type="number"
                             min="0"
                             step="any"
-                            placeholder="Discount deduction (default 0)"
+                            placeholder={t('Discount deduction (default 0)')}
                             value={formValues.discount}
                             onChange={updateField}
                           />
                         </FormField>
 
-                        <FormField label="Other Charges / Additions (₹)" name="otherCharges" error={formErrors.otherCharges}>
+                        <FormField label={t('Other Charges / Additions (₹)')} name="otherCharges" error={formErrors.otherCharges}>
                           <input
                             id="otherCharges"
                             name="otherCharges"
                             type="number"
                             min="0"
                             step="any"
-                            placeholder="Freight, packing, handling"
+                            placeholder={t('Freight, packing, handling')}
                             value={formValues.otherCharges}
                             onChange={updateField}
                           />
@@ -2586,7 +2590,7 @@ export default function Income() {
                   {/* STEP 4: COLLECTION & SETTLEMENT */}
                   {formStep === 4 && (
                     <div className="income-form-grid">
-                      <FormField label="Customer / Buyer" name="buyer" error={formErrors.buyer} required hint="Purchaser, merchant, agency, or mandi">
+                      <FormField label={t('Customer / Buyer')} name="buyer" error={formErrors.buyer} required hint={t('Purchaser, merchant, agency, or mandi')}>
                         <select
                           id="buyer"
                           name="buyer"
@@ -2594,7 +2598,7 @@ export default function Income() {
                           onChange={updateField}
                           aria-invalid={Boolean(formErrors.buyer)}
                         >
-                          <option value="">Select buyer / customer</option>
+                          <option value="">{t('Select buyer / customer')}</option>
                           {buyersList.map((b) => (
                             <option key={b} value={b}>{b}</option>
                           ))}
@@ -2604,18 +2608,18 @@ export default function Income() {
                         </select>
                       </FormField>
 
-                      <FormField label="Payment Terms" name="paymentTerms" hint="Credit terms agreed with buyer">
+                      <FormField label={t('Payment Terms')} name="paymentTerms" hint={t('Credit terms agreed with buyer')}>
                         <select
                           id="paymentTerms"
                           name="paymentTerms"
                           value={formValues.paymentTerms}
                           onChange={updateField}
                         >
-                          {paymentTermsOptions.map(t => <option key={t} value={t}>{t}</option>)}
+                          {paymentTermsOptions.map(opt => <option key={opt} value={opt}>{t(opt)}</option>)}
                         </select>
                       </FormField>
 
-                      <FormField label="Expected Collection Date" name="expectedCollectionDate" hint="Due date for collection">
+                      <FormField label={t('Expected Collection Date')} name="expectedCollectionDate" hint={t('Due date for collection')}>
                         <input
                           id="expectedCollectionDate"
                           name="expectedCollectionDate"
@@ -2626,10 +2630,10 @@ export default function Income() {
                       </FormField>
 
                       <FormField
-                        label="Amount Received (₹)"
+                        label={t('Amount Received (₹)')}
                         name="amountReceived"
                         error={formErrors.amountReceived}
-                        hint={`Leave empty for full settlement (${formatCurrency(calculatedAmounts.netAmount)})`}
+                        hint={`${t('Leave empty for full settlement')} (${formatCurrency(calculatedAmounts.netAmount)})`}
                       >
                         <input
                           id="amountReceived"
@@ -2645,7 +2649,7 @@ export default function Income() {
                         />
                       </FormField>
 
-                      <FormField label="Payment Mode" name="paymentMode" error={formErrors.paymentMode} required>
+                      <FormField label={t('Payment Mode')} name="paymentMode" error={formErrors.paymentMode} required>
                         <select
                           id="paymentMode"
                           name="paymentMode"
@@ -2653,11 +2657,11 @@ export default function Income() {
                           onChange={updateField}
                           aria-invalid={Boolean(formErrors.paymentMode)}
                         >
-                          {paymentModes.map(m => <option key={m} value={m}>{m}</option>)}
+                          {paymentModes.map(m => <option key={m} value={m}>{t(m)}</option>)}
                         </select>
                       </FormField>
 
-                      <FormField label="Bank / Cash Account" name="bankCash" hint="Account receiving funds">
+                      <FormField label={t('Bank / Cash Account')} name="bankCash" hint={t('Account receiving funds')}>
                         <select
                           id="bankCash"
                           name="bankCash"
@@ -2688,7 +2692,7 @@ export default function Income() {
                             }
                           }}
                         >
-                          <option value="">Select bank / cash account</option>
+                          <option value="">{t('Select bank / cash account')}</option>
                           {allAccountsList.map((a) => (
                             <option key={a.key} value={a.key}>{a.label}</option>
                           ))}
@@ -2698,7 +2702,7 @@ export default function Income() {
                         </select>
                       </FormField>
 
-                      <FormField label="Reference / UTR Number" name="referenceNumber" hint="Transaction ID, Cheque No, or UTR">
+                      <FormField label={t('Reference / UTR Number')} name="referenceNumber" hint={t('Transaction ID, Cheque No, or UTR')}>
                         <input
                           id="referenceNumber"
                           name="referenceNumber"
@@ -2709,14 +2713,14 @@ export default function Income() {
                         />
                       </FormField>
 
-                      <FormField label="Collection Status" name="status" hint="Calculated automatically from collections">
+                      <FormField label={t('Collection Status')} name="status" hint={t('Calculated automatically from collections')}>
                         <select
                           id="status"
                           name="status"
                           value={formValues.status}
                           onChange={updateField}
                         >
-                          {statuses.map(s => <option key={s} value={s}>{s}</option>)}
+                          {statuses.map(s => <option key={s} value={s}>{t(s)}</option>)}
                         </select>
                       </FormField>
                     </div>
@@ -2725,7 +2729,7 @@ export default function Income() {
                   {/* STEP 5: SUPPORTING INFORMATION & NOTES */}
                   {formStep === 5 && (
                     <div className="income-form-grid">
-                      <FormField label="Invoice / Bill Number" name="invoiceNo" full hint="Commercial tax invoice or mandi slip">
+                      <FormField label={t('Invoice / Bill Number')} name="invoiceNo" full hint={t('Commercial tax invoice or mandi slip')}>
                         <input
                           id="invoiceNo"
                           name="invoiceNo"
@@ -2736,13 +2740,13 @@ export default function Income() {
                         />
                       </FormField>
 
-                      <FormField label="Transaction Remarks &amp; Notes" name="remarks" full hint="Any contractual terms, grain moisture, or quality specs">
+                      <FormField label={t('Transaction Remarks & Notes')} name="remarks" full hint={t('Any contractual terms, grain moisture, or quality specs')}>
                         <textarea
                           id="remarks"
                           name="remarks"
                           rows="4"
                           maxLength="500"
-                          placeholder="Enter additional remarks or transaction notes..."
+                          placeholder={t('Enter additional remarks or transaction notes...')}
                           value={formValues.remarks}
                           onChange={updateField}
                         />
@@ -2756,75 +2760,75 @@ export default function Income() {
                   <div className="income-section-heading">
                     <span className="income-section-step">✓</span>
                     <div>
-                      <h2>Review Income Transaction</h2>
-                      <p>Verify all details below before saving to the Income Ledger.</p>
+                      <h2>{t('Review Income Transaction')}</h2>
+                      <p>{t('Verify all details below before saving to the Income Ledger.')}</p>
                     </div>
                   </div>
 
                   <div className="income-review-sections">
                     <div className="income-review-block">
                       <div className="income-review-block-head">
-                        <h3>1. Basic Information</h3>
-                        <button type="button" onClick={() => handleJumpToStep(1)}>Edit</button>
+                        <h3>1. {t('Basic Information')}</h3>
+                        <button type="button" onClick={() => handleJumpToStep(1)}>{t('Edit')}</button>
                       </div>
                       <dl className="income-review-dl">
-                        <div><dt>Income Date</dt><dd>{formatDate(formValues.incomeDate)}</dd></div>
-                        <div><dt>Category</dt><dd>{formValues.incomeType || '—'}</dd></div>
-                        <div><dt>Source</dt><dd>{formValues.incomeSource || '—'}</dd></div>
-                        <div><dt>Description</dt><dd>{formValues.description || '—'}</dd></div>
+                        <div><dt>{t('Income Date')}</dt><dd>{formatDate(formValues.incomeDate)}</dd></div>
+                        <div><dt>{t('Category')}</dt><dd>{formValues.incomeType || '—'}</dd></div>
+                        <div><dt>{t('Source')}</dt><dd>{formValues.incomeSource ? t(formValues.incomeSource) : '—'}</dd></div>
+                        <div><dt>{t('Description')}</dt><dd>{formValues.description || '—'}</dd></div>
                       </dl>
                     </div>
 
                     <div className="income-review-block">
                       <div className="income-review-block-head">
-                        <h3>2. Agricultural Information</h3>
-                        <button type="button" onClick={() => handleJumpToStep(2)}>Edit</button>
+                        <h3>2. {t('Agricultural Information')}</h3>
+                        <button type="button" onClick={() => handleJumpToStep(2)}>{t('Edit')}</button>
                       </div>
                       <dl className="income-review-dl">
-                        <div><dt>Farmer / Operator</dt><dd>{formValues.farmer || '—'}</dd></div>
-                        <div><dt>Farm &amp; Parcel</dt><dd>{[formValues.farm, formValues.fieldParcel].filter(Boolean).join(' • ') || '—'}</dd></div>
-                        <div><dt>Crop / Produce</dt><dd>{formValues.crop || '—'}</dd></div>
-                        <div><dt>Season</dt><dd>{formValues.season || '—'}</dd></div>
+                        <div><dt>{t('Farmer / Operator')}</dt><dd>{formValues.farmer || '—'}</dd></div>
+                        <div><dt>{t('Farm & Parcel')}</dt><dd>{[formValues.farm, formValues.fieldParcel].filter(Boolean).join(' • ') || '—'}</dd></div>
+                        <div><dt>{t('Crop / Produce')}</dt><dd>{formValues.crop || '—'}</dd></div>
+                        <div><dt>{t('Season')}</dt><dd>{formValues.season ? t(formValues.season) : '—'}</dd></div>
                       </dl>
                     </div>
 
                     <div className="income-review-block">
                       <div className="income-review-block-head">
-                        <h3>3. Amount &amp; Calculation</h3>
-                        <button type="button" onClick={() => handleJumpToStep(3)}>Edit</button>
+                        <h3>3. {t('Amount & Calculation')}</h3>
+                        <button type="button" onClick={() => handleJumpToStep(3)}>{t('Edit')}</button>
                       </div>
                       <dl className="income-review-dl">
                         <div>
-                          <dt>Calculation Mode</dt>
-                          <dd>{formValues.calcMode === 'rate' ? `${formValues.quantity || 0} ${formValues.unit || ''} × ${formatCurrency(formValues.rate || 0)}` : 'Direct Lump Sum'}</dd>
+                          <dt>{t('Calculation Mode')}</dt>
+                          <dd>{formValues.calcMode === 'rate' ? `${formValues.quantity || 0} ${formValues.unit || ''} × ${formatCurrency(formValues.rate || 0)}` : t('Direct Lump Sum')}</dd>
                         </div>
-                        <div><dt>Gross Amount</dt><dd>{formatCurrency(calculatedAmounts.grossAmount)}</dd></div>
-                        <div><dt>Discount / Charges</dt><dd>-{formatCurrency(formValues.discount || 0)} / +{formatCurrency(formValues.otherCharges || 0)}</dd></div>
-                        <div><dt>Final Net Income</dt><dd className="val-success"><strong>{formatCurrency(calculatedAmounts.netAmount)}</strong></dd></div>
+                        <div><dt>{t('Gross Amount')}</dt><dd>{formatCurrency(calculatedAmounts.grossAmount)}</dd></div>
+                        <div><dt>{t('Discount / Charges')}</dt><dd>-{formatCurrency(formValues.discount || 0)} / +{formatCurrency(formValues.otherCharges || 0)}</dd></div>
+                        <div><dt>{t('Final Net Income')}</dt><dd className="val-success"><strong>{formatCurrency(calculatedAmounts.netAmount)}</strong></dd></div>
                       </dl>
                     </div>
 
                     <div className="income-review-block">
                       <div className="income-review-block-head">
-                        <h3>4. Collection &amp; Settlement</h3>
-                        <button type="button" onClick={() => handleJumpToStep(4)}>Edit</button>
+                        <h3>4. {t('Collection & Settlement')}</h3>
+                        <button type="button" onClick={() => handleJumpToStep(4)}>{t('Edit')}</button>
                       </div>
                       <dl className="income-review-dl">
-                        <div><dt>Customer / Buyer</dt><dd>{formValues.buyer || 'Direct / Mandi'}</dd></div>
-                        <div><dt>Payment Mode</dt><dd>{formValues.paymentMode} {formValues.bankCash ? `(${formValues.bankCash})` : ''}</dd></div>
-                        <div><dt>Amount Received</dt><dd className="val-success">{formatCurrency(calculatedAmounts.amountReceived)}</dd></div>
-                        <div><dt>Pending Receivables</dt><dd className={calculatedAmounts.pendingAmount > 0 ? 'val-warning' : ''}>{formatCurrency(calculatedAmounts.pendingAmount)}</dd></div>
+                        <div><dt>{t('Customer / Buyer')}</dt><dd>{formValues.buyer || t('Direct / Mandi')}</dd></div>
+                        <div><dt>{t('Payment Mode')}</dt><dd>{t(formValues.paymentMode)} {formValues.bankCash ? `(${formValues.bankCash})` : ''}</dd></div>
+                        <div><dt>{t('Amount Received')}</dt><dd className="val-success">{formatCurrency(calculatedAmounts.amountReceived)}</dd></div>
+                        <div><dt>{t('Pending Receivables')}</dt><dd className={calculatedAmounts.pendingAmount > 0 ? 'val-warning' : ''}>{formatCurrency(calculatedAmounts.pendingAmount)}</dd></div>
                       </dl>
                     </div>
 
                     <div className="income-review-block">
                       <div className="income-review-block-head">
-                        <h3>5. Supporting Information</h3>
-                        <button type="button" onClick={() => handleJumpToStep(5)}>Edit</button>
+                        <h3>5. {t('Supporting Information')}</h3>
+                        <button type="button" onClick={() => handleJumpToStep(5)}>{t('Edit')}</button>
                       </div>
                       <dl className="income-review-dl">
-                        <div><dt>Invoice / Bill No</dt><dd>{formValues.invoiceNo || '—'}</dd></div>
-                        <div><dt>Remarks</dt><dd>{formValues.remarks || '—'}</dd></div>
+                        <div><dt>{t('Invoice / Bill No')}</dt><dd>{formValues.invoiceNo || '—'}</dd></div>
+                        <div><dt>{t('Remarks')}</dt><dd>{formValues.remarks || '—'}</dd></div>
                       </dl>
                     </div>
                   </div>
@@ -2836,11 +2840,11 @@ export default function Income() {
                 <div>
                   {formStep === 1 && !reviewMode ? (
                     <button className="income-secondary-button" type="button" disabled={busy} onClick={() => returnToList()}>
-                      Cancel
+                      {t('Cancel')}
                     </button>
                   ) : (
                     <button className="income-secondary-button" type="button" disabled={busy} onClick={handleStepBack}>
-                      ← Back
+                      ← {t('Back')}
                     </button>
                   )}
                 </div>
@@ -2848,15 +2852,15 @@ export default function Income() {
                 <div className="income-wizard-footer-right">
                   {!reviewMode && formStep < 5 ? (
                     <button className="income-primary-button" type="button" disabled={busy} onClick={handleStepContinue}>
-                      Continue →
+                      {t('Continue')} →
                     </button>
                   ) : !reviewMode && formStep === 5 ? (
                     <button className="income-primary-button" type="button" disabled={busy} onClick={handleEnterReview}>
-                      Review &amp; Save →
+                      {t('Review & Save')} →
                     </button>
                   ) : (
                     <button className="income-primary-button" type="submit" disabled={busy || loading}>
-                      {busy ? 'Saving...' : screen === 'edit' ? 'Confirm & Update Income' : 'Confirm & Save Income'}
+                      {busy ? t('Saving...') : screen === 'edit' ? t('Confirm & Update Income') : t('Confirm & Save Income')}
                     </button>
                   )}
                 </div>
@@ -2864,9 +2868,9 @@ export default function Income() {
             </form>
 
             {/* Right: Persistent Income Summary Panel (30-35%) */}
-            <aside className="income-summary-sidebar" aria-label="Live Income Summary">
+            <aside className="income-summary-sidebar" aria-label={t('Live Income Summary')}>
               <div className="income-summary-sidebar-head">
-                <h3>Income Summary</h3>
+                <h3>{t('Income Summary')}</h3>
                 <span className={`income-status is-${
                   calculatedAmounts.pendingAmount <= 0
                     ? 'received'
@@ -2876,65 +2880,65 @@ export default function Income() {
                 }`}>
                   <i />
                   {calculatedAmounts.pendingAmount <= 0
-                    ? 'Received'
+                    ? t('Received')
                     : calculatedAmounts.amountReceived > 0
-                    ? 'Partially Paid'
-                    : 'Pending'}
+                    ? t('Partially Paid')
+                    : t('Pending')}
                 </span>
               </div>
 
               <div className="income-summary-sidebar-rows">
                 <div className="income-summary-row">
-                  <span>Quantity</span>
-                  <strong>{formValues.calcMode === 'rate' ? (formValues.quantity || '—') : '1 (Lump Sum)'}</strong>
+                  <span>{t('Quantity')}</span>
+                  <strong>{formValues.calcMode === 'rate' ? (formValues.quantity || '—') : t('1 (Lump Sum)')}</strong>
                 </div>
                 <div className="income-summary-row">
-                  <span>Unit</span>
-                  <strong>{formValues.calcMode === 'rate' ? (formValues.unit || '—') : 'lump sum'}</strong>
+                  <span>{t('Unit')}</span>
+                  <strong>{formValues.calcMode === 'rate' ? (formValues.unit ? t(formValues.unit) : '—') : t('lump sum')}</strong>
                 </div>
                 <div className="income-summary-row">
-                  <span>Rate per Unit</span>
+                  <span>{t('Rate per Unit')}</span>
                   <strong>{formValues.calcMode === 'rate' ? formatCurrency(formValues.rate || 0) : '—'}</strong>
                 </div>
                 <div className="income-summary-divider" />
                 <div className="income-summary-row">
-                  <span>Gross Amount</span>
+                  <span>{t('Gross Amount')}</span>
                   <strong>{formatCurrency(calculatedAmounts.grossAmount)}</strong>
                 </div>
                 <div className="income-summary-row">
-                  <span>Discounts / Deductions</span>
+                  <span>{t('Discounts / Deductions')}</span>
                   <strong>− {formatCurrency(formValues.discount || 0)}</strong>
                 </div>
                 <div className="income-summary-row">
-                  <span>Other Charges</span>
+                  <span>{t('Other Charges')}</span>
                   <strong>+ {formatCurrency(formValues.otherCharges || 0)}</strong>
                 </div>
               </div>
 
               <div className="income-summary-net-box">
-                <span>Final Net Income</span>
+                <span>{t('Final Net Income')}</span>
                 <strong>{formatCurrency(calculatedAmounts.netAmount)}</strong>
               </div>
 
               <div className="income-summary-sidebar-rows">
                 <div className="income-summary-row">
-                  <span>Amount Received</span>
+                  <span>{t('Amount Received')}</span>
                   <strong className="val-success">{formatCurrency(calculatedAmounts.amountReceived)}</strong>
                 </div>
                 <div className="income-summary-row">
-                  <span>Pending Receivables</span>
+                  <span>{t('Pending Receivables')}</span>
                   <strong className={calculatedAmounts.pendingAmount > 0 ? 'val-warning' : ''}>
                     {formatCurrency(calculatedAmounts.pendingAmount)}
                   </strong>
                 </div>
                 <div className="income-summary-row">
-                  <span>Collection Status</span>
+                  <span>{t('Collection Status')}</span>
                   <strong>
                     {calculatedAmounts.pendingAmount <= 0
-                      ? 'Settled'
+                      ? t('Settled')
                       : calculatedAmounts.amountReceived > 0
-                      ? 'Partial'
-                      : 'Pending'}
+                      ? t('Partial')
+                      : t('Pending')}
                   </strong>
                 </div>
               </div>
@@ -2945,32 +2949,32 @@ export default function Income() {
         /* Details View Screen */
         <section className="income-details-screen">
           <button className="income-back-link" type="button" disabled={busy} onClick={() => returnToList()}>
-            ← Back to Income Ledger
+            ← {t('Back to Income Ledger')}
           </button>
           {selectedRecord && (
             <>
               <header className="income-page-heading income-details-heading">
                 <div>
                   <div className="income-breadcrumb">
-                    <span>Finance</span>
+                    <span>{t('Finance')}</span>
                     <span>/</span>
-                    <span>Income Management</span>
+                    <span>{t('Income Management')}</span>
                     <span>/</span>
                     <strong>{selectedRecord.incomeNo}</strong>
                   </div>
-                  <h1>Income Transaction Details</h1>
-                  <p>Audit receipt and transaction particulars recorded for {selectedRecord.incomeNo}.</p>
+                  <h1>{t('Income Transaction Details')}</h1>
+                  <p>{t('Audit receipt and transaction particulars recorded for')} {selectedRecord.incomeNo}.</p>
                 </div>
                 <div className="income-header-actions">
                   <button className="income-secondary-button" type="button" onClick={() => window.print()}>
-                    Print / Download Receipt
+                    {t('Print / Download Receipt')}
                   </button>
                   <button className="income-secondary-button" type="button" disabled={busy} onClick={() => openEdit(selectedRecord)}>
-                    Edit Record
+                    {t('Edit Record')}
                   </button>
                   {selectedRecord.pendingAmount > 0 && selectedRecord.status !== 'Cancelled' && (
                     <button className="income-primary-button" type="button" disabled={busy} onClick={() => openCollectionModal(selectedRecord)}>
-                      Record Collection
+                      {t('Record Collection')}
                     </button>
                   )}
                 </div>
@@ -2985,12 +2989,12 @@ export default function Income() {
               {/* Net Income Banner */}
               <div className="income-detail-total">
                 <div>
-                  <span>Total Net Income Amount</span>
+                  <span>{t('Total Net Income Amount')}</span>
                   <strong>{formatCurrency(selectedRecord.netAmount)}</strong>
                 </div>
                 <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
                   <div style={{ textAlign: 'right' }}>
-                    <small style={{ display: 'block', color: '#64748b', fontSize: '11px' }}>Received / Pending</small>
+                    <small style={{ display: 'block', color: '#64748b', fontSize: '11px' }}>{t('Received / Pending')}</small>
                     <span style={{ fontWeight: 700, color: '#059669', fontSize: '14px' }}>
                       {selectedRecord.amountReceived == null ? '—' : formatCurrency(selectedRecord.amountReceived)}
                     </span>
@@ -3008,98 +3012,98 @@ export default function Income() {
                 <div className="income-detail-card-heading">
                   <div>
                     <span className={`income-type-tag ${getCategoryClass(selectedRecord.incomeType)}`}>
-                      {selectedRecord.incomeType || 'Income'}
+                      {selectedRecord.incomeType || t('Income')}
                     </span>
-                    <h2>{selectedRecord.incomeSource || selectedRecord.buyer || 'Income Transaction'}</h2>
+                    <h2>{selectedRecord.incomeSource || selectedRecord.buyer || t('Income Transaction')}</h2>
                   </div>
                   <span>{formatDate(selectedRecord.incomeDate)}</span>
                 </div>
 
                 <dl className="income-detail-grid">
-                  <DetailItem label="Income Number" value={selectedRecord.incomeNo || '—'} />
-                  <DetailItem label="Income Date" value={formatDate(selectedRecord.incomeDate)} />
-                  <DetailItem label="Income Category" value={selectedRecord.incomeType || '—'} />
-                  <DetailItem label="Revenue Source" value={selectedRecord.incomeSource || 'Harvest Produce'} />
-                  <DetailItem label="Farmer / Operator" value={selectedRecord.farmer || '—'} />
-                  <DetailItem label="Farm Parcel" value={selectedRecord.farm || '—'} />
-                  <DetailItem label="Field / Plot" value={selectedRecord.fieldParcel || '—'} />
-                  <DetailItem label="Crop Commodity" value={selectedRecord.crop || '—'} />
-                  <DetailItem label="Production Season" value={selectedRecord.season || '—'} />
-                  <DetailItem label="Customer / Buyer" value={selectedRecord.buyer || '—'} />
+                  <DetailItem label={t('Income Number')} value={selectedRecord.incomeNo || '—'} />
+                  <DetailItem label={t('Income Date')} value={formatDate(selectedRecord.incomeDate)} />
+                  <DetailItem label={t('Income Category')} value={selectedRecord.incomeType || '—'} />
+                  <DetailItem label={t('Revenue Source')} value={selectedRecord.incomeSource || t('Harvest Produce')} />
+                  <DetailItem label={t('Farmer / Operator')} value={selectedRecord.farmer || '—'} />
+                  <DetailItem label={t('Farm Parcel')} value={selectedRecord.farm || '—'} />
+                  <DetailItem label={t('Field / Plot')} value={selectedRecord.fieldParcel || '—'} />
+                  <DetailItem label={t('Crop Commodity')} value={selectedRecord.crop || '—'} />
+                  <DetailItem label={t('Production Season')} value={selectedRecord.season || '—'} />
+                  <DetailItem label={t('Customer / Buyer')} value={selectedRecord.buyer || '—'} />
                   <DetailItem
-                    label="Quantity &amp; Unit"
+                    label={t('Quantity & Unit')}
                     value={`${selectedRecord.quantity ?? '—'} ${selectedRecord.unit || ''}`.trim()}
                   />
                   <DetailItem
-                    label="Rate per Unit"
+                    label={t('Rate per Unit')}
                     value={selectedRecord.rate != null ? `₹ ${selectedRecord.rate}` : '—'}
                   />
                   <DetailItem
-                    label="Gross Amount"
+                    label={t('Gross Amount')}
                     value={formatCurrency(selectedRecord.grossAmount ?? selectedRecord.netAmount)}
                   />
-                  <DetailItem label="Discount Deductions" value={formatCurrency(selectedRecord.discount ?? 0)} />
-                  <DetailItem label="Other Charges / Freight" value={formatCurrency(selectedRecord.otherCharges ?? 0)} />
+                  <DetailItem label={t('Discount Deductions')} value={formatCurrency(selectedRecord.discount ?? 0)} />
+                  <DetailItem label={t('Other Charges / Freight')} value={formatCurrency(selectedRecord.otherCharges ?? 0)} />
                   <DetailItem
-                    label="Final Net Realized"
+                    label={t('Final Net Realized')}
                     value={formatCurrency(selectedRecord.netAmount)}
                   />
                   <DetailItem
-                    label="Amount Received"
+                    label={t('Amount Received')}
                     value={selectedRecord.amountReceived == null ? '—' : formatCurrency(selectedRecord.amountReceived)}
                   />
                   <DetailItem
-                    label="Pending Balance"
-                    value={selectedRecord.pendingAmount == null ? '—' : (selectedRecord.pendingAmount > 0 ? formatCurrency(selectedRecord.pendingAmount) : 'Settled (₹0)')}
+                    label={t('Pending Balance')}
+                    value={selectedRecord.pendingAmount == null ? '—' : (selectedRecord.pendingAmount > 0 ? formatCurrency(selectedRecord.pendingAmount) : t('Settled (₹0)'))}
                   />
-                  <DetailItem label="Payment Terms" value={selectedRecord.paymentTerms || 'Immediate'} />
-                  <DetailItem label="Expected Collection Due Date" value={formatDate(selectedRecord.expectedCollectionDate)} />
-                  <DetailItem label="Payment Mode" value={selectedRecord.paymentMode || '—'} />
-                  <DetailItem label="Bank / Cash Account" value={selectedRecord.bankCash || '—'} />
-                  <DetailItem label="Transaction Reference / UTR" value={selectedRecord.referenceNumber || '—'} />
-                  <DetailItem label="Invoice / Bill No" value={selectedRecord.invoiceNo || '—'} />
-                  <DetailItem label="Collection Status" value={selectedRecord.status || 'Received'} />
-                  <DetailItem label="Remarks &amp; Audit Notes" value={selectedRecord.remarks || 'No notes provided.'} full />
+                  <DetailItem label={t('Payment Terms')} value={selectedRecord.paymentTerms || t('Immediate')} />
+                  <DetailItem label={t('Expected Collection Due Date')} value={formatDate(selectedRecord.expectedCollectionDate)} />
+                  <DetailItem label={t('Payment Mode')} value={selectedRecord.paymentMode ? t(selectedRecord.paymentMode) : '—'} />
+                  <DetailItem label={t('Bank / Cash Account')} value={selectedRecord.bankCash || '—'} />
+                  <DetailItem label={t('Transaction Reference / UTR')} value={selectedRecord.referenceNumber || '—'} />
+                  <DetailItem label={t('Invoice / Bill No')} value={selectedRecord.invoiceNo || '—'} />
+                  <DetailItem label={t('Collection Status')} value={selectedRecord.status ? t(selectedRecord.status) : t('Received')} />
+                  <DetailItem label={t('Remarks & Audit Notes')} value={selectedRecord.remarks || t('No notes provided.')} full />
                 </dl>
               </section>
 
               <section className="income-detail-card" style={{ marginTop: '16px' }}>
                 <div className="income-detail-card-heading">
                   <div>
-                    <h2>Collection / Payment History</h2>
-                    <p>Settlement summary and collection tracking for {selectedRecord.incomeNo}.</p>
+                    <h2>{t('Collection / Payment History')}</h2>
+                    <p>{t('Settlement summary and collection tracking for')} {selectedRecord.incomeNo}.</p>
                   </div>
                   <StatusBadge status={selectedRecord.status} />
                 </div>
                 <dl className="income-detail-grid">
-                  <DetailItem label="Amount Received" value={selectedRecord.amountReceived == null ? '—' : formatCurrency(selectedRecord.amountReceived)} />
-                  <DetailItem label="Pending Balance" value={selectedRecord.pendingAmount == null ? '—' : formatCurrency(selectedRecord.pendingAmount)} />
-                  <DetailItem label="Payment Mode" value={selectedRecord.paymentMode || '—'} />
-                  <DetailItem label="Bank / Cash Account" value={selectedRecord.bankCash || selectedRecord.bankOrCash || '—'} />
-                  <DetailItem label="Reference / UTR" value={selectedRecord.referenceNumber || '—'} />
-                  <DetailItem label="Expected Collection Date" value={formatDate(selectedRecord.expectedCollectionDate)} />
+                  <DetailItem label={t('Amount Received')} value={selectedRecord.amountReceived == null ? '—' : formatCurrency(selectedRecord.amountReceived)} />
+                  <DetailItem label={t('Pending Balance')} value={selectedRecord.pendingAmount == null ? '—' : formatCurrency(selectedRecord.pendingAmount)} />
+                  <DetailItem label={t('Payment Mode')} value={selectedRecord.paymentMode ? t(selectedRecord.paymentMode) : '—'} />
+                  <DetailItem label={t('Bank / Cash Account')} value={selectedRecord.bankCash || selectedRecord.bankOrCash || '—'} />
+                  <DetailItem label={t('Reference / UTR')} value={selectedRecord.referenceNumber || '—'} />
+                  <DetailItem label={t('Expected Collection Date')} value={formatDate(selectedRecord.expectedCollectionDate)} />
                 </dl>
                 {Array.isArray(selectedRecord.payments) && selectedRecord.payments.length > 0 && (
                   <div style={{ marginTop: '16px' }}>
                     <h3 style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: '8px' }}>
-                      Payment Receipts ({selectedRecord.payments.length})
+                      {t('Payment Receipts')} ({selectedRecord.payments.length})
                     </h3>
                     <div style={{ overflowX: 'auto' }}>
                       <table className="income-table" style={{ fontSize: '0.85rem' }}>
                         <thead>
                           <tr>
-                            <th>Date</th>
-                            <th>Mode</th>
-                            <th>Account</th>
-                            <th>Reference</th>
-                            <th style={{ textAlign: 'right' }}>Amount</th>
+                            <th>{t('Date')}</th>
+                            <th>{t('Mode')}</th>
+                            <th>{t('Account')}</th>
+                            <th>{t('Reference')}</th>
+                            <th style={{ textAlign: 'right' }}>{t('Amount')}</th>
                           </tr>
                         </thead>
                         <tbody>
                           {selectedRecord.payments.map((p, idx) => (
                             <tr key={p.id ?? idx}>
                               <td>{formatDate(String(p.paymentDate || '').slice(0, 10))}</td>
-                              <td>{p.paymentMode || '—'}</td>
+                              <td>{p.paymentMode ? t(p.paymentMode) : '—'}</td>
                               <td>{p.bankOrCash || '—'}</td>
                               <td>{p.referenceNumber || '—'}</td>
                               <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(p.amount)}</td>
@@ -3122,8 +3126,8 @@ export default function Income() {
           <div className="income-modal-box" style={{ maxWidth: '480px' }} role="dialog">
             <div className="income-modal-header">
               <div>
-                <h2>Record Payment Collection</h2>
-                <p>Record receipt against {collectionModal.incomeNo} (Pending: {formatCurrency(collectionModal.pendingAmount)})</p>
+                <h2>{t('Record Payment Collection')}</h2>
+                <p>{t('Record receipt against')} {collectionModal.incomeNo} ({t('Pending')}: {formatCurrency(collectionModal.pendingAmount)})</p>
               </div>
               <button type="button" className="modal-close" disabled={busy} onClick={() => { setCollectionModal(null); setError('') }}>×</button>
             </div>
@@ -3134,7 +3138,7 @@ export default function Income() {
             )}
             <form onSubmit={submitQuickCollection}>
               <div className="income-form-grid" style={{ padding: '16px', gridTemplateColumns: '1fr' }}>
-                <FormField label="Collection Date" name="date" required>
+                <FormField label={t('Collection Date')} name="date" required>
                   <input
                     type="date"
                     value={collectionForm.date}
@@ -3142,7 +3146,7 @@ export default function Income() {
                     required
                   />
                 </FormField>
-                <FormField label="Amount Received (₹)" name="amount" required>
+                <FormField label={t('Amount Received (₹)')} name="amount" required>
                   <input
                     type="number"
                     min="0.01"
@@ -3153,15 +3157,15 @@ export default function Income() {
                     required
                   />
                 </FormField>
-                <FormField label="Payment Mode" name="mode" required>
+                <FormField label={t('Payment Mode')} name="mode" required>
                   <select
                     value={collectionForm.mode}
                     onChange={(e) => setCollectionForm(c => ({ ...c, mode: e.target.value }))}
                   >
-                    {paymentModes.map(m => <option key={m} value={m}>{m}</option>)}
+                    {paymentModes.map(m => <option key={m} value={m}>{t(m)}</option>)}
                   </select>
                 </FormField>
-                <FormField label="Bank / Cash Account" name="bank">
+                <FormField label={t('Bank / Cash Account')} name="bank">
                   <select
                     value={
                       collectionForm.bankAccountId != null
@@ -3185,7 +3189,7 @@ export default function Income() {
                       }
                     }}
                   >
-                    <option value="">Select bank / cash account</option>
+                    <option value="">{t('Select bank / cash account')}</option>
                     {allAccountsList.map((a) => (
                       <option key={a.key} value={a.key}>{a.label}</option>
                     ))}
@@ -3194,16 +3198,16 @@ export default function Income() {
                     )}
                   </select>
                 </FormField>
-                <FormField label="Reference / UTR Number" name="ref">
+                <FormField label={t('Reference / UTR Number')} name="ref">
                   <input
                     placeholder="e.g. UTR-998812"
                     value={collectionForm.ref}
                     onChange={(e) => setCollectionForm(c => ({ ...c, ref: e.target.value }))}
                   />
                 </FormField>
-                <FormField label="Collection Notes" name="notes">
+                <FormField label={t('Collection Notes')} name="notes">
                   <input
-                    placeholder="e.g. Part payment received via RTGS"
+                    placeholder={t('e.g. Part payment received via RTGS')}
                     value={collectionForm.notes}
                     onChange={(e) => setCollectionForm(c => ({ ...c, notes: e.target.value }))}
                   />
@@ -3213,10 +3217,10 @@ export default function Income() {
                 <span />
                 <div>
                   <button className="income-secondary-button" type="button" disabled={busy} onClick={() => { setCollectionModal(null); setError('') }}>
-                    Cancel
+                    {t('Cancel')}
                   </button>
                   <button className="income-primary-button" type="submit" disabled={busy}>
-                    {busy ? 'Saving...' : 'Confirm Collection'}
+                    {busy ? t('Saving...') : t('Confirm Collection')}
                   </button>
                 </div>
               </div>
@@ -3243,10 +3247,10 @@ export default function Income() {
             <span className="income-delete-icon">
               <Icon name="delete" />
             </span>
-            <h2>Delete Income Record?</h2>
+            <h2>{t('Delete Income Record?')}</h2>
             <p>
-              Are you sure you want to delete transaction <strong>{pendingDelete.incomeNo}</strong> with total amount{' '}
-              <strong>{formatCurrency(pendingDelete.netAmount)}</strong>? This action will permanently remove it from your income ledger.
+              {t('Are you sure you want to delete transaction')} <strong>{pendingDelete.incomeNo}</strong> {t('with total amount')}{' '}
+              <strong>{formatCurrency(pendingDelete.netAmount)}</strong>? {t('This action will permanently remove it from your income ledger.')}
             </p>
             {error && (
               <div className="income-error" role="alert">
@@ -3259,10 +3263,10 @@ export default function Income() {
                 type="button"
                 onClick={() => { setPendingDelete(null); setError('') }}
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button className="income-danger-button" type="button" disabled={busy} onClick={confirmDelete}>
-                {busy ? 'Deleting...' : 'Yes, Delete Record'}
+                {busy ? t('Deleting...') : t('Yes, Delete Record')}
               </button>
             </div>
           </div>
@@ -3277,12 +3281,13 @@ function isFormScreen(screen) {
 }
 
 function StatusBadge({ status }) {
+  const { t } = useLocalization()
   const s = status || 'Pending'
   const style = s === 'Received' ? 'received' : s === 'Partially Paid' ? 'partially' : s === 'Overdue' ? 'overdue' : s === 'Cancelled' ? 'cancelled' : 'pending'
   return (
     <span className={`income-status is-${style}`}>
       <i />
-      {s}
+      {t(s)}
     </span>
   )
 }
@@ -3352,10 +3357,11 @@ function formatMonthLabel(ym) {
 }
 
 function MonthlyTrendChart({ data }) {
+  const { t } = useLocalization()
   if (!data || data.length === 0) {
     return (
       <div className="income-chart-empty">
-        No monthly trend data available for the selected period.
+        {t('No monthly trend data available for the selected period.')}
       </div>
     )
   }
@@ -3371,15 +3377,15 @@ function MonthlyTrendChart({ data }) {
   return (
     <div className="income-trend-chart-wrap">
       <div className="income-chart-legend">
-        <span><i className="legend-dot earned" /> Total Earned</span>
-        <span><i className="legend-dot received" /> Amount Received</span>
+        <span><i className="legend-dot earned" /> {t('Total Earned')}</span>
+        <span><i className="legend-dot received" /> {t('Amount Received')}</span>
       </div>
       <div className="income-trend-svg-scroll">
         <svg
           className="income-trend-svg"
           viewBox={`0 0 ${svgWidth} ${chartHeight}`}
           role="img"
-          aria-label="Monthly Income Trend Chart"
+          aria-label={t('Monthly Income Trend Chart')}
         >
           {[0, 0.25, 0.5, 0.75, 1].map((tick, idx) => {
             const y = chartTop + barAreaHeight * (1 - tick)
@@ -3441,9 +3447,10 @@ function MonthlyTrendChart({ data }) {
   )
 }
 
-function HorizontalBarList({ items, totalSum, emptyText = 'No breakdown data available.' }) {
+function HorizontalBarList({ items, totalSum, emptyText }) {
+  const { t } = useLocalization()
   if (!items || items.length === 0) {
-    return <div className="income-chart-empty">{emptyText}</div>
+    return <div className="income-chart-empty">{emptyText || t('No breakdown data available.')}</div>
   }
 
   const maxVal = Math.max(1, ...items.map(i => Number(i.total || 0)))
@@ -3482,6 +3489,7 @@ function IncomeReportsSection({
   dateFrom,
   dateTo,
 }) {
+  const { t } = useLocalization()
   const [reportSeasonFilter, setReportSeasonFilter] = useState('')
   const [farmCropView, setFarmCropView] = useState('farm')
   const [allReportRecords, setAllReportRecords] = useState([])
@@ -3730,31 +3738,31 @@ function IncomeReportsSection({
   const withinTermsTotal = receivablesAging.filter(r => !r.isOverdue).reduce((s, r) => s + Number(r.pendingAmount || 0), 0)
 
   return (
-    <section className="income-reports-wrapper" aria-label="Income Reports and Analytics">
+    <section className="income-reports-wrapper" aria-label={t('Income Reports and Analytics')}>
       {/* Report Selection & Export Toolbar */}
       <div className="income-reports-toolbar">
         <div className="income-reports-controls">
           <div className="income-report-control-group">
-            <label htmlFor="income-report-view-select">Report View</label>
+            <label htmlFor="income-report-view-select">{t('Report View')}</label>
             <select
               id="income-report-view-select"
               className="income-report-select"
               value={reportType}
               onChange={(e) => setReportType(e.target.value)}
             >
-              <option value="summary">1. Executive Income Summary</option>
-              <option value="category">2. Category-wise Revenue Breakdown</option>
-              <option value="farm">3. Farm-wise Performance</option>
-              <option value="crop">4. Crop-wise Commodity Revenue</option>
-              <option value="monthly">5. Month-by-Month Trend</option>
-              <option value="season">6. Agricultural Season Breakdown</option>
-              <option value="buyer">7. Customer / Buyer Revenue &amp; Ledger</option>
-              <option value="receivables">8. Pending &amp; Overdue Receivables Aging</option>
+              <option value="summary">{t('1. Executive Income Summary')}</option>
+              <option value="category">{t('2. Category-wise Revenue Breakdown')}</option>
+              <option value="farm">{t('3. Farm-wise Performance')}</option>
+              <option value="crop">{t('4. Crop-wise Commodity Revenue')}</option>
+              <option value="monthly">{t('5. Month-by-Month Trend')}</option>
+              <option value="season">{t('6. Agricultural Season Breakdown')}</option>
+              <option value="buyer">{t('7. Customer / Buyer Revenue & Ledger')}</option>
+              <option value="receivables">{t('8. Pending & Overdue Receivables Aging')}</option>
             </select>
           </div>
 
           <div className="income-report-control-group">
-            <label>Date Range</label>
+            <label>{t('Date Range')}</label>
             <IncomeDateRangeFilter
               preset={datePreset}
               onPresetChange={onDatePresetChange}
@@ -3766,15 +3774,15 @@ function IncomeReportsSection({
           </div>
 
           <div className="income-report-control-group">
-            <label htmlFor="income-report-season-select">Season</label>
+            <label htmlFor="income-report-season-select">{t('Season')}</label>
             <select
               id="income-report-season-select"
               className="income-report-select is-compact"
               value={reportSeasonFilter}
               onChange={(e) => setReportSeasonFilter(e.target.value)}
             >
-              <option value="">All Seasons</option>
-              {seasons.map(s => <option key={s} value={s}>{s}</option>)}
+              <option value="">{t('All Seasons')}</option>
+              {seasons.map(s => <option key={s} value={s}>{t(s)}</option>)}
             </select>
           </div>
         </div>
@@ -3791,7 +3799,7 @@ function IncomeReportsSection({
               <polyline points="7 10 12 15 17 10" />
               <line x1="12" y1="15" x2="12" y2="3" />
             </svg>
-            Download CSV
+            {t('Download CSV')}
           </button>
           <button
             className="income-secondary-button"
@@ -3804,7 +3812,7 @@ function IncomeReportsSection({
               <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
               <rect x="6" y="14" width="12" height="8" />
             </svg>
-            Print Report
+            {t('Print Report')}
           </button>
         </div>
       </div>
@@ -3814,26 +3822,26 @@ function IncomeReportsSection({
         {reportLoading ? (
           <div className="income-report-state" role="status">
             <div className="income-report-spinner" aria-hidden="true" />
-            <strong>Loading Income Analytics...</strong>
-            <p>Fetching live income transactions and preparing financial summaries.</p>
+            <strong>{t('Loading Income Analytics...')}</strong>
+            <p>{t('Fetching live income transactions and preparing financial summaries.')}</p>
           </div>
         ) : reportError && allReportRecords.length === 0 ? (
           <div className="income-report-state is-error" role="alert">
             <span className="income-empty-icon is-error" aria-hidden="true">!</span>
-            <strong>Unable to load report data</strong>
+            <strong>{t('Unable to load report data')}</strong>
             <p>{reportError}</p>
             <button className="income-secondary-button" type="button" onClick={loadReportRecords}>
-              Retry Connection
+              {t('Retry Connection')}
             </button>
           </div>
         ) : activeRecords.length === 0 ? (
           <div className="income-report-state">
             <span className="income-empty-icon" aria-hidden="true">₹</span>
-            <strong>No income data available</strong>
+            <strong>{t('No income data available')}</strong>
             <p>
               {allReportRecords.length > 0
-                ? 'No active income transactions match the selected reporting period or season.'
-                : 'No income transactions have been recorded yet for reporting.'}
+                ? t('No active income transactions match the selected reporting period or season.')
+                : t('No income transactions have been recorded yet for reporting.')}
             </p>
             {(datePreset !== 'all_time' || reportSeasonFilter) && (
               <button
@@ -3841,7 +3849,7 @@ function IncomeReportsSection({
                 type="button"
                 onClick={() => { onDatePresetChange('all_time'); setReportSeasonFilter('') }}
               >
-                Reset Report Filters
+                {t('Reset Report Filters')}
               </button>
             )}
           </div>
@@ -3852,7 +3860,7 @@ function IncomeReportsSection({
                 <div className="income-error-content">
                   <span>{reportError}</span>
                 </div>
-                <button type="button" onClick={loadReportRecords}>Retry</button>
+                <button type="button" onClick={loadReportRecords}>{t('Retry')}</button>
               </div>
             )}
 
@@ -3860,9 +3868,9 @@ function IncomeReportsSection({
               <div className="income-report-section">
                 <div className="income-report-header">
                   <div>
-                    <h3 className="income-report-title">Executive Income &amp; Collection Summary</h3>
+                    <h3 className="income-report-title">{t('Executive Income & Collection Summary')}</h3>
                     <p className="income-report-sub">
-                      Comprehensive overview of earned farm revenue, cleared collections, pending dues, and category performance.
+                      {t('Comprehensive overview of earned farm revenue, cleared collections, pending dues, and category performance.')}
                     </p>
                   </div>
                 </div>
@@ -3872,37 +3880,37 @@ function IncomeReportsSection({
                   <article className="income-report-kpi-card accent-green">
                     <div className="income-report-kpi-top">
                       <span className="income-report-kpi-icon is-green" aria-hidden="true">₹</span>
-                      <small>Total Earned Income</small>
+                      <small>{t('Total Earned Income')}</small>
                     </div>
                     <strong>{formatCurrency(totalEarned)}</strong>
-                    <span className="income-report-kpi-sub">{activeRecords.length} active {activeRecords.length === 1 ? 'transaction' : 'transactions'}</span>
+                    <span className="income-report-kpi-sub">{activeRecords.length} {activeRecords.length === 1 ? t('active transaction') : t('active transactions')}</span>
                   </article>
 
                   <article className="income-report-kpi-card accent-emerald">
                     <div className="income-report-kpi-top">
                       <span className="income-report-kpi-icon is-emerald" aria-hidden="true">✓</span>
-                      <small>Collections Received</small>
+                      <small>{t('Collections Received')}</small>
                     </div>
                     <strong className="val-success">{formatCurrency(totalCollected)}</strong>
-                    <span className="income-report-kpi-sub">{collectionRate.toFixed(1)}% of earned income cleared</span>
+                    <span className="income-report-kpi-sub">{collectionRate.toFixed(1)}% {t('of earned income cleared')}</span>
                   </article>
 
                   <article className="income-report-kpi-card accent-amber">
                     <div className="income-report-kpi-top">
                       <span className="income-report-kpi-icon is-amber" aria-hidden="true">◷</span>
-                      <small>Outstanding Receivables</small>
+                      <small>{t('Outstanding Receivables')}</small>
                     </div>
                     <strong className="val-warning">{formatCurrency(totalOutstanding)}</strong>
-                    <span className="income-report-kpi-sub">{receivablesAging.length} pending {receivablesAging.length === 1 ? 'invoice' : 'invoices'}</span>
+                    <span className="income-report-kpi-sub">{receivablesAging.length} {receivablesAging.length === 1 ? t('pending invoice') : t('pending invoices')}</span>
                   </article>
 
                   <article className="income-report-kpi-card accent-blue">
                     <div className="income-report-kpi-top">
                       <span className="income-report-kpi-icon is-blue" aria-hidden="true">≈</span>
-                      <small>Average Transaction Size</small>
+                      <small>{t('Average Transaction Size')}</small>
                     </div>
                     <strong>{formatCurrency(averageTransaction)}</strong>
-                    <span className="income-report-kpi-sub">Across {categorySummary.length} active {categorySummary.length === 1 ? 'category' : 'categories'}</span>
+                    <span className="income-report-kpi-sub">{t('Across')} {categorySummary.length} {categorySummary.length === 1 ? t('active category') : t('active categories')}</span>
                   </article>
                 </div>
 
@@ -3912,8 +3920,8 @@ function IncomeReportsSection({
                   <div className="income-analytics-card">
                     <div className="income-analytics-card-head">
                       <div>
-                        <h4>Monthly Income Trend</h4>
-                        <p>Earned revenue vs. cleared collections across active months</p>
+                        <h4>{t('Monthly Income Trend')}</h4>
+                        <p>{t('Earned revenue vs. cleared collections across active months')}</p>
                       </div>
                     </div>
                     <MonthlyTrendChart data={monthSummary} />
@@ -3923,14 +3931,14 @@ function IncomeReportsSection({
                   <div className="income-analytics-card">
                     <div className="income-analytics-card-head">
                       <div>
-                        <h4>Income by Category</h4>
-                        <p>Revenue contribution across agricultural income streams</p>
+                        <h4>{t('Income by Category')}</h4>
+                        <p>{t('Revenue contribution across agricultural income streams')}</p>
                       </div>
                     </div>
                     <HorizontalBarList
                       items={categorySummary.slice(0, 6).map(c => ({ label: c.name, total: c.total }))}
                       totalSum={totalEarned}
-                      emptyText="No category data available."
+                      emptyText={t('No category data available.')}
                     />
                   </div>
 
@@ -3938,8 +3946,8 @@ function IncomeReportsSection({
                   <div className="income-analytics-card">
                     <div className="income-analytics-card-head with-toggle">
                       <div>
-                        <h4>{farmCropView === 'farm' ? 'Farm-wise Income' : 'Crop-wise Income'}</h4>
-                        <p>Top revenue-generating {farmCropView === 'farm' ? 'farms' : 'crops & produce'}</p>
+                        <h4>{farmCropView === 'farm' ? t('Farm-wise Income') : t('Crop-wise Income')}</h4>
+                        <p>{farmCropView === 'farm' ? t('Top revenue-generating farms') : t('Top revenue-generating crops & produce')}</p>
                       </div>
                       <div className="income-mini-toggle" role="tablist">
                         <button
@@ -3947,21 +3955,21 @@ function IncomeReportsSection({
                           className={farmCropView === 'farm' ? 'active' : ''}
                           onClick={() => setFarmCropView('farm')}
                         >
-                          Farms
+                          {t('Farms')}
                         </button>
                         <button
                           type="button"
                           className={farmCropView === 'crop' ? 'active' : ''}
                           onClick={() => setFarmCropView('crop')}
                         >
-                          Crops
+                          {t('Crops')}
                         </button>
                       </div>
                     </div>
                     <HorizontalBarList
                       items={(farmCropView === 'farm' ? farmSummary : cropSummary).slice(0, 6).map(i => ({ label: i.name, total: i.total }))}
                       totalSum={totalEarned}
-                      emptyText={`No ${farmCropView} revenue data available.`}
+                      emptyText={farmCropView === 'farm' ? t('No farm revenue data available.') : t('No crop revenue data available.')}
                     />
                   </div>
 
@@ -3969,30 +3977,30 @@ function IncomeReportsSection({
                   <div className="income-analytics-card">
                     <div className="income-analytics-card-head">
                       <div>
-                        <h4>Collection Breakdown</h4>
-                        <p>Realization status of total earned farm income</p>
+                        <h4>{t('Collection Breakdown')}</h4>
+                        <p>{t('Realization status of total earned farm income')}</p>
                       </div>
-                      <span className="income-collection-pct">{collectionRate.toFixed(1)}% Collected</span>
+                      <span className="income-collection-pct">{collectionRate.toFixed(1)}% {t('Collected')}</span>
                     </div>
                     <div className="income-collection-body">
-                      <div className="income-collection-progress" aria-label={`Collection efficiency ${collectionRate.toFixed(1)}%`}>
+                      <div className="income-collection-progress" aria-label={`${t('Collection efficiency')} ${collectionRate.toFixed(1)}%`}>
                         <div className="income-collection-progress-fill" style={{ width: `${collectionRate}%` }} />
                       </div>
                       <div className="income-collection-rows">
                         <div className="income-collection-row">
-                          <span>Total Earned Income</span>
+                          <span>{t('Total Earned Income')}</span>
                           <strong>{formatCurrency(totalEarned)}</strong>
                         </div>
                         <div className="income-collection-row">
-                          <span>Amount Received (Cleared)</span>
+                          <span>{t('Amount Received (Cleared)')}</span>
                           <strong className="val-success">{formatCurrency(totalCollected)}</strong>
                         </div>
                         <div className="income-collection-row">
-                          <span>Outstanding Receivables</span>
+                          <span>{t('Outstanding Receivables')}</span>
                           <strong className="val-warning">{formatCurrency(totalOutstanding)}</strong>
                         </div>
                         <div className="income-collection-row">
-                          <span>Overdue Beyond Terms</span>
+                          <span>{t('Overdue Beyond Terms')}</span>
                           <strong className={overdueTotal > 0 ? 'val-danger' : ''}>{formatCurrency(overdueTotal)}</strong>
                         </div>
                       </div>
@@ -4006,8 +4014,8 @@ function IncomeReportsSection({
               <div className="income-report-section">
                 <div className="income-report-header">
                   <div>
-                    <h3 className="income-report-title">Category-wise Income &amp; Revenue Breakdown</h3>
-                    <p className="income-report-sub">Distribution of earned revenue, collections, and pending dues across income categories.</p>
+                    <h3 className="income-report-title">{t('Category-wise Income & Revenue Breakdown')}</h3>
+                    <p className="income-report-sub">{t('Distribution of earned revenue, collections, and pending dues across income categories.')}</p>
                   </div>
                 </div>
                 <div className="income-report-visual-box">
@@ -4020,12 +4028,12 @@ function IncomeReportsSection({
                   <table className="income-table">
                     <thead>
                       <tr>
-                        <th>Category</th>
-                        <th>Transactions</th>
-                        <th className="income-number-cell">Total Income</th>
-                        <th className="income-number-cell">Amount Received</th>
-                        <th className="income-number-cell">Pending Receivables</th>
-                        <th className="income-number-cell">Share %</th>
+                        <th>{t('Category')}</th>
+                        <th>{t('Transactions')}</th>
+                        <th className="income-number-cell">{t('Total Income')}</th>
+                        <th className="income-number-cell">{t('Amount Received')}</th>
+                        <th className="income-number-cell">{t('Pending Receivables')}</th>
+                        <th className="income-number-cell">{t('Share %')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -4045,7 +4053,7 @@ function IncomeReportsSection({
                     </tbody>
                     <tfoot>
                       <tr className="income-table-total-row">
-                        <td><strong>Total</strong></td>
+                        <td><strong>{t('Total')}</strong></td>
                         <td><strong>{activeRecords.length}</strong></td>
                         <td className="income-number-cell"><strong>{formatCurrency(totalEarned)}</strong></td>
                         <td className="income-number-cell val-success"><strong>{formatCurrency(totalCollected)}</strong></td>
@@ -4062,8 +4070,8 @@ function IncomeReportsSection({
               <div className="income-report-section">
                 <div className="income-report-header">
                   <div>
-                    <h3 className="income-report-title">Farm-wise Revenue Generation</h3>
-                    <p className="income-report-sub">Comparative income performance and receivables across individual farm parcels.</p>
+                    <h3 className="income-report-title">{t('Farm-wise Revenue Generation')}</h3>
+                    <p className="income-report-sub">{t('Comparative income performance and receivables across individual farm parcels.')}</p>
                   </div>
                 </div>
                 <div className="income-report-visual-box">
@@ -4076,11 +4084,11 @@ function IncomeReportsSection({
                   <table className="income-table">
                     <thead>
                       <tr>
-                        <th>Farm Parcel</th>
-                        <th>Transactions</th>
-                        <th className="income-number-cell">Total Income</th>
-                        <th className="income-number-cell">Amount Received</th>
-                        <th className="income-number-cell">Pending Due</th>
+                        <th>{t('Farm Parcel')}</th>
+                        <th>{t('Transactions')}</th>
+                        <th className="income-number-cell">{t('Total Income')}</th>
+                        <th className="income-number-cell">{t('Amount Received')}</th>
+                        <th className="income-number-cell">{t('Pending Due')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -4096,7 +4104,7 @@ function IncomeReportsSection({
                     </tbody>
                     <tfoot>
                       <tr className="income-table-total-row">
-                        <td><strong>Total</strong></td>
+                        <td><strong>{t('Total')}</strong></td>
                         <td><strong>{activeRecords.length}</strong></td>
                         <td className="income-number-cell"><strong>{formatCurrency(totalEarned)}</strong></td>
                         <td className="income-number-cell val-success"><strong>{formatCurrency(totalCollected)}</strong></td>
@@ -4112,8 +4120,8 @@ function IncomeReportsSection({
               <div className="income-report-section">
                 <div className="income-report-header">
                   <div>
-                    <h3 className="income-report-title">Crop &amp; Produce Commodity Revenue</h3>
-                    <p className="income-report-sub">Sales volume and total revenue generated by each crop or agricultural commodity.</p>
+                    <h3 className="income-report-title">{t('Crop & Produce Commodity Revenue')}</h3>
+                    <p className="income-report-sub">{t('Sales volume and total revenue generated by each crop or agricultural commodity.')}</p>
                   </div>
                 </div>
                 <div className="income-report-visual-box">
@@ -4126,10 +4134,10 @@ function IncomeReportsSection({
                   <table className="income-table">
                     <thead>
                       <tr>
-                        <th>Crop / Produce</th>
-                        <th>Transactions</th>
-                        <th>Total Volume</th>
-                        <th className="income-number-cell">Total Revenue</th>
+                        <th>{t('Crop / Produce')}</th>
+                        <th>{t('Transactions')}</th>
+                        <th>{t('Total Volume')}</th>
+                        <th className="income-number-cell">{t('Total Revenue')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -4144,7 +4152,7 @@ function IncomeReportsSection({
                     </tbody>
                     <tfoot>
                       <tr className="income-table-total-row">
-                        <td><strong>Total</strong></td>
+                        <td><strong>{t('Total')}</strong></td>
                         <td><strong>{activeRecords.length}</strong></td>
                         <td>—</td>
                         <td className="income-number-cell"><strong>{formatCurrency(totalEarned)}</strong></td>
@@ -4159,8 +4167,8 @@ function IncomeReportsSection({
               <div className="income-report-section">
                 <div className="income-report-header">
                   <div>
-                    <h3 className="income-report-title">Month-by-Month Income Trend</h3>
-                    <p className="income-report-sub">Chronological monthly revenue earned, cleared collections, and pending balances.</p>
+                    <h3 className="income-report-title">{t('Month-by-Month Income Trend')}</h3>
+                    <p className="income-report-sub">{t('Chronological monthly revenue earned, cleared collections, and pending balances.')}</p>
                   </div>
                 </div>
                 <div className="income-report-visual-box">
@@ -4170,11 +4178,11 @@ function IncomeReportsSection({
                   <table className="income-table">
                     <thead>
                       <tr>
-                        <th>Month</th>
-                        <th>Transactions</th>
-                        <th className="income-number-cell">Total Income</th>
-                        <th className="income-number-cell">Received</th>
-                        <th className="income-number-cell">Pending Due</th>
+                        <th>{t('Month')}</th>
+                        <th>{t('Transactions')}</th>
+                        <th className="income-number-cell">{t('Total Income')}</th>
+                        <th className="income-number-cell">{t('Received')}</th>
+                        <th className="income-number-cell">{t('Pending Due')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -4190,7 +4198,7 @@ function IncomeReportsSection({
                     </tbody>
                     <tfoot>
                       <tr className="income-table-total-row">
-                        <td><strong>Total</strong></td>
+                        <td><strong>{t('Total')}</strong></td>
                         <td><strong>{activeRecords.length}</strong></td>
                         <td className="income-number-cell"><strong>{formatCurrency(totalEarned)}</strong></td>
                         <td className="income-number-cell val-success"><strong>{formatCurrency(totalCollected)}</strong></td>
@@ -4206,8 +4214,8 @@ function IncomeReportsSection({
               <div className="income-report-section">
                 <div className="income-report-header">
                   <div>
-                    <h3 className="income-report-title">Agricultural Season Income Distribution</h3>
-                    <p className="income-report-sub">Income breakdown across Kharif, Rabi, Zaid, and annual agricultural seasons.</p>
+                    <h3 className="income-report-title">{t('Agricultural Season Income Distribution')}</h3>
+                    <p className="income-report-sub">{t('Income breakdown across Kharif, Rabi, Zaid, and annual agricultural seasons.')}</p>
                   </div>
                 </div>
                 <div className="income-report-visual-box">
@@ -4220,17 +4228,17 @@ function IncomeReportsSection({
                   <table className="income-table">
                     <thead>
                       <tr>
-                        <th>Season</th>
-                        <th>Transactions</th>
-                        <th className="income-number-cell">Total Income</th>
-                        <th className="income-number-cell">Received</th>
-                        <th className="income-number-cell">Pending Due</th>
+                        <th>{t('Season')}</th>
+                        <th>{t('Transactions')}</th>
+                        <th className="income-number-cell">{t('Total Income')}</th>
+                        <th className="income-number-cell">{t('Received')}</th>
+                        <th className="income-number-cell">{t('Pending Due')}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {seasonSummary.map(s => (
                         <tr key={s.season}>
-                          <td><strong>{s.season}</strong></td>
+                          <td><strong>{t(s.season)}</strong></td>
                           <td>{s.count}</td>
                           <td className="income-number-cell">{formatCurrency(s.total)}</td>
                           <td className="income-number-cell val-success">{formatCurrency(s.received)}</td>
@@ -4240,7 +4248,7 @@ function IncomeReportsSection({
                     </tbody>
                     <tfoot>
                       <tr className="income-table-total-row">
-                        <td><strong>Total</strong></td>
+                        <td><strong>{t('Total')}</strong></td>
                         <td><strong>{activeRecords.length}</strong></td>
                         <td className="income-number-cell"><strong>{formatCurrency(totalEarned)}</strong></td>
                         <td className="income-number-cell val-success"><strong>{formatCurrency(totalCollected)}</strong></td>
@@ -4256,8 +4264,8 @@ function IncomeReportsSection({
               <div className="income-report-section">
                 <div className="income-report-header">
                   <div>
-                    <h3 className="income-report-title">Customer &amp; Buyer Revenue Ledger</h3>
-                    <p className="income-report-sub">Total sales, cleared payments, and outstanding credit balances by buyer.</p>
+                    <h3 className="income-report-title">{t('Customer & Buyer Revenue Ledger')}</h3>
+                    <p className="income-report-sub">{t('Total sales, cleared payments, and outstanding credit balances by buyer.')}</p>
                   </div>
                 </div>
                 <div className="income-report-visual-box">
@@ -4270,11 +4278,11 @@ function IncomeReportsSection({
                   <table className="income-table">
                     <thead>
                       <tr>
-                        <th>Buyer / Purchaser</th>
-                        <th>Transactions</th>
-                        <th className="income-number-cell">Total Purchased</th>
-                        <th className="income-number-cell">Amount Cleared</th>
-                        <th className="income-number-cell">Outstanding Credit</th>
+                        <th>{t('Buyer / Purchaser')}</th>
+                        <th>{t('Transactions')}</th>
+                        <th className="income-number-cell">{t('Total Purchased')}</th>
+                        <th className="income-number-cell">{t('Amount Cleared')}</th>
+                        <th className="income-number-cell">{t('Outstanding Credit')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -4290,7 +4298,7 @@ function IncomeReportsSection({
                     </tbody>
                     <tfoot>
                       <tr className="income-table-total-row">
-                        <td><strong>Total</strong></td>
+                        <td><strong>{t('Total')}</strong></td>
                         <td><strong>{activeRecords.length}</strong></td>
                         <td className="income-number-cell"><strong>{formatCurrency(totalEarned)}</strong></td>
                         <td className="income-number-cell val-success"><strong>{formatCurrency(totalCollected)}</strong></td>
@@ -4306,21 +4314,21 @@ function IncomeReportsSection({
               <div className="income-report-section">
                 <div className="income-report-header">
                   <div>
-                    <h3 className="income-report-title">Pending &amp; Overdue Receivables Aging Analysis</h3>
-                    <p className="income-report-sub">Unsettled customer invoices ordered by collection due date.</p>
+                    <h3 className="income-report-title">{t('Pending & Overdue Receivables Aging Analysis')}</h3>
+                    <p className="income-report-sub">{t('Unsettled customer invoices ordered by collection due date.')}</p>
                   </div>
                 </div>
                 <div className="income-aging-strip">
                   <div className="income-aging-pill">
-                    <span>Open Invoices</span>
+                    <span>{t('Open Invoices')}</span>
                     <strong>{receivablesAging.length}</strong>
                   </div>
                   <div className="income-aging-pill">
-                    <span>Within Terms</span>
+                    <span>{t('Within Terms')}</span>
                     <strong>{formatCurrency(withinTermsTotal)}</strong>
                   </div>
                   <div className="income-aging-pill is-overdue">
-                    <span>Overdue Balance</span>
+                    <span>{t('Overdue Balance')}</span>
                     <strong>{formatCurrency(overdueTotal)}</strong>
                   </div>
                 </div>
@@ -4328,22 +4336,22 @@ function IncomeReportsSection({
                   <table className="income-table">
                     <thead>
                       <tr>
-                        <th>Income No</th>
-                        <th>Date</th>
-                        <th>Buyer / Debtor</th>
-                        <th>Farm &amp; Crop</th>
-                        <th className="income-number-cell">Total Amount</th>
-                        <th className="income-number-cell">Received</th>
-                        <th className="income-number-cell">Outstanding Due</th>
-                        <th>Due Date</th>
-                        <th>Aging Status</th>
+                        <th>{t('Income No')}</th>
+                        <th>{t('Date')}</th>
+                        <th>{t('Buyer / Debtor')}</th>
+                        <th>{t('Farm & Crop')}</th>
+                        <th className="income-number-cell">{t('Total Amount')}</th>
+                        <th className="income-number-cell">{t('Received')}</th>
+                        <th className="income-number-cell">{t('Outstanding Due')}</th>
+                        <th>{t('Due Date')}</th>
+                        <th>{t('Aging Status')}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {receivablesAging.length === 0 ? (
                         <tr>
                           <td colSpan="9" style={{ textAlign: 'center', padding: '32px', color: '#64748b' }}>
-                            All income receivables have been settled in full. No pending balances.
+                            {t('All income receivables have been settled in full. No pending balances.')}
                           </td>
                         </tr>
                       ) : (
@@ -4351,7 +4359,7 @@ function IncomeReportsSection({
                           <tr key={r.id}>
                             <td><strong>{r.incomeNo}</strong></td>
                             <td>{formatDate(r.incomeDate)}</td>
-                            <td>{r.buyer || 'Direct Mandi'}</td>
+                            <td>{r.buyer || t('Direct Mandi')}</td>
                             <td>{r.crop || r.farm}</td>
                             <td className="income-number-cell">{formatCurrency(r.netAmount)}</td>
                             <td className="income-number-cell val-success">{formatCurrency(r.amountReceived)}</td>
@@ -4362,7 +4370,7 @@ function IncomeReportsSection({
                             <td>
                               <span className={`income-status is-${r.isOverdue ? 'overdue' : 'pending'}`}>
                                 <i />
-                                {r.isOverdue ? 'Overdue Due Date' : 'Within Terms'}
+                                {r.isOverdue ? t('Overdue Due Date') : t('Within Terms')}
                               </span>
                             </td>
                           </tr>
@@ -4372,7 +4380,7 @@ function IncomeReportsSection({
                     {receivablesAging.length > 0 && (
                       <tfoot>
                         <tr className="income-table-total-row">
-                          <td colSpan="4"><strong>Total Outstanding</strong></td>
+                          <td colSpan="4"><strong>{t('Total Outstanding')}</strong></td>
                           <td className="income-number-cell">
                             <strong>{formatCurrency(receivablesAging.reduce((s, r) => s + Number(r.netAmount || 0), 0))}</strong>
                           </td>

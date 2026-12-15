@@ -2,6 +2,7 @@ import TableActionMenu from '../../TableActionMenu';
 import { useCallback, useEffect, useRef, useState } from 'react'
 import './Users.css'
 import api, { BUSINESS_API_BASE_URL } from '../../services/api'
+import { useLocalization } from '../../LocalizationContext.jsx'
 
 const defaultRoles = ['Administrator', 'Manager', 'Accountant', 'Viewer', 'Field Staff']
 const modules = ['Dashboard', 'Farmers', 'Crops', 'Income', 'Expenditure', 'Purchase', 'Sales', 'Inventory', 'Reports', 'Settings', 'Audit Log']
@@ -48,6 +49,7 @@ function mapUser(user) {
 }
 
 export default function Users() {
+  const { t } = useLocalization()
   const [users, setUsers] = useState([])
   const [stats, setStats] = useState({ totalUsers: 0, activeUsers: 0, inactiveUsers: 0 })
   const [availableRoles, setAvailableRoles] = useState(defaultRoles)
@@ -195,55 +197,56 @@ export default function Users() {
   }
 
   return <div className="users-page">
-    <div className="users-title-row"><div><div className="users-eyebrow">SETTINGS <span>/</span> USERS</div><h1>Users</h1><p>Manage system users and their access permissions.</p></div><button className="users-add" onClick={() => setModal({ user: null })}><span>＋</span> Add User</button></div>
-    <div className="users-stats"><article><span className="stat-symbol">♙</span><div><small>TOTAL USERS</small><strong>{stats.totalUsers}</strong><span className="stat-hint">Across your organization</span></div><b className="stat-arrow">↗</b></article><article><span className="stat-symbol active-symbol">✓</span><div><small>ACTIVE USERS</small><strong>{stats.activeUsers}</strong><span className="stat-hint">Currently have access</span></div><b className="stat-arrow green-arrow">●</b></article><article><span className="stat-symbol inactive-symbol">◷</span><div><small>INACTIVE USERS</small><strong>{stats.inactiveUsers}</strong><span className="stat-hint">Access currently paused</span></div><b className="stat-arrow gray-arrow">●</b></article></div>
+    <div className="users-title-row"><div><div className="users-eyebrow">{t('SETTINGS')} <span>/</span> {t('USERS')}</div><h1>{t('Users')}</h1><p>{t('Manage system users and their access permissions.')}</p></div><button className="users-add" onClick={() => setModal({ user: null })}><span>＋</span> {t('Add User')}</button></div>
+    <div className="users-stats"><article><span className="stat-symbol">♙</span><div><small>{t('TOTAL USERS')}</small><strong>{stats.totalUsers}</strong><span className="stat-hint">{t('Across your organization')}</span></div><b className="stat-arrow">↗</b></article><article><span className="stat-symbol active-symbol">✓</span><div><small>{t('ACTIVE USERS')}</small><strong>{stats.activeUsers}</strong><span className="stat-hint">{t('Currently have access')}</span></div><b className="stat-arrow green-arrow">●</b></article><article><span className="stat-symbol inactive-symbol">◷</span><div><small>{t('INACTIVE USERS')}</small><strong>{stats.inactiveUsers}</strong><span className="stat-hint">{t('Access currently paused')}</span></div><b className="stat-arrow gray-arrow">●</b></article></div>
     <section className="users-panel">
       <div className="users-toolbar">
         <div className="user-search">
           <span>⌕</span>
-          <input aria-label="Search users" placeholder="Search by name, email, mobile or role..." value={query} onChange={(e) => { setPage(1); setQuery(e.target.value) }} />
+          <input aria-label={t('Search users')} placeholder={t('Search by name, email, mobile or role...')} value={query} onChange={(e) => { setPage(1); setQuery(e.target.value) }} />
         </div>
         <details className="user-filter-group">
-          <summary>Filters</summary>
+          <summary>{t('Filters')}</summary>
           <div className="user-filter-panel">
-            <label>Role
-              <select aria-label="Filter by role" value={roleFilter} onChange={(e) => { setPage(1); setRoleFilter(e.target.value) }}>
-                <option>All roles</option>
-                {availableRoles.map((role) => <option key={role}>{role}</option>)}
+            <label>{t('Role')}
+              <select aria-label={t('Filter by role')} value={roleFilter} onChange={(e) => { setPage(1); setRoleFilter(e.target.value) }}>
+                <option value="All roles">{t('All roles')}</option>
+                {availableRoles.map((role) => <option key={role} value={role}>{role}</option>)}
               </select>
             </label>
-            <label>Status
-              <select aria-label="Filter by status" value={statusFilter} onChange={(e) => { setPage(1); setStatusFilter(e.target.value) }}>
-                <option>All statuses</option>
-                <option>Active</option>
-                <option>Inactive</option>
+            <label>{t('Status')}
+              <select aria-label={t('Filter by status')} value={statusFilter} onChange={(e) => { setPage(1); setStatusFilter(e.target.value) }}>
+                <option value="All statuses">{t('All statuses')}</option>
+                <option value="Active">{t('Active')}</option>
+                <option value="Inactive">{t('Inactive')}</option>
               </select>
             </label>
             <button type="button" className="reset-button" onClick={() => { setQuery(''); setRoleFilter('All roles'); setStatusFilter('All statuses'); setPage(1) }}>
-              ↻ <span>Reset Filters</span>
+              ↻ <span>{t('Reset Filters')}</span>
             </button>
           </div>
         </details>
       </div>
       <div className="users-table-wrap">
         <table className="users-table">
-          <thead><tr><th>ID</th><th>NAME</th><th>EMAIL</th><th>MOBILE</th><th>ROLE</th><th>STATUS</th><th>LAST LOGIN</th><th>ACTIONS</th></tr></thead>
+          <thead><tr><th>{t('ID')}</th><th>{t('NAME')}</th><th>{t('EMAIL')}</th><th>{t('MOBILE')}</th><th>{t('ROLE')}</th><th>{t('STATUS')}</th><th>{t('LAST LOGIN')}</th><th>{t('ACTIONS')}</th></tr></thead>
           <tbody>
-            {loading ? <tr><td colSpan="8"><div className="users-empty"><strong>Loading users…</strong></div></td></tr> : filtered.map((user) => <tr key={user.id}><td className="user-id">{user.code}</td><td><div className="user-person"><strong>{user.name}</strong></div></td><td className="user-email">{user.email}</td><td className="user-mobile">{user.mobile}</td><td><span className={`role-badge role-${user.role.toLowerCase().replace(' ', '-')}`}>{user.role}</span></td><td><button className={`status-badge ${user.status.toLowerCase()}`} onClick={() => toggleStatus(user)} title="Click to change status"><i />{user.status}</button></td><td className="login-date">{user.lastLogin}</td><td><div className="user-actions"><TableActionMenu items={[{ label: 'Edit User', icon: 'edit', onClick: () => editUser(user) }, { label: 'Delete User', icon: 'delete', danger: true, onClick: () => setConfirm(user) }]} /></div></td></tr>)}
-            {!loading && filtered.length === 0 && <tr><td colSpan="8"><div className="users-empty"><span>⌕</span><strong>No users found</strong><p>Try changing your search or filters.</p><button onClick={() => { setQuery(''); setRoleFilter('All roles'); setStatusFilter('All statuses'); setPage(1) }}>Clear filters</button></div></td></tr>}
+            {loading ? <tr><td colSpan="8"><div className="users-empty"><strong>{t('Loading users…')}</strong></div></td></tr> : filtered.map((user) => <tr key={user.id}><td className="user-id">{user.code}</td><td><div className="user-person"><strong>{user.name}</strong></div></td><td className="user-email">{user.email}</td><td className="user-mobile">{user.mobile}</td><td><span className={`role-badge role-${user.role.toLowerCase().replace(' ', '-')}`}>{user.role}</span></td><td><button className={`status-badge ${user.status.toLowerCase()}`} onClick={() => toggleStatus(user)} title={t('Click to change status')}><i />{t(user.status)}</button></td><td className="login-date">{user.lastLogin === 'Never' ? t('Never') : user.lastLogin}</td><td><div className="user-actions"><TableActionMenu items={[{ label: t('Edit User'), icon: 'edit', onClick: () => editUser(user) }, { label: t('Delete User'), icon: 'delete', danger: true, onClick: () => setConfirm(user) }]} /></div></td></tr>)}
+            {!loading && filtered.length === 0 && <tr><td colSpan="8"><div className="users-empty"><span>⌕</span><strong>{t('No users found')}</strong><p>{t('Try changing your search or filters.')}</p><button onClick={() => { setQuery(''); setRoleFilter('All roles'); setStatusFilter('All statuses'); setPage(1) }}>{t('Clear filters')}</button></div></td></tr>}
           </tbody>
         </table>
       </div>
-      <div className="users-table-footer"><span>Showing <strong>{totalCount ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, totalCount)}</strong> of <strong>{totalCount}</strong> users</span><div className="pagination"><button aria-label="Previous page" disabled={page === 1} onClick={() => setPage(page - 1)}>‹</button>{Array.from({ length: totalPages }, (_, i) => <button className={page === i + 1 ? 'current' : ''} key={i} onClick={() => setPage(i + 1)}>{i + 1}</button>)}<button aria-label="Next page" disabled={page === totalPages} onClick={() => setPage(page + 1)}>›</button></div></div>
+      <div className="users-table-footer"><span>{t('Showing')} <strong>{totalCount ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, totalCount)}</strong> {t('of')} <strong>{totalCount}</strong> {t('users')}</span><div className="pagination"><button aria-label={t('Previous page')} disabled={page === 1} onClick={() => setPage(page - 1)}>‹</button>{Array.from({ length: totalPages }, (_, i) => <button className={page === i + 1 ? 'current' : ''} key={i} onClick={() => setPage(i + 1)}>{i + 1}</button>)}<button aria-label={t('Next page')} disabled={page === totalPages} onClick={() => setPage(page + 1)}>›</button></div></div>
     </section>
-    <div className="users-disclaimer">User management <span>•</span> Synchronized with user administration API.</div>
+    <div className="users-disclaimer">{t('User management')} <span>•</span> {t('Synchronized with user administration API.')}</div>
     {modal && <UserModal key={modal.user?.id || 'new'} user={modal.user} roles={availableRoles} rolePermissionsMap={rolePermissionsMap} permissions={availablePermissions} saving={saving} onClose={() => !saving && setModal(null)} onSave={saveUser} />}
-    {confirm && <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setConfirm(null)}><section className="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-title"><span className="delete-symbol">!</span><h2 id="delete-title">Delete user?</h2><p>Are you sure you want to delete <strong>{confirm.name}</strong>? This action cannot be undone.</p><div className="dialog-actions"><button onClick={() => setConfirm(null)}>Cancel</button><button className="delete-button" onClick={deleteUser}>Delete User</button></div></section></div>}
-    {toast.msg && <div className={`user-toast ${toast.type === 'error' ? 'user-toast-error' : ''}`} role="status"><span>{toast.type === 'error' ? '!' : '✓'}</span>{toast.msg}<button aria-label="Dismiss notification" onClick={() => setToast({ msg: '', type: 'success' })}>×</button></div>}
+    {confirm && <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setConfirm(null)}><section className="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-title"><span className="delete-symbol">!</span><h2 id="delete-title">{t('Delete user?')}</h2><p>{t('Are you sure you want to delete')} <strong>{confirm.name}</strong>? {t('This action cannot be undone.')}</p><div className="dialog-actions"><button onClick={() => setConfirm(null)}>{t('Cancel')}</button><button className="delete-button" onClick={deleteUser}>{t('Delete User')}</button></div></section></div>}
+    {toast.msg && <div className={`user-toast ${toast.type === 'error' ? 'user-toast-error' : ''}`} role="status"><span>{toast.type === 'error' ? '!' : '✓'}</span>{toast.msg}<button aria-label={t('Dismiss notification')} onClick={() => setToast({ msg: '', type: 'success' })}>×</button></div>}
   </div>
 }
 
 function UserModal({ user, roles, rolePermissionsMap = {}, permissions = modules, saving = false, onClose, onSave }) {
+  const { t } = useLocalization()
   const [form, setForm] = useState(() => user ? { ...user, permissions: [...user.permissions] } : { name: '', email: '', mobile: '', role: roles[0] || 'Field Staff', status: 'Active', permissions: [] })
   const [errors, setErrors] = useState({})
   const inheritedPermissions = rolePermissionsMap[form.role] ?? (user && form.role === user.role ? (user.rolePermissions || []) : [])
@@ -263,15 +266,15 @@ function UserModal({ user, roles, rolePermissionsMap = {}, permissions = modules
     e.preventDefault()
     if (saving) return
     const next = {}
-    if (!form.name.trim()) next.name = 'Full name is required.'
-    if (!/^\S+@\S+\.\S+$/.test(form.email)) next.email = 'Enter a valid email address.'
-    if (!/^\+?[\d\s()-]{7,18}$/.test(form.mobile.trim())) next.mobile = 'Enter a valid mobile number.'
-    if (!user && (form.password || '').length < 8) next.password = 'Password must be at least 8 characters.'
+    if (!form.name.trim()) next.name = t('Full name is required.')
+    if (!/^\S+@\S+\.\S+$/.test(form.email)) next.email = t('Enter a valid email address.')
+    if (!/^\+?[\d\s()-]{7,18}$/.test(form.mobile.trim())) next.mobile = t('Enter a valid mobile number.')
+    if (!user && (form.password || '').length < 8) next.password = t('Password must be at least 8 characters.')
     setErrors(next)
     if (!Object.keys(next).length) onSave(form)
   }
-  return <div className="dialog-backdrop user-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !saving && onClose()}><form className="user-modal" onSubmit={submit} noValidate><header className="modal-header"><div><span>USER MANAGEMENT</span><h2>{user ? 'Edit user' : 'Add new user'}</h2><p>{user ? 'Update user details and access.' : 'Create a user and configure their access.'}</p></div><button type="button" className="modal-close" aria-label="Close dialog" onClick={onClose} disabled={saving}>×</button></header>
-    <div className="modal-body"><div className="form-section"><h3>Personal information</h3><div className="form-grid"><label className="field-wide"><span className="field-label">Full name <em>*</em></span><input autoFocus value={form.name} onChange={(e) => change('name', e.target.value)} placeholder="Enter full name" />{errors.name && <small className="field-error">{errors.name}</small>}</label><label><span className="field-label">Email address <em>*</em></span><input type="email" value={form.email} onChange={(e) => change('email', e.target.value)} placeholder="name@company.com" />{errors.email && <small className="field-error">{errors.email}</small>}</label><label><span className="field-label">Mobile number <em>*</em></span><input value={form.mobile} onChange={(e) => change('mobile', e.target.value)} placeholder="+91 00000 00000" />{errors.mobile && <small className="field-error">{errors.mobile}</small>}</label>{!user && <label className="field-wide"><span className="field-label">Password <em>*</em></span><input type="password" autoComplete="new-password" value={form.password || ''} onChange={(e) => change('password', e.target.value)} placeholder="At least 8 characters" />{errors.password && <small className="field-error">{errors.password}</small>}</label>}<label>Role<select value={form.role} onChange={(e) => change('role', e.target.value)}>{roles.map((role) => <option key={role}>{role}</option>)}</select></label><label>Status<select value={form.status} onChange={(e) => change('status', e.target.value)}><option>Active</option><option>Inactive</option></select></label></div></div>
-    <div className="form-section permissions-section"><div className="permission-heading"><div><h3>Direct access permissions</h3><p>Extra direct overrides beyond what the {form.role} role grants.</p></div><button type="button" onClick={() => change('permissions', form.permissions.length === permissions.length ? [] : [...permissions])}>{form.permissions.length === permissions.length ? 'Clear all' : 'Select all'}</button></div>{inheritedPermissions.length > 0 && <div className="inherited-perms-note"><strong>Inherited from {form.role}:</strong> {inheritedPermissions.join(', ')}</div>}<div className="permission-grid">{permissions.map((module) => <label key={module}><input type="checkbox" checked={form.permissions.includes(module)} onChange={(e) => change('permissions', e.target.checked ? [...form.permissions, module] : form.permissions.filter((m) => m !== module))} />{module}</label>)}</div></div></div>
-    <footer className="modal-footer"><span><em>*</em> Required fields</span><div><button type="button" onClick={onClose} disabled={saving}>Cancel</button><button className="save-button" type="submit" disabled={saving}>{saving ? 'Saving…' : (user ? 'Save Changes' : 'Save User')}</button></div></footer></form></div>
+  return <div className="dialog-backdrop user-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !saving && onClose()}><form className="user-modal" onSubmit={submit} noValidate><header className="modal-header"><div><span>{t('USER MANAGEMENT')}</span><h2>{user ? t('Edit user') : t('Add new user')}</h2><p>{user ? t('Update user details and access.') : t('Create a user and configure their access.')}</p></div><button type="button" className="modal-close" aria-label={t('Close dialog')} onClick={onClose} disabled={saving}>×</button></header>
+    <div className="modal-body"><div className="form-section"><h3>{t('Personal information')}</h3><div className="form-grid"><label className="field-wide"><span className="field-label">{t('Full name')} <em>*</em></span><input autoFocus value={form.name} onChange={(e) => change('name', e.target.value)} placeholder={t('Enter full name')} />{errors.name && <small className="field-error">{errors.name}</small>}</label><label><span className="field-label">{t('Email address')} <em>*</em></span><input type="email" value={form.email} onChange={(e) => change('email', e.target.value)} placeholder="name@company.com" />{errors.email && <small className="field-error">{errors.email}</small>}</label><label><span className="field-label">{t('Mobile number')} <em>*</em></span><input value={form.mobile} onChange={(e) => change('mobile', e.target.value)} placeholder="+91 00000 00000" />{errors.mobile && <small className="field-error">{errors.mobile}</small>}</label>{!user && <label className="field-wide"><span className="field-label">{t('Password')} <em>*</em></span><input type="password" autoComplete="new-password" value={form.password || ''} onChange={(e) => change('password', e.target.value)} placeholder={t('At least 8 characters')} />{errors.password && <small className="field-error">{errors.password}</small>}</label>}<label>{t('Role')}<select value={form.role} onChange={(e) => change('role', e.target.value)}>{roles.map((role) => <option key={role} value={role}>{role}</option>)}</select></label><label>{t('Status')}<select value={form.status} onChange={(e) => change('status', e.target.value)}><option value="Active">{t('Active')}</option><option value="Inactive">{t('Inactive')}</option></select></label></div></div>
+    <div className="form-section permissions-section"><div className="permission-heading"><div><h3>{t('Direct access permissions')}</h3><p>{t('Extra direct overrides beyond what the')} {form.role} {t('role grants.')}</p></div><button type="button" onClick={() => change('permissions', form.permissions.length === permissions.length ? [] : [...permissions])}>{form.permissions.length === permissions.length ? t('Clear all') : t('Select all')}</button></div>{inheritedPermissions.length > 0 && <div className="inherited-perms-note"><strong>{t('Inherited from')} {form.role}:</strong> {inheritedPermissions.join(', ')}</div>}<div className="permission-grid">{permissions.map((module) => <label key={module}><input type="checkbox" checked={form.permissions.includes(module)} onChange={(e) => change('permissions', e.target.checked ? [...form.permissions, module] : form.permissions.filter((m) => m !== module))} />{module}</label>)}</div></div></div>
+    <footer className="modal-footer"><span><em>*</em> {t('Required fields')}</span><div><button type="button" onClick={onClose} disabled={saving}>{t('Cancel')}</button><button className="save-button" type="submit" disabled={saving}>{saving ? t('Saving…') : (user ? t('Save Changes') : t('Save User'))}</button></div></footer></form></div>
 }

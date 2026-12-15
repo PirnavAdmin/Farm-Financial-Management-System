@@ -105,7 +105,7 @@ function ArrowRightIcon() {
 }
 
 export default function Login({ onLogin, onBackToHome }) {
-  const { language, setLanguage, translate: t, languages } = useLocalization()
+  const { language, setLanguage, t, languages } = useLocalization()
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -128,7 +128,7 @@ export default function Login({ onLogin, onBackToHome }) {
     try {
       await action()
     } catch (requestError) {
-      setError(requestError.message || 'Unable to complete the request. Please try again.')
+      setError(t(requestError.message || 'Unable to complete the request. Please try again.'))
     } finally {
       setBusy(false)
     }
@@ -138,18 +138,18 @@ export default function Login({ onLogin, onBackToHome }) {
     event.preventDefault()
     const trimmedEmail = (typeof identifier === 'string' ? identifier : '').trim()
     if (!trimmedEmail) {
-      setError('Please enter your email address or mobile number.')
+      setError(t('Please enter your email address or mobile number.'))
       return
     }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     const digitsOnly = trimmedEmail.replace(/\D/g, '')
     const isMobile = digitsOnly.length >= 10
     if (!emailRegex.test(trimmedEmail) && !isMobile) {
-      setError('Please enter a valid email address or 10-digit mobile number.')
+      setError(t('authentication:errors.invalidEmailOrMobile'))
       return
     }
     if (!password) {
-      setError('Please enter your password.')
+      setError(t('Please enter your password.'))
       return
     }
 
@@ -170,7 +170,7 @@ export default function Login({ onLogin, onBackToHome }) {
         result.data?.access_token ||
         result.data?.token
       const user = result.user || result.data?.user || { email: trimmedEmail }
-      if (!token) throw new Error('The server did not return a login token.')
+      if (!token) throw new Error(t('The server did not return a login token.'))
       onLogin(
         user,
         token,
@@ -384,10 +384,10 @@ export default function Login({ onLogin, onBackToHome }) {
               </button>
 
               <label className="btn-secondary-register login-language-picker" htmlFor="login-language">
-                <span>Language</span>
+                <span>{t('authentication:login.language')}</span>
                 <select
                   id="login-language"
-                  aria-label={t('Select language')}
+                  aria-label={t('landing:navbar.selectLanguage')}
                   value={language}
                   onChange={(event) => setLanguage(event.target.value)}
                 >
@@ -427,7 +427,7 @@ export default function Login({ onLogin, onBackToHome }) {
                   className="pill-input"
                   type="email"
                   autoComplete="username"
-                  placeholder="Enter your account email"
+                  placeholder={t('Enter your account email')}
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   required
@@ -439,7 +439,7 @@ export default function Login({ onLogin, onBackToHome }) {
                 className="btn-primary-sign-in"
                 disabled={busy}
               >
-                <span>{busy ? 'Sending Codeâ€¦' : t('Send Verification Code')}</span>
+                <span>{busy ? t('Sending Code...') : t('Send Verification Code')}</span>
                 <ArrowRightIcon />
               </button>
 
@@ -476,7 +476,7 @@ export default function Login({ onLogin, onBackToHome }) {
                   inputMode="numeric"
                   pattern="[0-9]{6}"
                   maxLength={6}
-                  placeholder="Enter 6-digit code"
+                  placeholder={t('Enter 6-digit code')}
                   value={otp}
                   onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   required
@@ -488,7 +488,7 @@ export default function Login({ onLogin, onBackToHome }) {
                 className="btn-primary-sign-in"
                 disabled={busy}
               >
-                <span>{busy ? 'Verifyingâ€¦' : t('Verify Code')}</span>
+                <span>{busy ? t('Verifying...') : t('Verify Code')}</span>
                 <ArrowRightIcon />
               </button>
 
@@ -514,7 +514,7 @@ export default function Login({ onLogin, onBackToHome }) {
               onSubmit={(e) => {
                 e.preventDefault()
                 if (newPassword !== confirmPassword) {
-                  setError('Passwords do not match.')
+                  setError(t('authentication:errors.passwordMismatch'))
                   return
                 }
                 runRequest(async () => {
@@ -541,7 +541,7 @@ export default function Login({ onLogin, onBackToHome }) {
                 <input
                   className="pill-input"
                   type={showNewPassword ? 'text' : 'password'}
-                  placeholder="New password (min 8 chars)"
+                  placeholder={t('New password (min 8 chars)')}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   minLength={8}
@@ -563,7 +563,7 @@ export default function Login({ onLogin, onBackToHome }) {
                 <input
                   className="pill-input"
                   type={showConfirmPassword ? 'text' : 'password'}
-                  placeholder="Confirm new password"
+                  placeholder={t('Confirm new password')}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   minLength={8}
@@ -583,7 +583,7 @@ export default function Login({ onLogin, onBackToHome }) {
                 className="btn-primary-sign-in"
                 disabled={busy}
               >
-                <span>{busy ? 'Updatingâ€¦' : t('Update Password')}</span>
+                <span>{busy ? t('Updating...') : t('Update Password')}</span>
                 <ArrowRightIcon />
               </button>
             </form>

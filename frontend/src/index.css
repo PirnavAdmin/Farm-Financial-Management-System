@@ -8,7 +8,7 @@
 }
 
 :root {
-  font-family: 'OriginalRupee', 'DM Sans', 'Segoe UI', sans-serif;
+  font-family: 'OriginalRupee', 'DM Sans', 'Noto Sans Telugu', 'Noto Sans Devanagari', 'Noto Sans Tamil', 'Noto Sans Malayalam', 'Segoe UI', sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -18,7 +18,7 @@
   color: #26332d;
   background: var(--ag-bg);
   font-size: 14px;
-  --sans: 'OriginalRupee', 'DM Sans', 'Segoe UI', sans-serif;
+  --sans: 'OriginalRupee', 'DM Sans', 'Noto Sans Telugu', 'Noto Sans Devanagari', 'Noto Sans Tamil', 'Noto Sans Malayalam', 'Segoe UI', sans-serif;
 }
 
 * { box-sizing: border-box; }

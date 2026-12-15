@@ -127,7 +127,7 @@ class ModuleErrorBoundary extends Component {
               Reload View
             </button>
           </div>
-          <footer className="page-footer">© 2026 Agriman <span>{t('Built for the people who grow our future.')}</span></footer>
+          <footer className="page-footer">© 2026 Agriman <span>{this.props.footerText}</span></footer>
         </section>
       );
     }
@@ -136,7 +136,7 @@ class ModuleErrorBoundary extends Component {
 }
 
 function App() {
-  const { translate: t } = useLocalization()
+  const { t } = useLocalization()
   const [loggedIn, setLoggedIn] = useState(() => {
     return Boolean(localStorage.getItem('agriman_access_token') || sessionStorage.getItem('agriman_access_token'))
   })
@@ -588,7 +588,7 @@ function App() {
           hidden={headerHidden}
         />
 
-        <ModuleErrorBoundary active={active}>
+        <ModuleErrorBoundary active={active} footerText={t('Built for the people who grow our future.')}>
         {active === 'Farmers' ? (
           <section className="page-content">
             <Farmers profileEmail={accountEmail} profileName={userName} />

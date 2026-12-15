@@ -36,6 +36,7 @@ import {
   parseAmountValue,
   parseLeadingNumber
 } from '../../utils/cropSeasonTimeline';
+import { useLocalization } from '../../LocalizationContext.jsx';
 import './crops.css';
 
 const formatAgriDate = (dateStr) => {
@@ -135,6 +136,7 @@ const getFileInfo = (file) => {
 
 
 function CropsInner({ initialTab = 'crop-management', onNavigate }) {
+  const { t } = useLocalization();
   const [activeTab, setActiveTab] = useState(() => {
     if (initialTab === 'crops' || initialTab === 'varieties') return 'crop-management';
     return initialTab || 'crop-management';
@@ -1347,7 +1349,7 @@ const resolveCropType = (crop) => {
     return (
       <div className="cr-table-footer">
         <div className="cr-page-info">
-          Showing <strong>{(currentPage - 1) * effectivePageSize + 1}</strong> to <strong>{Math.min(currentPage * effectivePageSize, itemCount)}</strong> of <strong>{itemCount}</strong> records
+          {t('Showing')} <strong>{(currentPage - 1) * effectivePageSize + 1}</strong> {t('to')} <strong>{Math.min(currentPage * effectivePageSize, itemCount)}</strong> {t('of')} <strong>{itemCount}</strong> {t('records')}
         </div>
         {totalPages > 1 && (
           <div className="cr-pagination">
@@ -1357,7 +1359,7 @@ const resolveCropType = (crop) => {
               onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
               disabled={currentPage === 1}
             >
-              Previous
+              {t('Previous')}
             </button>
             {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
               <button
@@ -1375,7 +1377,7 @@ const resolveCropType = (crop) => {
               onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
               disabled={currentPage === totalPages}
             >
-              Next
+              {t('Next')}
             </button>
           </div>
         )}
@@ -1989,9 +1991,9 @@ const resolveCropType = (crop) => {
       {/* 1. Header */}
       <div className="cr-page-head">
         <div>
-          <div className="cr-eyebrow">{currentTabInfo.eyebrow}</div>
-          <h1 className="cr-title">{currentTabInfo.title}</h1>
-          <p className="cr-subtitle">{currentTabInfo.subtitle}</p>
+          <div className="cr-eyebrow">{t(currentTabInfo.eyebrow)}</div>
+          <h1 className="cr-title">{t(currentTabInfo.title)}</h1>
+          <p className="cr-subtitle">{t(currentTabInfo.subtitle)}</p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <button
@@ -1999,7 +2001,7 @@ const resolveCropType = (crop) => {
             className="cr-btn-primary"
             onClick={handleOpenAdd}
           >
-            <span>+</span> Add {currentTabInfo.addLabel}
+            <span>+</span> {t(`Add ${currentTabInfo.addLabel}`)}
           </button>
         </div>
       </div>
@@ -2021,7 +2023,7 @@ const resolveCropType = (crop) => {
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span style={{ fontSize: '16px' }}>⚠️</span>
-            <span><strong>Backend Connection Notice:</strong> {fetchError}</span>
+            <span><strong>{t('Backend Connection Notice')}:</strong> {fetchError}</span>
           </div>
           <button
             type="button"
@@ -2037,7 +2039,7 @@ const resolveCropType = (crop) => {
               cursor: 'pointer'
             }}
           >
-            ↻ Retry
+            ↻ {t('Retry')}
           </button>
         </div>
       )}
@@ -2048,21 +2050,21 @@ const resolveCropType = (crop) => {
           <>
             <div className="cr-stat-card">
               <div className="cr-stat-info">
-                <span className="cr-stat-label">Total Crops</span>
+                <span className="cr-stat-label">{t('Total Crops')}</span>
                 <span className="cr-stat-value">{cropMgmtTotalCrops}</span>
               </div>
             </div>
 
             <div className="cr-stat-card">
               <div className="cr-stat-info">
-                <span className="cr-stat-label">Total Varieties</span>
+                <span className="cr-stat-label">{t('Total Varieties')}</span>
                 <span className="cr-stat-value">{cropMgmtTotalVarieties}</span>
               </div>
             </div>
 
             <div className="cr-stat-card">
               <div className="cr-stat-info">
-                <span className="cr-stat-label">Active</span>
+                <span className="cr-stat-label">{t('Active')}</span>
                 <span className="cr-stat-value">{cropMgmtActiveCount}</span>
               </div>
             </div>
@@ -2076,8 +2078,8 @@ const resolveCropType = (crop) => {
                 ▦
               </div>
               <div className="cr-stat-info">
-                <span className="cr-stat-label">Active Seasons</span>
-                <span className="cr-stat-value">{activeSeasonsCount} Standing</span>
+                <span className="cr-stat-label">{t('Active Seasons')}</span>
+                <span className="cr-stat-value">{activeSeasonsCount} {t('Standing')}</span>
               </div>
             </div>
 
@@ -2086,8 +2088,8 @@ const resolveCropType = (crop) => {
                 📅
               </div>
               <div className="cr-stat-info">
-                <span className="cr-stat-label">Total Seasons</span>
-                <span className="cr-stat-value">{totalSeasonsCount} Cycles</span>
+                <span className="cr-stat-label">{t('Total Seasons')}</span>
+                <span className="cr-stat-value">{totalSeasonsCount} {t('Cycles')}</span>
               </div>
             </div>
 
@@ -2096,8 +2098,8 @@ const resolveCropType = (crop) => {
                 ▤
               </div>
               <div className="cr-stat-info">
-                <span className="cr-stat-label">Total Sown Area</span>
-                <span className="cr-stat-value">{totalAreaAcres} Acres</span>
+                <span className="cr-stat-label">{t('Total Sown Area')}</span>
+                <span className="cr-stat-value">{totalAreaAcres} {t('Acres')}</span>
               </div>
             </div>
 
@@ -2106,7 +2108,7 @@ const resolveCropType = (crop) => {
                 ₹
               </div>
               <div className="cr-stat-info">
-                <span className="cr-stat-label">Expected Revenue</span>
+                <span className="cr-stat-label">{t('Expected Revenue')}</span>
                 <span className="cr-stat-value">₹ {totalRevenueNumber.toLocaleString('en-IN')}</span>
               </div>
             </div>
@@ -2120,8 +2122,8 @@ const resolveCropType = (crop) => {
                 <ClipboardList size={18} />
               </div>
               <div className="cr-stat-info">
-                <span className="cr-stat-label">Crop Activities</span>
-                <span className="cr-stat-value">{totalActivitiesCount} Logged</span>
+                <span className="cr-stat-label">{t('Crop Activities')}</span>
+                <span className="cr-stat-value">{totalActivitiesCount} {t('Logged')}</span>
               </div>
             </div>
 
@@ -2130,8 +2132,8 @@ const resolveCropType = (crop) => {
                 <Activity size={18} />
               </div>
               <div className="cr-stat-info">
-                <span className="cr-stat-label">In Progress</span>
-                <span className="cr-stat-value">{inProgressActivitiesCount} Active</span>
+                <span className="cr-stat-label">{t('In Progress')}</span>
+                <span className="cr-stat-value">{inProgressActivitiesCount} {t('Active')}</span>
               </div>
             </div>
 
@@ -2140,8 +2142,8 @@ const resolveCropType = (crop) => {
                 ✓
               </div>
               <div className="cr-stat-info">
-                <span className="cr-stat-label">Completed</span>
-                <span className="cr-stat-value">{completedActivitiesCount} Finished</span>
+                <span className="cr-stat-label">{t('Completed')}</span>
+                <span className="cr-stat-value">{completedActivitiesCount} {t('Finished')}</span>
               </div>
             </div>
 
@@ -2150,7 +2152,7 @@ const resolveCropType = (crop) => {
                 ₹
               </div>
               <div className="cr-stat-info">
-                <span className="cr-stat-label">Total Operations Cost</span>
+                <span className="cr-stat-label">{t('Total Operations Cost')}</span>
                 <span className="cr-stat-value">₹ {totalActivityCost.toLocaleString('en-IN')}</span>
               </div>
             </div>
@@ -2164,8 +2166,8 @@ const resolveCropType = (crop) => {
                 🌾
               </div>
               <div className="cr-stat-info">
-                <span className="cr-stat-label">Crop Varieties</span>
-                <span className="cr-stat-value">{totalVarietiesCount} Varieties</span>
+                <span className="cr-stat-label">{t('Crop Varieties')}</span>
+                <span className="cr-stat-value">{totalVarietiesCount} {t('Varieties')}</span>
               </div>
             </div>
 
@@ -2174,8 +2176,8 @@ const resolveCropType = (crop) => {
                 ✓
               </div>
               <div className="cr-stat-info">
-                <span className="cr-stat-label">Active Varieties</span>
-                <span className="cr-stat-value">{activeVarietiesCount} Active</span>
+                <span className="cr-stat-label">{t('Active Varieties')}</span>
+                <span className="cr-stat-value">{activeVarietiesCount} {t('Active')}</span>
               </div>
             </div>
 
@@ -2184,8 +2186,8 @@ const resolveCropType = (crop) => {
                 🌱
               </div>
               <div className="cr-stat-info">
-                <span className="cr-stat-label">Parent Crops</span>
-                <span className="cr-stat-value">{uniqueParentCropsCount} Crops</span>
+                <span className="cr-stat-label">{t('Parent Crops')}</span>
+                <span className="cr-stat-value">{uniqueParentCropsCount} {t('Crops')}</span>
               </div>
             </div>
           </>
@@ -2198,8 +2200,8 @@ const resolveCropType = (crop) => {
                 🏷️
               </div>
               <div className="cr-stat-info">
-                <span className="cr-stat-label">Crop Categories</span>
-                <span className="cr-stat-value">{totalCategoriesCount} Categories</span>
+                <span className="cr-stat-label">{t('Crop Categories')}</span>
+                <span className="cr-stat-value">{totalCategoriesCount} {t('Categories')}</span>
               </div>
             </div>
 
@@ -2208,8 +2210,8 @@ const resolveCropType = (crop) => {
                 ✓
               </div>
               <div className="cr-stat-info">
-                <span className="cr-stat-label">Active Categories</span>
-                <span className="cr-stat-value">{activeCategoriesCount} Active</span>
+                <span className="cr-stat-label">{t('Active Categories')}</span>
+                <span className="cr-stat-value">{activeCategoriesCount} {t('Active')}</span>
               </div>
             </div>
           </>
@@ -2224,7 +2226,7 @@ const resolveCropType = (crop) => {
             className={`cr-tab-btn ${activeTab === 'crops' ? 'active' : ''}`}
             onClick={() => { setActiveTab('crops'); setSearchQuery(''); setStatusFilter('All'); }}
           >
-            <span>Crop Master</span>
+            <span>{t('Crop Master')}</span>
             <span className="cr-tab-badge">{cropsList.length}</span>
           </button>
 
@@ -2233,7 +2235,7 @@ const resolveCropType = (crop) => {
             className={`cr-tab-btn ${activeTab === 'categories' ? 'active' : ''}`}
             onClick={() => { setActiveTab('categories'); setSearchQuery(''); setStatusFilter('All'); }}
           >
-            <span>Crop Categories</span>
+            <span>{t('Crop Categories')}</span>
             <span className="cr-tab-badge">{categoriesList.length}</span>
           </button>
         </div>
@@ -2248,12 +2250,12 @@ const resolveCropType = (crop) => {
             className="cr-search"
             placeholder={
               (activeTab === 'crop-management' || activeTab === 'crops' || activeTab === 'varieties')
-                ? "Search crop, variety or hybrid..."
+                ? t("Search crop, variety or hybrid...")
                 : activeTab === 'seasons'
-                ? "Search seasons, farms, dates..."
+                ? t("Search seasons, farms, dates...")
                 : activeTab === 'activities'
-                ? "Search activities, operations, machinery..."
-                : "Search categories..."
+                ? t("Search activities, operations, machinery...")
+                : t("Search categories...")
             }
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -2277,9 +2279,9 @@ const resolveCropType = (crop) => {
               onClick={() => setIsFilterOpen((prev) => !prev)}
               aria-haspopup="true"
               aria-expanded={isFilterOpen}
-              title="Filter crops by type, season, and status"
+              title={t("Filter crops by type, season, and status")}
             >
-              <span>Filters</span>
+              <span>{t('Filters')}</span>
               {activeFiltersCount > 0 && (
                 <span className="cr-filters-count-badge">{activeFiltersCount}</span>
               )}
@@ -2302,7 +2304,7 @@ const resolveCropType = (crop) => {
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                       <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
                     </svg>
-                    <span>Filter Crops</span>
+                    <span>{t('Filter Crops')}</span>
                   </div>
                   {activeFiltersCount > 0 && (
                     <button
@@ -2310,44 +2312,44 @@ const resolveCropType = (crop) => {
                       className="cr-filters-clear-btn"
                       onClick={handleClearFilters}
                     >
-                      Clear all
+                      {t('Clear all')}
                     </button>
                   )}
                 </div>
 
                 <div className="cr-filters-dropdown-body">
                   <div className="cr-filter-field">
-                    <label className="cr-filter-field-label">Crop Type</label>
+                    <label className="cr-filter-field-label">{t('Crop Type')}</label>
                     <select
                       value={cropTypeFilter}
                       onChange={(e) => setCropTypeFilter(e.target.value)}
-                      aria-label="Filter by Crop Type"
+                      aria-label={t("Filter by Crop Type")}
                     >
                       {availableCropTypes.map(ct => (
                         <option key={ct} value={ct}>
-                          {ct === 'All' ? 'All Crop Types' : ct}
+                          {ct === 'All' ? t('All Crop Types') : ct}
                         </option>
                       ))}
                     </select>
                   </div>
 
                   <div className="cr-filter-field">
-                    <label className="cr-filter-field-label">Season</label>
+                    <label className="cr-filter-field-label">{t('Season')}</label>
                     <select
                       value={seasonFilter}
                       onChange={(e) => setSeasonFilter(e.target.value)}
-                      aria-label="Filter by Season"
+                      aria-label={t("Filter by Season")}
                     >
                       {availableSeasons.map(s => (
                         <option key={s} value={s}>
-                          {s === 'All' ? 'All Seasons' : s}
+                          {s === 'All' ? t('All Seasons') : s}
                         </option>
                       ))}
                     </select>
                   </div>
 
                   <div className="cr-filter-field">
-                    <label className="cr-filter-field-label">Status</label>
+                    <label className="cr-filter-field-label">{t('Status')}</label>
                     <div className="cr-filters-status-row">
                       {['All', 'Active', 'Inactive'].map((st) => (
                         <button
@@ -2356,7 +2358,7 @@ const resolveCropType = (crop) => {
                           className={`cr-filters-status-btn ${statusFilter === st ? 'active' : ''}`}
                           onClick={() => setStatusFilter(st)}
                         >
-                          {st}
+                          {t(st)}
                         </button>
                       ))}
                     </div>
@@ -2369,7 +2371,7 @@ const resolveCropType = (crop) => {
                     className="cr-filters-apply-action"
                     onClick={() => setIsFilterOpen(false)}
                   >
-                    Done
+                    {t('Done')}
                   </button>
                 </div>
               </div>
@@ -2389,7 +2391,7 @@ const resolveCropType = (crop) => {
                 className={`cr-filter-btn ${statusFilter === st ? 'active' : ''}`}
                 onClick={() => setStatusFilter(st)}
               >
-                {st}
+                {t(st)}
               </button>
             ))}
           </div>
@@ -2403,21 +2405,21 @@ const resolveCropType = (crop) => {
           <table className="cr-table">
             <thead>
               <tr>
-                <th><strong>Crop ID</strong></th>
-                <th><strong>Crop Name</strong></th>
-                <th><strong>Crop Type</strong></th>
-                <th><strong>Variety / Hybrid Name</strong></th>
-                <th><strong>Duration (Days)</strong></th>
-                <th><strong>Season</strong></th>
-                <th><strong>Status</strong></th>
-                <th style={{ textAlign: 'right' }}><strong>Actions</strong></th>
+                <th><strong>{t('Crop ID')}</strong></th>
+                <th><strong>{t('Crop Name')}</strong></th>
+                <th><strong>{t('Crop Type')}</strong></th>
+                <th><strong>{t('Variety / Hybrid Name')}</strong></th>
+                <th><strong>{t('Duration (Days)')}</strong></th>
+                <th><strong>{t('Season')}</strong></th>
+                <th><strong>{t('Status')}</strong></th>
+                <th style={{ textAlign: 'right' }}><strong>{t('Actions')}</strong></th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
                   <td colSpan="8" style={{ textAlign: 'center', padding: '32px' }}>
-                    Loading crop management records...
+                    {t('Loading crop management records...')}
                   </td>
                 </tr>
               ) : currentList.length === 0 ? (
@@ -2425,15 +2427,15 @@ const resolveCropType = (crop) => {
                   <td colSpan="8" className="cr-empty">
                     <div className="cr-empty-state">
                       <span className="cr-empty-icon">🌱</span>
-                      <h4>No crop records found</h4>
-                      <p>Try adjusting your search or filters, or add a new crop.</p>
+                      <h4>{t('No crop records found')}</h4>
+                      <p>{t('Try adjusting your search or filters, or add a new crop.')}</p>
                       <button
                         type="button"
                         className="cr-btn-primary"
                         onClick={handleOpenAddCropManagement}
                         style={{ marginTop: '12px' }}
                       >
-                        + Add Crop
+                        + {t('Add Crop')}
                       </button>
                     </div>
                   </td>
@@ -2461,7 +2463,7 @@ const resolveCropType = (crop) => {
                     </td>
                     <td>
                       <span className={`cr-status-pill cr-status-${(row.status || 'active').toLowerCase()}`}>
-                        {row.status || 'Active'}
+                        {t(row.status || 'Active')}
                       </span>
                     </td>
                     <td>
@@ -2495,28 +2497,28 @@ const resolveCropType = (crop) => {
           <table className="cr-table cr-seasons-table">
             <thead>
               <tr>
-                <th><strong>Season</strong></th>
-                <th><strong>Crop &amp; Farm</strong></th>
-                <th><strong>Sowing Date</strong></th>
-                <th><strong>Expected Harvest Date</strong></th>
-                <th><strong>Crop Duration</strong></th>
-                <th><strong>Time Remaining</strong></th>
-                <th><strong>Yield</strong></th>
-                <th><strong>Revenue</strong></th>
-                <th><strong>Status</strong></th>
-                <th style={{ textAlign: 'center' }}><strong>Actions</strong></th>
+                <th><strong>{t('Season')}</strong></th>
+                <th><strong>{t('Crop & Farm')}</strong></th>
+                <th><strong>{t('Sowing Date')}</strong></th>
+                <th><strong>{t('Expected Harvest Date')}</strong></th>
+                <th><strong>{t('Crop Duration')}</strong></th>
+                <th><strong>{t('Time Remaining')}</strong></th>
+                <th><strong>{t('Yield')}</strong></th>
+                <th><strong>{t('Revenue')}</strong></th>
+                <th><strong>{t('Status')}</strong></th>
+                <th style={{ textAlign: 'center' }}><strong>{t('Actions')}</strong></th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="10" style={{ textAlign: 'center', padding: '32px' }}>Loading seasons...</td></tr>
+                <tr><td colSpan="10" style={{ textAlign: 'center', padding: '32px' }}>{t('Loading seasons...')}</td></tr>
               ) : filteredSeasons.length === 0 ? (
                 <tr>
                   <td colSpan="10" className="cr-empty">
                     <div className="cr-empty-state">
                       <span className="cr-empty-icon">📅</span>
-                      <p>No crop season records found</p>
-                      <span>Plan a crop season across active farm land parcels</span>
+                      <p>{t('No crop season records found')}</p>
+                      <span>{t('Plan a crop season across active farm land parcels')}</span>
                     </div>
                   </td>
                 </tr>
@@ -2611,9 +2613,9 @@ const resolveCropType = (crop) => {
                             String(s.status || '').includes('Plan') ? 'cr-status-planned' : 'cr-status-progress'
                           }`}
                           onClick={() => handleToggleStatus(s, 'season')}
-                          title="Click to advance status"
+                          title={t('Click to advance status')}
                         >
-                          {s.status}
+                          {t(s.status)}
                         </button>
                       </td>
                       <td data-label="Actions">
@@ -2650,23 +2652,23 @@ const resolveCropType = (crop) => {
           <table className="cr-table">
             <thead>
               <tr>
-                <th><strong>Category ID</strong></th>
-                <th><strong>Category Name</strong></th>
-                <th><strong>Description</strong></th>
-                <th><strong>Status</strong></th>
-                <th style={{ textAlign: 'right' }}><strong>Actions</strong></th>
+                <th><strong>{t('Category ID')}</strong></th>
+                <th><strong>{t('Category Name')}</strong></th>
+                <th><strong>{t('Description')}</strong></th>
+                <th><strong>{t('Status')}</strong></th>
+                <th style={{ textAlign: 'right' }}><strong>{t('Actions')}</strong></th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="5" style={{ textAlign: 'center', padding: '32px' }}>Loading categories...</td></tr>
+                <tr><td colSpan="5" style={{ textAlign: 'center', padding: '32px' }}>{t('Loading categories...')}</td></tr>
               ) : filteredCategories.length === 0 ? (
                 <tr>
                   <td colSpan="5" className="cr-empty">
                     <div className="cr-empty-state">
                       <span className="cr-empty-icon">🏷️</span>
-                      <p>No categories found</p>
-                      <span>Create crop classification categories</span>
+                      <p>{t('No categories found')}</p>
+                      <span>{t('Create crop classification categories')}</span>
                     </div>
                   </td>
                 </tr>
@@ -2723,26 +2725,26 @@ const resolveCropType = (crop) => {
           <table className="cr-table cr-activities-table">
             <thead>
               <tr>
-                <th><strong>Activity &amp; Date</strong></th>
-                <th><strong>Crop &amp; Farm</strong></th>
-                <th><strong>Activity Type</strong></th>
-                <th><strong>Labour &amp; Machinery</strong></th>
-                <th><strong>Materials Used</strong></th>
-                <th><strong>Cost &amp; Supervisor</strong></th>
-                <th><strong>Status</strong></th>
-                <th style={{ textAlign: 'center' }}><strong>Actions</strong></th>
+                <th><strong>{t('Activity & Date')}</strong></th>
+                <th><strong>{t('Crop & Farm')}</strong></th>
+                <th><strong>{t('Activity Type')}</strong></th>
+                <th><strong>{t('Labour & Machinery')}</strong></th>
+                <th><strong>{t('Materials Used')}</strong></th>
+                <th><strong>{t('Cost & Supervisor')}</strong></th>
+                <th><strong>{t('Status')}</strong></th>
+                <th style={{ textAlign: 'center' }}><strong>{t('Actions')}</strong></th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="8" style={{ textAlign: 'center', padding: '32px' }}>Loading activities...</td></tr>
+                <tr><td colSpan="8" style={{ textAlign: 'center', padding: '32px' }}>{t('Loading activities...')}</td></tr>
               ) : filteredActivities.length === 0 ? (
                 <tr>
                   <td colSpan="8" className="cr-empty">
                     <div className="cr-empty-state">
                       <span className="cr-empty-icon">🚜</span>
-                      <p>No crop activities found</p>
-                      <span>Log seasonal agricultural activities (Land Prep, Sowing, Weeding, Spraying, Harvest)</span>
+                      <p>{t('No crop activities found')}</p>
+                      <span>{t('Log seasonal agricultural activities (Land Prep, Sowing, Weeding, Spraying, Harvest)')}</span>
                     </div>
                   </td>
                 </tr>
@@ -2800,9 +2802,9 @@ const resolveCropType = (crop) => {
                           act.status === 'Scheduled' ? 'cr-status-scheduled' : 'cr-status-progress'
                         }`}
                         onClick={() => handleToggleStatus(act, 'activity')}
-                        title="Click to toggle status"
+                        title={t('Click to toggle status')}
                       >
-                        {act.status}
+                        {t(act.status)}
                       </button>
                     </td>
                     <td data-label="Actions">
@@ -2836,8 +2838,8 @@ const resolveCropType = (crop) => {
           <div className="cr-modal">
             <div className="cr-modal-head">
               <div>
-                <h2>{editingItem ? 'Edit Crop Record' : 'Add New Crop'}</h2>
-                <p>Register crop species, crop type classification, and variety information</p>
+                <h2>{editingItem ? t('Edit Crop Record') : t('Add New Crop')}</h2>
+                <p>{t('Register crop species, crop type classification, and variety information')}</p>
               </div>
               <button type="button" className="cr-close" onClick={() => setModalType(null)}>✕</button>
             </div>
@@ -2846,7 +2848,7 @@ const resolveCropType = (crop) => {
               <div className="cr-form-body">
                 <div className="cr-row">
                   <div className="cr-field">
-                    <label>Crop Name <span className="cr-req">*</span></label>
+                    <label>{t('Crop Name')} <span className="cr-req">*</span></label>
                     <input
                       type="text"
                       list="cr-existing-crops-list"
@@ -2861,7 +2863,7 @@ const resolveCropType = (crop) => {
                           cropType: resolved !== 'Field Crop' ? resolved : prev.cropType
                         }));
                       }}
-                      placeholder="e.g. Paddy (Rice), Cotton, Chilli..."
+                      placeholder={t('e.g. Paddy (Rice), Cotton, Chilli...')}
                       required
                     />
                     <datalist id="cr-existing-crops-list">
@@ -2872,29 +2874,29 @@ const resolveCropType = (crop) => {
                   </div>
 
                   <div className="cr-field">
-                    <label>Crop Type <span className="cr-req">*</span></label>
+                    <label>{t('Crop Type')} <span className="cr-req">*</span></label>
                     <select
                       value={cropMgmtForm.cropType || ''}
                       onChange={(e) => setCropMgmtForm({ ...cropMgmtForm, cropType: e.target.value })}
                       required
                     >
-                      <option value="">Select Crop Type</option>
-                      <option value="Cereal">Cereal</option>
-                      <option value="Vegetable">Vegetable</option>
-                      <option value="Spices">Spices</option>
-                      <option value="Fibre Crop">Fibre Crop</option>
-                      <option value="Oilseeds">Oilseeds</option>
-                      <option value="Commercial">Commercial</option>
-                      <option value="Pulses">Pulses</option>
-                      <option value="Horticulture">Horticulture</option>
-                      <option value="Field Crop">Field Crop</option>
+                      <option value="">{t('Select Crop Type')}</option>
+                      <option value="Cereal">{t('Cereal')}</option>
+                      <option value="Vegetable">{t('Vegetable')}</option>
+                      <option value="Spices">{t('Spices')}</option>
+                      <option value="Fibre Crop">{t('Fibre Crop')}</option>
+                      <option value="Oilseeds">{t('Oilseeds')}</option>
+                      <option value="Commercial">{t('Commercial')}</option>
+                      <option value="Pulses">{t('Pulses')}</option>
+                      <option value="Horticulture">{t('Horticulture')}</option>
+                      <option value="Field Crop">{t('Field Crop')}</option>
                     </select>
                   </div>
                 </div>
 
                 <div className="cr-row">
                   <div className="cr-field">
-                    <label>Variety / Hybrid Name <span className="cr-req">*</span></label>
+                    <label>{t('Variety / Hybrid Name')} <span className="cr-req">*</span></label>
                     <input
                       type="text"
                       value={cropMgmtForm.varietyName}
@@ -2905,7 +2907,7 @@ const resolveCropType = (crop) => {
                   </div>
 
                   <div className="cr-field">
-                    <label>Duration (Days)</label>
+                    <label>{t('Duration (Days)')}</label>
                     <input
                       type="number"
                       value={cropMgmtForm.durationDays}
@@ -2918,37 +2920,37 @@ const resolveCropType = (crop) => {
 
                 <div className="cr-row">
                   <div className="cr-field">
-                    <label>Season</label>
+                    <label>{t('Season')}</label>
                     <select
                       value={cropMgmtForm.season || 'Kharif'}
                       onChange={(e) => setCropMgmtForm({ ...cropMgmtForm, season: e.target.value })}
                     >
-                      <option value="Kharif">Kharif</option>
-                      <option value="Rabi">Rabi</option>
-                      <option value="Zaid">Zaid</option>
-                      <option value="Kharif-Rabi">Kharif-Rabi</option>
-                      <option value="Perennial">Perennial</option>
-                      <option value="All Season">All Season</option>
+                      <option value="Kharif">{t('Kharif')}</option>
+                      <option value="Rabi">{t('Rabi')}</option>
+                      <option value="Zaid">{t('Zaid')}</option>
+                      <option value="Kharif-Rabi">{t('Kharif-Rabi')}</option>
+                      <option value="Perennial">{t('Perennial')}</option>
+                      <option value="All Season">{t('All Season')}</option>
                     </select>
                   </div>
 
                   <div className="cr-field">
-                    <label>Status</label>
+                    <label>{t('Status')}</label>
                     <select
                       value={cropMgmtForm.status || 'Active'}
                       onChange={(e) => setCropMgmtForm({ ...cropMgmtForm, status: e.target.value })}
                     >
-                      <option value="Active">Active</option>
-                      <option value="Inactive">Inactive</option>
+                      <option value="Active">{t('Active')}</option>
+                      <option value="Inactive">{t('Inactive')}</option>
                     </select>
                   </div>
                 </div>
               </div>
 
               <div className="cr-modal-foot">
-                <button type="button" className="cr-btn-secondary" onClick={() => setModalType(null)} disabled={saving}>Cancel</button>
+                <button type="button" className="cr-btn-secondary" onClick={() => setModalType(null)} disabled={saving}>{t('Cancel')}</button>
                 <button type="submit" className="cr-btn-primary" disabled={saving}>
-                  {saving ? 'Saving...' : 'Save Crop'}
+                  {saving ? t('Saving...') : t('Save Crop')}
                 </button>
               </div>
             </form>
@@ -3093,8 +3095,8 @@ const resolveCropType = (crop) => {
           <div className="cr-modal cr-season-modal">
             <div className="cr-modal-head">
               <div>
-                <h2>{editingItem ? 'Edit Crop Season' : 'Add New Crop Season (crop_seasons)'}</h2>
-                <p>Record farm parcel, standing crop cycle, sowing &amp; harvest timeline, yield, and revenue</p>
+                <h2>{editingItem ? t('Edit Crop Season') : t('Add New Crop Season')}</h2>
+                <p>{t('Record farm parcel, standing crop cycle, sowing & harvest timeline, yield, and revenue')}</p>
               </div>
               <button type="button" className="cr-close" onClick={() => setModalType(null)}>✕</button>
             </div>
@@ -3103,7 +3105,7 @@ const resolveCropType = (crop) => {
               <div className="cr-form-body cr-season-form-body">
                 <div className="cr-row">
                   <div className="cr-field">
-                    <label>Season Record ID <span className="cr-req">*</span></label>
+                    <label>{t('Season Record ID')} <span className="cr-req">*</span></label>
                     <input
                       type="text"
                       className={seasonFormErrors.seasonCode ? 'err' : ''}
@@ -3117,7 +3119,7 @@ const resolveCropType = (crop) => {
                     {seasonFormErrors.seasonCode && <span className="cr-err">{seasonFormErrors.seasonCode}</span>}
                   </div>
                   <div className="cr-field">
-                    <label>Farm Parcel <span className="cr-req">*</span></label>
+                    <label>{t('Farm Parcel')} <span className="cr-req">*</span></label>
                     <select
                       className={seasonFormErrors.farm ? 'err' : ''}
                       value={seasonForm.farm || seasonForm.farmName || ''}
@@ -3126,7 +3128,7 @@ const resolveCropType = (crop) => {
                         if (seasonFormErrors.farm) setSeasonFormErrors((p) => ({ ...p, farm: null }));
                       }}
                     >
-                      <option value="">Select Farm Parcel</option>
+                      <option value="">{t('Select Farm Parcel')}</option>
                       {availableFarms.map(f => (
                         <option key={f} value={f}>{f}</option>
                       ))}
@@ -3137,7 +3139,7 @@ const resolveCropType = (crop) => {
 
                 <div className="cr-row">
                   <div className="cr-field">
-                    <label>Crop <span className="cr-req">*</span></label>
+                    <label>{t('Crop')} <span className="cr-req">*</span></label>
                     <select
                       className={seasonFormErrors.crop ? 'err' : ''}
                       value={seasonForm.crop || seasonForm.cropName || ''}
@@ -3154,7 +3156,7 @@ const resolveCropType = (crop) => {
                         if (seasonFormErrors.crop) setSeasonFormErrors((p) => ({ ...p, crop: null }));
                       }}
                     >
-                      <option value="">Select Crop</option>
+                      <option value="">{t('Select Crop')}</option>
                       {safeCrops.map(c => (
                         <option key={c.id} value={c.cropName}>{c.cropName}</option>
                       ))}
@@ -3162,26 +3164,26 @@ const resolveCropType = (crop) => {
                     {seasonFormErrors.crop && <span className="cr-err">{seasonFormErrors.crop}</span>}
                   </div>
                   <div className="cr-field">
-                    <label>Variety / Hybrid</label>
+                    <label>{t('Variety / Hybrid')}</label>
                     <select
                       value={seasonForm.variety || seasonForm.varietyName || ''}
                       onChange={(e) => setSeasonForm({ ...seasonForm, variety: e.target.value, varietyName: e.target.value })}
                     >
-                      <option value="">Select Variety / Cultivar</option>
+                      <option value="">{t('Select Variety / Cultivar')}</option>
                       {safeVarieties
                         .filter(v => !seasonForm.crop || v.cropName?.toLowerCase() === seasonForm.crop?.toLowerCase())
                         .map(v => (
                           <option key={v.id} value={v.varietyName}>{v.varietyName}</option>
                         ))}
-                      <option value="Standard Hybrid">Standard Hybrid</option>
-                      <option value="High-Yield Cultivar">High-Yield Cultivar</option>
+                      <option value="Standard Hybrid">{t('Standard Hybrid')}</option>
+                      <option value="High-Yield Cultivar">{t('High-Yield Cultivar')}</option>
                     </select>
                   </div>
                 </div>
 
                 <div className="cr-row-3">
                   <div className="cr-field">
-                    <label>Season <span className="cr-req">*</span></label>
+                    <label>{t('Season')} <span className="cr-req">*</span></label>
                     <input
                       type="text"
                       className={seasonFormErrors.season ? 'err' : ''}
@@ -3195,7 +3197,7 @@ const resolveCropType = (crop) => {
                     {seasonFormErrors.season && <span className="cr-err">{seasonFormErrors.season}</span>}
                   </div>
                   <div className="cr-field">
-                    <label>Area <span className="cr-req">*</span></label>
+                    <label>{t('Area')} <span className="cr-req">*</span></label>
                     <input
                       type="text"
                       className={seasonFormErrors.area ? 'err' : ''}
@@ -3209,24 +3211,24 @@ const resolveCropType = (crop) => {
                     {seasonFormErrors.area && <span className="cr-err">{seasonFormErrors.area}</span>}
                   </div>
                   <div className="cr-field">
-                    <label>Status</label>
+                    <label>{t('Status')}</label>
                     <select
                       value={seasonForm.status || ''}
                       onChange={(e) => setSeasonForm({ ...seasonForm, status: e.target.value })}
                     >
-                      <option value="">Select Status</option>
-                      <option value="Planned">Planned</option>
-                      <option value="In Progress">In Progress</option>
-                      <option value="Harvest Ready">Harvest Ready</option>
-                      <option value="Harvested">Harvested</option>
-                      <option value="Completed">Completed</option>
+                      <option value="">{t('Select Status')}</option>
+                      <option value="Planned">{t('Planned')}</option>
+                      <option value="In Progress">{t('In Progress')}</option>
+                      <option value="Harvest Ready">{t('Harvest Ready')}</option>
+                      <option value="Harvested">{t('Harvested')}</option>
+                      <option value="Completed">{t('Completed')}</option>
                     </select>
                   </div>
                 </div>
 
                 <div className="cr-row-3">
                   <div className="cr-field">
-                    <label>Sowing Date <span className="cr-req">*</span></label>
+                    <label>{t('Sowing Date')} <span className="cr-req">*</span></label>
                     <input
                       type="date"
                       className={seasonFormErrors.sowingDate ? 'err' : ''}
@@ -3244,7 +3246,7 @@ const resolveCropType = (crop) => {
                     {seasonFormErrors.sowingDate && <span className="cr-err">{seasonFormErrors.sowingDate}</span>}
                   </div>
                   <div className="cr-field">
-                    <label>Expected Harvest Date</label>
+                    <label>{t('Expected Harvest Date')}</label>
                     <input
                       type="date"
                       className={seasonFormErrors.expectedHarvestDate ? 'err' : ''}
@@ -3257,7 +3259,7 @@ const resolveCropType = (crop) => {
                     {seasonFormErrors.expectedHarvestDate && <span className="cr-err">{seasonFormErrors.expectedHarvestDate}</span>}
                   </div>
                   <div className="cr-field">
-                    <label>Actual Harvest Date</label>
+                    <label>{t('Actual Harvest Date')}</label>
                     <input
                       type="date"
                       className={seasonFormErrors.actualHarvestDate ? 'err' : ''}
@@ -3273,7 +3275,7 @@ const resolveCropType = (crop) => {
 
                 <div className="cr-row">
                   <div className="cr-field">
-                    <label>Expected Yield <span className="cr-req">*</span></label>
+                    <label>{t('Expected Yield')} <span className="cr-req">*</span></label>
                     <input
                       type="text"
                       className={seasonFormErrors.expectedYield ? 'err' : ''}
@@ -3287,7 +3289,7 @@ const resolveCropType = (crop) => {
                     {seasonFormErrors.expectedYield && <span className="cr-err">{seasonFormErrors.expectedYield}</span>}
                   </div>
                   <div className="cr-field">
-                    <label>Actual Yield</label>
+                    <label>{t('Actual Yield')}</label>
                     <input
                       type="text"
                       className={seasonFormErrors.actualYield ? 'err' : ''}
@@ -3304,7 +3306,7 @@ const resolveCropType = (crop) => {
 
                 <div className="cr-row">
                   <div className="cr-field">
-                    <label>Expected Revenue (INR) <span className="cr-req">*</span></label>
+                    <label>{t('Expected Revenue (INR)')} <span className="cr-req">*</span></label>
                     <input
                       type="text"
                       className={seasonFormErrors.expectedRevenue ? 'err' : ''}
@@ -3318,7 +3320,7 @@ const resolveCropType = (crop) => {
                     {seasonFormErrors.expectedRevenue && <span className="cr-err">{seasonFormErrors.expectedRevenue}</span>}
                   </div>
                   <div className="cr-field">
-                    <label>Actual Revenue (INR)</label>
+                    <label>{t('Actual Revenue (INR)')}</label>
                     <input
                       type="text"
                       className={seasonFormErrors.actualRevenue ? 'err' : ''}
@@ -3335,9 +3337,9 @@ const resolveCropType = (crop) => {
               </div>
 
               <div className="cr-modal-foot">
-                <button type="button" className="cr-btn-secondary" onClick={() => setModalType(null)} disabled={saving}>Cancel</button>
+                <button type="button" className="cr-btn-secondary" onClick={() => setModalType(null)} disabled={saving}>{t('Cancel')}</button>
                 <button type="submit" className="cr-btn-primary" disabled={saving}>
-                  {saving ? 'Saving...' : 'Save Season Record'}
+                  {saving ? t('Saving...') : t('Save Season Record')}
                 </button>
               </div>
             </form>
@@ -3527,8 +3529,8 @@ const resolveCropType = (crop) => {
                 <div className="cr-modal cr-modal-lg cr-activity-modal">
             <div className="cr-modal-head">
               <div>
-                <h2>{editingItem ? 'Edit Crop Activity' : 'Log New Crop Activity'}</h2>
-                <p>Record field operations, labour deployment, machinery usage, and input materials</p>
+                <h2>{editingItem ? t('Edit Crop Activity') : t('Log New Crop Activity')}</h2>
+                <p>{t('Record field operations, labour deployment, machinery usage, and input materials')}</p>
               </div>
               <button type="button" className="cr-close" onClick={() => setModalType(null)}>✕</button>
             </div>
@@ -3537,7 +3539,7 @@ const resolveCropType = (crop) => {
               <div className="cr-form-body cr-activity-form-body">
                 <div className="cr-row">
                   <div className="cr-field">
-                    <label>Activity Code <span className="cr-req">*</span></label>
+                    <label>{t('Activity Code')} <span className="cr-req">*</span></label>
                     <input
                       type="text"
                       className={activityFormErrors.activityCode ? 'err' : ''}
@@ -3551,7 +3553,7 @@ const resolveCropType = (crop) => {
                     {activityFormErrors.activityCode && <span className="cr-err">{activityFormErrors.activityCode}</span>}
                   </div>
                   <div className="cr-field">
-                    <label>Farm Parcel <span className="cr-req">*</span></label>
+                    <label>{t('Farm Parcel')} <span className="cr-req">*</span></label>
                     <select
                       className={activityFormErrors.farm ? 'err' : ''}
                       value={activityForm.farm || ''}
@@ -3560,7 +3562,7 @@ const resolveCropType = (crop) => {
                         if (activityFormErrors.farm) setActivityFormErrors((p) => ({ ...p, farm: null }));
                       }}
                     >
-                      <option value="">Select Farm Parcel</option>
+                      <option value="">{t('Select Farm Parcel')}</option>
                       <option value="Farm 1 (South Block)">Farm 1 (South Block)</option>
                       <option value="Farm 2 (Canal Belt)">Farm 2 (Canal Belt)</option>
                       <option value="Sunrise Farms (East Block)">Sunrise Farms (East Block)</option>
@@ -3572,7 +3574,7 @@ const resolveCropType = (crop) => {
 
                 <div className="cr-row">
                   <div className="cr-field">
-                    <label>Target Crop <span className="cr-req">*</span></label>
+                    <label>{t('Target Crop')} <span className="cr-req">*</span></label>
                     <select
                       className={activityFormErrors.crop ? 'err' : ''}
                       value={activityForm.crop || ''}
@@ -3581,7 +3583,7 @@ const resolveCropType = (crop) => {
                         if (activityFormErrors.crop) setActivityFormErrors((p) => ({ ...p, crop: null }));
                       }}
                     >
-                      <option value="">Select Target Crop</option>
+                      <option value="">{t('Select Target Crop')}</option>
                       {safeCrops.map(c => (
                         <option key={c.id} value={c.cropName}>{c.cropName}</option>
                       ))}
@@ -3596,7 +3598,7 @@ const resolveCropType = (crop) => {
                     {activityFormErrors.crop && <span className="cr-err">{activityFormErrors.crop}</span>}
                   </div>
                   <div className="cr-field">
-                    <label>Season Cycle <span className="cr-req">*</span></label>
+                    <label>{t('Season Cycle')} <span className="cr-req">*</span></label>
                     <select
                       className={activityFormErrors.season ? 'err' : ''}
                       value={activityForm.season || ''}
@@ -3605,7 +3607,7 @@ const resolveCropType = (crop) => {
                         if (activityFormErrors.season) setActivityFormErrors((p) => ({ ...p, season: null }));
                       }}
                     >
-                      <option value="">Select Season Cycle</option>
+                      <option value="">{t('Select Season Cycle')}</option>
                       <option value="Kharif 2025-26">Kharif 2025-26</option>
                       <option value="Kharif-Rabi 2025-26">Kharif-Rabi 2025-26</option>
                       <option value="Rabi 2025-26">Rabi 2025-26</option>
@@ -3617,7 +3619,7 @@ const resolveCropType = (crop) => {
 
                 <div className="cr-row">
                   <div className="cr-field">
-                    <label>Activity Type <span className="cr-req">*</span></label>
+                    <label>{t('Activity Type')} <span className="cr-req">*</span></label>
                     <select
                       className={activityFormErrors.activityType ? 'err' : ''}
                       value={activityForm.activityType || ''}
@@ -3626,23 +3628,23 @@ const resolveCropType = (crop) => {
                         if (activityFormErrors.activityType) setActivityFormErrors((p) => ({ ...p, activityType: null }));
                       }}
                     >
-                      <option value="">Select Activity Type</option>
-                      <option value="Land Preparation">Land Preparation</option>
-                      <option value="Sowing / Planting">Sowing / Planting</option>
-                      <option value="Nursery Raising &amp; Puddling">Nursery Raising &amp; Puddling</option>
-                      <option value="Transplanting">Transplanting</option>
-                      <option value="Drip &amp; Bed Preparation">Drip &amp; Bed Preparation</option>
-                      <option value="Weeding &amp; Intercultivation">Weeding &amp; Intercultivation</option>
-                      <option value="Fertilization (Top Dressing)">Fertilization (Top Dressing)</option>
-                      <option value="Pesticide &amp; Foliar Spraying">Pesticide &amp; Foliar Spraying</option>
-                      <option value="Staking &amp; Trellising">Staking &amp; Trellising</option>
-                      <option value="Harvesting (First Picking)">Harvesting (First Picking)</option>
-                      <option value="Harvesting &amp; Threshing">Harvesting &amp; Threshing</option>
+                      <option value="">{t('Select Activity Type')}</option>
+                      <option value="Land Preparation">{t('Land Preparation')}</option>
+                      <option value="Sowing / Planting">{t('Sowing / Planting')}</option>
+                      <option value="Nursery Raising & Puddling">{t('Nursery Raising & Puddling')}</option>
+                      <option value="Transplanting">{t('Transplanting')}</option>
+                      <option value="Drip & Bed Preparation">{t('Drip & Bed Preparation')}</option>
+                      <option value="Weeding & Intercultivation">{t('Weeding & Intercultivation')}</option>
+                      <option value="Fertilization (Top Dressing)">{t('Fertilization (Top Dressing)')}</option>
+                      <option value="Pesticide & Foliar Spraying">{t('Pesticide & Foliar Spraying')}</option>
+                      <option value="Staking & Trellising">{t('Staking & Trellising')}</option>
+                      <option value="Harvesting (First Picking)">{t('Harvesting (First Picking)')}</option>
+                      <option value="Harvesting & Threshing">{t('Harvesting & Threshing')}</option>
                     </select>
                     {activityFormErrors.activityType && <span className="cr-err">{activityFormErrors.activityType}</span>}
                   </div>
                   <div className="cr-field">
-                    <label>Activity Date <span className="cr-req">*</span></label>
+                    <label>{t('Activity Date')} <span className="cr-req">*</span></label>
                     <input
                       type="date"
                       className={activityFormErrors.activityDate ? 'err' : ''}
@@ -3658,37 +3660,37 @@ const resolveCropType = (crop) => {
 
                 <div className="cr-row">
                   <div className="cr-field">
-                    <label>Labour</label>
+                    <label>{t('Labour')}</label>
                     <input
                       type="text"
                       value={activityForm.labourWorkers}
                       onChange={(e) => setActivityForm({ ...activityForm, labourWorkers: e.target.value })}
-                      placeholder="e.g. 6 Labourers, 4 Operators"
+                      placeholder={t('e.g. 6 Labourers, 4 Operators')}
                     />
                   </div>
                   <div className="cr-field">
-                    <label>Machinery</label>
+                    <label>{t('Machinery')}</label>
                     <input
                       type="text"
                       value={activityForm.machinery}
                       onChange={(e) => setActivityForm({ ...activityForm, machinery: e.target.value })}
-                      placeholder="e.g. Mahindra 575 DI Tractor, Power Weeder, Manual"
+                      placeholder={t('e.g. Mahindra 575 DI Tractor, Power Weeder, Manual')}
                     />
                   </div>
                 </div>
 
                 <div className="cr-row">
                   <div className="cr-field">
-                    <label>Materials Used / Applied</label>
+                    <label>{t('Materials Used / Applied')}</label>
                     <input
                       type="text"
                       value={activityForm.materialsUsed}
                       onChange={(e) => setActivityForm({ ...activityForm, materialsUsed: e.target.value })}
-                      placeholder="e.g. Neem Coated Urea (4 Bags), BT Cotton Seeds"
+                      placeholder={t('e.g. Neem Coated Urea (4 Bags), BT Cotton Seeds')}
                     />
                   </div>
                   <div className="cr-field">
-                    <label>Total Activity Cost</label>
+                    <label>{t('Total Activity Cost')}</label>
                     <input
                       type="text"
                       className={activityFormErrors.totalCost ? 'err' : ''}
@@ -3705,7 +3707,7 @@ const resolveCropType = (crop) => {
 
                 <div className="cr-row">
                   <div className="cr-field">
-                    <label>Supervisor / In-charge</label>
+                    <label>{t('Supervisor / In-charge')}</label>
                     <input
                       type="text"
                       value={activityForm.supervisor}
@@ -3714,26 +3716,26 @@ const resolveCropType = (crop) => {
                     />
                   </div>
                   <div className="cr-field">
-                    <label>Activity Status</label>
+                    <label>{t('Activity Status')}</label>
                     <select
                       value={activityForm.status || ''}
                       onChange={(e) => setActivityForm({ ...activityForm, status: e.target.value })}
                     >
-                      <option value="">Select Activity Status</option>
-                      <option value="In Progress">In Progress</option>
-                      <option value="Completed">Completed</option>
-                      <option value="Scheduled">Scheduled</option>
+                      <option value="">{t('Select Activity Status')}</option>
+                      <option value="In Progress">{t('In Progress')}</option>
+                      <option value="Completed">{t('Completed')}</option>
+                      <option value="Scheduled">{t('Scheduled')}</option>
                     </select>
                   </div>
                 </div>
 
                 <div className="cr-field cr-field-full">
-                  <label>Agricultural Notes &amp; Observations</label>
+                  <label>{t('Agricultural Notes & Observations')}</label>
                   <textarea
                     rows="2"
                     value={activityForm.notes}
                     onChange={(e) => setActivityForm({ ...activityForm, notes: e.target.value })}
-                    placeholder="Field observations, weather conditions, water levels..."
+                    placeholder={t('Field observations, weather conditions, water levels...')}
                   />
                 </div>
 
@@ -3902,9 +3904,9 @@ const resolveCropType = (crop) => {
               </div>
 
               <div className="cr-modal-foot">
-                <button type="button" className="cr-btn-secondary" onClick={() => setModalType(null)} disabled={saving}>Cancel</button>
+                <button type="button" className="cr-btn-secondary" onClick={() => setModalType(null)} disabled={saving}>{t('Cancel')}</button>
                 <button type="submit" className="cr-btn-primary" disabled={saving}>
-                  {saving ? 'Saving...' : 'Save Activity'}
+                  {saving ? t('Saving...') : t('Save Activity')}
                 </button>
               </div>
             </form>
@@ -4089,9 +4091,9 @@ const resolveCropType = (crop) => {
         <div className="cr-overlay" role="dialog" aria-modal="true">
           <div className="cr-confirm">
             <div className="cr-confirm-icon">⚠️</div>
-            <h3>Confirm Deletion</h3>
+            <h3>{t('Confirm Deletion')}</h3>
             <p>
-              Are you sure you want to delete this record? This action will remove the record from your active agricultural list.
+              {t('Are you sure you want to delete this record? This action will remove the record from your active agricultural list.')}
             </p>
             <div className="cr-confirm-btns">
               <button
@@ -4100,7 +4102,7 @@ const resolveCropType = (crop) => {
                 onClick={() => setDeleteTarget(null)}
                 disabled={saving}
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 type="button"
@@ -4108,7 +4110,7 @@ const resolveCropType = (crop) => {
                 onClick={handleConfirmDelete}
                 disabled={saving}
               >
-                {saving ? 'Deleting...' : 'Delete Record'}
+                {saving ? t('Deleting...') : t('Delete Record')}
               </button>
             </div>
           </div>
@@ -4556,7 +4558,7 @@ const resolveCropType = (crop) => {
                 <circle cx="12" cy="12" r="3" />
               </svg>
             </span>
-            View Details
+            {t('View Details')}
           </button>
 
           <button
@@ -4580,7 +4582,7 @@ const resolveCropType = (crop) => {
                 <path d="m15 5 4 4" />
               </svg>
             </span>
-            Edit
+            {t('Edit')}
           </button>
 
           {activeActionMenu?.type === 'crop-management' ? (
@@ -4598,7 +4600,7 @@ const resolveCropType = (crop) => {
               <span className="cr-menu-icon">
                 {(activeActionMenu.item.status || 'Active') === 'Active' ? '⏸' : '▶'}
               </span>
-              {(activeActionMenu.item.status || 'Active') === 'Active' ? 'Deactivate' : 'Activate'}
+              {(activeActionMenu.item.status || 'Active') === 'Active' ? t('Deactivate') : t('Activate')}
             </button>
           ) : (
             <button
@@ -4617,7 +4619,7 @@ const resolveCropType = (crop) => {
                   <path d="M3 6h18m-2 0v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6m3 0V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
                 </svg>
               </span>
-              Delete
+              {t('Delete')}
             </button>
           )}
         </div>,

@@ -4,6 +4,7 @@ import bgLandscape from '../assets/hiw-landscape-bg.jpg'
 import step1Img from '../assets/hiw-step1-register.jpg'
 import step2Img from '../assets/hiw-step2-farm-details.jpg'
 import step3Img from '../assets/hiw-step3-reports.jpg'
+import { useLocalization } from '../LocalizationContext.jsx'
 
 function LeafBadgeIcon() {
   return (
@@ -64,27 +65,33 @@ function PathwayConnector() {
 }
 
 export default function HowItWorks() {
+  const { t } = useLocalization()
+  const headingText = t('landing:howItWorks.heading')
+  const headingParts = headingText.includes('AGRIMAN')
+    ? headingText.split('AGRIMAN')
+    : null
+
   const steps = [
     {
       number: '1',
-      title: 'Register',
-      description: 'Create your AGRIMAN account and set up your farm profile.',
+      title: t('landing:howItWorks.steps.register.title'),
+      description: t('landing:howItWorks.steps.register.description'),
       icon: <RegisterIcon />,
       image: step1Img,
       alt: 'Isometric 3D farm platform showing AGRIMAN registration building and farmer approaching',
     },
     {
       number: '2',
-      title: 'Add Farm Details',
-      description: 'Add your farm information, land details, crops and operational records.',
+      title: t('landing:howItWorks.steps.addFarmDetails.title'),
+      description: t('landing:howItWorks.steps.addFarmDetails.description'),
       icon: <FarmDetailsIcon />,
       image: step2Img,
       alt: 'Isometric 3D farm platform showing irrigated crop plots, water tank, and storage shed',
     },
     {
       number: '3',
-      title: 'Manage & View Reports',
-      description: 'Track farm activities, financial transactions and performance reports.',
+      title: t('landing:howItWorks.steps.manageViewReports.title'),
+      description: t('landing:howItWorks.steps.manageViewReports.description'),
       icon: <ReportsChartIcon />,
       image: step3Img,
       alt: 'Isometric 3D farm platform showing green tractor, crop fields, and floating analytics dashboard',
@@ -104,14 +111,22 @@ export default function HowItWorks() {
           <LeafBadgeIcon />
           <div className="hiw-3d-eyebrow-row">
             <span className="hiw-3d-line" aria-hidden="true" />
-            <span className="hiw-3d-eyebrow">THE AGRIMAN PROCESS</span>
+            <span className="hiw-3d-eyebrow">{t('landing:howItWorks.kicker')}</span>
             <span className="hiw-3d-line" aria-hidden="true" />
           </div>
           <h2 className="hiw-3d-title">
-            How <span className="hiw-3d-title-green">AGRIMAN</span> Works
+            {headingParts ? (
+              <>
+                {headingParts[0]}
+                <span className="hiw-3d-title-green">AGRIMAN</span>
+                {headingParts.slice(1).join('AGRIMAN')}
+              </>
+            ) : (
+              headingText
+            )}
           </h2>
           <p className="hiw-3d-subtitle">
-            Get started in three simple steps and bring your farm operations online.
+            {t('landing:howItWorks.subtitle')}
           </p>
         </header>
 

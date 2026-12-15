@@ -73,7 +73,7 @@ export default function Sidebar({
   notificationCount = 3,
   menuGroups = defaultSidebarMenuGroups
 }) {
-  const { translate: t } = useLocalization()
+  const { t } = useLocalization()
 
   const isMatchActive = (child) => {
     if (child === active) return true

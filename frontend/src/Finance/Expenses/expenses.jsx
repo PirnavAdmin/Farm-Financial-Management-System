@@ -1,5 +1,6 @@
 import TableActionMenu from '../../TableActionMenu'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocalization } from '../../LocalizationContext.jsx'
 import FinancePageHeader, { DownloadSvgIcon, PlusSvgIcon } from '../FinancePageHeader'
 import {
   buildExpensePayload,
@@ -69,6 +70,7 @@ const REPORT_TYPES = [
 // ─── Status Badge ─────────────────────────────────────────────────────────────
 
 function StatusBadge({ status }) {
+  const { t } = useLocalization()
   const cls = {
     Paid: 'exp-status-paid',
     'Partially Paid': 'exp-status-partial',
@@ -76,12 +78,13 @@ function StatusBadge({ status }) {
     Overdue: 'exp-status-overdue',
     Cancelled: 'exp-status-cancelled',
   }[status] || 'exp-status-pending'
-  return <span className={`exp-status ${cls}`}>{status || 'Pending'}</span>
+  return <span className={`exp-status ${cls}`}>{t(status || 'Pending')}</span>
 }
 
 // ─── Summary Cards ────────────────────────────────────────────────────────────
 
 function SummaryCards({ summary, loading }) {
+  const { t } = useLocalization()
   const cards = [
     { label: 'Total Expenses', value: formatCurrency(summary.totalExpenses), icon: '₹', hint: 'All recorded expenses', color: 'primary' },
     { label: 'Paid Expenses', value: formatCurrency(summary.paidExpenses), icon: '✓', hint: 'Fully settled', color: 'success' },
@@ -94,9 +97,9 @@ function SummaryCards({ summary, loading }) {
         <article key={card.label} className={`exp-summary-card exp-card-${card.color}`}>
           <span className="exp-card-icon">{card.icon}</span>
           <div className="exp-card-body">
-            <small>{card.label.toUpperCase()}</small>
+            <small>{t(card.label).toUpperCase()}</small>
             <strong className={loading ? 'exp-skeleton' : ''}>{loading ? '—' : card.value}</strong>
-            <span className="exp-card-hint">{card.hint}</span>
+            <span className="exp-card-hint">{t(card.hint)}</span>
           </div>
         </article>
       ))}
@@ -167,6 +170,7 @@ function ExpenseDateRangeFilter({
   onPresetChange,
   onApplyCustomRange,
 }) {
+  const { t } = useLocalization()
   const [menuOpen, setMenuOpen] = useState(false)
   const [calOpen, setCalOpen] = useState(false)
   const [draftFrom, setDraftFrom] = useState(dateFrom || '')
@@ -292,7 +296,7 @@ function ExpenseDateRangeFilter({
   const selectedPresetObj = EXPENSE_DATE_PRESETS.find((p) => p.value === preset) || EXPENSE_DATE_PRESETS[0]
   const displayLabel = preset === 'custom' && dateFrom
     ? `${isoToDisplayDate(dateFrom)} – ${isoToDisplayDate(dateTo || dateFrom)}`
-    : selectedPresetObj.label
+    : t(selectedPresetObj.label)
 
   const currentYear = Number(todayIso.slice(0, 4))
   const yearOptions = Array.from({ length: 16 }, (_, idx) => currentYear - 10 + idx)
@@ -324,7 +328,7 @@ function ExpenseDateRangeFilter({
       </button>
 
       {menuOpen && (
-        <div className="exp-date-menu" role="listbox" aria-label="Date range presets">
+        <div className="exp-date-menu" role="listbox" aria-label={t('Date range presets')}>
           {EXPENSE_DATE_PRESETS.map((opt) => (
             <button
               key={opt.value}
@@ -334,17 +338,17 @@ function ExpenseDateRangeFilter({
               className={`exp-date-menu-item ${preset === opt.value ? 'active' : ''}`}
               onClick={() => handleSelectPreset(opt)}
             >
-              <span>{opt.label}</span>
-              {opt.value === 'custom' && <span className="exp-date-menu-hint">Calendar</span>}
+              <span>{t(opt.label)}</span>
+              {opt.value === 'custom' && <span className="exp-date-menu-hint">{t('Calendar')}</span>}
             </button>
           ))}
         </div>
       )}
 
       {calOpen && (
-        <div className="exp-date-popover" role="dialog" aria-label="Select custom date range">
+        <div className="exp-date-popover" role="dialog" aria-label={t('Select custom date range')}>
           <div className="exp-cal-header">
-            <button type="button" className="exp-cal-nav-btn" onClick={handlePrevMonth} aria-label="Previous month">
+            <button type="button" className="exp-cal-nav-btn" onClick={handlePrevMonth} aria-label={t('Previous month')}>
               ‹
             </button>
             <div className="exp-cal-month-year">
@@ -352,43 +356,43 @@ function ExpenseDateRangeFilter({
                 className="exp-cal-select"
                 value={viewMonth}
                 onChange={(e) => setViewMonth(Number(e.target.value))}
-                aria-label="Month"
+                aria-label={t('Month')}
               >
                 {CAL_MONTHS.map((mName, idx) => (
-                  <option key={mName} value={idx}>{mName}</option>
+                  <option key={mName} value={idx}>{t(mName)}</option>
                 ))}
               </select>
               <select
                 className="exp-cal-select"
                 value={viewYear}
                 onChange={(e) => setViewYear(Number(e.target.value))}
-                aria-label="Year"
+                aria-label={t('Year')}
               >
                 {yearOptions.map((yr) => (
                   <option key={yr} value={yr}>{yr}</option>
                 ))}
               </select>
             </div>
-            <button type="button" className="exp-cal-nav-btn" onClick={handleNextMonth} aria-label="Next month">
+            <button type="button" className="exp-cal-nav-btn" onClick={handleNextMonth} aria-label={t('Next month')}>
               ›
             </button>
           </div>
 
           <div className="exp-cal-selected-bar">
             <div className={`exp-cal-pill ${draftFrom ? 'filled' : ''}`}>
-              <small>Start Date</small>
+              <small>{t('Start Date')}</small>
               <strong>{draftFrom ? isoToDisplayDate(draftFrom) : 'DD/MM/YYYY'}</strong>
             </div>
             <span className="exp-cal-arrow" aria-hidden="true">→</span>
             <div className={`exp-cal-pill ${draftTo ? 'filled' : ''}`}>
-              <small>End Date</small>
+              <small>{t('End Date')}</small>
               <strong>{draftTo ? isoToDisplayDate(draftTo) : 'DD/MM/YYYY'}</strong>
             </div>
           </div>
 
           <div className="exp-cal-weekdays">
             {CAL_WEEKDAYS.map((wd) => (
-              <span key={wd} className="exp-cal-weekday">{wd}</span>
+              <span key={wd} className="exp-cal-weekday">{t(wd)}</span>
             ))}
           </div>
 
@@ -428,10 +432,10 @@ function ExpenseDateRangeFilter({
 
           <div className="exp-cal-footer">
             <button type="button" className="exp-btn exp-btn-outline exp-cal-btn" onClick={handleCancel}>
-              Cancel
+              {t('Cancel')}
             </button>
             <button type="button" className="exp-btn exp-btn-primary exp-cal-btn" onClick={handleApply}>
-              Apply
+              {t('Apply')}
             </button>
           </div>
         </div>
@@ -461,20 +465,21 @@ function DateField({ name, value, onChange, placeholder = 'YYYY-MM-DD', required
 // ─── Calc Banner ──────────────────────────────────────────────────────────────
 
 function CalcBanner({ qty, rate, gross, discount, taxPct, taxAmt, otherCharges, finalAmount, calcMode }) {
+  const { t } = useLocalization()
   if (calcMode === 'direct') {
     return (
       <div className="exp-calc-banner">
-        <span>Direct Entry Mode</span>
-        <span className="exp-calc-final">Final Amount: <strong>{formatCurrency(finalAmount)}</strong></span>
+        <span>{t('Direct Entry Mode')}</span>
+        <span className="exp-calc-final">{t('Final Amount')}: <strong>{formatCurrency(finalAmount)}</strong></span>
       </div>
     )
   }
   return (
     <div className="exp-calc-banner">
       <span>{qty || 0} × ₹{rate || 0} = ₹{gross.toFixed(2)}</span>
-      <span>− Discount ₹{discount.toFixed(2)}</span>
-      <span>+ Tax({taxPct}%) ₹{taxAmt.toFixed(2)}</span>
-      <span>+ Charges ₹{otherCharges.toFixed(2)}</span>
+      <span>− {t('Discount')} ₹{discount.toFixed(2)}</span>
+      <span>+ {t('Tax')}({taxPct}%) ₹{taxAmt.toFixed(2)}</span>
+      <span>+ {t('Charges')} ₹{otherCharges.toFixed(2)}</span>
       <span className="exp-calc-final">= <strong>{formatCurrency(finalAmount)}</strong></span>
     </div>
   )
@@ -483,6 +488,7 @@ function CalcBanner({ qty, rate, gross, discount, taxPct, taxAmt, otherCharges, 
 // ─── Add / Edit Form ──────────────────────────────────────────────────────────
 
 function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, crops, accounts = [], onClose, onSave, onManageCategories, busy }) {
+  const { t } = useLocalization()
   const isEdit = Boolean(initialValues?.id)
   const [values, setValues] = useState({
     expenseDate: localDate(),
@@ -623,15 +629,15 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
   const cropNames = crops.map((c) => c.name)
 
   return (
-    <div className="exp-form-overlay" role="dialog" aria-modal="true" aria-label={isEdit ? 'Edit Expense' : 'Add Expense'}>
+    <div className="exp-form-overlay" role="dialog" aria-modal="true" aria-label={isEdit ? t('Edit Expense') : t('Add Expense')}>
       <div className="exp-form-card">
         <header className="exp-form-header">
           <div>
-            <span className="exp-form-eyebrow">FINANCE / EXPENSES</span>
-            <h2>{isEdit ? 'Edit Expense Record' : 'Add Expense Record'}</h2>
-            <p>Record agricultural or operational expense details.</p>
+            <span className="exp-form-eyebrow">{t('FINANCE / EXPENSES')}</span>
+            <h2>{isEdit ? t('Edit Expense Record') : t('Add Expense Record')}</h2>
+            <p>{t('Record agricultural or operational expense details.')}</p>
           </div>
-          <button type="button" className="exp-form-close" onClick={onClose} aria-label="Close">×</button>
+          <button type="button" className="exp-form-close" onClick={onClose} aria-label={t('Close')}>×</button>
         </header>
 
         <form className="exp-form-body" onSubmit={handleSubmit} noValidate>
@@ -639,21 +645,21 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
 
           {/* Section A: Basic Info */}
           <div className="exp-form-section">
-            <h3 className="exp-form-section-title">A. Basic Information</h3>
+            <h3 className="exp-form-section-title">A. {t('Basic Information')}</h3>
             <div className="exp-form-grid">
               <label className="exp-form-label">
-                Expense Date <span className="exp-required">*</span>
+                {t('Expense Date')} <span className="exp-required">*</span>
                 <DateField name="expenseDate" value={values.expenseDate} onChange={set('expenseDate')} required />
                 {errors.expenseDate && <span className="exp-field-error">{errors.expenseDate}</span>}
               </label>
               <label className="exp-form-label">
-                Expense No
-                <input className="exp-input" type="text" value={values.expenseNo} onChange={set('expenseNo')} placeholder="Auto-generated" readOnly={isEdit} />
+                {t('Expense No')}
+                <input className="exp-input" type="text" value={values.expenseNo} onChange={set('expenseNo')} placeholder={t('Auto-generated')} readOnly={isEdit} />
               </label>
               <div className="exp-form-label">
                 <div className="exp-label-row">
                   <label htmlFor="exp-form-category">
-                    Category <span className="exp-required">*</span>
+                    {t('Category')} <span className="exp-required">*</span>
                   </label>
                   {onManageCategories && (
                     <button
@@ -662,12 +668,12 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
                       onClick={onManageCategories}
                       disabled={busy}
                     >
-                      Manage Categories
+                      {t('Manage Categories')}
                     </button>
                   )}
                 </div>
                 <select id="exp-form-category" className="exp-input" value={values.expenseCategory} onChange={set('expenseCategory')} required>
-                  <option value="">— Select Category —</option>
+                  <option value="">— {t('Select Category')} —</option>
                   {catNames.map((n) => <option key={n} value={n}>{n}</option>)}
                   {values.expenseCategory && !catNames.includes(values.expenseCategory) && (
                     <option value={values.expenseCategory}>{values.expenseCategory}</option>
@@ -676,16 +682,16 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
                 {errors.expenseCategory && <span className="exp-field-error">{errors.expenseCategory}</span>}
               </div>
               <label className="exp-form-label">
-                Subcategory
+                {t('Subcategory')}
                 <input className="exp-input" type="text" value={values.expenseSubcategory || ''} onChange={set('expenseSubcategory')} placeholder="e.g. Hybrid, DAP, Weeding" />
               </label>
               <label className="exp-form-label exp-wide">
-                Description <span className="exp-required">*</span>
-                <textarea className="exp-input exp-textarea" value={values.description} onChange={set('description')} placeholder="Enter expense description" rows={2} required />
+                {t('Description')} <span className="exp-required">*</span>
+                <textarea className="exp-input exp-textarea" value={values.description} onChange={set('description')} placeholder={t('Enter expense description')} rows={2} required />
                 {errors.description && <span className="exp-field-error">{errors.description}</span>}
               </label>
               <label className="exp-form-label">
-                Reference No
+                {t('Reference No')}
                 <input className="exp-input" type="text" value={values.referenceNo} onChange={set('referenceNo')} placeholder="e.g. PO-2024-001" />
               </label>
             </div>
@@ -693,12 +699,12 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
 
           {/* Section B: Agricultural Info */}
           <div className="exp-form-section">
-            <h3 className="exp-form-section-title">B. Agricultural Information</h3>
+            <h3 className="exp-form-section-title">B. {t('Agricultural Information')}</h3>
             <div className="exp-form-grid">
               <label className="exp-form-label">
-                Farmer <span className="exp-required">*</span>
+                {t('Farmer')} <span className="exp-required">*</span>
                 <select className="exp-input" value={values.farmer} onChange={set('farmer')} required>
-                  <option value="">— Select Farmer —</option>
+                  <option value="">— {t('Select Farmer')} —</option>
                   {farmerNames.map((n) => <option key={n} value={n}>{n}</option>)}
                   {values.farmer && !farmerNames.includes(values.farmer) && (
                     <option value={values.farmer}>{values.farmer}</option>
@@ -707,9 +713,9 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
                 {errors.farmer && <span className="exp-field-error">{errors.farmer}</span>}
               </label>
               <label className="exp-form-label">
-                Farm <span className="exp-required">*</span>
+                {t('Farm')} <span className="exp-required">*</span>
                 <select className="exp-input" value={values.farm} onChange={set('farm')} required>
-                  <option value="">— Select Farm —</option>
+                  <option value="">— {t('Select Farm')} —</option>
                   {farmNames.map((n) => <option key={n} value={n}>{n}</option>)}
                   {values.farm && !farmNames.includes(values.farm) && (
                     <option value={values.farm}>{values.farm}</option>
@@ -718,13 +724,13 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
                 {errors.farm && <span className="exp-field-error">{errors.farm}</span>}
               </label>
               <label className="exp-form-label">
-                Field / Parcel
+                {t('Field / Parcel')}
                 <input className="exp-input" type="text" value={values.fieldParcel} onChange={set('fieldParcel')} placeholder="e.g. North Block, Plot A" />
               </label>
               <label className="exp-form-label">
-                Crop <span className="exp-required">*</span>
+                {t('Crop')} <span className="exp-required">*</span>
                 <select className="exp-input" value={values.crop} onChange={set('crop')} required>
-                  <option value="">— Select Crop —</option>
+                  <option value="">— {t('Select Crop')} —</option>
                   {cropNames.map((n) => <option key={n} value={n}>{n}</option>)}
                   {values.crop && !cropNames.includes(values.crop) && (
                     <option value={values.crop}>{values.crop}</option>
@@ -733,10 +739,10 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
                 {errors.crop && <span className="exp-field-error">{errors.crop}</span>}
               </label>
               <label className="exp-form-label">
-                Season
+                {t('Season')}
                 <select className="exp-input" value={values.season} onChange={set('season')}>
-                  <option value="">— Select Season —</option>
-                  {SEASONS.map((s) => <option key={s} value={s}>{s}</option>)}
+                  <option value="">— {t('Select Season')} —</option>
+                  {SEASONS.map((s) => <option key={s} value={s}>{t(s)}</option>)}
                 </select>
               </label>
             </div>
@@ -744,81 +750,81 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
 
           {/* Section C: Supplier */}
           <div className="exp-form-section">
-            <h3 className="exp-form-section-title">C. Supplier Details</h3>
+            <h3 className="exp-form-section-title">C. {t('Supplier Details')}</h3>
             <div className="exp-form-grid">
               <label className="exp-form-label">
-                Supplier
+                {t('Supplier')}
                 <select className="exp-input" value={values.supplier} onChange={set('supplier')}>
-                  <option value="">— Select Supplier —</option>
-                  {supplierNames.map((n) => <option key={n} value={n}>{n}</option>)}
+                  <option value="">— {t('Select Supplier')} —</option>
+                  {supplierNames.map((n) => <option key={n} value={n}>{n === 'Direct Purchase' ? t(n) : n}</option>)}
                   {values.supplier && !supplierNames.includes(values.supplier) && (
                     <option value={values.supplier}>{values.supplier}</option>
                   )}
                 </select>
               </label>
               <label className="exp-form-label">
-                Invoice No
+                {t('Invoice No')}
                 <input className="exp-input" type="text" value={values.invoiceNo} onChange={set('invoiceNo')} placeholder="e.g. INV-2024-001" />
               </label>
               <label className="exp-form-label">
-                Invoice Date
+                {t('Invoice Date')}
                 <DateField name="invoiceDate" value={values.invoiceDate} onChange={set('invoiceDate')} />
               </label>
               <label className="exp-form-label">
-                Supplier Reference
-                <input className="exp-input" type="text" value={values.supplierRef} onChange={set('supplierRef')} placeholder="Supplier PO or ref" />
+                {t('Supplier Reference')}
+                <input className="exp-input" type="text" value={values.supplierRef} onChange={set('supplierRef')} placeholder={t('Supplier PO or ref')} />
               </label>
             </div>
           </div>
 
           {/* Section D: Amount */}
           <div className="exp-form-section">
-            <h3 className="exp-form-section-title">D. Amount</h3>
+            <h3 className="exp-form-section-title">D. {t('Amount')}</h3>
             <div className="exp-calc-mode-toggle">
               <button type="button" className={`exp-toggle-btn ${values.calcMode === 'rate' ? 'active' : ''}`} onClick={() => setValues((v) => ({ ...v, calcMode: 'rate' }))}>
-                Quantity × Rate
+                {t('Quantity × Rate')}
               </button>
               <button type="button" className={`exp-toggle-btn ${values.calcMode === 'direct' ? 'active' : ''}`} onClick={() => setValues((v) => ({ ...v, calcMode: 'direct' }))}>
-                Direct Entry
+                {t('Direct Entry')}
               </button>
             </div>
             <div className="exp-form-grid">
               {values.calcMode === 'rate' ? (
                 <>
                   <label className="exp-form-label">
-                    Quantity
+                    {t('Quantity')}
                     <input className="exp-input" type="number" min="0" step="0.001" value={values.quantity} onChange={set('quantity')} placeholder="0.00" />
                   </label>
                   <label className="exp-form-label">
-                    Unit
+                    {t('Unit')}
                     <select className="exp-input" value={values.unit} onChange={set('unit')}>
-                      {['kg', 'quintal', 'tonne', 'litre', 'bag', 'piece', 'acre', 'hectare', 'hour', 'day'].map((u) => <option key={u}>{u}</option>)}
+                      {['kg', 'quintal', 'tonne', 'litre', 'bag', 'piece', 'acre', 'hectare', 'hour', 'day'].map((u) => <option key={u} value={u}>{t(u)}</option>)}
                     </select>
                   </label>
                   <label className="exp-form-label">
-                    Rate (₹ / unit)
+                    {t('Rate')} (₹ / {t('unit')})
                     <input className="exp-input" type="number" min="0" step="0.01" value={values.rate} onChange={set('rate')} placeholder="0.00" />
                   </label>
                 </>
               ) : (
                 <label className="exp-form-label">
-                  Direct Amount (₹) <span className="exp-required">*</span>
+                  {t('Direct Amount')} (₹) <span className="exp-required">*</span>
                   <input className="exp-input" type="number" min="0.01" step="0.01" value={values.directAmount} onChange={set('directAmount')} placeholder="0.00" required />
                   {errors.directAmount && <span className="exp-field-error">{errors.directAmount}</span>}
                 </label>
               )}
               <label className="exp-form-label">
-                Discount (₹)
+                {t('Discount')} (₹)
                 <input className="exp-input" type="number" min="0" step="0.01" value={values.discount} onChange={set('discount')} placeholder="0.00" />
                 {errors.discount && <span className="exp-field-error">{errors.discount}</span>}
               </label>
               <label className="exp-form-label">
-                Tax (%)
+                {t('Tax (%)')}
                 <input className="exp-input" type="number" min="0" max="100" step="0.01" value={values.taxPercent} onChange={set('taxPercent')} placeholder="0" />
                 {errors.taxPercent && <span className="exp-field-error">{errors.taxPercent}</span>}
               </label>
               <label className="exp-form-label">
-                Other Charges (₹)
+                {t('Other Charges')} (₹)
                 <input className="exp-input" type="number" min="0" step="0.01" value={values.otherCharges} onChange={set('otherCharges')} placeholder="0.00" />
                 {errors.otherCharges && <span className="exp-field-error">{errors.otherCharges}</span>}
               </label>
@@ -829,36 +835,36 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
 
           {/* Section E: Payment */}
           <div className="exp-form-section">
-            <h3 className="exp-form-section-title">E. Payment Details</h3>
+            <h3 className="exp-form-section-title">E. {t('Payment Details')}</h3>
             <div className="exp-form-grid">
               <label className="exp-form-label">
-                Payment Status <span className="exp-required">*</span>
+                {t('Payment Status')} <span className="exp-required">*</span>
                 <select className="exp-input" value={values.status} onChange={set('status')} required>
-                  {['Paid', 'Partially Paid', 'Pending', 'Overdue', 'Cancelled'].map((s) => <option key={s} value={s}>{s}</option>)}
+                  {['Paid', 'Partially Paid', 'Pending', 'Overdue', 'Cancelled'].map((s) => <option key={s} value={s}>{t(s)}</option>)}
                 </select>
                 {errors.status && <span className="exp-field-error">{errors.status}</span>}
               </label>
               <label className="exp-form-label">
-                Due Date
+                {t('Due Date')}
                 <DateField name="dueDate" value={values.dueDate} onChange={set('dueDate')} />
               </label>
               <label className="exp-form-label">
-                Amount Paid (₹)
+                {t('Amount Paid')} (₹)
                 <input className="exp-input" type="number" min="0" step="0.01" value={values.amountPaid} onChange={set('amountPaid')} placeholder="0.00" />
                 {errors.amountPaid && <span className="exp-field-error">{errors.amountPaid}</span>}
               </label>
               <label className="exp-form-label">
-                Pending Balance
+                {t('Pending Balance')}
                 <input className="exp-input" type="text" value={formatCurrency(pendingBalance)} readOnly tabIndex={-1} style={{ background: 'var(--exp-bg-muted)', color: pendingBalance > 0 ? 'var(--exp-warning)' : 'var(--exp-success)' }} />
               </label>
               <label className="exp-form-label">
-                Payment Mode
+                {t('Payment Mode')}
                 <select className="exp-input" value={values.paymentMode} onChange={set('paymentMode')}>
-                  {PAYMENT_MODES.map((m) => <option key={m}>{m}</option>)}
+                  {PAYMENT_MODES.map((m) => <option key={m} value={m}>{t(m)}</option>)}
                 </select>
               </label>
               <label className="exp-form-label">
-                Bank / Cash Account
+                {t('Bank / Cash Account')}
                 <select
                   className="exp-input"
                   value={
@@ -883,7 +889,7 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
                     }
                   }}
                 >
-                  <option value="">— Select Account —</option>
+                  <option value="">— {t('Select Account')} —</option>
                   {accounts.map((a) => (
                     <option key={a.key} value={a.key}>{a.label}</option>
                   ))}
@@ -893,15 +899,15 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
                 </select>
               </label>
               <label className="exp-form-label">
-                Payment Reference
+                {t('Payment Reference')}
                 <input className="exp-input" type="text" value={values.paymentRef} onChange={set('paymentRef')} placeholder="e.g. TXN12345" />
               </label>
               <label className="exp-form-label exp-wide">
-                Remarks
-                <textarea className="exp-input exp-textarea" value={values.remarks} onChange={set('remarks')} placeholder="Any additional notes" rows={2} />
+                {t('Remarks')}
+                <textarea className="exp-input exp-textarea" value={values.remarks} onChange={set('remarks')} placeholder={t('Any additional notes')} rows={2} />
               </label>
               <label className="exp-form-label exp-wide">
-                Receipt Attachment (PDF, JPG, PNG, WEBP, max 10 MB)
+                {t('Receipt Attachment (PDF, JPG, PNG, WEBP, max 10 MB)')}
                 <input
                   className="exp-input"
                   type="file"
@@ -910,7 +916,7 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
                 />
                 {(attachmentFile?.name || initialValues?.receiptAttachmentUrl) && (
                   <span style={{ fontSize: '0.8rem', color: '#475569', marginTop: '4px', display: 'block' }}>
-                    {attachmentFile ? `Selected: ${attachmentFile.name}` : 'Existing receipt attached (uploading a new file will replace it)'}
+                    {attachmentFile ? `${t('Selected')}: ${attachmentFile.name}` : t('Existing receipt attached (uploading a new file will replace it)')}
                   </span>
                 )}
               </label>
@@ -918,11 +924,11 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
           </div>
 
           <footer className="exp-form-footer">
-            <span className="exp-form-note">Fields marked <span className="exp-required">*</span> are required.</span>
+            <span className="exp-form-note">{t('Fields marked')} <span className="exp-required">*</span> {t('are required.')}</span>
             <div className="exp-form-actions">
-              <button type="button" className="exp-btn exp-btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
+              <button type="button" className="exp-btn exp-btn-secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
               <button type="submit" className="exp-btn exp-btn-primary" disabled={busy}>
-                {busy ? 'Saving…' : isEdit ? 'Update Expense' : 'Add Expense'}
+                {busy ? t('Saving…') : isEdit ? t('Update Expense') : t('Add Expense')}
               </button>
             </div>
           </footer>
@@ -935,6 +941,7 @@ function ExpenseForm({ initialValues, categories, suppliers, farmers, farms, cro
 // ─── View Detail Modal ────────────────────────────────────────────────────────
 
 function ViewModal({ record, onClose, onEdit, onRecordPayment }) {
+  const { t } = useLocalization()
   if (!record) return null
   const rows = [
     ['Expense No', record.expenseNo],
@@ -988,8 +995,8 @@ function ViewModal({ record, onClose, onEdit, onRecordPayment }) {
       <div className="exp-modal-box">
         <div className="exp-modal-header">
           <div>
-            <span className="exp-form-eyebrow">EXPENSE DETAIL</span>
-            <h3>{record.expenseNo || 'Expense Record'}</h3>
+            <span className="exp-form-eyebrow">{t('EXPENSE DETAIL')}</span>
+            <h3>{record.expenseNo || t('Expense Record')}</h3>
           </div>
           <button type="button" className="exp-form-close" onClick={onClose}>×</button>
         </div>
@@ -997,7 +1004,7 @@ function ViewModal({ record, onClose, onEdit, onRecordPayment }) {
           <dl className="exp-detail-grid">
             {rows.map(([label, val]) => (
               <React.Fragment key={label}>
-                <dt>{label}</dt>
+                <dt>{t(label)}</dt>
                 <dd>
                   {label === 'Status' ? (
                     <StatusBadge status={val} />
@@ -1008,7 +1015,7 @@ function ViewModal({ record, onClose, onEdit, onRecordPayment }) {
                       style={{ padding: '4px 10px', fontSize: '0.8rem' }}
                       onClick={handleDownloadAttachment}
                     >
-                      Download Receipt
+                      {t('Download Receipt')}
                     </button>
                   ) : val}
                 </dd>
@@ -1017,9 +1024,9 @@ function ViewModal({ record, onClose, onEdit, onRecordPayment }) {
           </dl>
           {record.items?.length > 0 && (
             <>
-              <h4 className="exp-section-subheader">Line Items</h4>
+              <h4 className="exp-section-subheader">{t('Line Items')}</h4>
               <table className="exp-mini-table">
-                <thead><tr><th>Item</th><th>Qty</th><th>Unit</th><th>Unit Price</th><th>Total</th></tr></thead>
+                <thead><tr><th>{t('Item')}</th><th>{t('Qty')}</th><th>{t('Unit')}</th><th>{t('Unit Price')}</th><th>{t('Total')}</th></tr></thead>
                 <tbody>
                   {record.items.map((it, i) => (
                     <tr key={it.id ?? i}>
@@ -1036,14 +1043,14 @@ function ViewModal({ record, onClose, onEdit, onRecordPayment }) {
           )}
           {record.payments?.length > 0 && (
             <>
-              <h4 className="exp-section-subheader">Payment History</h4>
+              <h4 className="exp-section-subheader">{t('Payment History')}</h4>
               <table className="exp-mini-table">
-                <thead><tr><th>Date</th><th>Mode</th><th>Amount</th><th>Status</th></tr></thead>
+                <thead><tr><th>{t('Date')}</th><th>{t('Mode')}</th><th>{t('Amount')}</th><th>{t('Status')}</th></tr></thead>
                 <tbody>
                   {record.payments.map((p, i) => (
                     <tr key={p.id ?? i}>
                       <td>{formatDate(p.paymentDate)}</td>
-                      <td>{p.paymentMode}</td>
+                      <td>{t(p.paymentMode)}</td>
                       <td>{formatCurrency(p.amount)}</td>
                       <td><StatusBadge status={p.status} /></td>
                     </tr>
@@ -1054,12 +1061,12 @@ function ViewModal({ record, onClose, onEdit, onRecordPayment }) {
           )}
         </div>
         <div className="exp-modal-footer">
-          <button type="button" className="exp-btn exp-btn-secondary" onClick={onClose}>Close</button>
-          <button type="button" className="exp-btn exp-btn-secondary" onClick={() => window.print()}>Print Voucher</button>
+          <button type="button" className="exp-btn exp-btn-secondary" onClick={onClose}>{t('Close')}</button>
+          <button type="button" className="exp-btn exp-btn-secondary" onClick={() => window.print()}>{t('Print Voucher')}</button>
           {record.pendingAmount > 0 && record.status !== 'Cancelled' && onRecordPayment && (
-            <button type="button" className="exp-btn exp-btn-primary" onClick={() => { onClose(); onRecordPayment(record) }}>Record Payment</button>
+            <button type="button" className="exp-btn exp-btn-primary" onClick={() => { onClose(); onRecordPayment(record) }}>{t('Record Payment')}</button>
           )}
-          <button type="button" className="exp-btn exp-btn-primary" onClick={() => { onClose(); onEdit(record) }}>Edit</button>
+          <button type="button" className="exp-btn exp-btn-primary" onClick={() => { onClose(); onEdit(record) }}>{t('Edit')}</button>
         </div>
       </div>
     </div>
@@ -1069,22 +1076,23 @@ function ViewModal({ record, onClose, onEdit, onRecordPayment }) {
 // ─── Delete Confirm Dialog ────────────────────────────────────────────────────
 
 function DeleteDialog({ record, onClose, onConfirm, busy }) {
+  const { t } = useLocalization()
   if (!record) return null
   return (
     <div className="exp-modal-backdrop" role="dialog" aria-modal="true">
       <div className="exp-modal-box exp-confirm-box">
         <div className="exp-modal-header">
-          <h3>Delete Expense</h3>
+          <h3>{t('Delete Expense')}</h3>
           <button type="button" className="exp-form-close" onClick={onClose} disabled={busy}>×</button>
         </div>
         <div className="exp-modal-body">
-          <p>Are you sure you want to delete expense <strong>{record.expenseNo || record.id}</strong>?</p>
-          <p className="exp-warn-text">This action cannot be undone.</p>
+          <p>{t('Are you sure you want to delete expense')} <strong>{record.expenseNo || record.id}</strong>?</p>
+          <p className="exp-warn-text">{t('This action cannot be undone.')}</p>
         </div>
         <div className="exp-modal-footer">
-          <button type="button" className="exp-btn exp-btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="exp-btn exp-btn-secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
           <button type="button" className="exp-btn exp-btn-danger" onClick={onConfirm} disabled={busy}>
-            {busy ? 'Deleting…' : 'Delete'}
+            {busy ? t('Deleting…') : t('Delete')}
           </button>
         </div>
       </div>
@@ -1095,6 +1103,7 @@ function DeleteDialog({ record, onClose, onConfirm, busy }) {
 // ─── Reports Section ──────────────────────────────────────────────────────────
 
 function ReportsSection({ summary }) {
+  const { t } = useLocalization()
   const [activeReport, setActiveReport] = useState('expense-summary')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
@@ -1212,7 +1221,7 @@ function ReportsSection({ summary }) {
   return (
     <div className="exp-reports-wrapper">
       <div className="exp-reports-sidebar">
-        <h3 className="exp-reports-heading">Report Types</h3>
+        <h3 className="exp-reports-heading">{t('Report Types')}</h3>
         {REPORT_TYPES.map((r) => (
           <button
             key={r.key}
@@ -1220,48 +1229,48 @@ function ReportsSection({ summary }) {
             className={`exp-report-nav-btn ${activeReport === r.key ? 'active' : ''}`}
             onClick={() => setActiveReport(r.key)}
           >
-            <span>{r.icon}</span> {r.label}
+            <span>{r.icon}</span> {t(r.label)}
           </button>
         ))}
       </div>
       <div className="exp-reports-panel">
         <div className="exp-reports-toolbar">
-          <h3>{REPORT_TYPES.find((r) => r.key === activeReport)?.label}</h3>
+          <h3>{t(REPORT_TYPES.find((r) => r.key === activeReport)?.label || '')}</h3>
           <div className="exp-reports-filters">
-            <label>From <input type="date" className="exp-input" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} /></label>
-            <label>To <input type="date" className="exp-input" value={dateTo} onChange={(e) => setDateTo(e.target.value)} /></label>
-            <button type="button" className="exp-btn exp-btn-secondary" onClick={handleCSV} disabled={loadingReport}>⬇ Export CSV</button>
+            <label>{t('From')} <input type="date" className="exp-input" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} /></label>
+            <label>{t('To')} <input type="date" className="exp-input" value={dateTo} onChange={(e) => setDateTo(e.target.value)} /></label>
+            <button type="button" className="exp-btn exp-btn-secondary" onClick={handleCSV} disabled={loadingReport}>⬇ {t('Export CSV')}</button>
           </div>
         </div>
         <div className="exp-report-sheet">
           <div className="exp-report-kpi-grid">
             <div className="exp-report-kpi-card">
-              <small>TOTAL EXPENSES</small>
+              <small>{t('Total Expenses').toUpperCase()}</small>
               <strong>{formatCurrency(reportSummary.totalExpenses)}</strong>
             </div>
             <div className="exp-report-kpi-card">
-              <small>PAID</small>
+              <small>{t('Paid').toUpperCase()}</small>
               <strong>{formatCurrency(reportSummary.paidExpenses)}</strong>
             </div>
             <div className="exp-report-kpi-card">
-              <small>PENDING PAYABLES</small>
+              <small>{t('Pending Payables').toUpperCase()}</small>
               <strong>{formatCurrency(reportSummary.pendingPayables)}</strong>
             </div>
             <div className="exp-report-kpi-card">
-              <small>THIS MONTH</small>
+              <small>{t('This Month').toUpperCase()}</small>
               <strong>{formatCurrency(reportSummary.thisMonth)}</strong>
             </div>
           </div>
           {reportError && <p className="exp-report-note">{reportError}</p>}
           {loadingReport ? (
-            <p className="exp-report-note">Loading report from backend…</p>
+            <p className="exp-report-note">{t('Loading report from backend…')}</p>
           ) : rows.length > 0 && columns.length > 0 ? (
             <div className="exp-table-wrap" style={{ marginTop: '12px' }}>
-              <table className="exp-table" aria-label="Expense report data">
+              <table className="exp-table" aria-label={t('Expense report data')}>
                 <thead>
                   <tr>
                     {columns.map((col) => (
-                      <th key={col}>{formatColHeader(col)}</th>
+                      <th key={col}>{t(formatColHeader(col))}</th>
                     ))}
                   </tr>
                 </thead>
@@ -1277,7 +1286,7 @@ function ReportsSection({ summary }) {
               </table>
             </div>
           ) : !reportError && (
-            <p className="exp-report-note">No backend report rows returned for the selected filters.</p>
+            <p className="exp-report-note">{t('No backend report rows returned for the selected filters.')}</p>
           )}
         </div>
       </div>
@@ -1286,6 +1295,7 @@ function ReportsSection({ summary }) {
 }
 
 function RecordPaymentModal({ record, accounts = [], busy, onClose, onSubmit }) {
+  const { t } = useLocalization()
   const [amount, setAmount] = useState(String(record?.pendingAmount ?? ''))
   const [mode, setMode] = useState(record?.paymentMode || 'Bank Transfer')
   const [bankCash, setBankCash] = useState(record?.bankCash || '')
@@ -1298,8 +1308,8 @@ function RecordPaymentModal({ record, accounts = [], busy, onClose, onSubmit }) 
       <div className="exp-modal-box" style={{ maxWidth: '460px' }}>
         <div className="exp-modal-header">
           <div>
-            <span className="exp-form-eyebrow">RECORD PAYMENT</span>
-            <h3>{record?.expenseNo || 'Expense Payment'}</h3>
+            <span className="exp-form-eyebrow">{t('RECORD PAYMENT')}</span>
+            <h3>{record?.expenseNo || t('Expense Payment')}</h3>
           </div>
           <button type="button" className="exp-form-close" onClick={onClose} disabled={busy}>×</button>
         </div>
@@ -1311,7 +1321,7 @@ function RecordPaymentModal({ record, accounts = [], busy, onClose, onSubmit }) 
         >
           <div className="exp-modal-body" style={{ display: 'grid', gap: '12px' }}>
             <label className="exp-form-label">
-              Payment Amount (₹) — Pending: {formatCurrency(record?.pendingAmount)}
+              {t('Payment Amount')} (₹) — {t('Pending')}: {formatCurrency(record?.pendingAmount)}
               <input
                 className="exp-input"
                 type="number"
@@ -1324,13 +1334,13 @@ function RecordPaymentModal({ record, accounts = [], busy, onClose, onSubmit }) 
               />
             </label>
             <label className="exp-form-label">
-              Payment Mode
+              {t('Payment Mode')}
               <select className="exp-input" value={mode} onChange={(e) => setMode(e.target.value)}>
-                {PAYMENT_MODES.map((m) => <option key={m} value={m}>{m}</option>)}
+                {PAYMENT_MODES.map((m) => <option key={m} value={m}>{t(m)}</option>)}
               </select>
             </label>
             <label className="exp-form-label">
-              Bank / Cash Account
+              {t('Bank / Cash Account')}
               <select
                 className="exp-input"
                 value={bankAccountId != null ? `bank:${bankAccountId}` : cashAccountId != null ? `cash:${cashAccountId}` : bankCash}
@@ -1348,18 +1358,18 @@ function RecordPaymentModal({ record, accounts = [], busy, onClose, onSubmit }) 
                   }
                 }}
               >
-                <option value="">— Select Account —</option>
+                <option value="">— {t('Select Account')} —</option>
                 {accounts.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
               </select>
             </label>
             <label className="exp-form-label">
-              Reference / UTR No
+              {t('Reference / UTR No')}
               <input className="exp-input" type="text" value={ref} onChange={(e) => setRef(e.target.value)} placeholder="e.g. UTR12345" />
             </label>
           </div>
           <div className="exp-modal-footer">
-            <button type="button" className="exp-btn exp-btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
-            <button type="submit" className="exp-btn exp-btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save Payment'}</button>
+            <button type="button" className="exp-btn exp-btn-secondary" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+            <button type="submit" className="exp-btn exp-btn-primary" disabled={busy}>{busy ? t('Saving…') : t('Save Payment')}</button>
           </div>
         </form>
       </div>
@@ -1370,6 +1380,7 @@ function RecordPaymentModal({ record, accounts = [], busy, onClose, onSubmit }) 
 // ─── Expense Category Manager Modal ───────────────────────────────────────────
 
 function ExpenseCategoryManagerModal({ onClose, onCategoriesChanged }) {
+  const { t } = useLocalization()
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -1554,16 +1565,16 @@ function ExpenseCategoryManagerModal({ onClose, onCategoriesChanged }) {
       className="exp-modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Manage Expense Categories"
+      aria-label={t('Manage Expense Categories')}
       onClick={(e) => e.target === e.currentTarget && !busy && onClose()}
     >
       <div className="exp-modal-box exp-cat-modal-box">
         <div className="exp-modal-header">
           <div>
-            <h3>Manage Expense Categories</h3>
-            <p className="exp-cat-subtitle">Add, edit, activate/deactivate, or delete unused expense categories.</p>
+            <h3>{t('Manage Expense Categories')}</h3>
+            <p className="exp-cat-subtitle">{t('Add, edit, activate/deactivate, or delete unused expense categories.')}</p>
           </div>
-          <button type="button" className="exp-form-close" onClick={onClose} disabled={busy} aria-label="Close">×</button>
+          <button type="button" className="exp-form-close" onClick={onClose} disabled={busy} aria-label={t('Close')}>×</button>
         </div>
 
         <div className="exp-modal-body exp-cat-modal-body">
@@ -1574,7 +1585,7 @@ function ExpenseCategoryManagerModal({ onClose, onCategoriesChanged }) {
                 type="button"
                 className="exp-cat-banner-close"
                 onClick={() => setBanner({ msg: '', type: 'success' })}
-                aria-label="Dismiss message"
+                aria-label={t('Dismiss message')}
               >
                 ×
               </button>
@@ -1584,14 +1595,14 @@ function ExpenseCategoryManagerModal({ onClose, onCategoriesChanged }) {
           {confirmDeleteItem && (
             <div className="exp-cat-confirm-bar" role="alert">
               <span>
-                Delete unused category <strong>{confirmDeleteItem.name}</strong>? This cannot be undone.
+                {t('Delete unused category')} <strong>{confirmDeleteItem.name}</strong>? {t('This cannot be undone.')}
               </span>
               <div className="exp-cat-confirm-actions">
                 <button type="button" className="exp-btn exp-btn-secondary" onClick={() => setConfirmDeleteItem(null)} disabled={busy}>
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button type="button" className="exp-btn exp-btn-danger" onClick={handleConfirmDelete} disabled={busy}>
-                  {busy ? 'Deleting…' : 'Confirm Delete'}
+                  {busy ? t('Deleting…') : t('Confirm Delete')}
                 </button>
               </div>
             </div>
@@ -1608,11 +1619,11 @@ function ExpenseCategoryManagerModal({ onClose, onCategoriesChanged }) {
               <input
                 type="search"
                 className="exp-input exp-search-input"
-                placeholder="Search categories…"
+                placeholder={t('Search categories…')}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 disabled={busy}
-                aria-label="Search categories"
+                aria-label={t('Search categories')}
               />
             </div>
 
@@ -1622,11 +1633,11 @@ function ExpenseCategoryManagerModal({ onClose, onCategoriesChanged }) {
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 disabled={busy}
-                aria-label="Filter categories by status"
+                aria-label={t('Filter categories by status')}
               >
-                <option value="All">All Statuses</option>
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
+                <option value="All">{t('All Statuses')}</option>
+                <option value="Active">{t('Active')}</option>
+                <option value="Inactive">{t('Inactive')}</option>
               </select>
             </div>
 
@@ -1636,16 +1647,16 @@ function ExpenseCategoryManagerModal({ onClose, onCategoriesChanged }) {
               onClick={openAddForm}
               disabled={busy}
             >
-              + Add Category
+              + {t('Add Category')}
             </button>
           </div>
 
           {formOpen && (
             <form className="exp-cat-form-card" onSubmit={handleFormSubmit} noValidate>
               <div className="exp-cat-form-header">
-                <strong>{editingItem ? `Edit Category: ${editingItem.name}` : 'New Expense Category'}</strong>
+                <strong>{editingItem ? `${t('Edit Category')}: ${editingItem.name}` : t('New Expense Category')}</strong>
                 <button type="button" className="exp-manage-cat-link" onClick={closeForm} disabled={busy}>
-                  Cancel
+                  {t('Cancel')}
                 </button>
               </div>
 
@@ -1653,7 +1664,7 @@ function ExpenseCategoryManagerModal({ onClose, onCategoriesChanged }) {
 
               <div className="exp-cat-form-grid">
                 <label className="exp-form-label">
-                  Name <span className="exp-required">*</span>
+                  {t('Name')} <span className="exp-required">*</span>
                   <input
                     className="exp-input"
                     type="text"
@@ -1666,25 +1677,25 @@ function ExpenseCategoryManagerModal({ onClose, onCategoriesChanged }) {
                 </label>
 
                 <label className="exp-form-label">
-                  Code
+                  {t('Code')}
                   <input
                     className="exp-input"
                     type="text"
                     value={formValues.code}
                     onChange={(e) => setFormValues((v) => ({ ...v, code: e.target.value }))}
-                    placeholder={editingItem ? 'Category code' : 'Optional (auto-derived)'}
+                    placeholder={editingItem ? t('Category code') : t('Optional (auto-derived)')}
                     disabled={busy}
                   />
                 </label>
 
                 <label className="exp-form-label exp-wide">
-                  Description
+                  {t('Description')}
                   <input
                     className="exp-input"
                     type="text"
                     value={formValues.description}
                     onChange={(e) => setFormValues((v) => ({ ...v, description: e.target.value }))}
-                    placeholder="Optional short description"
+                    placeholder={t('Optional short description')}
                     disabled={busy}
                   />
                 </label>
@@ -1698,15 +1709,15 @@ function ExpenseCategoryManagerModal({ onClose, onCategoriesChanged }) {
                     onChange={(e) => setFormValues((v) => ({ ...v, isActive: e.target.checked }))}
                     disabled={busy}
                   />
-                  <span>Active (available in expense form)</span>
+                  <span>{t('Active (available in expense form)')}</span>
                 </label>
 
                 <div className="exp-cat-form-actions">
                   <button type="button" className="exp-btn exp-btn-secondary" onClick={closeForm} disabled={busy}>
-                    Cancel
+                    {t('Cancel')}
                   </button>
                   <button type="submit" className="exp-btn exp-btn-primary" disabled={busy}>
-                    {busy ? 'Saving…' : (editingItem ? 'Save Changes' : 'Create Category')}
+                    {busy ? t('Saving…') : (editingItem ? t('Save Changes') : t('Create Category'))}
                   </button>
                 </div>
               </div>
@@ -1715,21 +1726,21 @@ function ExpenseCategoryManagerModal({ onClose, onCategoriesChanged }) {
 
           <div className="exp-cat-table-wrap">
             {loading ? (
-              <div className="exp-cat-empty">Loading categories…</div>
+              <div className="exp-cat-empty">{t('Loading categories…')}</div>
             ) : filteredItems.length === 0 ? (
               <div className="exp-cat-empty">
-                {items.length === 0 ? 'No expense categories found.' : 'No categories match your search or status filter.'}
+                {items.length === 0 ? t('No expense categories found.') : t('No categories match your search or status filter.')}
               </div>
             ) : (
               <table className="exp-mini-table exp-cat-table">
                 <thead>
                   <tr>
-                    <th>Code</th>
-                    <th>Name</th>
-                    <th>Description</th>
-                    <th className="exp-col-num">Usage</th>
-                    <th>Status</th>
-                    <th className="exp-col-actions">Actions</th>
+                    <th>{t('Code')}</th>
+                    <th>{t('Name')}</th>
+                    <th>{t('Description')}</th>
+                    <th className="exp-col-num">{t('Usage')}</th>
+                    <th>{t('Status')}</th>
+                    <th className="exp-col-actions">{t('Actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1743,7 +1754,7 @@ function ExpenseCategoryManagerModal({ onClose, onCategoriesChanged }) {
                         <td className="exp-col-num">{count}</td>
                         <td>
                           <span className={`exp-status ${cat.isActive ? 'exp-status-paid' : 'exp-status-cancelled'}`}>
-                            {cat.status}
+                            {t(cat.status)}
                           </span>
                         </td>
                         <td className="exp-cat-actions-cell">
@@ -1754,7 +1765,7 @@ function ExpenseCategoryManagerModal({ onClose, onCategoriesChanged }) {
                               onClick={() => openEditForm(cat)}
                               disabled={busy}
                             >
-                              Edit
+                              {t('Edit')}
                             </button>
                             <button
                               type="button"
@@ -1762,16 +1773,16 @@ function ExpenseCategoryManagerModal({ onClose, onCategoriesChanged }) {
                               onClick={() => handleToggleActive(cat)}
                               disabled={busy}
                             >
-                              {cat.isActive ? 'Deactivate' : 'Activate'}
+                              {cat.isActive ? t('Deactivate') : t('Activate')}
                             </button>
                             <button
                               type="button"
                               className={`exp-cat-action-btn exp-cat-action-delete${count > 0 ? ' exp-cat-action-disabled' : ''}`}
                               onClick={() => handleDeleteRequest(cat)}
                               disabled={busy}
-                              title={count > 0 ? 'Cannot delete: category is in use. Deactivate instead.' : 'Delete unused category'}
+                              title={count > 0 ? t('Cannot delete: category is in use. Deactivate instead.') : t('Delete unused category')}
                             >
-                              Delete
+                              {t('Delete')}
                             </button>
                           </div>
                         </td>
@@ -1786,7 +1797,7 @@ function ExpenseCategoryManagerModal({ onClose, onCategoriesChanged }) {
 
         <div className="exp-modal-footer">
           <button type="button" className="exp-btn exp-btn-secondary" onClick={onClose} disabled={busy}>
-            Close
+            {t('Close')}
           </button>
         </div>
       </div>
@@ -1797,6 +1808,7 @@ function ExpenseCategoryManagerModal({ onClose, onCategoriesChanged }) {
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function Expenses() {
+  const { t } = useLocalization()
   // Data state
   const [records, setRecords] = useState([])
   const [categories, setCategories] = useState([])
@@ -2152,18 +2164,18 @@ export default function Expenses() {
       {/* Page Header */}
       <FinancePageHeader
         moduleKey="expenses"
-        breadcrumb="Expense Management"
-        title="Expense Management"
-        description="Track seed, fertilizer, labour, machinery, and all farm operational costs."
+        breadcrumb={t('Expense Management')}
+        title={t('Expense Management')}
+        description={t('Track seed, fertilizer, labour, machinery, and all farm operational costs.')}
         actions={
           <>
             <button type="button" className="fin-btn-secondary" onClick={handleExportRegistryCSV} disabled={busy}>
               <DownloadSvgIcon />
-              Export CSV
+              {t('Export CSV')}
             </button>
             <button type="button" className="fin-btn-primary" onClick={handleAddClick} disabled={busy}>
               <PlusSvgIcon />
-              Add Expense
+              {t('Add Expense')}
             </button>
           </>
         }
@@ -2172,10 +2184,10 @@ export default function Expenses() {
       {/* Module Tab Switcher */}
       <div className="exp-module-tabs">
         <button type="button" className={`exp-module-tab-btn ${activeTab === 'registry' ? 'active' : ''}`} onClick={() => setActiveTab('registry')}>
-          📋 Expense Registry &amp; Ledger
+          📋 {t('Expense Registry & Ledger')}
         </button>
         <button type="button" className={`exp-module-tab-btn ${activeTab === 'reports' ? 'active' : ''}`} onClick={() => setActiveTab('reports')}>
-          📊 Reports &amp; Analytics
+          📊 {t('Reports & Analytics')}
         </button>
       </div>
 
@@ -2192,13 +2204,13 @@ export default function Expenses() {
                 <span className="exp-error-text">{safeLoadError}</span>
               </div>
               <button type="button" className="exp-error-retry-btn" onClick={loadExpenses}>
-                ↻ Retry
+                ↻ {t('Retry')}
               </button>
             </div>
           )}
 
           {/* Unified Compact Toolbar */}
-          <div className="exp-toolbar" role="search" aria-label="Expense search and filters">
+          <div className="exp-toolbar" role="search" aria-label={t('Expense search and filters')}>
             {/* 1. Search Expenses */}
             <div className="exp-search-wrap">
               <span className="exp-search-icon" aria-hidden="true">
@@ -2210,10 +2222,10 @@ export default function Expenses() {
               <input
                 type="search"
                 className="exp-input exp-search-input"
-                placeholder="Search expenses…"
+                placeholder={t('Search expenses…')}
                 value={search}
                 onChange={(e) => { setSearch(e.target.value); setPage(1) }}
-                aria-label="Search expenses"
+                aria-label={t('Search expenses')}
               />
             </div>
 
@@ -2232,9 +2244,9 @@ export default function Expenses() {
                 className="exp-input exp-select"
                 value={categoryFilter}
                 onChange={(e) => { setCategoryFilter(e.target.value); setPage(1) }}
-                aria-label="Filter by category"
+                aria-label={t('Filter by category')}
               >
-                <option value="">All Categories</option>
+                <option value="">{t('All Categories')}</option>
                 {catNames.map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
             </div>
@@ -2242,9 +2254,9 @@ export default function Expenses() {
               type="button"
               className="exp-btn exp-btn-secondary exp-manage-cat-btn"
               onClick={() => setCategoryManagerOpen(true)}
-              title="Manage expense categories"
+              title={t('Manage expense categories')}
             >
-              Manage Categories
+              {t('Manage Categories')}
             </button>
 
             {/* 4. Status */}
@@ -2253,10 +2265,10 @@ export default function Expenses() {
                 className="exp-input exp-select"
                 value={statusFilter}
                 onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
-                aria-label="Filter by status"
+                aria-label={t('Filter by status')}
               >
                 {STATUS_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  <option key={opt.value} value={opt.value}>{t(opt.label)}</option>
                 ))}
               </select>
             </div>
@@ -2268,7 +2280,7 @@ export default function Expenses() {
               onClick={() => setShowMoreFilters((v) => !v)}
               aria-expanded={showMoreFilters}
             >
-              <span>More Filters</span>
+              <span>{t('More Filters')}</span>
               {advancedFilterCount > 0 && <span className="exp-filter-count">{advancedFilterCount}</span>}
             </button>
 
@@ -2278,15 +2290,15 @@ export default function Expenses() {
               className="exp-reset-btn"
               onClick={resetFilters}
               disabled={!hasAnyFilter}
-              title="Reset all filters"
-              aria-label="Reset all filters"
+              title={t('Reset all filters')}
+              aria-label={t('Reset all filters')}
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <polyline points="23 4 23 10 17 10" />
                 <polyline points="1 20 1 14 7 14" />
                 <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
               </svg>
-              <span>Reset</span>
+              <span>{t('Reset')}</span>
             </button>
           </div>
 
@@ -2294,41 +2306,41 @@ export default function Expenses() {
           {showMoreFilters && (
             <div className="exp-advanced-filters">
               <div className="exp-advanced-field">
-                <label htmlFor="exp-supplier-filter">Supplier</label>
+                <label htmlFor="exp-supplier-filter">{t('Supplier')}</label>
                 <select
                   id="exp-supplier-filter"
                   className="exp-input exp-select"
                   value={supplierFilter}
                   onChange={(e) => { setSupplierFilter(e.target.value); setPage(1) }}
-                  aria-label="Filter by supplier"
+                  aria-label={t('Filter by supplier')}
                 >
-                  <option value="">All Suppliers</option>
+                  <option value="">{t('All Suppliers')}</option>
                   {suppliers.map((s) => <option key={s.id ?? s.name} value={s.name}>{s.name}</option>)}
                 </select>
               </div>
               <div className="exp-advanced-field">
-                <label htmlFor="exp-farm-filter">Farm</label>
+                <label htmlFor="exp-farm-filter">{t('Farm')}</label>
                 <select
                   id="exp-farm-filter"
                   className="exp-input exp-select"
                   value={farmFilter}
                   onChange={(e) => { setFarmFilter(e.target.value); setPage(1) }}
-                  aria-label="Filter by farm"
+                  aria-label={t('Filter by farm')}
                 >
-                  <option value="">All Farms</option>
+                  <option value="">{t('All Farms')}</option>
                   {farms.map((f) => <option key={f.id ?? f.name} value={f.name}>{f.name}</option>)}
                 </select>
               </div>
               <div className="exp-advanced-field">
-                <label htmlFor="exp-crop-filter">Crop</label>
+                <label htmlFor="exp-crop-filter">{t('Crop')}</label>
                 <select
                   id="exp-crop-filter"
                   className="exp-input exp-select"
                   value={cropFilter}
                   onChange={(e) => { setCropFilter(e.target.value); setPage(1) }}
-                  aria-label="Filter by crop"
+                  aria-label={t('Filter by crop')}
                 >
-                  <option value="">All Crops</option>
+                  <option value="">{t('All Crops')}</option>
                   {crops.map((c) => <option key={c.id ?? c.name} value={c.name}>{c.name}</option>)}
                 </select>
               </div>
@@ -2340,11 +2352,11 @@ export default function Expenses() {
             <div className="exp-active-chips">
               {supplierFilter && (
                 <span className="exp-filter-chip">
-                  Supplier: {supplierFilter}
+                  {t('Supplier')}: {supplierFilter}
                   <button
                     type="button"
                     onClick={() => { setSupplierFilter(''); setPage(1) }}
-                    aria-label="Remove supplier filter"
+                    aria-label={t('Remove supplier filter')}
                   >
                     ×
                   </button>
@@ -2352,11 +2364,11 @@ export default function Expenses() {
               )}
               {farmFilter && (
                 <span className="exp-filter-chip">
-                  Farm: {farmFilter}
+                  {t('Farm')}: {farmFilter}
                   <button
                     type="button"
                     onClick={() => { setFarmFilter(''); setPage(1) }}
-                    aria-label="Remove farm filter"
+                    aria-label={t('Remove farm filter')}
                   >
                     ×
                   </button>
@@ -2364,11 +2376,11 @@ export default function Expenses() {
               )}
               {cropFilter && (
                 <span className="exp-filter-chip">
-                  Crop: {cropFilter}
+                  {t('Crop')}: {cropFilter}
                   <button
                     type="button"
                     onClick={() => { setCropFilter(''); setPage(1) }}
-                    aria-label="Remove crop filter"
+                    aria-label={t('Remove crop filter')}
                   >
                     ×
                   </button>
@@ -2380,20 +2392,20 @@ export default function Expenses() {
           {/* Registry Table */}
           <div className="exp-table-card">
             <div className="exp-table-wrap">
-              <table className="exp-table" aria-label="Expense records">
+              <table className="exp-table" aria-label={t('Expense records')}>
                 <thead>
                   <tr>
-                    <th>Expense No</th>
-                    <th>Date</th>
-                    <th>Category</th>
-                    <th>Description</th>
-                    <th>Supplier</th>
-                    <th>Farm &amp; Crop</th>
-                    <th className="exp-col-amount">Total Expense</th>
-                    <th className="exp-col-amount">Paid</th>
-                    <th className="exp-col-amount">Pending</th>
-                    <th>Status</th>
-                    <th>Actions</th>
+                    <th>{t('Expense No')}</th>
+                    <th>{t('Date')}</th>
+                    <th>{t('Category')}</th>
+                    <th>{t('Description')}</th>
+                    <th>{t('Supplier')}</th>
+                    <th>{t('Farm & Crop')}</th>
+                    <th className="exp-col-amount">{t('Total Expense')}</th>
+                    <th className="exp-col-amount">{t('Paid')}</th>
+                    <th className="exp-col-amount">{t('Pending')}</th>
+                    <th>{t('Status')}</th>
+                    <th>{t('Actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2402,7 +2414,7 @@ export default function Expenses() {
                       <td colSpan={11}>
                         <div className="exp-table-empty">
                           <div className="exp-spinner" />
-                          <strong>Loading expenses…</strong>
+                          <strong>{t('Loading expenses…')}</strong>
                         </div>
                       </td>
                     </tr>
@@ -2411,10 +2423,10 @@ export default function Expenses() {
                       <td colSpan={11}>
                         <div className="exp-table-empty">
                           <span className="exp-empty-icon">⚠</span>
-                          <strong>Unable to load expense records</strong>
+                          <strong>{t('Unable to load expense records')}</strong>
                           <p>{safeLoadError}</p>
                           <div className="exp-empty-actions">
-                            <button type="button" className="exp-btn exp-btn-primary" onClick={loadExpenses}>Retry Connection</button>
+                            <button type="button" className="exp-btn exp-btn-primary" onClick={loadExpenses}>{t('Retry Connection')}</button>
                           </div>
                         </div>
                       </td>
@@ -2424,17 +2436,17 @@ export default function Expenses() {
                       <td colSpan={11}>
                         <div className="exp-table-empty">
                           <span className="exp-empty-icon">📋</span>
-                          <strong>No expense records found</strong>
+                          <strong>{t('No expense records found')}</strong>
                           <p>
                             {hasAnyFilter
-                              ? 'No expense records match your current search or filters.'
-                              : 'Add your first expense voucher to start tracking farm and vendor costs.'}
+                              ? t('No expense records match your current search or filters.')
+                              : t('Add your first expense voucher to start tracking farm and vendor costs.')}
                           </p>
                           <div className="exp-empty-actions">
                             {hasAnyFilter && (
-                              <button type="button" className="exp-btn exp-btn-secondary" onClick={resetFilters}>Clear Filters</button>
+                              <button type="button" className="exp-btn exp-btn-secondary" onClick={resetFilters}>{t('Clear Filters')}</button>
                             )}
-                            <button type="button" className="exp-btn exp-btn-primary" onClick={handleAddClick} disabled={busy}>+ Add Expense</button>
+                            <button type="button" className="exp-btn exp-btn-primary" onClick={handleAddClick} disabled={busy}>+ {t('Add Expense')}</button>
                           </div>
                         </div>
                       </td>
@@ -2459,10 +2471,10 @@ export default function Expenses() {
                         <td>
                           <div className="exp-actions">
                             <TableActionMenu items={[
-                              { label: 'View Detail', icon: 'view', onClick: () => handleViewClick(rec) },
-                              ...(rec.pendingAmount > 0 && rec.status !== 'Cancelled' ? [{ label: 'Record Payment', icon: 'edit', onClick: () => setPaymentModal(rec) }] : []),
-                              { label: 'Edit Expense', icon: 'edit', onClick: () => handleEditClick(rec) },
-                              { label: 'Delete Expense', icon: 'delete', danger: true, onClick: () => { if (!busy) setDeleteTarget(rec) } },
+                              { label: t('View Detail'), icon: 'view', onClick: () => handleViewClick(rec) },
+                              ...(rec.pendingAmount > 0 && rec.status !== 'Cancelled' ? [{ label: t('Record Payment'), icon: 'edit', onClick: () => setPaymentModal(rec) }] : []),
+                              { label: t('Edit Expense'), icon: 'edit', onClick: () => handleEditClick(rec) },
+                              { label: t('Delete Expense'), icon: 'delete', danger: true, onClick: () => { if (!busy) setDeleteTarget(rec) } },
                             ]} />
                           </div>
                         </td>
@@ -2476,21 +2488,21 @@ export default function Expenses() {
             {/* Pagination */}
             <div className="exp-table-footer">
               <span>
-                Showing <strong>{totalCount > 0 ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, totalCount)}</strong> of <strong>{totalCount}</strong> records
+                {t('Showing')} <strong>{totalCount > 0 ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, totalCount)}</strong> {t('of')} <strong>{totalCount}</strong> {t('records')}
               </span>
               <div className="exp-pagination">
                 <select
                   className="exp-input exp-select"
                   style={{ width: 'auto', marginRight: '8px' }}
-                  aria-label="Rows per page"
+                  aria-label={t('Rows per page')}
                   value={pageSize}
                   onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1) }}
                 >
                   {[5, 10, 20, 50].map((sz) => (
-                    <option key={sz} value={sz}>{sz} / page</option>
+                    <option key={sz} value={sz}>{sz} / {t('page')}</option>
                   ))}
                 </select>
-                <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button>
+                <button type="button" aria-label={t('Previous page')} disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button>
                 {Array.from({ length: Math.min(pageCount, 7) }, (_, i) => {
                   const p = pageCount <= 7 ? i + 1 : Math.max(1, Math.min(pageCount - 6, page - 3)) + i
                   return (
@@ -2502,7 +2514,7 @@ export default function Expenses() {
                     >{p}</button>
                   )
                 })}
-                <button type="button" aria-label="Next page" disabled={page >= pageCount} onClick={() => setPage(page + 1)}>›</button>
+                <button type="button" aria-label={t('Next page')} disabled={page >= pageCount} onClick={() => setPage(page + 1)}>›</button>
               </div>
             </div>
           </div>

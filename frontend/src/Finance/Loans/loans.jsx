@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useLocalization } from '../../LocalizationContext.jsx'
 import TableActionMenu from '../../TableActionMenu'
 import './loans.css'
 import { loanService } from './loanService'
@@ -163,6 +164,7 @@ function normalizePayment(raw) {
 }
 
 export default function Loans() {
+  const { t } = useLocalization()
   // Navigation Views: 'loans' | 'payments' | 'schedules' | 'disbursements' | 'reports'
   const [view, setView] = useState('loans')
 
@@ -975,9 +977,9 @@ export default function Loans() {
       {apiError && (
         <div className="loan-error-banner" role="alert">
           <div>
-            <strong>Notice:</strong>{' '}
+            <strong>{t('Notice')}:</strong>{' '}
             {/ERR_NGROK|ngrok|Failed to fetch|NetworkError|ECONNREFUSED|502|503/i.test(apiError)
-              ? 'Unable to connect to the Loan & Finance service right now. Please check your connection and retry.'
+              ? t('Unable to connect to the Loan & Finance service right now. Please check your connection and retry.')
               : apiError}
           </div>
           <button
@@ -990,7 +992,7 @@ export default function Loans() {
               setLoading(false)
             }}
           >
-            Retry Loading
+            {t('Retry Loading')}
           </button>
         </div>
       )}
@@ -998,29 +1000,29 @@ export default function Loans() {
       {/* 1. Standard Enterprise Header */}
       <FinancePageHeader
         moduleKey="loans"
-        breadcrumb="Loans & Finance"
-        title="Loan & Finance Management"
-        description="Complete enterprise agricultural credit, multi-tranche disbursements, repayment schedules, and debt liabilities."
+        breadcrumb={t('Loans & Finance')}
+        title={t('Loan & Finance Management')}
+        description={t('Complete enterprise agricultural credit, multi-tranche disbursements, repayment schedules, and debt liabilities.')}
         actions={
           <>
             {view === 'loans' && (
               <button className="fin-btn-primary" type="button" onClick={handleOpenAddLoan} disabled={loading || saving}>
-                <PlusSvgIcon /> Add New Loan
+                <PlusSvgIcon /> {t('Add New Loan')}
               </button>
             )}
             {view === 'payments' && (
               <button className="fin-btn-primary" type="button" onClick={() => handleOpenAddPayment()} disabled={loading || saving || !eligiblePaymentLoans.length}>
-                <PlusSvgIcon /> Record Loan Payment
+                <PlusSvgIcon /> {t('Record Loan Payment')}
               </button>
             )}
             {view === 'disbursements' && (
               <button className="fin-btn-primary" type="button" onClick={() => eligibleDisbursementLoan && handleOpenDisbursement(eligibleDisbursementLoan)} disabled={loading || saving || !eligibleDisbursementLoan}>
-                <PlusSvgIcon /> Record Disbursement
+                <PlusSvgIcon /> {t('Record Disbursement')}
               </button>
             )}
             {view === 'reports' && (
               <button className="fin-btn-secondary" type="button" onClick={handleExportCSV} disabled={loadingReport || reportData.length === 0}>
-                <DownloadSvgIcon /> Export Report (CSV)
+                <DownloadSvgIcon /> {t('Export Report (CSV)')}
               </button>
             )}
           </>
@@ -1035,7 +1037,7 @@ export default function Loans() {
           onClick={() => { setView('loans'); setPage(1) }}
         >
           <LandmarkIcon size={15} />
-          Loan Registry
+          {t('Loan Registry')}
           <span className="tab-count">{loans.length}</span>
         </button>
 
@@ -1045,7 +1047,7 @@ export default function Loans() {
           onClick={() => { setView('payments'); setPage(1) }}
         >
           <ReceiptTextIcon size={15} />
-          Payment Vouchers
+          {t('Payment Vouchers')}
           <span className="tab-count">{payments.length}</span>
         </button>
 
@@ -1063,7 +1065,7 @@ export default function Loans() {
           }}
         >
           <CalendarIcon size={15} />
-          Repayment Schedules
+          {t('Repayment Schedules')}
         </button>
 
         <button
@@ -1072,7 +1074,7 @@ export default function Loans() {
           onClick={() => { setView('disbursements'); setPage(1) }}
         >
           <CoinsIcon size={15} />
-          Disbursements
+          {t('Disbursements')}
           <span className="tab-count">{allDisbursements.length}</span>
         </button>
 
@@ -1082,7 +1084,7 @@ export default function Loans() {
           onClick={() => { setView('reports'); setPage(1) }}
         >
           <FileTextIcon size={15} />
-          Loan Reports &amp; Analytics
+          {t('Loan Reports & Analytics')}
         </button>
       </div>
 
@@ -1095,9 +1097,9 @@ export default function Loans() {
                 <ReceiptTextIcon size={20} />
               </div>
               <div className="loan-stat-info">
-                <small>Total Payments</small>
-                <strong>{paymentSummary?.totalPaymentsCount ?? payments.length} Vouchers</strong>
-                <span>Recorded EMI payments</span>
+                <small>{t('Total Payments')}</small>
+                <strong>{paymentSummary?.totalPaymentsCount ?? payments.length} {t('Vouchers')}</strong>
+                <span>{t('Recorded EMI payments')}</span>
               </div>
             </div>
 
@@ -1106,9 +1108,9 @@ export default function Loans() {
                 <WalletIcon size={20} />
               </div>
               <div className="loan-stat-info">
-                <small>Total Amount Paid</small>
+                <small>{t('Total Amount Paid')}</small>
                 <strong>{formatCurrency(totalAmountPaid)}</strong>
-                <span>Cumulative cash outflow</span>
+                <span>{t('Cumulative cash outflow')}</span>
               </div>
             </div>
 
@@ -1117,9 +1119,9 @@ export default function Loans() {
                 <CoinsIcon size={20} />
               </div>
               <div className="loan-stat-info">
-                <small>Principal Reductions</small>
+                <small>{t('Principal Reductions')}</small>
                 <strong>{formatCurrency(totalPrincipalPaid)}</strong>
-                <span>Direct liability relief</span>
+                <span>{t('Direct liability relief')}</span>
               </div>
             </div>
 
@@ -1128,9 +1130,9 @@ export default function Loans() {
                 <LandmarkIcon size={20} />
               </div>
               <div className="loan-stat-info">
-                <small>Interest &amp; Charges</small>
+                <small>{t('Interest & Charges')}</small>
                 <strong>{formatCurrency(totalInterestPaid)}</strong>
-                <span>Financing cost paid</span>
+                <span>{t('Financing cost paid')}</span>
               </div>
             </div>
           </>
@@ -1141,9 +1143,9 @@ export default function Loans() {
                 <LandmarkIcon size={20} />
               </div>
               <div className="loan-stat-info">
-                <small>Active Loans</small>
-                <strong>{activeLoansCount} Active</strong>
-                <span>{totalLoansCount} registered debt facilities</span>
+                <small>{t('Active Loans')}</small>
+                <strong>{activeLoansCount} {t('Active')}</strong>
+                <span>{totalLoansCount} {t('registered debt facilities')}</span>
               </div>
             </div>
 
@@ -1152,9 +1154,9 @@ export default function Loans() {
                 <CoinsIcon size={20} />
               </div>
               <div className="loan-stat-info">
-                <small>Total Sanctioned Amount</small>
+                <small>{t('Total Sanctioned Amount')}</small>
                 <strong>{formatCurrency(totalSanctioned)}</strong>
-                <span>Disbursed: {formatCurrency(totalDisbursed)}</span>
+                <span>{t('Disbursed')}: {formatCurrency(totalDisbursed)}</span>
               </div>
             </div>
 
@@ -1163,9 +1165,9 @@ export default function Loans() {
                 <WalletIcon size={20} />
               </div>
               <div className="loan-stat-info">
-                <small>Total Outstanding Amount</small>
+                <small>{t('Total Outstanding Amount')}</small>
                 <strong>{formatCurrency(totalOutstanding)}</strong>
-                <span>Unpaid principal liability</span>
+                <span>{t('Unpaid principal liability')}</span>
               </div>
             </div>
 
@@ -1174,9 +1176,9 @@ export default function Loans() {
                 <CheckCircleIcon size={20} />
               </div>
               <div className="loan-stat-info">
-                <small>Total Amount Paid</small>
+                <small>{t('Total Amount Paid')}</small>
                 <strong>{formatCurrency(totalAmountPaid)}</strong>
-                <span>Principal: {formatCurrency(totalPrincipalPaid)} ({totalRepaidPct.toFixed(1)}%)</span>
+                <span>{t('Principal')}: {formatCurrency(totalPrincipalPaid)} ({totalRepaidPct.toFixed(1)}%)</span>
               </div>
             </div>
           </>
@@ -1194,27 +1196,27 @@ export default function Loans() {
               <SearchIcon size={16} />
               <input
                 type="text"
-                placeholder="Search by loan no, account no, bank / lender, loan type..."
+                placeholder={t('Search by loan no, account no, bank / lender, loan type...')}
                 value={query}
                 onChange={(e) => { setQuery(e.target.value); setPage(1) }}
               />
             </div>
 
             <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}>
-              <option value="All">All Statuses</option>
-              <option value="Active">Active</option>
-              <option value="Closed">Closed</option>
-              <option value="Overdue">Overdue</option>
-              <option value="Pending">Pending</option>
+              <option value="All">{t('All Statuses')}</option>
+              <option value="Active">{t('Active')}</option>
+              <option value="Closed">{t('Closed')}</option>
+              <option value="Overdue">{t('Overdue')}</option>
+              <option value="Pending">{t('Pending')}</option>
             </select>
 
             <select value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setPage(1) }}>
-              <option value="All">All Loan Types</option>
-              {LOAN_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+              <option value="All">{t('All Loan Types')}</option>
+              {LOAN_TYPES.map(lt => <option key={lt} value={lt}>{t(lt)}</option>)}
             </select>
 
             <select value={bankFilter} onChange={(e) => { setBankFilter(e.target.value); setPage(1) }}>
-              <option value="All">All Lenders</option>
+              <option value="All">{t('All Lenders')}</option>
               {Array.from(new Set(loans.map(l => l.bankName).filter(Boolean))).map(b => (
                 <option key={b} value={b}>{b}</option>
               ))}
@@ -1232,7 +1234,7 @@ export default function Loans() {
                   setPage(1)
                 }}
               >
-                Reset Filters
+                {t('Reset Filters')}
               </button>
             )}
           </div>
@@ -1242,34 +1244,34 @@ export default function Loans() {
             <table className="users-table">
               <thead>
                 <tr>
-                  <th>LOAN NO</th>
-                  <th>BANK / LENDER</th>
-                  <th>LOAN TYPE</th>
-                  <th>SANCTIONED</th>
-                  <th>DISBURSED</th>
-                  <th>INTEREST</th>
-                  <th>TENURE</th>
-                  <th>EMI</th>
-                  <th>OUTSTANDING</th>
-                  <th>STATUS</th>
-                  <th style={{ textAlign: 'right', paddingRight: '16px' }}>ACTIONS</th>
+                  <th>{t('LOAN NO')}</th>
+                  <th>{t('BANK / LENDER')}</th>
+                  <th>{t('LOAN TYPE')}</th>
+                  <th>{t('SANCTIONED')}</th>
+                  <th>{t('DISBURSED')}</th>
+                  <th>{t('INTEREST')}</th>
+                  <th>{t('TENURE')}</th>
+                  <th>{t('EMI')}</th>
+                  <th>{t('OUTSTANDING')}</th>
+                  <th>{t('STATUS')}</th>
+                  <th style={{ textAlign: 'right', paddingRight: '16px' }}>{t('ACTIONS')}</th>
                 </tr>
               </thead>
               <tbody>
                 {loading && pagedRecords.length === 0 ? (
                   <tr>
                     <td colSpan={11} style={{ textAlign: 'center', padding: '40px 16px', color: '#64748b', fontSize: '13px' }}>
-                      Loading loan records…
+                      {t('Loading loan records…')}
                     </td>
                   </tr>
                 ) : apiError && pagedRecords.length === 0 ? (
                   <tr>
                     <td colSpan={11} style={{ textAlign: 'center', padding: '44px 16px' }}>
                       <div style={{ color: '#b91c1c', fontSize: '13px' }}>
-                        <strong>Unable to load loan records</strong>
+                        <strong>{t('Unable to load loan records')}</strong>
                         <p style={{ margin: '4px 0 12px', fontSize: '12px', color: '#64748b' }}>
                           {/ERR_NGROK|ngrok|Failed to fetch|NetworkError|ECONNREFUSED|502|503/i.test(apiError)
-                            ? 'Unable to connect to the Loan & Finance service right now.'
+                            ? t('Unable to connect to the Loan & Finance service right now.')
                             : apiError}
                         </p>
                         <button
@@ -1281,7 +1283,7 @@ export default function Loans() {
                             setLoading(false)
                           }}
                         >
-                          Retry Connection
+                          {t('Retry Connection')}
                         </button>
                       </div>
                     </td>
@@ -1291,10 +1293,10 @@ export default function Loans() {
                     <td colSpan={11} style={{ textAlign: 'center', padding: '48px 16px' }}>
                       <div style={{ color: '#64748b', fontSize: '13px' }}>
                         <LandmarkIcon size={32} style={{ margin: '0 auto 8px', display: 'block', opacity: 0.5 }} />
-                        <strong>No loan records found</strong>
-                        <p style={{ margin: '4px 0 12px', fontSize: '11.5px' }}>Register a new loan or adjust your search filter criteria.</p>
+                        <strong>{t('No loan records found')}</strong>
+                        <p style={{ margin: '4px 0 12px', fontSize: '11.5px' }}>{t('Register a new loan or adjust your search filter criteria.')}</p>
                         <button type="button" className="loan-btn-action" onClick={handleOpenAddLoan}>
-                          <PlusIcon size={14} /> Register New Loan
+                          <PlusIcon size={14} /> {t('Register New Loan')}
                         </button>
                       </div>
                     </td>
@@ -1312,10 +1314,10 @@ export default function Loans() {
                       </td>
                       <td>
                         <strong style={{ display: 'block', fontSize: '12px' }}>{loan.bankName}</strong>
-                        <span style={{ fontSize: '10px', color: '#64748b' }}>Start: {formatDate(loan.startDate)}</span>
+                        <span style={{ fontSize: '10px', color: '#64748b' }}>{t('Start')}: {formatDate(loan.startDate)}</span>
                       </td>
                       <td>
-                        <span className="loan-type-pill">{loan.loanType}</span>
+                        <span className="loan-type-pill">{t(loan.loanType)}</span>
                       </td>
                       <td>
                         <strong style={{ fontSize: '12.5px' }}>{formatCurrency(loan.sanctionAmount)}</strong>
@@ -1327,17 +1329,17 @@ export default function Loans() {
                       </td>
                       <td>
                         <span style={{ fontWeight: 600 }}>{loan.interestRate}%</span>
-                        <small style={{ display: 'block', fontSize: '9px', color: '#64748b' }}>{loan.interestType}</small>
+                        <small style={{ display: 'block', fontSize: '9px', color: '#64748b' }}>{t(loan.interestType)}</small>
                       </td>
                       <td>
-                        <span>{loan.tenureMonths} Mo</span>
-                        <small style={{ display: 'block', fontSize: '9px', color: '#64748b' }}>{loan.repaymentFrequency}</small>
+                        <span>{loan.tenureMonths} {t('Mo')}</span>
+                        <small style={{ display: 'block', fontSize: '9px', color: '#64748b' }}>{t(loan.repaymentFrequency)}</small>
                       </td>
                       <td>
                         <strong>{formatCurrency(loan.emi)}</strong>
                         {loan.nextEmiDueDate && (
                           <small style={{ display: 'block', fontSize: '9px', color: '#b45309' }}>
-                            Due: {formatDate(loan.nextEmiDueDate)}
+                            {t('Due')}: {formatDate(loan.nextEmiDueDate)}
                           </small>
                         )}
                       </td>
@@ -1367,7 +1369,7 @@ export default function Loans() {
                       <td>
                         <span className={`loan-status-badge loan-status-${(loan.status || 'Active').toLowerCase()}`}>
                           <i />
-                          {loan.status || 'Active'}
+                          {t(loan.status || 'Active')}
                         </span>
                       </td>
 <td style={{ textAlign: 'center' }}>
@@ -1375,32 +1377,32 @@ export default function Loans() {
                           <TableActionMenu
                             items={[
                               {
-                                label: 'View Details',
+                                label: t('View Details'),
                                 icon: 'view',
                                 onClick: () => openLoanDetails(loan),
                               },
                               loan.status !== 'Closed' ? {
-                                label: 'Record Payment',
+                                label: t('Record Payment'),
                                 icon: 'pay',
                                 onClick: () => handleOpenAddPayment(loan.loanNo),
                               } : null,
                               loan.status !== 'Closed' && loan.disbursedAmount < loan.sanctionAmount ? {
-                                label: 'Disburse Funds',
+                                label: t('Disburse Funds'),
                                 icon: <CoinsIcon size={14} />,
                                 onClick: () => handleOpenDisbursement(loan),
                               } : null,
                               loan.status !== 'Closed' ? {
-                                label: 'Settle & Close',
+                                label: t('Settle & Close'),
                                 icon: <ShieldCheckIcon size={14} />,
                                 onClick: () => handleOpenCloseLoan(loan),
                               } : null,
                               {
-                                label: 'Edit Loan',
+                                label: t('Edit Loan'),
                                 icon: 'edit',
                                 onClick: () => handleOpenEditLoan(loan),
                               },
                               {
-                                label: 'Delete Loan',
+                                label: t('Delete Loan'),
                                 icon: 'delete',
                                 danger: true,
                                 onClick: () => setDeleteConfirm({ type: 'loan', item: loan }),
@@ -1419,10 +1421,10 @@ export default function Loans() {
           {/* Footer Pagination */}
           <div className="users-table-footer">
             <span className="users-counter">
-              Showing {activeList.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, activeList.length)} of {activeList.length} loans
+              {t('Showing')} {activeList.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, activeList.length)} {t('of')} {activeList.length} {t('loans')}
             </span>
             <div className="pagination">
-              <button type="button" aria-label="Previous page" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>
+              <button type="button" aria-label={t('Previous page')} disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>
                 ‹
               </button>
               {Array.from({ length: pageCount }, (_, i) => (
@@ -1435,7 +1437,7 @@ export default function Loans() {
                   {i + 1}
                 </button>
               ))}
-              <button type="button" aria-label="Next page" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>
+              <button type="button" aria-label={t('Next page')} disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>
                 ›
               </button>
             </div>
@@ -1451,20 +1453,20 @@ export default function Loans() {
               <SearchIcon size={16} />
               <input
                 type="text"
-                placeholder="Search by voucher no, loan no, payment mode, reference..."
+                placeholder={t('Search by voucher no, loan no, payment mode, reference...')}
                 value={query}
                 onChange={(e) => { setQuery(e.target.value); setPage(1) }}
               />
             </div>
 
             <select value={selectedLoanFilter} onChange={(e) => { setSelectedLoanFilter(e.target.value); setPage(1) }}>
-              <option value="All">All Loan Numbers</option>
+              <option value="All">{t('All Loan Numbers')}</option>
               {loans.map(l => <option key={l.loanNo} value={l.loanNo}>{l.loanNo} - {l.bankName}</option>)}
             </select>
 
             <select value={paymentModeFilter} onChange={(e) => { setPaymentModeFilter(e.target.value); setPage(1) }}>
-              <option value="All">All Payment Modes</option>
-              {PAYMENT_MODES.map(m => <option key={m} value={m}>{m}</option>)}
+              <option value="All">{t('All Payment Modes')}</option>
+              {PAYMENT_MODES.map(m => <option key={m} value={m}>{t(m)}</option>)}
             </select>
 
             {(query || selectedLoanFilter !== 'All' || paymentModeFilter !== 'All') && (
@@ -1478,7 +1480,7 @@ export default function Loans() {
                   setPage(1)
                 }}
               >
-                Reset Filters
+                {t('Reset Filters')}
               </button>
             )}
           </div>
@@ -1487,35 +1489,35 @@ export default function Loans() {
             <table className="users-table">
               <thead>
                 <tr>
-                  <th>VOUCHER NO</th>
-                  <th>LOAN NO</th>
-                  <th>PAYMENT DATE</th>
-                  <th>TYPE</th>
-                  <th>INST #</th>
-                  <th style={{ textAlign: 'right' }}>PRINCIPAL</th>
-                  <th style={{ textAlign: 'right' }}>INTEREST</th>
-                  <th style={{ textAlign: 'right' }}>PENALTY</th>
-                  <th style={{ textAlign: 'right' }}>TOTAL PAID</th>
-                  <th>PAYMENT MODE</th>
-                  <th>REFERENCE NO</th>
-                  <th>REMARKS</th>
+                  <th>{t('VOUCHER NO')}</th>
+                  <th>{t('LOAN NO')}</th>
+                  <th>{t('PAYMENT DATE')}</th>
+                  <th>{t('TYPE')}</th>
+                  <th>{t('INST #')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('PRINCIPAL')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('INTEREST')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('PENALTY')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('TOTAL PAID')}</th>
+                  <th>{t('PAYMENT MODE')}</th>
+                  <th>{t('REFERENCE NO')}</th>
+                  <th>{t('REMARKS')}</th>
                 </tr>
               </thead>
               <tbody>
                 {loading && pagedRecords.length === 0 ? (
                   <tr>
                     <td colSpan={12} style={{ textAlign: 'center', padding: '40px 16px', color: '#64748b', fontSize: '13px' }}>
-                      Loading payment vouchers…
+                      {t('Loading payment vouchers…')}
                     </td>
                   </tr>
                 ) : apiError && pagedRecords.length === 0 ? (
                   <tr>
                     <td colSpan={12} style={{ textAlign: 'center', padding: '44px 16px' }}>
                       <div style={{ color: '#b91c1c', fontSize: '13px' }}>
-                        <strong>Unable to load payment vouchers</strong>
+                        <strong>{t('Unable to load payment vouchers')}</strong>
                         <p style={{ margin: '4px 0 12px', fontSize: '12px', color: '#64748b' }}>
                           {/ERR_NGROK|ngrok|Failed to fetch|NetworkError|ECONNREFUSED|502|503/i.test(apiError)
-                            ? 'Unable to connect to the Loan & Finance service right now.'
+                            ? t('Unable to connect to the Loan & Finance service right now.')
                             : apiError}
                         </p>
                         <button
@@ -1527,7 +1529,7 @@ export default function Loans() {
                             setLoading(false)
                           }}
                         >
-                          Retry Connection
+                          {t('Retry Connection')}
                         </button>
                       </div>
                     </td>
@@ -1537,10 +1539,10 @@ export default function Loans() {
                     <td colSpan={12} style={{ textAlign: 'center', padding: '48px 16px' }}>
                       <div style={{ color: '#64748b', fontSize: '13px' }}>
                         <ReceiptTextIcon size={32} style={{ margin: '0 auto 8px', display: 'block', opacity: 0.5 }} />
-                        <strong>No loan payments recorded</strong>
-                        <p style={{ margin: '4px 0 12px', fontSize: '11.5px' }}>Record a new installment or loan settlement payment voucher.</p>
+                        <strong>{t('No loan payments recorded')}</strong>
+                        <p style={{ margin: '4px 0 12px', fontSize: '11.5px' }}>{t('Record a new installment or loan settlement payment voucher.')}</p>
                         <button type="button" className="loan-btn-action" onClick={() => handleOpenAddPayment()} disabled={!eligiblePaymentLoans.length}>
-                          <PlusIcon size={14} /> Record Payment
+                          <PlusIcon size={14} /> {t('Record Payment')}
                         </button>
                       </div>
                     </td>
@@ -1558,7 +1560,7 @@ export default function Loans() {
                       <td>{formatDate(p.paymentDate)}</td>
                       <td>
                         <span className="loan-type-chip-sm">
-                          {p.paymentType || 'Regular EMI'}
+                          {t(p.paymentType || 'Regular EMI')}
                         </span>
                       </td>
                       <td>{p.installmentNumber ? `#${p.installmentNumber}` : '—'}</td>
@@ -1575,7 +1577,7 @@ export default function Loans() {
                         {formatCurrency(p.totalPayment)}
                       </td>
                       <td>
-                        <span className="loan-payment-mode-text">{p.paymentMode}</span>
+                        <span className="loan-payment-mode-text">{t(p.paymentMode)}</span>
                       </td>
                       <td>
                         <span style={{ fontFamily: 'monospace', fontSize: '10.5px' }}>{p.referenceNo || '—'}</span>
@@ -1592,10 +1594,10 @@ export default function Loans() {
 
           <div className="users-table-footer">
             <span className="users-counter">
-              Showing {activeList.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, activeList.length)} of {activeList.length} vouchers
+              {t('Showing')} {activeList.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, activeList.length)} {t('of')} {activeList.length} {t('vouchers')}
             </span>
             <div className="pagination">
-              <button type="button" aria-label="Previous page" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>
+              <button type="button" aria-label={t('Previous page')} disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>
                 ‹
               </button>
               {Array.from({ length: pageCount }, (_, i) => (
@@ -1608,7 +1610,7 @@ export default function Loans() {
                   {i + 1}
                 </button>
               ))}
-              <button type="button" aria-label="Next page" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>
+              <button type="button" aria-label={t('Next page')} disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>
                 ›
               </button>
             </div>
@@ -1621,7 +1623,7 @@ export default function Loans() {
         <div className="users-panel">
           <div className="users-toolbar" style={{ justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-              <label className="loan-field-label">Select Farm Loan:</label>
+              <label className="loan-field-label">{t('Select Farm Loan')}:</label>
               <select
                 value={scheduleLoanNo}
                 onChange={(e) => {
@@ -1631,10 +1633,10 @@ export default function Loans() {
                 }}
                 style={{ height: '36px', minWidth: '220px' }}
               >
-                {loans.length === 0 && <option value="">No loans available</option>}
+                {loans.length === 0 && <option value="">{t('No loans available')}</option>}
                 {loans.map(l => (
                   <option key={l.loanNo} value={l.loanNo}>
-                    {l.loanNo} – {l.bankName} (Bal: {formatCurrency(l.outstandingPrincipal ?? l.outstandingAmount ?? 0)})
+                    {l.loanNo} – {l.bankName} ({t('Bal')}: {formatCurrency(l.outstandingPrincipal ?? l.outstandingAmount ?? 0)})
                   </option>
                 ))}
               </select>
@@ -1653,7 +1655,7 @@ export default function Loans() {
                       if (selectedScheduleLoan) handleRecalculateSchedule(selectedScheduleLoan.loanId)
                     }}
                   >
-                    {saving ? 'Recalculating...' : 'Recalculate Schedule'}
+                    {saving ? t('Recalculating...') : t('Recalculate Schedule')}
                   </button>
                   <button
                     type="button"
@@ -1661,7 +1663,7 @@ export default function Loans() {
                     disabled={saving || loadingSchedule || isClosed}
                     onClick={() => handleOpenAddPayment(scheduleLoanNo)}
                   >
-                    <ReceiptTextIcon size={14} /> Record Payment
+                    <ReceiptTextIcon size={14} /> {t('Record Payment')}
                   </button>
                 </div>
               )
@@ -1673,30 +1675,30 @@ export default function Loans() {
             <table className="users-table">
               <thead>
                 <tr>
-                  <th>INST #</th>
-                  <th>DUE DATE</th>
-                  <th style={{ textAlign: 'right' }}>OPENING PRINCIPAL</th>
-                  <th style={{ textAlign: 'right' }}>PRINCIPAL</th>
-                  <th style={{ textAlign: 'right' }}>INTEREST</th>
-                  <th style={{ textAlign: 'right' }}>SCHEDULED EMI</th>
-                  <th style={{ textAlign: 'right' }}>PAID AMOUNT</th>
-                  <th style={{ textAlign: 'right' }}>REMAINING</th>
-                  <th style={{ textAlign: 'right' }}>CLOSING PRINCIPAL</th>
-                  <th>STATUS</th>
-                  <th style={{ textAlign: 'center' }}>ACTION</th>
+                  <th>{t('INST #')}</th>
+                  <th>{t('DUE DATE')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('OPENING PRINCIPAL')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('PRINCIPAL')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('INTEREST')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('SCHEDULED EMI')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('PAID AMOUNT')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('REMAINING')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('CLOSING PRINCIPAL')}</th>
+                  <th>{t('STATUS')}</th>
+                  <th style={{ textAlign: 'center' }}>{t('ACTION')}</th>
                 </tr>
               </thead>
               <tbody>
                 {loadingSchedule ? (
                   <tr>
-                    <td colSpan={11} style={{ textAlign: 'center', padding: '32px' }}>Loading repayment schedule...</td>
+                    <td colSpan={11} style={{ textAlign: 'center', padding: '32px' }}>{t('Loading repayment schedule...')}</td>
                   </tr>
                 ) : activeLoanSchedule.length === 0 ? (
                   <tr>
                     <td colSpan={11} style={{ textAlign: 'center', padding: '48px 16px' }}>
                       <CalendarIcon size={32} style={{ margin: '0 auto 8px', display: 'block', opacity: 0.5 }} />
-                      <strong>No schedule generated yet</strong>
-                      <p style={{ margin: '4px 0 12px', fontSize: '11.5px' }}>Click below to generate the standard amortization schedule for this loan.</p>
+                      <strong>{t('No schedule generated yet')}</strong>
+                      <p style={{ margin: '4px 0 12px', fontSize: '11.5px' }}>{t('Click below to generate the standard amortization schedule for this loan.')}</p>
                       <button
                         type="button"
                         className="loan-btn-action"
@@ -1706,7 +1708,7 @@ export default function Loans() {
                           if (target) handleRecalculateSchedule(target.loanId)
                         }}
                       >
-                        Generate Amortization Schedule
+                        {t('Generate Amortization Schedule')}
                       </button>
                     </td>
                   </tr>
@@ -1729,7 +1731,7 @@ export default function Loans() {
                         <td style={{ textAlign: 'right' }}>{formatCurrency(inst.closingPrincipal)}</td>
                         <td>
                           <span className={`inst-pill ${(inst.status || 'Pending').toLowerCase().replace(' ', '-')}`}>
-                            {inst.status}
+                            {t(inst.status || 'Pending')}
                           </span>
                         </td>
                         <td style={{ textAlign: 'center' }}>
@@ -1741,7 +1743,7 @@ export default function Loans() {
                               disabled={saving || loadingSchedule}
                               onClick={() => handleOpenAddPayment(scheduleLoanNo, inst.installmentNumber)}
                             >
-                              Pay Inst #{inst.installmentNumber}
+                              {t('Pay Inst')} #{inst.installmentNumber}
                             </button>
                           )}
                         </td>
@@ -1760,16 +1762,16 @@ export default function Loans() {
         <div className="users-panel">
           <div className="users-toolbar" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
             <div>
-              <strong className="loan-toolbar-title">Multi-Tranche Loan Disbursements</strong>
+              <strong className="loan-toolbar-title">{t('Multi-Tranche Loan Disbursements')}</strong>
               <span style={{ display: 'block', fontSize: '11px', color: '#64748b' }}>
-                Track all credit tranches drawn against sanctioned agricultural facilities.
+                {t('Track all credit tranches drawn against sanctioned agricultural facilities.')}
               </span>
             </div>
             <div className="user-search" style={{ maxWidth: '320px' }}>
               <SearchIcon size={16} />
               <input
                 type="text"
-                placeholder="Search disbursement, loan no, lender, ref..."
+                placeholder={t('Search disbursement, loan no, lender, ref...')}
                 value={disbursementQuery}
                 onChange={(e) => { setDisbursementQuery(e.target.value); setPage(1) }}
               />
@@ -1780,32 +1782,32 @@ export default function Loans() {
             <table className="users-table">
               <thead>
                 <tr>
-                  <th>DISBURSEMENT NO</th>
-                  <th>LOAN NO</th>
-                  <th>LENDER</th>
-                  <th>FACILITY TYPE</th>
-                  <th>DISBURSEMENT DATE</th>
-                  <th style={{ textAlign: 'right' }}>DISBURSED AMOUNT</th>
-                  <th>BANK ACCOUNT</th>
-                  <th>REFERENCE NO</th>
-                  <th>REMARKS</th>
+                  <th>{t('DISBURSEMENT NO')}</th>
+                  <th>{t('LOAN NO')}</th>
+                  <th>{t('LENDER')}</th>
+                  <th>{t('FACILITY TYPE')}</th>
+                  <th>{t('DISBURSEMENT DATE')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('DISBURSED AMOUNT')}</th>
+                  <th>{t('BANK ACCOUNT')}</th>
+                  <th>{t('REFERENCE NO')}</th>
+                  <th>{t('REMARKS')}</th>
                 </tr>
               </thead>
               <tbody>
                 {loading && pagedRecords.length === 0 ? (
                   <tr>
                     <td colSpan={9} style={{ textAlign: 'center', padding: '40px 16px', color: '#64748b', fontSize: '13px' }}>
-                      Loading disbursements…
+                      {t('Loading disbursements…')}
                     </td>
                   </tr>
                 ) : apiError && pagedRecords.length === 0 ? (
                   <tr>
                     <td colSpan={9} style={{ textAlign: 'center', padding: '44px 16px' }}>
                       <div style={{ color: '#b91c1c', fontSize: '13px' }}>
-                        <strong>Unable to load disbursements</strong>
+                        <strong>{t('Unable to load disbursements')}</strong>
                         <p style={{ margin: '4px 0 12px', fontSize: '12px', color: '#64748b' }}>
                           {/ERR_NGROK|ngrok|Failed to fetch|NetworkError|ECONNREFUSED|502|503/i.test(apiError)
-                            ? 'Unable to connect to the Loan & Finance service right now.'
+                            ? t('Unable to connect to the Loan & Finance service right now.')
                             : apiError}
                         </p>
                         <button
@@ -1817,7 +1819,7 @@ export default function Loans() {
                             setLoading(false)
                           }}
                         >
-                          Retry Connection
+                          {t('Retry Connection')}
                         </button>
                       </div>
                     </td>
@@ -1826,8 +1828,8 @@ export default function Loans() {
                   <tr>
                     <td colSpan={9} style={{ textAlign: 'center', padding: '48px 16px' }}>
                       <CoinsIcon size={32} style={{ margin: '0 auto 8px', display: 'block', opacity: 0.5 }} />
-                      <strong>No disbursements recorded</strong>
-                      <p style={{ margin: '4px 0 12px', fontSize: '11.5px' }}>Record a new loan tranche disbursement or adjust your search filter.</p>
+                      <strong>{t('No disbursements recorded')}</strong>
+                      <p style={{ margin: '4px 0 12px', fontSize: '11.5px' }}>{t('Record a new loan tranche disbursement or adjust your search filter.')}</p>
                     </td>
                   </tr>
                 ) : (
@@ -1838,7 +1840,7 @@ export default function Loans() {
                       </td>
                       <td><strong>{d.loanNo}</strong></td>
                       <td>{d.bankName}</td>
-                      <td><span className="loan-type-pill">{d.loanType}</span></td>
+                      <td><span className="loan-type-pill">{t(d.loanType)}</span></td>
                       <td>{formatDate(d.disbursementDate)}</td>
                       <td style={{ textAlign: 'right', fontWeight: 800, color: '#2563eb', fontSize: '12.5px' }}>
                         {formatCurrency(d.disbursedAmount)}
@@ -1855,10 +1857,10 @@ export default function Loans() {
 
           <div className="users-table-footer">
             <span className="users-counter">
-              Showing {activeList.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, activeList.length)} of {activeList.length} disbursements
+              {t('Showing')} {activeList.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, activeList.length)} {t('of')} {activeList.length} {t('disbursements')}
             </span>
             <div className="pagination">
-              <button type="button" aria-label="Previous page" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>
+              <button type="button" aria-label={t('Previous page')} disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>
                 ‹
               </button>
               {Array.from({ length: pageCount }, (_, i) => (
@@ -1871,7 +1873,7 @@ export default function Loans() {
                   {i + 1}
                 </button>
               ))}
-              <button type="button" aria-label="Next page" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>
+              <button type="button" aria-label={t('Next page')} disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>
                 ›
               </button>
             </div>
@@ -1884,16 +1886,16 @@ export default function Loans() {
         <div className="users-panel">
           <div className="loan-reports-toolbar">
             <div className="loan-reports-filters">
-              <label className="loan-field-label">Report:</label>
+              <label className="loan-field-label">{t('Report')}:</label>
               <select
                 value={activeReportId}
                 onChange={(e) => setActiveReportId(e.target.value)}
                 style={{ height: '34px', minWidth: '220px', fontWeight: 600 }}
               >
-                {REPORT_TYPES.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+                {REPORT_TYPES.map(r => <option key={r.id} value={r.id}>{t(r.name)}</option>)}
               </select>
 
-              <label style={{ fontSize: '11px', color: '#64748b', marginLeft: '6px' }}>From:</label>
+              <label style={{ fontSize: '11px', color: '#64748b', marginLeft: '6px' }}>{t('From')}:</label>
               <input
                 type="date"
                 value={reportFromDate}
@@ -1901,7 +1903,7 @@ export default function Loans() {
                 style={{ height: '34px', padding: '0 8px', fontSize: '11px' }}
               />
 
-              <label style={{ fontSize: '11px', color: '#64748b' }}>To:</label>
+              <label style={{ fontSize: '11px', color: '#64748b' }}>{t('To')}:</label>
               <input
                 type="date"
                 value={reportToDate}
@@ -1914,7 +1916,7 @@ export default function Loans() {
                 onChange={(e) => setReportBankFilter(e.target.value)}
                 style={{ height: '34px' }}
               >
-                <option value="All">All Lenders</option>
+                <option value="All">{t('All Lenders')}</option>
                 {Array.from(new Set(loans.map(l => l.bankName).filter(Boolean))).map(b => (
                   <option key={b} value={b}>{b}</option>
                 ))}
@@ -1925,9 +1927,9 @@ export default function Loans() {
                 onChange={(e) => setReportTypeFilter(e.target.value)}
                 style={{ height: '34px' }}
               >
-                <option value="All">All Loan Types</option>
-                {LOAN_TYPES.map(t => (
-                  <option key={t} value={t}>{t}</option>
+                <option value="All">{t('All Loan Types')}</option>
+                {LOAN_TYPES.map(lt => (
+                  <option key={lt} value={lt}>{t(lt)}</option>
                 ))}
               </select>
 
@@ -1936,20 +1938,20 @@ export default function Loans() {
                 onChange={(e) => setReportStatusFilter(e.target.value)}
                 style={{ height: '34px' }}
               >
-                <option value="All">All Statuses</option>
-                <option value="Active">Active</option>
-                <option value="Pending">Pending</option>
-                <option value="Overdue">Overdue</option>
-                <option value="Closed">Closed</option>
+                <option value="All">{t('All Statuses')}</option>
+                <option value="Active">{t('Active')}</option>
+                <option value="Pending">{t('Pending')}</option>
+                <option value="Overdue">{t('Overdue')}</option>
+                <option value="Closed">{t('Closed')}</option>
               </select>
             </div>
 
             <div className="loan-reports-actions">
               <button type="button" className="loan-export-btn" onClick={handleExportCSV} disabled={loadingReport || reportData.length === 0}>
-                <DownloadIcon size={14} /> Export CSV / Excel
+                <DownloadIcon size={14} /> {t('Export CSV / Excel')}
               </button>
               <button type="button" className="loan-print-btn" onClick={() => window.print()}>
-                <PrinterIcon size={14} /> Print Statement
+                <PrinterIcon size={14} /> {t('Print Statement')}
               </button>
             </div>
           </div>
@@ -1957,12 +1959,12 @@ export default function Loans() {
           {/* Render Active Report Data Table */}
           <div className="users-table-wrap">
             {loadingReport ? (
-              <div style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>Generating report data...</div>
+              <div style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>{t('Generating report data...')}</div>
             ) : reportData.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '48px 16px', color: '#64748b' }}>
                 <FileTextIcon size={32} style={{ margin: '0 auto 8px', display: 'block', opacity: 0.5 }} />
-                <strong>No records found for the selected report filters</strong>
-                <p style={{ margin: '4px 0 0', fontSize: '11.5px' }}>Adjust your date range or filter criteria above.</p>
+                <strong>{t('No records found for the selected report filters')}</strong>
+                <p style={{ margin: '4px 0 0', fontSize: '11.5px' }}>{t('Adjust your date range or filter criteria above.')}</p>
               </div>
             ) : (
               <table className="users-table">
@@ -2005,25 +2007,25 @@ export default function Loans() {
           <div className="user-modal user-modal-card" style={{ maxWidth: '720px' }}>
             <div className="modal-header">
               <div>
-                <h2>{loanModal.isEdit ? 'Edit Loan Facility' : 'Register New Farm Loan'}</h2>
-                <p>Configure sanction credit terms, interest calculation method, and repayment schedule.</p>
+                <h2>{loanModal.isEdit ? t('Edit Loan Facility') : t('Register New Farm Loan')}</h2>
+                <p>{t('Configure sanction credit terms, interest calculation method, and repayment schedule.')}</p>
               </div>
               <button type="button" className="modal-close" onClick={() => !saving && setLoanModal(null)}>×</button>
             </div>
 
             {modalError && (
               <div className="loan-error-banner" role="alert" style={{ margin: '12px 24px 0' }}>
-                <div><strong>Error:</strong> {modalError}</div>
+                <div><strong>{t('Error')}:</strong> {modalError}</div>
               </div>
             )}
 
             <form onSubmit={handleSaveLoan}>
               <div className="modal-body" style={{ maxHeight: '72vh', overflowY: 'auto' }}>
                 <div className="form-section">
-                  <h3>1. BASIC LOAN &amp; LENDER IDENTIFICATION</h3>
+                  <h3>1. {t('BASIC LOAN & LENDER IDENTIFICATION')}</h3>
                   <div className="form-grid">
                     <label>
-                      Loan Number <em>*</em>
+                      {t('Loan Number')} <em>*</em>
                       <input
                         type="text"
                         name="loanNo"
@@ -2034,7 +2036,7 @@ export default function Loans() {
                     </label>
 
                     <label>
-                      Loan Account Number (Bank)
+                      {t('Loan Account Number (Bank)')}
                       <input
                         type="text"
                         name="loanAccountNo"
@@ -2044,13 +2046,13 @@ export default function Loans() {
                     </label>
 
                     <label>
-                      Bank / Lending Institution <em>*</em>
+                      {t('Bank / Lending Institution')} <em>*</em>
                       <select
                         name="bankName"
                         defaultValue={loanModal.data.bankName || ''}
                         required
                       >
-                        <option value="" disabled>Select Bank / Lender...</option>
+                        <option value="" disabled>{t('Select Bank / Lender...')}</option>
                         {COMMON_BANKS.map(b => <option key={b} value={b}>{b}</option>)}
                         {loanModal.data.bankName && !COMMON_BANKS.includes(loanModal.data.bankName) && (
                           <option value={loanModal.data.bankName}>{loanModal.data.bankName}</option>
@@ -2059,19 +2061,19 @@ export default function Loans() {
                     </label>
 
                     <label>
-                      Loan Type <em>*</em>
+                      {t('Loan Type')} <em>*</em>
                       <select name="loanType" defaultValue={loanModal.data.loanType}>
-                        {LOAN_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                        {LOAN_TYPES.map(lt => <option key={lt} value={lt}>{t(lt)}</option>)}
                       </select>
                     </label>
 
                     <label className="field-wide">
-                      Linked Bank / Cash Account
+                      {t('Linked Bank / Cash Account')}
                       <select
                         name="accountKey"
                         defaultValue={getLoanAccountKey(loanModal.data)}
                       >
-                        <option value="">Select Bank / Cash Account (Optional)...</option>
+                        <option value="">{t('Select Bank / Cash Account (Optional)...')}</option>
                         {bankAccountsList.map((ba) => (
                           <option key={ba.key} value={ba.key}>
                             {ba.displayName}
@@ -2083,10 +2085,10 @@ export default function Loans() {
                 </div>
 
                 <div className="form-section">
-                  <h3>2. CREDIT AMOUNTS, TENURE &amp; INTEREST TERMS</h3>
+                  <h3>2. {t('CREDIT AMOUNTS, TENURE & INTEREST TERMS')}</h3>
                   <div className="form-grid">
                     <label>
-                      Sanctioned Amount (₹) <em>*</em>
+                      {t('Sanctioned Amount')} (₹) <em>*</em>
                       <input
                         type="number"
                         step="0.01"
@@ -2099,19 +2101,19 @@ export default function Loans() {
                     </label>
 
                     <label>
-                      Disbursed Amount (₹)
+                      {t('Disbursed Amount')} (₹)
                       <input
                         type="number"
                         step="0.01"
                         min="0"
                         name="disbursedAmount"
                         defaultValue={loanModal.data.disbursedAmount}
-                        placeholder="Defaults to sanction amount"
+                        placeholder={t('Defaults to sanction amount')}
                       />
                     </label>
 
                     <label>
-                      Annual Interest Rate (% p.a.) <em>*</em>
+                      {t('Annual Interest Rate')} (% p.a.) <em>*</em>
                       <input
                         type="number"
                         step="0.01"
@@ -2125,15 +2127,15 @@ export default function Loans() {
                     </label>
 
                     <label>
-                      Interest Rate Type
+                      {t('Interest Rate Type')}
                       <select name="interestType" defaultValue={loanModal.data.interestType || 'Fixed'}>
-                        <option value="Fixed">Fixed Interest Rate</option>
-                        <option value="Floating">Floating Interest Rate</option>
+                        <option value="Fixed">{t('Fixed Interest Rate')}</option>
+                        <option value="Floating">{t('Floating Interest Rate')}</option>
                       </select>
                     </label>
 
                     <label>
-                      Loan Tenure (Months) <em>*</em>
+                      {t('Loan Tenure (Months)')} <em>*</em>
                       <input
                         type="number"
                         min="1"
@@ -2146,26 +2148,26 @@ export default function Loans() {
                     </label>
 
                     <label>
-                      Repayment Frequency <em>*</em>
+                      {t('Repayment Frequency')} <em>*</em>
                       <select name="repaymentFrequency" defaultValue={loanModal.data.repaymentFrequency || 'Monthly'}>
-                        {FREQUENCIES.map(f => <option key={f} value={f}>{f}</option>)}
+                        {FREQUENCIES.map(f => <option key={f} value={f}>{t(f)}</option>)}
                       </select>
                     </label>
 
                     <label>
-                      Scheduled EMI (₹)
+                      {t('Scheduled EMI')} (₹)
                       <input
                         type="number"
                         step="0.01"
                         min="0"
                         name="emi"
                         defaultValue={loanModal.data.emi}
-                        placeholder="Auto-calculated from terms"
+                        placeholder={t('Auto-calculated from terms')}
                       />
                     </label>
 
                     <label>
-                      Processing Fees &amp; Charges (₹)
+                      {t('Processing Fees & Charges')} (₹)
                       <input
                         type="number"
                         step="0.01"
@@ -2177,7 +2179,7 @@ export default function Loans() {
                     </label>
 
                     <label>
-                      Start Date (Disbursal Date) <em>*</em>
+                      {t('Start Date (Disbursal Date)')} <em>*</em>
                       <input
                         type="date"
                         name="startDate"
@@ -2187,7 +2189,7 @@ export default function Loans() {
                     </label>
 
                     <label>
-                      Maturity / End Date
+                      {t('Maturity / End Date')}
                       <input
                         type="date"
                         name="endDate"
@@ -2196,44 +2198,44 @@ export default function Loans() {
                     </label>
 
                     <label>
-                      Current Outstanding Principal (₹)
+                      {t('Current Outstanding Principal')} (₹)
                       <input
                         type="number"
                         step="0.01"
                         min="0"
                         name="outstandingAmount"
                         defaultValue={loanModal.data.outstandingAmount}
-                        placeholder="Leave blank to match disbursed"
+                        placeholder={t('Leave blank to match disbursed')}
                       />
                     </label>
 
                     <label>
-                      Status
+                      {t('Status')}
                       <select name="status" defaultValue={loanModal.data.status || 'Active'}>
-                        <option value="Active">Active</option>
-                        <option value="Pending">Pending</option>
-                        <option value="Overdue">Overdue</option>
-                        <option value="Closed">Closed</option>
+                        <option value="Active">{t('Active')}</option>
+                        <option value="Pending">{t('Pending')}</option>
+                        <option value="Overdue">{t('Overdue')}</option>
+                        <option value="Closed">{t('Closed')}</option>
                       </select>
                     </label>
 
                     <label className="field-wide">
-                      Loan Purpose
+                      {t('Loan Purpose')}
                       <input
                         type="text"
                         name="loanPurpose"
                         defaultValue={loanModal.data.loanPurpose}
-                        placeholder="e.g. Seasonal agricultural cultivation & farm inputs financing"
+                        placeholder={t('e.g. Seasonal agricultural cultivation & farm inputs financing')}
                       />
                     </label>
 
                     <label className="field-wide">
-                      Remarks &amp; Operational Notes
+                      {t('Remarks & Operational Notes')}
                       <textarea
                         name="remarks"
                         rows={2}
                         defaultValue={loanModal.data.remarks}
-                        placeholder="e.g. Subsidised interest rate under government scheme"
+                        placeholder={t('e.g. Subsidised interest rate under government scheme')}
                       />
                     </label>
                   </div>
@@ -2241,11 +2243,11 @@ export default function Loans() {
               </div>
 
               <div className="modal-footer">
-                <span>All mandatory fields marked with an asterisk (*).</span>
+                <span>{t('All mandatory fields marked with an asterisk (*).')}</span>
                 <div>
-                  <button type="button" onClick={() => setLoanModal(null)} disabled={saving}>Cancel</button>
+                  <button type="button" onClick={() => setLoanModal(null)} disabled={saving}>{t('Cancel')}</button>
                   <button type="submit" className="save-button" disabled={saving}>
-                    {saving ? 'Saving...' : (loanModal.isEdit ? 'Update Loan' : 'Register Loan')}
+                    {saving ? t('Saving...') : (loanModal.isEdit ? t('Update Loan') : t('Register Loan'))}
                   </button>
                 </div>
               </div>
@@ -2262,15 +2264,15 @@ export default function Loans() {
           <div className="user-modal user-modal-card" style={{ maxWidth: '620px' }}>
             <div className="modal-header">
               <div>
-                <h2>Record Loan Payment Voucher</h2>
-                <p>Record installment repayment, separate principal vs interest, and update balance.</p>
+                <h2>{t('Record Loan Payment Voucher')}</h2>
+                <p>{t('Record installment repayment, separate principal vs interest, and update balance.')}</p>
               </div>
               <button type="button" className="modal-close" onClick={() => !saving && setPaymentModal(null)}>×</button>
             </div>
 
             {modalError && (
               <div className="loan-error-banner" role="alert" style={{ margin: '12px 24px 0' }}>
-                <div><strong>Error:</strong> {modalError}</div>
+                <div><strong>{t('Error')}:</strong> {modalError}</div>
               </div>
             )}
 
@@ -2279,17 +2281,17 @@ export default function Loans() {
                 <div className="form-section">
                   <div className="form-grid">
                     <label>
-                      Voucher Number (Optional)
+                      {t('Voucher Number (Optional)')}
                       <input
                         type="text"
                         name="voucherNo"
                         defaultValue=""
-                        placeholder="Auto-generated if left blank"
+                        placeholder={t('Auto-generated if left blank')}
                       />
                     </label>
 
                     <label>
-                      Target Loan <em>*</em>
+                      {t('Target Loan')} <em>*</em>
                       <select
                         name="loanNo"
                         value={paymentModal.data.loanNo}
@@ -2322,14 +2324,14 @@ export default function Loans() {
                       >
                         {eligiblePaymentLoans.map(l => (
                           <option key={l.loanNo} value={l.loanNo}>
-                            {l.loanNo} – {l.bankName} (Bal: {formatCurrency(l.outstandingPrincipal ?? l.outstandingAmount ?? 0)})
+                            {l.loanNo} – {l.bankName} ({t('Bal')}: {formatCurrency(l.outstandingPrincipal ?? l.outstandingAmount ?? 0)})
                           </option>
                         ))}
                       </select>
                     </label>
 
                     <label>
-                      Payment Date <em>*</em>
+                      {t('Payment Date')} <em>*</em>
                       <input
                         type="date"
                         name="paymentDate"
@@ -2339,38 +2341,38 @@ export default function Loans() {
                     </label>
 
                     <label>
-                      Payment Type
+                      {t('Payment Type')}
                       <select name="paymentType" defaultValue={paymentModal.data.paymentType || 'Regular EMI'}>
-                        <option value="Regular EMI">Regular EMI Installment</option>
-                        <option value="Partial Payment">Partial Payment</option>
-                        <option value="Advance Payment">Advance Payment</option>
-                        <option value="Prepayment / Foreclosure">Prepayment / Foreclosure</option>
+                        <option value="Regular EMI">{t('Regular EMI Installment')}</option>
+                        <option value="Partial Payment">{t('Partial Payment')}</option>
+                        <option value="Advance Payment">{t('Advance Payment')}</option>
+                        <option value="Prepayment / Foreclosure">{t('Prepayment / Foreclosure')}</option>
                       </select>
                     </label>
 
                     <label>
-                      Installment Number (Optional)
+                      {t('Installment Number (Optional)')}
                       <input
                         type="number"
                         min="1"
                         step="1"
                         name="installmentNumber"
                         defaultValue={paymentModal.data.installmentNumber || ''}
-                        placeholder="e.g. 1 (auto-allocates if empty)"
+                        placeholder={t('e.g. 1 (auto-allocates if empty)')}
                       />
                     </label>
 
                     <label>
-                      Payment Mode <em>*</em>
+                      {t('Payment Mode')} <em>*</em>
                       <select name="paymentMode" defaultValue={paymentModal.data.paymentMode}>
-                        {PAYMENT_MODES.map(m => <option key={m} value={m}>{m}</option>)}
+                        {PAYMENT_MODES.map(m => <option key={m} value={m}>{t(m)}</option>)}
                       </select>
                     </label>
 
                     <label>
-                      Paid From Bank / Cash Account
+                      {t('Paid From Bank / Cash Account')}
                       <select name="accountKey" defaultValue={paymentModal.data.accountKey || ''}>
-                        <option value="">Select Bank / Cash Account...</option>
+                        <option value="">{t('Select Bank / Cash Account...')}</option>
                         {bankAccountsList.map((ba) => (
                           <option key={ba.key} value={ba.key}>
                             {ba.displayName}
@@ -2382,10 +2384,10 @@ export default function Loans() {
                 </div>
 
                 <div className="form-section">
-                  <h3>PAYMENT ALLOCATION BREAKDOWN</h3>
+                  <h3>{t('PAYMENT ALLOCATION BREAKDOWN')}</h3>
                   <div className="form-grid">
                     <label>
-                      Principal Portion (₹) <em>*</em>
+                      {t('Principal Portion')} (₹) <em>*</em>
                       <input
                         type="number"
                         step="0.01"
@@ -2404,12 +2406,12 @@ export default function Loans() {
                           }))
                         }}
                         required
-                        placeholder="Reduces outstanding principal"
+                        placeholder={t('Reduces outstanding principal')}
                       />
                     </label>
 
                     <label>
-                      Interest Portion (₹) <em>*</em>
+                      {t('Interest Portion')} (₹) <em>*</em>
                       <input
                         type="number"
                         step="0.01"
@@ -2428,12 +2430,12 @@ export default function Loans() {
                           }))
                         }}
                         required
-                        placeholder="Financing cost"
+                        placeholder={t('Financing cost')}
                       />
                     </label>
 
                     <label>
-                      Late Penalty / Other Charges (₹)
+                      {t('Late Penalty / Other Charges')} (₹)
                       <input
                         type="number"
                         step="0.01"
@@ -2451,12 +2453,12 @@ export default function Loans() {
                             },
                           }))
                         }}
-                        placeholder="Optional penalty"
+                        placeholder={t('Optional penalty')}
                       />
                     </label>
 
                     <label>
-                      Total Payment (₹)
+                      {t('Total Payment')} (₹)
                       <input
                         type="text"
                         readOnly
@@ -2466,7 +2468,7 @@ export default function Loans() {
                     </label>
 
                     <label>
-                      Transaction Reference / UTR
+                      {t('Transaction Reference / UTR')}
                       <input
                         type="text"
                         name="referenceNo"
@@ -2476,12 +2478,12 @@ export default function Loans() {
                     </label>
 
                     <label className="field-wide">
-                      Remarks / Notes
+                      {t('Remarks / Notes')}
                       <input
                         type="text"
                         name="remarks"
                         defaultValue={paymentModal.data.remarks}
-                        placeholder="e.g. 5th monthly EMI paid via SBI netbanking"
+                        placeholder={t('e.g. 5th monthly EMI paid via SBI netbanking')}
                       />
                     </label>
                   </div>
@@ -2489,11 +2491,11 @@ export default function Loans() {
               </div>
 
               <div className="modal-footer">
-                <span>Principal repayment directly reduces liability; interest is accounted separately.</span>
+                <span>{t('Principal repayment directly reduces liability; interest is accounted separately.')}</span>
                 <div>
-                  <button type="button" onClick={() => setPaymentModal(null)} disabled={saving}>Cancel</button>
+                  <button type="button" onClick={() => setPaymentModal(null)} disabled={saving}>{t('Cancel')}</button>
                   <button type="submit" className="save-button" disabled={saving}>
-                    {saving ? 'Recording...' : 'Record Payment Voucher'}
+                    {saving ? t('Recording...') : t('Record Payment Voucher')}
                   </button>
                 </div>
               </div>
@@ -2510,15 +2512,15 @@ export default function Loans() {
           <div className="user-modal user-modal-card" style={{ maxWidth: '580px' }}>
             <div className="modal-header">
               <div>
-                <h2>Record Loan Disbursement</h2>
-                <p>Record additional credit tranche for Loan {disbursementModal.loanNo}.</p>
+                <h2>{t('Record Loan Disbursement')}</h2>
+                <p>{t('Record additional credit tranche for Loan')} {disbursementModal.loanNo}.</p>
               </div>
               <button type="button" className="modal-close" onClick={() => !saving && setDisbursementModal(null)}>×</button>
             </div>
 
             {modalError && (
               <div className="loan-error-banner" role="alert" style={{ margin: '12px 24px 0' }}>
-                <div><strong>Error:</strong> {modalError}</div>
+                <div><strong>{t('Error')}:</strong> {modalError}</div>
               </div>
             )}
 
@@ -2526,22 +2528,22 @@ export default function Loans() {
               <div className="modal-body">
                 <div className="loan-payoff-box" style={{ margin: '14px 0' }}>
                   <div className="loan-payoff-row">
-                    <span>Total Sanctioned Limit:</span>
+                    <span>{t('Total Sanctioned Limit')}:</span>
                     <strong>{formatCurrency(disbursementModal.sanctionAmount)}</strong>
                   </div>
                   <div className="loan-payoff-row">
-                    <span>Already Disbursed:</span>
+                    <span>{t('Already Disbursed')}:</span>
                     <strong style={{ color: '#2563eb' }}>{formatCurrency(disbursementModal.disbursedAmount)}</strong>
                   </div>
                   <div className="loan-payoff-row total">
-                    <span>Maximum Available to Disburse:</span>
+                    <span>{t('Maximum Available to Disburse')}:</span>
                     <strong style={{ color: '#15803d' }}>{formatCurrency(disbursementModal.availableToDisburse)}</strong>
                   </div>
                 </div>
 
                 <div className="form-grid">
                   <label>
-                    Disbursement Number <em>*</em>
+                    {t('Disbursement Number')} <em>*</em>
                     <input
                       type="text"
                       name="disbursementNo"
@@ -2551,7 +2553,7 @@ export default function Loans() {
                   </label>
 
                   <label>
-                    Disbursement Date <em>*</em>
+                    {t('Disbursement Date')} <em>*</em>
                     <input
                       type="date"
                       name="disbursementDate"
@@ -2561,7 +2563,7 @@ export default function Loans() {
                   </label>
 
                   <label>
-                    Amount to Disburse (₹) <em>*</em>
+                    {t('Amount to Disburse')} (₹) <em>*</em>
                     <input
                       type="number"
                       step="0.01"
@@ -2574,7 +2576,7 @@ export default function Loans() {
                   </label>
 
                   <label className="field-wide">
-                    Select Eligible Loan *
+                    {t('Select Eligible Loan')} *
                     <select
                       value={disbursementModal.loanId}
                       onChange={(e) => {
@@ -2600,14 +2602,14 @@ export default function Loans() {
                         .filter((l) => l.status === 'Active' && ((Number(l.sanctionAmount) || 0) - (Number(l.disbursedAmount) || 0)) > 0)
                         .map((l) => (
                           <option key={l.loanId} value={l.loanId}>
-                            {l.loanNo} — {l.bankName} (Avail: {formatCurrency((Number(l.sanctionAmount) || 0) - (Number(l.disbursedAmount) || 0))})
+                            {l.loanNo} — {l.bankName} ({t('Avail')}: {formatCurrency((Number(l.sanctionAmount) || 0) - (Number(l.disbursedAmount) || 0))})
                           </option>
                         ))}
                     </select>
                   </label>
 
                   <label>
-                    Destination Bank / Cash Account
+                    {t('Destination Bank / Cash Account')}
                     {bankAccountsList.length > 0 ? (
                       <select
                         name="accountKey"
@@ -2622,7 +2624,7 @@ export default function Loans() {
                           }))
                         }}
                       >
-                        <option value="">Select Bank / Cash Account...</option>
+                        <option value="">{t('Select Bank / Cash Account...')}</option>
                         {bankAccountsList.map((ba) => (
                           <option key={ba.key} value={ba.key}>
                             {ba.displayName}
@@ -2640,7 +2642,7 @@ export default function Loans() {
                   </label>
 
                   <label className="field-wide">
-                    Reference / UTR Number
+                    {t('Reference / UTR Number')}
                     <input
                       type="text"
                       name="referenceNo"
@@ -2650,7 +2652,7 @@ export default function Loans() {
                   </label>
 
                   <label className="field-wide">
-                    Disbursement Remarks
+                    {t('Disbursement Remarks')}
                     <textarea
                       name="remarks"
                       rows={2}
@@ -2661,11 +2663,11 @@ export default function Loans() {
               </div>
 
               <div className="modal-footer">
-                <span>Disbursements cannot exceed sanctioned limit.</span>
+                <span>{t('Disbursements cannot exceed sanctioned limit.')}</span>
                 <div>
-                  <button type="button" onClick={() => setDisbursementModal(null)} disabled={saving}>Cancel</button>
+                  <button type="button" onClick={() => setDisbursementModal(null)} disabled={saving}>{t('Cancel')}</button>
                   <button type="submit" className="save-button" disabled={saving}>
-                    {saving ? 'Saving...' : 'Confirm Disbursement'}
+                    {saving ? t('Saving...') : t('Confirm Disbursement')}
                   </button>
                 </div>
               </div>
@@ -2682,15 +2684,15 @@ export default function Loans() {
           <div className="user-modal user-modal-card" style={{ maxWidth: '580px' }}>
             <div className="modal-header">
               <div>
-                <h2>Loan Settlement &amp; Account Closure</h2>
-                <p>Final payoff calculation, closure certificate attachment, and account status update.</p>
+                <h2>{t('Loan Settlement & Account Closure')}</h2>
+                <p>{t('Final payoff calculation, closure certificate attachment, and account status update.')}</p>
               </div>
               <button type="button" className="modal-close" onClick={() => !saving && setCloseModal(null)}>×</button>
             </div>
 
             {modalError && (
               <div className="loan-error-banner" role="alert" style={{ margin: '12px 24px 0' }}>
-                <div><strong>Error:</strong> {modalError}</div>
+                <div><strong>{t('Error')}:</strong> {modalError}</div>
               </div>
             )}
 
@@ -2698,17 +2700,17 @@ export default function Loans() {
               <div className="modal-body">
                 <div className="loan-payoff-box" style={{ margin: '14px 0' }}>
                   <div className="loan-payoff-row">
-                    <span>Loan Facility:</span>
+                    <span>{t('Loan Facility')}:</span>
                     <strong>{closeModal.loan.loanNo} ({closeModal.loan.bankName})</strong>
                   </div>
                   <div className="loan-payoff-row">
-                    <span>Current Outstanding Principal:</span>
+                    <span>{t('Current Outstanding Principal')}:</span>
                     <strong style={{ color: '#b45309' }}>
                       {formatCurrency(closeModal.loan.outstandingPrincipal ?? closeModal.loan.outstandingAmount ?? 0)}
                     </strong>
                   </div>
                   <div className="loan-payoff-row total">
-                    <span>Final Payoff Settlement Required:</span>
+                    <span>{t('Final Payoff Settlement Required')}:</span>
                     <strong style={{ color: '#15803d', fontSize: '16px' }}>
                       {formatCurrency(closeModal.settlementAmount)}
                     </strong>
@@ -2717,7 +2719,7 @@ export default function Loans() {
 
                 <div className="form-grid">
                   <label>
-                    Closure / Settlement Date <em>*</em>
+                    {t('Closure / Settlement Date')} <em>*</em>
                     <input
                       type="date"
                       name="closedDate"
@@ -2727,7 +2729,7 @@ export default function Loans() {
                   </label>
 
                   <label>
-                    Final Settlement Amount (₹) <em>*</em>
+                    {t('Final Settlement Amount')} (₹) <em>*</em>
                     <input
                       type="number"
                       step="0.01"
@@ -2739,16 +2741,16 @@ export default function Loans() {
                   </label>
 
                   <label>
-                    Payment Mode
+                    {t('Payment Mode')}
                     <select name="paymentMode" defaultValue={closeModal.paymentMode}>
-                      {PAYMENT_MODES.map(m => <option key={m} value={m}>{m}</option>)}
+                      {PAYMENT_MODES.map(m => <option key={m} value={m}>{t(m)}</option>)}
                     </select>
                   </label>
 
                   <label>
-                    Settlement Bank / Cash Account
+                    {t('Settlement Bank / Cash Account')}
                     <select name="accountKey" defaultValue={closeModal.accountKey || ''}>
-                      <option value="">Select Bank / Cash Account...</option>
+                      <option value="">{t('Select Bank / Cash Account...')}</option>
                       {bankAccountsList.map((ba) => (
                         <option key={ba.key} value={ba.key}>
                           {ba.displayName}
@@ -2758,7 +2760,7 @@ export default function Loans() {
                   </label>
 
                   <label>
-                    Settlement UTR / Ref Number
+                    {t('Settlement UTR / Ref Number')}
                     <input
                       type="text"
                       name="referenceNo"
@@ -2768,16 +2770,16 @@ export default function Loans() {
                   </label>
 
                   <label className="field-wide">
-                    Bank NOC / Closure Certificate URL (Optional)
+                    {t('Bank NOC / Closure Certificate URL (Optional)')}
                     <input
                       type="text"
                       name="closureCertificateUrl"
-                      placeholder="https://... or uploaded file path"
+                      placeholder={t('https://... or uploaded file path')}
                     />
                   </label>
 
                   <label className="field-wide">
-                    Closure Statement Notes
+                    {t('Closure Statement Notes')}
                     <textarea
                       name="remarks"
                       rows={2}
@@ -2788,11 +2790,11 @@ export default function Loans() {
               </div>
 
               <div className="modal-footer">
-                <span>Closing loan permanently settles all outstanding balance and prevents ordinary payments.</span>
+                <span>{t('Closing loan permanently settles all outstanding balance and prevents ordinary payments.')}</span>
                 <div>
-                  <button type="button" onClick={() => setCloseModal(null)} disabled={saving}>Cancel</button>
+                  <button type="button" onClick={() => setCloseModal(null)} disabled={saving}>{t('Cancel')}</button>
                   <button type="submit" className="save-button" style={{ background: '#059669' }} disabled={saving}>
-                    {saving ? 'Closing...' : 'Confirm Payoff & Close Loan'}
+                    {saving ? t('Closing...') : t('Confirm Payoff & Close Loan')}
                   </button>
                 </div>
               </div>
@@ -2810,14 +2812,14 @@ export default function Loans() {
             <div className="modal-header">
               <div>
                 <h2>{viewLoanDetails.loanNo} – {viewLoanDetails.bankName}</h2>
-                <p>{viewLoanDetails.loanType} | A/c: {viewLoanDetails.loanAccountNo || 'N/A'}</p>
+                <p>{t(viewLoanDetails.loanType)} | A/c: {viewLoanDetails.loanAccountNo || 'N/A'}</p>
               </div>
               <button type="button" className="modal-close" onClick={() => setViewLoanDetails(null)}>×</button>
             </div>
 
             {modalError && (
               <div className="loan-error-banner" role="alert" style={{ margin: '12px 24px 0' }}>
-                <div><strong>Error:</strong> {modalError}</div>
+                <div><strong>{t('Error')}:</strong> {modalError}</div>
               </div>
             )}
 
@@ -2828,35 +2830,35 @@ export default function Loans() {
                 className={`loan-tab-subbtn ${detailTab === 'overview' ? 'active' : ''}`}
                 onClick={() => setDetailTab('overview')}
               >
-                Overview
+                {t('Overview')}
               </button>
               <button
                 type="button"
                 className={`loan-tab-subbtn ${detailTab === 'schedule' ? 'active' : ''}`}
                 onClick={() => setDetailTab('schedule')}
               >
-                Repayment Schedule ({viewLoanDetails.installments?.length || 0})
+                {t('Repayment Schedule')} ({viewLoanDetails.installments?.length || 0})
               </button>
               <button
                 type="button"
                 className={`loan-tab-subbtn ${detailTab === 'disbursements' ? 'active' : ''}`}
                 onClick={() => setDetailTab('disbursements')}
               >
-                Disbursements ({viewLoanDetails.disbursements?.length || 0})
+                {t('Disbursements')} ({viewLoanDetails.disbursements?.length || 0})
               </button>
               <button
                 type="button"
                 className={`loan-tab-subbtn ${detailTab === 'payments' ? 'active' : ''}`}
                 onClick={() => setDetailTab('payments')}
               >
-                Payment Vouchers ({viewLoanDetails.payments?.length || 0})
+                {t('Payment Vouchers')} ({viewLoanDetails.payments?.length || 0})
               </button>
               <button
                 type="button"
                 className={`loan-tab-subbtn ${detailTab === 'documents' ? 'active' : ''}`}
                 onClick={() => setDetailTab('documents')}
               >
-                Documents ({viewLoanDetails.documents?.length || 0})
+                {t('Documents')} ({viewLoanDetails.documents?.length || 0})
               </button>
             </div>
 
@@ -2867,13 +2869,13 @@ export default function Loans() {
                   <div className="loan-view-header-card">
                     <div>
                       <small style={{ color: '#64748b', fontSize: '10px', textTransform: 'uppercase', fontWeight: 700 }}>
-                        Current Outstanding Principal
+                        {t('Current Outstanding Principal')}
                       </small>
                       <div style={{ fontSize: '24px', fontWeight: 800, color: (viewLoanDetails.outstandingPrincipal ?? viewLoanDetails.outstandingAmount ?? 0) > 0 ? '#b45309' : '#15803d' }}>
                         {formatCurrency(viewLoanDetails.outstandingPrincipal ?? viewLoanDetails.outstandingAmount ?? 0)}
                       </div>
                       <span style={{ fontSize: '11px', color: '#64748b' }}>
-                        Sanctioned: {formatCurrency(viewLoanDetails.sanctionAmount)} | Disbursed: {formatCurrency(viewLoanDetails.disbursedAmount)}
+                        {t('Sanctioned')}: {formatCurrency(viewLoanDetails.sanctionAmount)} | {t('Disbursed')}: {formatCurrency(viewLoanDetails.disbursedAmount)}
                       </span>
                     </div>
 
@@ -2888,7 +2890,7 @@ export default function Loans() {
                             handleOpenAddPayment(lNo)
                           }}
                         >
-                          <ReceiptTextIcon size={14} /> Record Payment
+                          <ReceiptTextIcon size={14} /> {t('Record Payment')}
                         </button>
                       )}
                       {viewLoanDetails.status !== 'Closed' && (
@@ -2902,7 +2904,7 @@ export default function Loans() {
                             handleOpenCloseLoan(l)
                           }}
                         >
-                          <ShieldCheckIcon size={14} /> Settle &amp; Close
+                          <ShieldCheckIcon size={14} /> {t('Settle & Close')}
                         </button>
                       )}
                     </div>
@@ -2910,39 +2912,39 @@ export default function Loans() {
 
                   <div className="loan-view-grid">
                     <div className="loan-view-item">
-                      <small>Interest Terms</small>
+                      <small>{t('Interest Terms')}</small>
                       <strong>{viewLoanDetails.interestRate}% p.a.</strong>
-                      <span>{viewLoanDetails.interestType}</span>
+                      <span>{t(viewLoanDetails.interestType)}</span>
                     </div>
 
                     <div className="loan-view-item">
-                      <small>Tenure &amp; Frequency</small>
-                      <strong>{viewLoanDetails.tenureMonths} Months</strong>
-                      <span>{viewLoanDetails.repaymentFrequency}</span>
+                      <small>{t('Tenure & Frequency')}</small>
+                      <strong>{viewLoanDetails.tenureMonths} {t('Months')}</strong>
+                      <span>{t(viewLoanDetails.repaymentFrequency)}</span>
                     </div>
 
                     <div className="loan-view-item">
-                      <small>Installment EMI</small>
+                      <small>{t('Installment EMI')}</small>
                       <strong>{formatCurrency(viewLoanDetails.emi)}</strong>
-                      <span>Next Due: {formatDate(viewLoanDetails.nextEmiDueDate)}</span>
+                      <span>{t('Next Due')}: {formatDate(viewLoanDetails.nextEmiDueDate)}</span>
                     </div>
 
                     <div className="loan-view-item">
-                      <small>Start / End Dates</small>
+                      <small>{t('Start / End Dates')}</small>
                       <strong>{formatDate(viewLoanDetails.startDate)}</strong>
-                      <span>Maturity: {formatDate(viewLoanDetails.endDate)}</span>
+                      <span>{t('Maturity')}: {formatDate(viewLoanDetails.endDate)}</span>
                     </div>
 
                     <div className="loan-view-item">
-                      <small>Principal Repaid So Far</small>
+                      <small>{t('Principal Repaid So Far')}</small>
                       <strong style={{ color: '#15803d' }}>{formatCurrency(viewLoanDetails.principalPaid)}</strong>
-                      <span>Total Paid: {formatCurrency(viewLoanDetails.totalPaid)}</span>
+                      <span>{t('Total Paid')}: {formatCurrency(viewLoanDetails.totalPaid)}</span>
                     </div>
 
                     <div className="loan-view-item">
-                      <small>Interest &amp; Charges Paid</small>
+                      <small>{t('Interest & Charges Paid')}</small>
                       <strong style={{ color: '#b45309' }}>{formatCurrency(viewLoanDetails.interestPaid)}</strong>
-                      <span>Processing Fees: {formatCurrency(viewLoanDetails.processingFees)}</span>
+                      <span>{t('Processing Fees')}: {formatCurrency(viewLoanDetails.processingFees)}</span>
                     </div>
                   </div>
 
@@ -2950,12 +2952,12 @@ export default function Loans() {
                     <div className="loan-remarks-box">
                       {viewLoanDetails.loanPurpose && (
                         <div style={{ marginBottom: viewLoanDetails.remarks ? '4px' : 0 }}>
-                          <strong>Loan Purpose:</strong> {viewLoanDetails.loanPurpose}
+                          <strong>{t('Loan Purpose')}:</strong> {viewLoanDetails.loanPurpose}
                         </div>
                       )}
                       {viewLoanDetails.remarks && (
                         <div>
-                          <strong>Notes:</strong> {viewLoanDetails.remarks}
+                          <strong>{t('Notes')}:</strong> {viewLoanDetails.remarks}
                         </div>
                       )}
                     </div>
@@ -2964,7 +2966,7 @@ export default function Loans() {
                   {viewLoanDetails.status === 'Closed' && (
                     <div style={{ marginTop: '14px', background: '#ecfdf5', border: '1px solid #a7f3d0', padding: '12px 14px', borderRadius: '6px', fontSize: '12px', color: '#065f46' }}>
                       <CheckCircleIcon size={16} style={{ display: 'inline', verticalAlign: '-3px', marginRight: '6px' }} />
-                      <strong>Account Closed:</strong> Settled on {formatDate(viewLoanDetails.closedDate)}. {viewLoanDetails.closureRemarks}
+                      <strong>{t('Account Closed')}:</strong> {t('Settled on')} {formatDate(viewLoanDetails.closedDate)}. {viewLoanDetails.closureRemarks}
                     </div>
                   )}
                 </div>
@@ -2977,14 +2979,14 @@ export default function Loans() {
                     <thead>
                       <tr>
                         <th>#</th>
-                        <th>DUE DATE</th>
-                        <th style={{ textAlign: 'right' }}>OPENING</th>
-                        <th style={{ textAlign: 'right' }}>PRINCIPAL</th>
-                        <th style={{ textAlign: 'right' }}>INTEREST</th>
-                        <th style={{ textAlign: 'right' }}>EMI</th>
-                        <th style={{ textAlign: 'right' }}>PAID</th>
-                        <th style={{ textAlign: 'right' }}>REMAINING</th>
-                        <th>STATUS</th>
+                        <th>{t('DUE DATE')}</th>
+                        <th style={{ textAlign: 'right' }}>{t('OPENING')}</th>
+                        <th style={{ textAlign: 'right' }}>{t('PRINCIPAL')}</th>
+                        <th style={{ textAlign: 'right' }}>{t('INTEREST')}</th>
+                        <th style={{ textAlign: 'right' }}>{t('EMI')}</th>
+                        <th style={{ textAlign: 'right' }}>{t('PAID')}</th>
+                        <th style={{ textAlign: 'right' }}>{t('REMAINING')}</th>
+                        <th>{t('STATUS')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -3000,7 +3002,7 @@ export default function Loans() {
                           <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(inst.remainingAmount)}</td>
                           <td>
                             <span className={`inst-pill ${(inst.status || 'Pending').toLowerCase().replace(' ', '-')}`}>
-                              {inst.status}
+                              {t(inst.status || 'Pending')}
                             </span>
                           </td>
                         </tr>
@@ -3016,12 +3018,12 @@ export default function Loans() {
                   <table className="loan-sub-table">
                     <thead>
                       <tr>
-                        <th>DISBURSEMENT NO</th>
-                        <th>DATE</th>
-                        <th style={{ textAlign: 'right' }}>AMOUNT</th>
-                        <th>BANK ACCOUNT</th>
-                        <th>REFERENCE NO</th>
-                        <th>REMARKS</th>
+                        <th>{t('DISBURSEMENT NO')}</th>
+                        <th>{t('DATE')}</th>
+                        <th style={{ textAlign: 'right' }}>{t('AMOUNT')}</th>
+                        <th>{t('BANK ACCOUNT')}</th>
+                        <th>{t('REFERENCE NO')}</th>
+                        <th>{t('REMARKS')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -3048,15 +3050,15 @@ export default function Loans() {
                   <table className="loan-sub-table">
                     <thead>
                       <tr>
-                        <th>VOUCHER NO</th>
-                        <th>DATE</th>
-                        <th>TYPE</th>
-                        <th>INST #</th>
-                        <th style={{ textAlign: 'right' }}>PRINCIPAL</th>
-                        <th style={{ textAlign: 'right' }}>INTEREST</th>
-                        <th style={{ textAlign: 'right' }}>TOTAL PAID</th>
-                        <th>MODE</th>
-                        <th>REFERENCE NO</th>
+                        <th>{t('VOUCHER NO')}</th>
+                        <th>{t('DATE')}</th>
+                        <th>{t('TYPE')}</th>
+                        <th>{t('INST #')}</th>
+                        <th style={{ textAlign: 'right' }}>{t('PRINCIPAL')}</th>
+                        <th style={{ textAlign: 'right' }}>{t('INTEREST')}</th>
+                        <th style={{ textAlign: 'right' }}>{t('TOTAL PAID')}</th>
+                        <th>{t('MODE')}</th>
+                        <th>{t('REFERENCE NO')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -3064,12 +3066,12 @@ export default function Loans() {
                         <tr key={p.paymentId || p.id}>
                           <td><strong>{p.voucherNo || p.id}</strong></td>
                           <td>{formatDate(p.paymentDate)}</td>
-                          <td>{p.paymentType}</td>
+                          <td>{t(p.paymentType)}</td>
                           <td>{p.installmentNumber ? `#${p.installmentNumber}` : '—'}</td>
                           <td style={{ textAlign: 'right', color: '#15803d', fontWeight: 600 }}>{formatCurrency(p.principal)}</td>
                           <td style={{ textAlign: 'right', color: '#b45309' }}>{formatCurrency(p.interest)}</td>
                           <td style={{ textAlign: 'right', fontWeight: 750 }}>{formatCurrency(p.totalPayment)}</td>
-                          <td>{p.paymentMode}</td>
+                          <td>{t(p.paymentMode)}</td>
                           <td><span style={{ fontFamily: 'monospace' }}>{p.referenceNo || '—'}</span></td>
                         </tr>
                       ))}
@@ -3087,43 +3089,43 @@ export default function Loans() {
                       onChange={(e) => setUploadDocType(e.target.value)}
                       style={{ height: '34px', fontSize: '11px' }}
                     >
-                      <option value="Sanction Letter">Sanction Letter</option>
-                      <option value="Agreement">Loan Agreement</option>
-                      <option value="Promissory Note">Promissory Note</option>
-                      <option value="Closure Certificate / NOC">Closure Certificate / NOC</option>
-                      <option value="Other">Other Document</option>
+                      <option value="Sanction Letter">{t('Sanction Letter')}</option>
+                      <option value="Agreement">{t('Loan Agreement')}</option>
+                      <option value="Promissory Note">{t('Promissory Note')}</option>
+                      <option value="Closure Certificate / NOC">{t('Closure Certificate / NOC')}</option>
+                      <option value="Other">{t('Other Document')}</option>
                     </select>
 
                     <label className="loan-btn-action" style={{ cursor: 'pointer' }}>
-                      <PlusIcon size={14} /> Choose File to Upload
+                      <PlusIcon size={14} /> {t('Choose File to Upload')}
                       <input type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx" onChange={handleUploadDoc} disabled={uploadingDoc} />
                     </label>
 
-                    {uploadingDoc && <span style={{ fontSize: '11px', color: '#2563eb' }}>Uploading...</span>}
+                    {uploadingDoc && <span style={{ fontSize: '11px', color: '#2563eb' }}>{t('Uploading...')}</span>}
                   </div>
 
                   <div className="users-table-wrap">
                     <table className="loan-sub-table">
                       <thead>
                         <tr>
-                          <th>DOCUMENT NAME</th>
-                          <th>TYPE</th>
-                          <th>UPLOADED ON</th>
-                          <th>LINK / ACTION</th>
+                          <th>{t('DOCUMENT NAME')}</th>
+                          <th>{t('TYPE')}</th>
+                          <th>{t('UPLOADED ON')}</th>
+                          <th>{t('LINK / ACTION')}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {viewLoanDetails.documents?.length === 0 ? (
                           <tr>
                             <td colSpan={4} style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>
-                              No documents attached yet.
+                              {t('No documents attached yet.')}
                             </td>
                           </tr>
                         ) : (
                           viewLoanDetails.documents?.map(doc => (
                               <tr key={doc.id}>
                                 <td><strong>{doc.documentName}</strong></td>
-                                <td><span className="loan-type-pill">{doc.documentType}</span></td>
+                                <td><span className="loan-type-pill">{t(doc.documentType)}</span></td>
                                 <td>{formatDate(doc.uploadedAt)}</td>
                                 <td>
                                   <div style={{ display: 'flex', gap: 8 }}>
@@ -3141,7 +3143,7 @@ export default function Loans() {
                                         }
                                       }}
                                     >
-                                      View File
+                                      {t('View File')}
                                     </button>
                                     <button
                                       type="button"
@@ -3157,7 +3159,7 @@ export default function Loans() {
                                         }
                                       }}
                                     >
-                                      Delete
+                                      {t('Delete')}
                                     </button>
                                   </div>
                                 </td>
@@ -3172,8 +3174,8 @@ export default function Loans() {
             </div>
 
             <div className="modal-footer">
-              <span>Facility Record ID #{viewLoanDetails.loanId}</span>
-              <button type="button" onClick={() => setViewLoanDetails(null)}>Close</button>
+              <span>{t('Facility Record ID')} #{viewLoanDetails.loanId}</span>
+              <button type="button" onClick={() => setViewLoanDetails(null)}>{t('Close')}</button>
             </div>
           </div>
         </div>
@@ -3186,20 +3188,20 @@ export default function Loans() {
         <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !saving && setDeleteConfirm(null)}>
           <div className="user-modal confirm-dialog">
             <div className="delete-symbol">!</div>
-            <h2>Delete Loan Facility?</h2>
+            <h2>{t('Delete Loan Facility?')}</h2>
             <p>
-              Are you sure you want to delete loan <strong>{deleteConfirm.item.loanNo}</strong> from <strong>{deleteConfirm.item.bankName}</strong>?
-              This action cannot be undone. Loans with recorded financial payment transactions are permanently protected from deletion.
+              {t('Are you sure you want to delete loan')} <strong>{deleteConfirm.item.loanNo}</strong> {t('from')} <strong>{deleteConfirm.item.bankName}</strong>?
+              {' '}{t('This action cannot be undone. Loans with recorded financial payment transactions are permanently protected from deletion.')}
             </p>
             {modalError && (
               <div className="loan-error-banner" role="alert" style={{ margin: '10px 0' }}>
-                <div><strong>Error:</strong> {modalError}</div>
+                <div><strong>{t('Error')}:</strong> {modalError}</div>
               </div>
             )}
             <div className="dialog-actions">
-              <button type="button" onClick={() => setDeleteConfirm(null)} disabled={saving}>Cancel</button>
+              <button type="button" onClick={() => setDeleteConfirm(null)} disabled={saving}>{t('Cancel')}</button>
               <button type="button" className="delete-button" onClick={handleDeleteLoan} disabled={saving}>
-                {saving ? 'Deleting...' : 'Confirm Delete'}
+                {saving ? t('Deleting...') : t('Confirm Delete')}
               </button>
             </div>
           </div>

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { useInventoryContext } from '../InventoryContext'
 import useLocationStock from '../useLocationStock.js'
+import { useLocalization } from '../../LocalizationContext.jsx'
 import '../inventory.css'
 import './stock out.css'
 
@@ -40,6 +41,7 @@ const STOCK_OUT_COLUMNS = [
 ]
 
 export default function StockOut() {
+  const { t } = useLocalization()
   const {
     products,
     categories,
@@ -119,20 +121,20 @@ export default function StockOut() {
     setFormError('')
 
     if (!selectedProduct) {
-      setFormError('Please select a product to issue.')
+      setFormError(t('Please select a product to issue.'))
       return
     }
 
     const qty = Number(issueQty)
     if (!qty || qty <= 0) {
-      setFormError('Issue quantity must be greater than 0.')
+      setFormError(t('Issue quantity must be greater than 0.'))
       return
     }
 
     // Validation: prevent issuing more than available stock at selected warehouse
     if (qty > availableAtLocation) {
       setFormError(
-        `Cannot issue ${qty} ${selectedProduct.unit}. Only ${availableAtLocation} ${selectedProduct.unit} available in ${storageLocation}!`
+        `${t('Cannot issue')} ${qty} ${selectedProduct.unit}. ${t('Only')} ${availableAtLocation} ${selectedProduct.unit} ${t('available in')} ${storageLocation}!`
       )
       return
     }
@@ -150,11 +152,11 @@ export default function StockOut() {
         remarks: remarks.trim(),
       })
 
-      showToast(`Stock Out recorded: -${qty} ${selectedProduct.unit} for ${selectedProduct.productName}`)
+      showToast(`${t('Stock Out recorded')}: -${qty} ${selectedProduct.unit} — ${selectedProduct.productName}`)
       handleResetForm()
       setIsModalOpen(false)
     } catch (err) {
-      setFormError(err.friendlyMessage || err.message || 'Failed to record stock out.')
+      setFormError(err.friendlyMessage || err.message || t('Failed to record stock out.'))
     }
   }
 
@@ -194,20 +196,20 @@ export default function StockOut() {
       {/* 1. Header */}
       <div className="inv-header">
         <div className="inv-breadcrumb">
-          <span>INVENTORY</span>
+          <span>{t('INVENTORY')}</span>
           <span>/</span>
-          <strong>STOCK OUT</strong>
+          <strong>{t('STOCK OUT')}</strong>
           <span className="inv-badge-live">
-            <i /> Field Consumption
+            <i /> {t('Field Consumption')}
           </span>
         </div>
         <div className="inv-header-center">
           <h1>
             <PackageMinus size={24} strokeWidth={2.1} aria-hidden="true" />
-            <span>Stock Out Management</span>
+            <span>{t('Stock Out Management')}</span>
           </h1>
           <p>
-            Record inventory issues, field consumption, crop maintenance usage, and enforce real-time available stock validation.
+            {t('Record inventory issues, field consumption, crop maintenance usage, and enforce real-time available stock validation.')}
           </p>
         </div>
         <div className="inv-header-actions">
@@ -220,7 +222,7 @@ export default function StockOut() {
             }}
           >
             <Plus size={18} strokeWidth={2.2} aria-hidden="true" />
-            <span>Record Stock Out</span>
+            <span>{t('Record Stock Out')}</span>
           </button>
         </div>
       </div>
@@ -232,9 +234,9 @@ export default function StockOut() {
             <PackageMinus size={20} strokeWidth={2} />
           </div>
           <div className="inv-stat-info">
-            <small>Total Quantity Issued</small>
+            <small>{t('Total Quantity Issued')}</small>
             <strong className="stock-out-totals">{issuedTotals.join(' · ') || '0'}</strong>
-            <span>Totals by unit of measure</span>
+            <span>{t('Totals by unit of measure')}</span>
           </div>
         </article>
 
@@ -243,9 +245,9 @@ export default function StockOut() {
             <ListChecks size={20} strokeWidth={2} />
           </div>
           <div className="inv-stat-info">
-            <small>Active Purpose Categories</small>
+            <small>{t('Active Purpose Categories')}</small>
             <strong>{usagePurposes.length}</strong>
-            <span>Operational usage tracks</span>
+            <span>{t('Operational usage tracks')}</span>
           </div>
         </article>
 
@@ -254,9 +256,9 @@ export default function StockOut() {
             <ClipboardList size={20} strokeWidth={2} />
           </div>
           <div className="inv-stat-info">
-            <small>Stock Out Transactions</small>
+            <small>{t('Stock Out Transactions')}</small>
             <strong>{totalOutwardEntries}</strong>
-            <span>Verified issue vouchers</span>
+            <span>{t('Verified issue vouchers')}</span>
           </div>
         </article>
       </div>
@@ -275,14 +277,14 @@ export default function StockOut() {
           <form className="user-modal" onSubmit={handleSubmitStockOut} style={{ maxWidth: '680px' }}>
             <header className="modal-header">
               <div>
-                <span>INVENTORY / STOCK OUT</span>
-                <h2>Record Stock Out / Material Issue</h2>
-                <p>Select product, enter issue quantity and operational purpose.</p>
+                <span>{t('INVENTORY / STOCK OUT')}</span>
+                <h2>{t('Record Stock Out / Material Issue')}</h2>
+                <p>{t('Select product, enter issue quantity and operational purpose.')}</p>
               </div>
               <button
                 type="button"
                 className="modal-close"
-                aria-label="Close dialog"
+                aria-label={t('Close dialog')}
                 onClick={() => {
                   setIsModalOpen(false)
                   handleResetForm()
@@ -313,7 +315,7 @@ export default function StockOut() {
                 <div className="form-grid">
                   {/* Product Select */}
                   <label className="field-wide">
-                    Select Product to Issue <em>*</em>
+                    {t('Select Product to Issue')} <em>*</em>
                     <select
                       value={selectedProductId}
                       onChange={(e) => {
@@ -322,12 +324,12 @@ export default function StockOut() {
                       }}
                       required
                     >
-                      <option value="">-- Choose inventory item --</option>
+                      <option value="">{t('-- Choose inventory item --')}</option>
                       {products
                         .filter((p) => p.status === 'Active')
                         .map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.productName} ({p.productCode}) &bull; Available: {p.currentStock} {p.unit}
+                            {p.productName} ({p.productCode}) &bull; {t('Available')}: {p.currentStock} {p.unit}
                           </option>
                         ))}
                     </select>
@@ -335,7 +337,7 @@ export default function StockOut() {
 
                   {/* Storage Location */}
                   <label>
-                    Storage Location <em>*</em>
+                    {t('Storage Location')} <em>*</em>
                     <select
                       value={storageLocation}
                       onChange={(e) => {
@@ -354,13 +356,13 @@ export default function StockOut() {
 
                   {/* Available Stock Display */}
                   <label>
-                    Available at {storageLocation}
+                    {t('Available at')} {storageLocation}
                     <input
                       readOnly
                       value={
                         selectedProduct
                           ? `${availableAtLocation} ${selectedProduct.unit}`
-                          : 'Select a product first'
+                          : t('Select a product first')
                       }
                       style={{
                         fontWeight: 700,
@@ -377,12 +379,12 @@ export default function StockOut() {
 
                   {/* Quantity to Issue */}
                   <label>
-                    Quantity to Issue <em>*</em>
+                    {t('Quantity to Issue')} <em>*</em>
                     <input
                       type="number"
                       min="0.01"
                       step="any"
-                      placeholder="Enter quantity"
+                      placeholder={t('Enter quantity')}
                       value={issueQty}
                       onChange={(e) => {
                         setIssueQty(e.target.value)
@@ -394,7 +396,7 @@ export default function StockOut() {
 
                   {/* Usage Purpose */}
                   <label>
-                    Usage Purpose <em>*</em>
+                    {t('Usage Purpose')} <em>*</em>
                     <select
                       value={usagePurpose}
                       onChange={(e) => setUsagePurpose(e.target.value)}
@@ -402,7 +404,7 @@ export default function StockOut() {
                     >
                       {usagePurposes.map((purpose) => (
                         <option key={purpose} value={purpose}>
-                          {purpose}
+                          {t(purpose)}
                         </option>
                       ))}
                     </select>
@@ -410,7 +412,7 @@ export default function StockOut() {
 
                   {/* Issue Date */}
                   <label>
-                    Issue Date <em>*</em>
+                    {t('Issue Date')} <em>*</em>
                     <input
                       type="date"
                       value={issueDate}
@@ -421,10 +423,10 @@ export default function StockOut() {
 
                   {/* Issued To */}
                   <label>
-                    Issued To / Plot Location
+                    {t('Issued To / Plot Location')}
                     <input
                       type="text"
-                      placeholder="e.g. North Field (Plot 3) / Ramesh"
+                      placeholder={t('e.g. North Field (Plot 3) / Ramesh')}
                       value={issuedTo}
                       onChange={(e) => setIssuedTo(e.target.value)}
                     />
@@ -432,10 +434,10 @@ export default function StockOut() {
 
                   {/* Reference Number */}
                   <label>
-                    Issue Slip / Work Order Ref
+                    {t('Issue Slip / Work Order Ref')}
                     <input
                       type="text"
-                      placeholder="e.g. WO-2026-401"
+                      placeholder={t('e.g. WO-2026-401')}
                       value={referenceNumber}
                       onChange={(e) => setReferenceNumber(e.target.value)}
                     />
@@ -443,9 +445,9 @@ export default function StockOut() {
 
                   {/* Remarks */}
                   <label className="field-wide">
-                    Operational Remarks & Application Notes
+                    {t('Operational Remarks & Application Notes')}
                     <textarea
-                      placeholder="e.g. Applied for second dose fertigation before evening irrigation"
+                      placeholder={t('e.g. Applied for second dose fertigation before evening irrigation')}
                       value={remarks}
                       onChange={(e) => setRemarks(e.target.value)}
                     />
@@ -455,7 +457,7 @@ export default function StockOut() {
             </div>
 
             <footer className="modal-footer">
-              <span>System prevents over-issuing beyond available balance.</span>
+              <span>{t('System prevents over-issuing beyond available balance.')}</span>
               <div>
                 <button
                   type="button"
@@ -464,10 +466,10 @@ export default function StockOut() {
                     handleResetForm()
                   }}
                 >
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button className="save-button" type="submit">
-                  Confirm Stock Out
+                  {t('Confirm Stock Out')}
                 </button>
               </div>
             </footer>
@@ -482,8 +484,8 @@ export default function StockOut() {
             <Search size={18} strokeWidth={2} aria-hidden="true" />
             <input
               type="text"
-              aria-label="Search stock out records"
-              placeholder="Search product, voucher or recipient"
+              aria-label={t('Search stock out records')}
+              placeholder={t('Search product, voucher or recipient')}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value)
@@ -493,12 +495,12 @@ export default function StockOut() {
           </div>
 
           <button className="inv-reset-btn stock-out-filter-toggle" type="button" popoverTarget="stock-out-filters">
-            Filters
+            {t('Filters')}
             <ChevronDown size={14} aria-hidden="true" />
           </button>
           <div className="stock-out-filters" id="stock-out-filters" popover="auto">
             <fieldset>
-              <legend>Category</legend>
+              <legend>{t('Category')}</legend>
               {['All', ...categoryOptions].map((category) => (
                 <label key={category}>
                   <input
@@ -510,7 +512,7 @@ export default function StockOut() {
                       setPage(1)
                     }}
                   />
-                  <span>{category === 'All' ? 'All Categories' : category}</span>
+                  <span>{category === 'All' ? t('All Categories') : category}</span>
                   <span className="stock-out-filter-count">
                     {category === 'All' ? stockOutRecords.length : stockOutRecords.filter((record) => record.category === category).length}
                   </span>
@@ -527,17 +529,17 @@ export default function StockOut() {
               }}
             >
               <RotateCcw size={18} strokeWidth={2} aria-hidden="true" />
-              <span>Reset Filters</span>
+              <span>{t('Reset Filters')}</span>
             </button>
             <button className="stock-out-filter-action" type="button" onClick={refreshInventoryData} disabled={loading}>
               <RefreshCw size={16} aria-hidden="true" />
-              Refresh
+              {t('Refresh')}
             </button>
           </div>
         </div>
 
         <div>
-          <table className="inv-table stock-out-table" role="table" aria-label="Stock Out records">
+          <table className="inv-table stock-out-table" role="table" aria-label={t('Stock Out records')}>
             <colgroup>
               {STOCK_OUT_COLUMNS.map((col) => (
                 <col key={col.key} style={{ width: `${col.width}%` }} />
@@ -547,7 +549,7 @@ export default function StockOut() {
               <tr role="row">
                 {STOCK_OUT_COLUMNS.map((col) => (
                   <th role="columnheader" scope="col" key={col.key} className={`col-align-${col.align}`}>
-                    {col.label}
+                    {t(col.label)}
                   </th>
                 ))}
               </tr>
@@ -556,15 +558,15 @@ export default function StockOut() {
               {pagedRecords.map((record) => (
                 <tr role="row" key={record.id}>
                   <td role="cell" className="col-align-center cell-nowrap">
-                    <span className="stock-out-cell-label" aria-hidden="true">Voucher No</span>
+                    <span className="stock-out-cell-label" aria-hidden="true">{t('Voucher No')}</span>
                     <span className="inv-code-chip">{record.id}</span>
                   </td>
                   <td role="cell" className="col-align-center cell-nowrap">
-                    <span className="stock-out-cell-label" aria-hidden="true">Issue Date</span>
+                    <span className="stock-out-cell-label" aria-hidden="true">{t('Issue Date')}</span>
                     {record.issueDate}
                   </td>
                   <td role="cell" className="col-align-left">
-                    <span className="stock-out-cell-label" aria-hidden="true">Product Details</span>
+                    <span className="stock-out-cell-label" aria-hidden="true">{t('Product Details')}</span>
                     <div className="inv-product-cell">
                       <strong className="inv-product-name" title={record.productName}>
                         {record.productName}
@@ -573,38 +575,38 @@ export default function StockOut() {
                     </div>
                   </td>
                   <td role="cell" className="col-align-center cell-nowrap">
-                    <span className="stock-out-cell-label" aria-hidden="true">Category</span>
+                    <span className="stock-out-cell-label" aria-hidden="true">{t('Category')}</span>
                     <span className={`inv-cat-pill ${getCategoryClass(record.category)}`}>
                       {record.category}
                     </span>
                   </td>
                   <td role="cell" className="col-align-right">
-                    <span className="stock-out-cell-label" aria-hidden="true">Purpose</span>
+                    <span className="stock-out-cell-label" aria-hidden="true">{t('Purpose')}</span>
                     <span className="stock-out-purpose-badge" title={record.usagePurpose}>
-                      {record.usagePurpose}
+                      {t(record.usagePurpose)}
                     </span>
                   </td>
                   <td role="cell" className="col-align-right cell-nowrap">
-                    <span className="stock-out-cell-label" aria-hidden="true">Issued Quantity</span>
+                    <span className="stock-out-cell-label" aria-hidden="true">{t('Issued Quantity')}</span>
                     <span className="inv-outward-num stock-out-quantity">
                       <span>{stockOutQuantityFormat.format(-record.quantity)}</span>{' '}
                       <span className="stock-out-quantity-unit">{record.unit}</span>
                     </span>
                   </td>
                   <td role="cell" className="col-align-left">
-                    <span className="stock-out-cell-label" aria-hidden="true">Issued To</span>
+                    <span className="stock-out-cell-label" aria-hidden="true">{t('Issued To')}</span>
                     <span className="stock-out-issued-to">
                       {record.issuedTo || '—'}
                     </span>
                   </td>
                   <td role="cell" className="col-align-left">
-                    <span className="stock-out-cell-label" aria-hidden="true">Reference</span>
+                    <span className="stock-out-cell-label" aria-hidden="true">{t('Reference')}</span>
                     <span className="stock-out-reference">
                       {record.referenceNumber || '—'}
                     </span>
                   </td>
                   <td role="cell" className="col-align-left">
-                    <span className="stock-out-cell-label" aria-hidden="true">Remarks</span>
+                    <span className="stock-out-cell-label" aria-hidden="true">{t('Remarks')}</span>
                     <span
                       className="inv-remarks"
                       title={record.remarks || undefined}
@@ -626,16 +628,16 @@ export default function StockOut() {
                       </span>
                       <strong>
                         {loading
-                          ? 'Loading stock out records...'
+                          ? t('Loading stock out records...')
                           : stockOutError
-                          ? 'Unable to load stock out records'
-                          : 'No stock out records found'}
+                          ? t('Unable to load stock out records')
+                          : t('No stock out records found')}
                       </strong>
-                      <p>{stockOutError || 'Record a new issue above or clear search filters.'}</p>
+                      <p>{stockOutError || t('Record a new issue above or clear search filters.')}</p>
                       <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
                         {stockOutError && (
                           <button className="inv-secondary-btn" type="button" onClick={refreshInventoryData}>
-                            Retry
+                            {t('Retry')}
                           </button>
                         )}
                         <button
@@ -646,7 +648,7 @@ export default function StockOut() {
                             setSelectedCategory('All')
                           }}
                         >
-                          Clear Filters
+                          {t('Clear Filters')}
                         </button>
                       </div>
                     </div>
@@ -660,13 +662,13 @@ export default function StockOut() {
         {/* Footer */}
         <div className="inv-table-footer">
           <span>
-            Showing <strong>{filteredRecords.length ? (currentPage - 1) * pageSize + 1 : 0}&ndash;{Math.min(currentPage * pageSize, filteredRecords.length)}</strong> of <strong>{filteredRecords.length}</strong> records
+            {t('Showing')} <strong>{filteredRecords.length ? (currentPage - 1) * pageSize + 1 : 0}&ndash;{Math.min(currentPage * pageSize, filteredRecords.length)}</strong> {t('of')} <strong>{filteredRecords.length}</strong> {t('records')}
           </span>
 
           <div className="inv-pagination">
             <button
               type="button"
-              aria-label="Previous page"
+              aria-label={t('Previous page')}
               disabled={currentPage === 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
@@ -684,7 +686,7 @@ export default function StockOut() {
             ))}
             <button
               type="button"
-              aria-label="Next page"
+              aria-label={t('Next page')}
               disabled={currentPage === totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             >
@@ -699,7 +701,7 @@ export default function StockOut() {
         <div className="user-toast" role="status">
           <span>✓</span>
           {toast}
-          <button type="button" aria-label="Dismiss notification" onClick={() => setToast('')}>
+          <button type="button" aria-label={t('Dismiss notification')} onClick={() => setToast('')}>
             &times;
           </button>
         </div>

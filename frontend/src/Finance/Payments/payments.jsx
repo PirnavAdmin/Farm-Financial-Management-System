@@ -1,5 +1,6 @@
 ﻿import TableActionMenu from '../../TableActionMenu'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useLocalization } from '../../LocalizationContext.jsx'
 import { downloadBlobFile } from '../financeCsvUtils'
 import FinancePageHeader, { DownloadSvgIcon, PlusSvgIcon } from '../FinancePageHeader'
 import {
@@ -125,6 +126,7 @@ function numberToWordsINR(amount) {
 // ─── Status Badge ─────────────────────────────────────────────────────────────
 
 function StatusBadge({ status }) {
+  const { t } = useLocalization()
   const cls = {
     Completed: 'pay-status-completed',
     Pending: 'pay-status-pending',
@@ -132,17 +134,18 @@ function StatusBadge({ status }) {
     Failed: 'pay-status-failed',
     Cancelled: 'pay-status-cancelled',
   }[status] || 'pay-status-completed'
-  return <span className={`pay-status ${cls}`}>{status || 'Completed'}</span>
+  return <span className={`pay-status ${cls}`}>{t(status || 'Completed')}</span>
 }
 
 // ─── Summary Cards ────────────────────────────────────────────────────────────
 
 function SummaryCards({ summary, loading }) {
+  const { t } = useLocalization()
   const cards = [
-    { label: 'Total Payments', value: formatCurrency(summary.totalPayments), icon: '₹', hint: `${summary.totalRecords} registered outflows`, color: 'primary' },
-    { label: 'Successfully Paid', value: formatCurrency(summary.successfulAmount), icon: '✓', hint: 'Completed settlements', color: 'success' },
-    { label: 'Pending Outflows', value: formatCurrency(summary.pendingAmount), icon: '⏳', hint: 'Pending & in-transit', color: 'warning' },
-    { label: 'This Month', value: formatCurrency(summary.thisMonthAmount), icon: '📅', hint: 'Current month total', color: 'info' },
+    { label: 'Total Payments', value: formatCurrency(summary.totalPayments), icon: '₹', hint: `${summary.totalRecords} ${t('registered outflows')}`, color: 'primary' },
+    { label: 'Successfully Paid', value: formatCurrency(summary.successfulAmount), icon: '✓', hint: t('Completed settlements'), color: 'success' },
+    { label: 'Pending Outflows', value: formatCurrency(summary.pendingAmount), icon: '⏳', hint: t('Pending & in-transit'), color: 'warning' },
+    { label: 'This Month', value: formatCurrency(summary.thisMonthAmount), icon: '📅', hint: t('Current month total'), color: 'info' },
   ]
   return (
     <div className="pay-summary">
@@ -150,7 +153,7 @@ function SummaryCards({ summary, loading }) {
         <article key={card.label} className={`pay-summary-card pay-card-${card.color}`}>
           <span className="pay-card-icon">{card.icon}</span>
           <div className="pay-card-body">
-            <small>{card.label.toUpperCase()}</small>
+            <small>{t(card.label).toUpperCase()}</small>
             <strong className={loading ? 'pay-skeleton' : ''}>{loading ? '—' : card.value}</strong>
             <span className="pay-card-hint">{card.hint}</span>
           </div>
@@ -208,6 +211,7 @@ function computePayPresetRange(presetKey) {
 }
 
 function PaymentDateRangeFilter({ preset, dateFrom, dateTo, onPresetChange, onApplyCustomRange }) {
+  const { t } = useLocalization()
   const [menuOpen, setMenuOpen] = useState(false)
   const [calOpen, setCalOpen] = useState(false)
   const [draftFrom, setDraftFrom] = useState(dateFrom || '')
@@ -307,7 +311,7 @@ function PaymentDateRangeFilter({ preset, dateFrom, dateTo, onPresetChange, onAp
   const selectedPresetObj = PAYMENT_DATE_PRESETS.find((p) => p.value === preset) || PAYMENT_DATE_PRESETS[0]
   const displayLabel = preset === 'custom' && dateFrom
     ? `${isoToDisplayDate(dateFrom)} – ${isoToDisplayDate(dateTo || dateFrom)}`
-    : selectedPresetObj.label
+    : t(selectedPresetObj.label)
   const currentYear = Number(todayIso.slice(0, 4))
   const yearOptions = Array.from({ length: 26 }, (_, idx) => currentYear - 20 + idx)
 
@@ -338,7 +342,7 @@ function PaymentDateRangeFilter({ preset, dateFrom, dateTo, onPresetChange, onAp
       </button>
 
       {menuOpen && (
-        <div className="pay-date-menu" role="listbox" aria-label="Date range presets">
+        <div className="pay-date-menu" role="listbox" aria-label={t('Date range presets')}>
           {PAYMENT_DATE_PRESETS.map((opt) => (
             <button
               key={opt.value}
@@ -348,15 +352,15 @@ function PaymentDateRangeFilter({ preset, dateFrom, dateTo, onPresetChange, onAp
               className={`pay-date-menu-item ${preset === opt.value ? 'active' : ''}`}
               onClick={() => handleSelectPreset(opt)}
             >
-              <span>{opt.label}</span>
-              {opt.value === 'custom' && <span className="pay-date-menu-hint">Calendar</span>}
+              <span>{t(opt.label)}</span>
+              {opt.value === 'custom' && <span className="pay-date-menu-hint">{t('Calendar')}</span>}
             </button>
           ))}
         </div>
       )}
 
       {calOpen && (
-        <div className="pay-date-popover" role="dialog" aria-label="Select custom date range">
+        <div className="pay-date-popover" role="dialog" aria-label={t('Select custom date range')}>
           <div className="pay-cal-header">
             <button
               type="button"
@@ -365,15 +369,15 @@ function PaymentDateRangeFilter({ preset, dateFrom, dateTo, onPresetChange, onAp
                 if (viewMonth === 0) { setViewYear((y) => y - 1); setViewMonth(11) }
                 else { setViewMonth((m) => m - 1) }
               }}
-              aria-label="Previous month"
+              aria-label={t('Previous month')}
             >
               ‹
             </button>
             <div className="pay-cal-month-year">
-              <select className="pay-cal-select" value={viewMonth} onChange={(e) => setViewMonth(Number(e.target.value))} aria-label="Month">
-                {PAY_CAL_MONTHS.map((mName, idx) => <option key={mName} value={idx}>{mName}</option>)}
+              <select className="pay-cal-select" value={viewMonth} onChange={(e) => setViewMonth(Number(e.target.value))} aria-label={t('Month')}>
+                {PAY_CAL_MONTHS.map((mName, idx) => <option key={mName} value={idx}>{t(mName)}</option>)}
               </select>
-              <select className="pay-cal-select" value={viewYear} onChange={(e) => setViewYear(Number(e.target.value))} aria-label="Year">
+              <select className="pay-cal-select" value={viewYear} onChange={(e) => setViewYear(Number(e.target.value))} aria-label={t('Year')}>
                 {yearOptions.map((yr) => <option key={yr} value={yr}>{yr}</option>)}
               </select>
             </div>
@@ -384,7 +388,7 @@ function PaymentDateRangeFilter({ preset, dateFrom, dateTo, onPresetChange, onAp
                 if (viewMonth === 11) { setViewYear((y) => y + 1); setViewMonth(0) }
                 else { setViewMonth((m) => m + 1) }
               }}
-              aria-label="Next month"
+              aria-label={t('Next month')}
             >
               ›
             </button>
@@ -392,18 +396,18 @@ function PaymentDateRangeFilter({ preset, dateFrom, dateTo, onPresetChange, onAp
 
           <div className="pay-cal-selected-bar">
             <div className={`pay-cal-pill ${draftFrom ? 'filled' : ''}`}>
-              <small>Start Date</small>
+              <small>{t('Start Date')}</small>
               <strong>{draftFrom ? isoToDisplayDate(draftFrom) : 'DD/MM/YYYY'}</strong>
             </div>
             <span className="pay-cal-arrow" aria-hidden="true">→</span>
             <div className={`pay-cal-pill ${draftTo ? 'filled' : ''}`}>
-              <small>End Date</small>
+              <small>{t('End Date')}</small>
               <strong>{draftTo ? isoToDisplayDate(draftTo) : 'DD/MM/YYYY'}</strong>
             </div>
           </div>
 
           <div className="pay-cal-weekdays">
-            {PAY_CAL_WEEKDAYS.map((wd) => <span key={wd} className="pay-cal-weekday">{wd}</span>)}
+            {PAY_CAL_WEEKDAYS.map((wd) => <span key={wd} className="pay-cal-weekday">{t(wd)}</span>)}
           </div>
 
           <div className="pay-cal-grid" onMouseLeave={() => setHoverDate('')}>
@@ -442,10 +446,10 @@ function PaymentDateRangeFilter({ preset, dateFrom, dateTo, onPresetChange, onAp
 
           <div className="pay-cal-footer">
             <button type="button" className="pay-btn pay-btn-secondary pay-cal-btn" onClick={() => { setCalOpen(false); setCalError('') }}>
-              Cancel
+              {t('Cancel')}
             </button>
             <button type="button" className="pay-btn pay-btn-primary pay-cal-btn" onClick={handleApply}>
-              Apply
+              {t('Apply')}
             </button>
           </div>
         </div>
@@ -471,6 +475,7 @@ function PaymentForm({
   purchases = [],
   paymentModes = PAYMENT_MODES,
 }) {
+  const { t } = useLocalization()
   const isEdit = Boolean(initialData?.id)
   const bankAccountsRef = useRef(bankAccounts)
 
@@ -697,15 +702,15 @@ function PaymentForm({
       <div className="pay-form-card">
         <div className="pay-form-header">
           <div>
-            <div className="pay-eyebrow">FINANCE <span>/</span> PAYMENTS</div>
+            <div className="pay-eyebrow">{t('FINANCE')} <span>/</span> {t('PAYMENTS')}</div>
             <h2 id="pay-form-title" className="pay-form-title">
-              {isEdit ? 'Edit Payment Record' : 'Record Outgoing Payment'}
+              {isEdit ? t('Edit Payment Record') : t('Record Outgoing Payment')}
             </h2>
             <p className="pay-form-subtitle">
-              Settle supplier invoices, disburse labour wages, pay loan EMIs, or record farm operational expenses.
+              {t('Settle supplier invoices, disburse labour wages, pay loan EMIs, or record farm operational expenses.')}
             </p>
           </div>
-          <button type="button" className="pay-modal-close" onClick={onCancel} disabled={saving} aria-label="Close form">×</button>
+          <button type="button" className="pay-modal-close" onClick={onCancel} disabled={saving} aria-label={t('Close form')}>×</button>
         </div>
 
         <form onSubmit={handleSubmit} noValidate>
@@ -713,10 +718,10 @@ function PaymentForm({
 
             {/* SECTION A: Basic Payment Information */}
             <fieldset className="pay-form-section">
-              <legend>A. Basic Payment Information</legend>
+              <legend>A. {t('Basic Payment Information')}</legend>
               <div className="pay-form-grid pay-grid-3">
                 <div className="pay-field">
-                  <label htmlFor="f-paymentNo">Payment Voucher No *</label>
+                  <label htmlFor="f-paymentNo">{t('Payment Voucher No')} *</label>
                   <input
                     id="f-paymentNo"
                     type="text"
@@ -730,7 +735,7 @@ function PaymentForm({
                 </div>
 
                 <div className="pay-field">
-                  <label htmlFor="f-paymentDate">Payment Date *</label>
+                  <label htmlFor="f-paymentDate">{t('Payment Date')} *</label>
                   <input
                     id="f-paymentDate"
                     type="date"
@@ -743,7 +748,7 @@ function PaymentForm({
                 </div>
 
                 <div className="pay-field">
-                  <label htmlFor="f-purpose">Payment Purpose *</label>
+                  <label htmlFor="f-purpose">{t('Payment Purpose')} *</label>
                   <select
                     id="f-purpose"
                     className={`pay-input pay-select ${errors.purpose ? 'pay-input-err' : ''}`}
@@ -755,7 +760,7 @@ function PaymentForm({
                     required
                   >
                     {PAYMENT_PURPOSES.map((p) => (
-                      <option key={p} value={p}>{p}</option>
+                      <option key={p} value={p}>{t(p)}</option>
                     ))}
                   </select>
                   {errors.purpose && <span className="pay-err-msg">{errors.purpose}</span>}
@@ -765,10 +770,10 @@ function PaymentForm({
 
             {/* SECTION B: Payee Information */}
             <fieldset className="pay-form-section">
-              <legend>B. Payee Details</legend>
+              <legend>B. {t('Payee Details')}</legend>
               <div className="pay-form-grid pay-grid-3">
                 <div className="pay-field">
-                  <label htmlFor="f-payeeType">Payee Type *</label>
+                  <label htmlFor="f-payeeType">{t('Payee Type')} *</label>
                   <select
                     id="f-payeeType"
                     className="pay-input pay-select"
@@ -781,13 +786,13 @@ function PaymentForm({
                     }}
                   >
                     {PAYEE_TYPES.map((pt) => (
-                      <option key={pt} value={pt}>{pt}</option>
+                      <option key={pt} value={pt}>{t(pt)}</option>
                     ))}
                   </select>
                 </div>
 
                 <div className="pay-field">
-                  <label htmlFor="f-payeeName">Payee Name *</label>
+                  <label htmlFor="f-payeeName">{t('Payee Name')} *</label>
                   {((form.payeeType === 'Supplier / Vendor' && suppliers.length > 0) ||
                     (form.payeeType === 'Employee / Labourer' && labours.length > 0)) &&
                   !customPayeeMode &&
@@ -810,14 +815,14 @@ function PaymentForm({
                       required
                     >
                       <option value="">
-                        {form.payeeType === 'Supplier / Vendor' ? 'Select Supplier...' : 'Select Labourer...'}
+                        {form.payeeType === 'Supplier / Vendor' ? t('Select Supplier...') : t('Select Labourer...')}
                       </option>
                       {(form.payeeType === 'Supplier / Vendor' ? suppliers : labours).map((item) => (
                         <option key={item.id ?? item.name} value={item.name}>
                           {item.name}
                         </option>
                       ))}
-                      <option value="__custom__">+ Enter custom payee name</option>
+                      <option value="__custom__">+ {t('Enter custom payee name')}</option>
                     </select>
                   ) : (
                     <>
@@ -827,7 +832,7 @@ function PaymentForm({
                         className={`pay-input ${errors.payeeName ? 'pay-input-err' : ''}`}
                         value={form.payeeName}
                         onChange={(e) => handleChange('payeeName', e.target.value)}
-                        placeholder="Enter payee name"
+                        placeholder={t('Enter payee name')}
                         required
                       />
                       {((form.payeeType === 'Supplier / Vendor' && suppliers.length > 0) ||
@@ -841,7 +846,7 @@ function PaymentForm({
                             handleChange('payeeName', '')
                           }}
                         >
-                          ← Choose from list
+                          ← {t('Choose from list')}
                         </button>
                       )}
                     </>
@@ -850,7 +855,7 @@ function PaymentForm({
                 </div>
 
                 <div className="pay-field">
-                  <label htmlFor="f-contactInfo">Contact / Phone Number</label>
+                  <label htmlFor="f-contactInfo">{t('Contact / Phone Number')}</label>
                   <input
                     id="f-contactInfo"
                     type="text"
@@ -865,17 +870,17 @@ function PaymentForm({
 
             {/* SECTION C: Agricultural Allocation */}
             <fieldset className="pay-form-section">
-              <legend>C. Agricultural Context &amp; Allocation</legend>
+              <legend>C. {t('Agricultural Context & Allocation')}</legend>
               <div className="pay-form-grid pay-grid-4">
                 <div className="pay-field">
-                  <label htmlFor="f-farm">Farm / Location</label>
+                  <label htmlFor="f-farm">{t('Farm / Location')}</label>
                   <select
                     id="f-farm"
                     className="pay-input pay-select"
                     value={form.farm}
                     onChange={(e) => handleChange('farm', e.target.value)}
                   >
-                    <option value="">Select Farm...</option>
+                    <option value="">{t('Select Farm...')}</option>
                     {farms.map((f) => (
                       <option key={f.id ?? f.name} value={f.name}>{f.name}</option>
                     ))}
@@ -886,7 +891,7 @@ function PaymentForm({
                 </div>
 
                 <div className="pay-field">
-                  <label htmlFor="f-fieldParcel">Field Parcel / Block</label>
+                  <label htmlFor="f-fieldParcel">{t('Field Parcel / Block')}</label>
                   <input
                     id="f-fieldParcel"
                     type="text"
@@ -898,14 +903,14 @@ function PaymentForm({
                 </div>
 
                 <div className="pay-field">
-                  <label htmlFor="f-crop">Crop</label>
+                  <label htmlFor="f-crop">{t('Crop')}</label>
                   <select
                     id="f-crop"
                     className="pay-input pay-select"
                     value={form.crop}
                     onChange={(e) => handleChange('crop', e.target.value)}
                   >
-                    <option value="">Select Crop...</option>
+                    <option value="">{t('Select Crop...')}</option>
                     {crops.map((c) => (
                       <option key={c.id ?? c.name} value={c.name}>{c.name}</option>
                     ))}
@@ -916,15 +921,15 @@ function PaymentForm({
                 </div>
 
                 <div className="pay-field">
-                  <label htmlFor="f-season">Season</label>
+                  <label htmlFor="f-season">{t('Season')}</label>
                   <select
                     id="f-season"
                     className="pay-input pay-select"
                     value={form.season}
                     onChange={(e) => handleChange('season', e.target.value)}
                   >
-                    <option value="">None / General</option>
-                    {SEASONS.map((s) => <option key={s} value={s}>{s}</option>)}
+                    <option value="">{t('None / General')}</option>
+                    {SEASONS.map((s) => <option key={s} value={s}>{t(s)}</option>)}
                   </select>
                 </div>
               </div>
@@ -932,10 +937,10 @@ function PaymentForm({
 
             {/* SECTION D: Allocation & Reference Linking */}
             <fieldset className="pay-form-section">
-              <legend>D. Reference &amp; Bill Allocation</legend>
+              <legend>D. {t('Reference & Bill Allocation')}</legend>
               <div className="pay-form-grid pay-grid-3">
                 <div className="pay-field">
-                  <label htmlFor="f-refType">Reference Type</label>
+                  <label htmlFor="f-refType">{t('Reference Type')}</label>
                   <select
                     id="f-refType"
                     className="pay-input pay-select"
@@ -948,16 +953,16 @@ function PaymentForm({
                       setCustomRefMode(false)
                     }}
                   >
-                    <option value="None">Direct Outflow (No Prior Bill)</option>
-                    <option value="Expense">Expense Bill Settle</option>
-                    <option value="Loan">Loan Installment / EMI</option>
-                    <option value="Invoice">Purchase Invoice</option>
-                    <option value="Advance">Advance Disbursement</option>
+                    <option value="None">{t('Direct Outflow (No Prior Bill)')}</option>
+                    <option value="Expense">{t('Expense Bill Settle')}</option>
+                    <option value="Loan">{t('Loan Installment / EMI')}</option>
+                    <option value="Invoice">{t('Purchase Invoice')}</option>
+                    <option value="Advance">{t('Advance Disbursement')}</option>
                   </select>
                 </div>
 
                 <div className="pay-field">
-                  <label htmlFor="f-refNo">Reference / Bill / Loan No</label>
+                  <label htmlFor="f-refNo">{t('Reference / Bill / Loan No')}</label>
                   {form.refType === 'Expense' &&
                   expenses.length > 0 &&
                   !customRefMode &&
@@ -975,13 +980,13 @@ function PaymentForm({
                         handleExpenseLink(e)
                       }}
                     >
-                      <option value="">Link Expense...</option>
+                      <option value="">{t('Link Expense...')}</option>
                       {expenses.map((x) => (
                         <option key={x.id} value={x.expenseNo || `EXP-${x.id}`}>
                           {x.expenseNo || `EXP-${x.id}`} - {x.supplier || x.expenseCategory} ({formatCurrency(x.amount)})
                         </option>
                       ))}
-                      <option value="__custom__">+ Enter reference manually</option>
+                      <option value="__custom__">+ {t('Enter reference manually')}</option>
                     </select>
                   ) : form.refType === 'Loan' &&
                     loans.length > 0 &&
@@ -1015,7 +1020,7 @@ function PaymentForm({
                         }
                       }}
                     >
-                      <option value="">Link Loan...</option>
+                      <option value="">{t('Link Loan...')}</option>
                       {loans.map((l) => {
                         const code = l.loanNo || l.loanCode || `LOAN-${l.id}`
                         const bal = l.outstandingBalance ?? l.remainingAmount ?? l.emiAmount ?? l.amount ?? 0
@@ -1025,7 +1030,7 @@ function PaymentForm({
                           </option>
                         )
                       })}
-                      <option value="__custom__">+ Enter reference manually</option>
+                      <option value="__custom__">+ {t('Enter reference manually')}</option>
                     </select>
                   ) : form.refType === 'Invoice' &&
                     purchases.length > 0 &&
@@ -1058,7 +1063,7 @@ function PaymentForm({
                         }
                       }}
                     >
-                      <option value="">Link Purchase Invoice...</option>
+                      <option value="">{t('Link Purchase Invoice...')}</option>
                       {purchases.map((p) => {
                         const code = p.invoiceNo || p.purchaseNo || `PUR-${p.id}`
                         const bal = p.balanceAmount ?? p.outstandingAmount ?? p.totalAmount ?? p.amount ?? 0
@@ -1068,7 +1073,7 @@ function PaymentForm({
                           </option>
                         )
                       })}
-                      <option value="__custom__">+ Enter reference manually</option>
+                      <option value="__custom__">+ {t('Enter reference manually')}</option>
                     </select>
                   ) : (
                     <>
@@ -1092,7 +1097,7 @@ function PaymentForm({
                             handleChange('refNo', '')
                           }}
                         >
-                          ← Choose from list
+                          ← {t('Choose from list')}
                         </button>
                       )}
                     </>
@@ -1100,7 +1105,7 @@ function PaymentForm({
                 </div>
 
                 <div className="pay-field">
-                  <label htmlFor="f-outstandingAmount">Outstanding Balance (₹)</label>
+                  <label htmlFor="f-outstandingAmount">{t('Outstanding Balance')} (₹)</label>
                   <input
                     id="f-outstandingAmount"
                     type="number"
@@ -1118,10 +1123,10 @@ function PaymentForm({
 
             {/* SECTION E: Amount Details & Real-Time Calculation */}
             <fieldset className="pay-form-section">
-              <legend>E. Amount Details &amp; Calculations</legend>
+              <legend>E. {t('Amount Details & Calculations')}</legend>
               <div className="pay-form-grid pay-grid-4">
                 <div className="pay-field">
-                  <label htmlFor="f-amount">Base Payment Amount (₹) *</label>
+                  <label htmlFor="f-amount">{t('Base Payment Amount')} (₹) *</label>
                   <input
                     id="f-amount"
                     type="number"
@@ -1137,7 +1142,7 @@ function PaymentForm({
                 </div>
 
                 <div className="pay-field">
-                  <label htmlFor="f-additionalCharges">Additional Charges (₹)</label>
+                  <label htmlFor="f-additionalCharges">{t('Additional Charges')} (₹)</label>
                   <input
                     id="f-additionalCharges"
                     type="number"
@@ -1149,11 +1154,11 @@ function PaymentForm({
                     placeholder="0.00"
                   />
                   {errors.additionalCharges && <span className="pay-err-msg">{errors.additionalCharges}</span>}
-                  <small className="pay-field-hint">e.g. Bank fees, delivery</small>
+                  <small className="pay-field-hint">{t('e.g. Bank fees, delivery')}</small>
                 </div>
 
                 <div className="pay-field">
-                  <label htmlFor="f-discount">Discount / Rebate (₹)</label>
+                  <label htmlFor="f-discount">{t('Discount / Rebate')} (₹)</label>
                   <input
                     id="f-discount"
                     type="number"
@@ -1165,14 +1170,14 @@ function PaymentForm({
                     placeholder="0.00"
                   />
                   {errors.discount && <span className="pay-err-msg">{errors.discount}</span>}
-                  <small className="pay-field-hint">Supplier cash concession</small>
+                  <small className="pay-field-hint">{t('Supplier cash concession')}</small>
                 </div>
 
                 <div className="pay-field">
-                  <label>Total Net Outflow (₹)</label>
+                  <label>{t('Total Net Outflow')} (₹)</label>
                   <div className="pay-total-computed-box">
                     <strong>{formatCurrency(calculatedTotal)}</strong>
-                    <span className="pay-formula-caption">= Base + Charges - Rebate</span>
+                    <span className="pay-formula-caption">= {t('Base')} + {t('Charges')} - {t('Rebate')}</span>
                   </div>
                 </div>
               </div>
@@ -1180,10 +1185,10 @@ function PaymentForm({
 
             {/* SECTION F: Payment Method & Banking */}
             <fieldset className="pay-form-section">
-              <legend>F. Payment Method &amp; Banking</legend>
+              <legend>F. {t('Payment Method & Banking')}</legend>
               <div className="pay-form-grid pay-grid-3">
                 <div className="pay-field">
-                  <label htmlFor="f-paymentMode">Payment Mode *</label>
+                  <label htmlFor="f-paymentMode">{t('Payment Mode')} *</label>
                   <select
                     id="f-paymentMode"
                     className="pay-input pay-select"
@@ -1192,13 +1197,13 @@ function PaymentForm({
                     required
                   >
                     {paymentModes.map((m) => (
-                      <option key={m} value={m}>{m}</option>
+                      <option key={m} value={m}>{t(m)}</option>
                     ))}
                   </select>
                 </div>
 
                 <div className="pay-field">
-                  <label htmlFor="f-bankAccount">Paid From (Bank / Cash Account) *</label>
+                  <label htmlFor="f-bankAccount">{t('Paid From (Bank / Cash Account)')} *</label>
                   <select
                     id="f-bankAccount"
                     className={`pay-input pay-select ${errors.bankAccount ? 'pay-input-err' : ''}`}
@@ -1206,10 +1211,10 @@ function PaymentForm({
                     onChange={(e) => handleChange('bankAccount', e.target.value)}
                     required
                   >
-                    <option value="">Select Bank / Cash Account...</option>
+                    <option value="">{t('Select Bank / Cash Account...')}</option>
                     {bankAccounts.map((b) => (
                       <option key={b.key || b.id || b.name} value={b.key || b.name}>
-                        {b.accountType === 'cash' ? `${b.name} (Cash)` : b.name}
+                        {b.accountType === 'cash' ? `${b.name} (${t('Cash')})` : b.name}
                       </option>
                     ))}
                     {form.bankAccount && !bankAccounts.some((b) => (b.key || b.name) === form.bankAccount) && (
@@ -1224,7 +1229,7 @@ function PaymentForm({
                 </div>
 
                 <div className="pay-field">
-                  <label htmlFor="f-transactionRef">Transaction / UTR / Reference No</label>
+                  <label htmlFor="f-transactionRef">{t('Transaction / UTR / Reference No')}</label>
                   <input
                     id="f-transactionRef"
                     type="text"
@@ -1240,7 +1245,7 @@ function PaymentForm({
               {form.paymentMode === 'Cheque' && (
                 <div className="pay-form-grid pay-grid-2 pay-cheque-highlight">
                   <div className="pay-field">
-                    <label htmlFor="f-chequeNo">Cheque Number *</label>
+                    <label htmlFor="f-chequeNo">{t('Cheque Number')} *</label>
                     <input
                       id="f-chequeNo"
                       type="text"
@@ -1253,7 +1258,7 @@ function PaymentForm({
                     {errors.chequeNo && <span className="pay-err-msg">{errors.chequeNo}</span>}
                   </div>
                   <div className="pay-field">
-                    <label htmlFor="f-chequeDate">Cheque Issue / Due Date</label>
+                    <label htmlFor="f-chequeDate">{t('Cheque Issue / Due Date')}</label>
                     <input
                       id="f-chequeDate"
                       type="date"
@@ -1268,10 +1273,10 @@ function PaymentForm({
 
             {/* SECTION G: Supporting Details & Status */}
             <fieldset className="pay-form-section">
-              <legend>G. Status &amp; Supporting Remarks</legend>
+              <legend>G. {t('Status & Supporting Remarks')}</legend>
               <div className="pay-form-grid pay-grid-2">
                 <div className="pay-field">
-                  <label htmlFor="f-status">Payment Status *</label>
+                  <label htmlFor="f-status">{t('Payment Status')} *</label>
                   <select
                     id="f-status"
                     className="pay-input pay-select"
@@ -1279,20 +1284,20 @@ function PaymentForm({
                     onChange={(e) => handleChange('status', e.target.value)}
                   >
                     {PAYMENT_STATUSES.map((st) => (
-                      <option key={st} value={st}>{st}</option>
+                      <option key={st} value={st}>{t(st)}</option>
                     ))}
                   </select>
                 </div>
 
                 <div className="pay-field">
-                  <label htmlFor="f-remarks">Remarks &amp; Notes</label>
+                  <label htmlFor="f-remarks">{t('Remarks & Notes')}</label>
                   <input
                     id="f-remarks"
                     type="text"
                     className="pay-input"
                     value={form.remarks}
                     onChange={(e) => handleChange('remarks', e.target.value)}
-                    placeholder="Specific remarks, delivery details, or terms"
+                    placeholder={t('Specific remarks, delivery details, or terms')}
                   />
                 </div>
               </div>
@@ -1302,14 +1307,14 @@ function PaymentForm({
 
           <div className="pay-form-footer">
             <span className="pay-form-footnote">
-              * Required fields. Completed disbursements directly update agricultural financial ledgers.
+              * {t('Required fields. Completed disbursements directly update agricultural financial ledgers.')}
             </span>
             <div className="pay-form-actions">
               <button type="button" className="pay-btn pay-btn-secondary" onClick={onCancel} disabled={saving}>
-                Cancel
+                {t('Cancel')}
               </button>
               <button type="submit" className="pay-btn pay-btn-primary" disabled={saving}>
-                {saving ? 'Saving...' : isEdit ? 'Update Payment Record' : 'Save & Record Payment'}
+                {saving ? t('Saving...') : isEdit ? t('Update Payment Record') : t('Save & Record Payment')}
               </button>
             </div>
           </div>
@@ -1322,6 +1327,7 @@ function PaymentForm({
 // ─── View Payment Modal ───────────────────────────────────────────────────────
 
 function ViewPaymentModal({ record, onClose, onPrintVoucher, onEdit }) {
+  const { t } = useLocalization()
   useEffect(() => {
     if (!record) return undefined
     const handleEsc = (e) => {
@@ -1346,82 +1352,82 @@ function ViewPaymentModal({ record, onClose, onPrintVoucher, onEdit }) {
       <div className="pay-modal-box pay-view-card">
         <div className="pay-form-header">
           <div>
-            <div className="pay-eyebrow">FINANCE <span>/</span> PAYMENT SPECIFICATION</div>
-            <h2 id="pay-view-title" className="pay-form-title">Payment Voucher: {record.paymentNo}</h2>
-            <p className="pay-form-subtitle">Registered transaction dated {record.paymentDateDisplay || record.paymentDate}</p>
+            <div className="pay-eyebrow">{t('FINANCE')} <span>/</span> {t('PAYMENT SPECIFICATION')}</div>
+            <h2 id="pay-view-title" className="pay-form-title">{t('Payment Voucher')}: {record.paymentNo}</h2>
+            <p className="pay-form-subtitle">{t('Registered transaction dated')} {record.paymentDateDisplay || record.paymentDate}</p>
           </div>
-          <button type="button" className="pay-modal-close" onClick={onClose} aria-label="Close view">×</button>
+          <button type="button" className="pay-modal-close" onClick={onClose} aria-label={t('Close view')}>×</button>
         </div>
 
         <div className="pay-modal-body pay-view-body">
           <div className="pay-view-top-bar">
             <div>
-              <span className="pay-view-label">TRANSACTION STATUS</span>
+              <span className="pay-view-label">{t('TRANSACTION STATUS')}</span>
               <div style={{ marginTop: '4px' }}><StatusBadge status={record.status} /></div>
             </div>
             <div className="pay-view-amount-callout">
-              <span className="pay-view-label">TOTAL DISBURSED AMOUNT</span>
+              <span className="pay-view-label">{t('TOTAL DISBURSED AMOUNT')}</span>
               <strong className="pay-amount-lg">{record.totalAmountDisplay || formatCurrency(record.totalAmount)}</strong>
             </div>
           </div>
 
           <div className="pay-view-specs-grid">
             <div className="pay-spec-item">
-              <span className="pay-spec-title">Payment Date</span>
+              <span className="pay-spec-title">{t('Payment Date')}</span>
               <span className="pay-spec-val">{record.paymentDateDisplay || record.paymentDate}</span>
             </div>
             <div className="pay-spec-item">
-              <span className="pay-spec-title">Payment Purpose</span>
-              <span className="pay-spec-val">{record.purpose}</span>
+              <span className="pay-spec-title">{t('Payment Purpose')}</span>
+              <span className="pay-spec-val">{t(record.purpose)}</span>
             </div>
             <div className="pay-spec-item">
-              <span className="pay-spec-title">Category</span>
+              <span className="pay-spec-title">{t('Category')}</span>
               <span className="pay-spec-val">{record.category || '—'}</span>
             </div>
             <div className="pay-spec-item">
-              <span className="pay-spec-title">Payee Type</span>
-              <span className="pay-spec-val">{record.payeeType}</span>
+              <span className="pay-spec-title">{t('Payee Type')}</span>
+              <span className="pay-spec-val">{t(record.payeeType)}</span>
             </div>
             <div className="pay-spec-item">
-              <span className="pay-spec-title">Payee Name</span>
+              <span className="pay-spec-title">{t('Payee Name')}</span>
               <span className="pay-spec-val"><strong>{record.payeeName}</strong></span>
             </div>
             <div className="pay-spec-item">
-              <span className="pay-spec-title">Contact Number</span>
+              <span className="pay-spec-title">{t('Contact Number')}</span>
               <span className="pay-spec-val">{record.contactInfo || '—'}</span>
             </div>
             <div className="pay-spec-item">
-              <span className="pay-spec-title">Farm Location</span>
+              <span className="pay-spec-title">{t('Farm Location')}</span>
               <span className="pay-spec-val">{record.farm || '—'} {record.fieldParcel ? `(${record.fieldParcel})` : ''}</span>
             </div>
             <div className="pay-spec-item">
-              <span className="pay-spec-title">Crop &amp; Season</span>
+              <span className="pay-spec-title">{t('Crop & Season')}</span>
               <span className="pay-spec-val">{record.crop || '—'} {record.season ? `(${record.season})` : ''}</span>
             </div>
             <div className="pay-spec-item">
-              <span className="pay-spec-title">Reference Linked</span>
-              <span className="pay-spec-val">{record.refType !== 'None' ? `${record.refType}: ${record.refNo || '—'}` : 'Direct Payment'}</span>
+              <span className="pay-spec-title">{t('Reference Linked')}</span>
+              <span className="pay-spec-val">{record.refType !== 'None' ? `${t(record.refType)}: ${record.refNo || '—'}` : t('Direct Payment')}</span>
             </div>
             <div className="pay-spec-item">
-              <span className="pay-spec-title">Payment Mode</span>
-              <span className="pay-spec-val">{record.paymentMode}</span>
+              <span className="pay-spec-title">{t('Payment Mode')}</span>
+              <span className="pay-spec-val">{t(record.paymentMode)}</span>
             </div>
             <div className="pay-spec-item">
-              <span className="pay-spec-title">Paid From Account</span>
+              <span className="pay-spec-title">{t('Paid From Account')}</span>
               <span className="pay-spec-val">{record.bankAccount}</span>
             </div>
             <div className="pay-spec-item">
-              <span className="pay-spec-title">Transaction / UTR Ref</span>
+              <span className="pay-spec-title">{t('Transaction / UTR Ref')}</span>
               <span className="pay-spec-val">{record.transactionRef || '—'}</span>
             </div>
             {record.chequeNo && (
               <>
                 <div className="pay-spec-item">
-                  <span className="pay-spec-title">Cheque Number</span>
+                  <span className="pay-spec-title">{t('Cheque Number')}</span>
                   <span className="pay-spec-val">{record.chequeNo}</span>
                 </div>
                 <div className="pay-spec-item">
-                  <span className="pay-spec-title">Cheque Date</span>
+                  <span className="pay-spec-title">{t('Cheque Date')}</span>
                   <span className="pay-spec-val">{formatDate(record.chequeDate) || '—'}</span>
                 </div>
               </>
@@ -1430,32 +1436,32 @@ function ViewPaymentModal({ record, onClose, onPrintVoucher, onEdit }) {
 
           {/* Amount Breakdown Table */}
           <div className="pay-view-breakdown-card">
-            <h4>Payment Breakdown</h4>
+            <h4>{t('Payment Breakdown')}</h4>
             <div className="pay-breakdown-row">
-              <span>Base Paid Amount:</span>
+              <span>{t('Base Paid Amount')}:</span>
               <strong>{formatCurrency(record.amount)}</strong>
             </div>
             {record.additionalCharges > 0 && (
               <div className="pay-breakdown-row">
-                <span>Additional Bank / Delivery Charges:</span>
+                <span>{t('Additional Bank / Delivery Charges')}:</span>
                 <span>+ {formatCurrency(record.additionalCharges)}</span>
               </div>
             )}
             {record.discount > 0 && (
               <div className="pay-breakdown-row">
-                <span>Discount / Concession:</span>
+                <span>{t('Discount / Concession')}:</span>
                 <span>- {formatCurrency(record.discount)}</span>
               </div>
             )}
             <div className="pay-breakdown-row pay-breakdown-total">
-              <span>Net Outflow:</span>
+              <span>{t('Net Outflow')}:</span>
               <strong>{record.totalAmountDisplay || formatCurrency(record.totalAmount)}</strong>
             </div>
           </div>
 
           {record.remarks && (
             <div className="pay-view-remarks">
-              <span className="pay-spec-title">Remarks &amp; Notes:</span>
+              <span className="pay-spec-title">{t('Remarks & Notes')}:</span>
               <p>{record.remarks}</p>
             </div>
           )}
@@ -1471,11 +1477,11 @@ function ViewPaymentModal({ record, onClose, onPrintVoucher, onEdit }) {
                 onPrintVoucher(record)
               }}
             >
-              🖨️ View &amp; Print Voucher
+              🖨️ {t('View & Print Voucher')}
             </button>
           </div>
           <div className="pay-form-actions">
-            <button type="button" className="pay-btn pay-btn-secondary" onClick={onClose}>Close</button>
+            <button type="button" className="pay-btn pay-btn-secondary" onClick={onClose}>{t('Close')}</button>
             <button
               type="button"
               className="pay-btn pay-btn-primary"
@@ -1484,7 +1490,7 @@ function ViewPaymentModal({ record, onClose, onPrintVoucher, onEdit }) {
                 onEdit(record)
               }}
             >
-              Edit Payment
+              {t('Edit Payment')}
             </button>
           </div>
         </div>
@@ -1496,6 +1502,7 @@ function ViewPaymentModal({ record, onClose, onPrintVoucher, onEdit }) {
 // ─── Printable Voucher Modal ──────────────────────────────────────────────────
 
 function PrintableVoucherModal({ record, onClose }) {
+  const { t } = useLocalization()
   const [voucherState, setVoucherState] = useState({ id: null, data: null })
 
   useEffect(() => {
@@ -1547,17 +1554,17 @@ function PrintableVoucherModal({ record, onClose }) {
         {/* Screen Controls Header */}
         <div className="pay-voucher-actions-bar no-print">
           <div>
-            <strong>Payment Voucher Preview</strong>
+            <strong>{t('Payment Voucher Preview')}</strong>
             <span style={{ marginLeft: '12px', fontSize: '13px', color: '#657269' }}>
-              Official AGRIMAN agricultural disbursement receipt
+              {t('Official AGRIMAN agricultural disbursement receipt')}
             </span>
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button type="button" className="pay-btn pay-btn-primary" onClick={handlePrint}>
-              🖨️ Print Voucher
+              🖨️ {t('Print Voucher')}
             </button>
             <button type="button" className="pay-btn pay-btn-secondary" onClick={onClose}>
-              Close
+              {t('Close')}
             </button>
           </div>
         </div>
@@ -1568,29 +1575,29 @@ function PrintableVoucherModal({ record, onClose }) {
           <div className="pay-voucher-header">
             <div className="pay-voucher-logo-area">
               <span className="pay-voucher-logo">🌾 AGRIMAN</span>
-              <small>FARM FINANCIAL MANAGEMENT SYSTEM</small>
+              <small>{t('FARM FINANCIAL MANAGEMENT SYSTEM')}</small>
             </div>
             <div className="pay-voucher-title-area">
-              <h1 id="voucher-title">PAYMENT VOUCHER</h1>
-              <div className={`pay-voucher-badge pay-voucher-badge-${statusKey}`}>{statusLabel.toUpperCase()}</div>
+              <h1 id="voucher-title">{t('PAYMENT VOUCHER')}</h1>
+              <div className={`pay-voucher-badge pay-voucher-badge-${statusKey}`}>{t(statusLabel).toUpperCase()}</div>
             </div>
           </div>
 
           <div className="pay-voucher-meta-grid">
             <div className="pay-voucher-meta-cell">
-              <span className="pay-v-label">Voucher No:</span>
+              <span className="pay-v-label">{t('Voucher No')}:</span>
               <strong className="pay-v-val">{record.paymentNo}</strong>
             </div>
             <div className="pay-voucher-meta-cell">
-              <span className="pay-v-label">Payment Date:</span>
+              <span className="pay-v-label">{t('Payment Date')}:</span>
               <strong className="pay-v-val">{record.paymentDateDisplay || record.paymentDate}</strong>
             </div>
             <div className="pay-voucher-meta-cell">
-              <span className="pay-v-label">Payment Mode:</span>
-              <strong className="pay-v-val">{record.paymentMode}</strong>
+              <span className="pay-v-label">{t('Payment Mode')}:</span>
+              <strong className="pay-v-val">{t(record.paymentMode)}</strong>
             </div>
             <div className="pay-voucher-meta-cell">
-              <span className="pay-v-label">Bank / Account:</span>
+              <span className="pay-v-label">{t('Bank / Account')}:</span>
               <strong className="pay-v-val">{record.bankAccount}</strong>
             </div>
           </div>
@@ -1599,19 +1606,19 @@ function PrintableVoucherModal({ record, onClose }) {
           <div className="pay-voucher-section">
             <div className="pay-voucher-box">
               <div className="pay-v-row">
-                <span className="pay-v-label">Paid To:</span>
+                <span className="pay-v-label">{t('Paid To')}:</span>
                 <strong className="pay-v-name">{record.payeeName}</strong>
-                <span className="pay-v-pill">{record.payeeType}</span>
+                <span className="pay-v-pill">{t(record.payeeType)}</span>
               </div>
               {record.contactInfo && (
                 <div className="pay-v-row">
-                  <span className="pay-v-label">Contact No:</span>
+                  <span className="pay-v-label">{t('Contact No')}:</span>
                   <span>{record.contactInfo}</span>
                 </div>
               )}
               {record.farm && (
                 <div className="pay-v-row">
-                  <span className="pay-v-label">Farm &amp; Crop:</span>
+                  <span className="pay-v-label">{t('Farm & Crop')}:</span>
                   <span>{record.farm} {record.fieldParcel ? `[${record.fieldParcel}]` : ''} {record.crop ? `• ${record.crop}` : ''} {record.season ? `(${record.season})` : ''}</span>
                 </div>
               )}
@@ -1623,27 +1630,27 @@ function PrintableVoucherModal({ record, onClose }) {
             <table className="pay-voucher-table">
               <thead>
                 <tr>
-                  <th>S.No</th>
-                  <th>Purpose / Description</th>
-                  <th>Reference / Bill No</th>
-                  <th style={{ textAlign: 'right' }}>Amount (₹)</th>
+                  <th>{t('S.No')}</th>
+                  <th>{t('Purpose / Description')}</th>
+                  <th>{t('Reference / Bill No')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('Amount')} (₹)</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
                   <td>1</td>
                   <td>
-                    <strong>{record.purpose}</strong>
-                    {record.category && <div style={{ fontSize: '11px', color: '#555' }}>Category: {record.category}</div>}
-                    {record.remarks && <div style={{ fontSize: '11px', color: '#666', fontStyle: 'italic' }}>Notes: {record.remarks}</div>}
+                    <strong>{t(record.purpose)}</strong>
+                    {record.category && <div style={{ fontSize: '11px', color: '#555' }}>{t('Category')}: {record.category}</div>}
+                    {record.remarks && <div style={{ fontSize: '11px', color: '#666', fontStyle: 'italic' }}>{t('Notes')}: {record.remarks}</div>}
                   </td>
-                  <td>{record.refType !== 'None' ? `${record.refType}: ${record.refNo || '—'}` : 'Direct Disbursement'}</td>
+                  <td>{record.refType !== 'None' ? `${t(record.refType)}: ${record.refNo || '—'}` : t('Direct Disbursement')}</td>
                   <td style={{ textAlign: 'right' }}>{formatCurrency(record.amount)}</td>
                 </tr>
                 {hasAdditional && (
                   <tr>
                     <td>{++rowNo}</td>
-                    <td>Additional Delivery / Bank Charges</td>
+                    <td>{t('Additional Delivery / Bank Charges')}</td>
                     <td>—</td>
                     <td style={{ textAlign: 'right' }}>{formatCurrency(record.additionalCharges)}</td>
                   </tr>
@@ -1651,7 +1658,7 @@ function PrintableVoucherModal({ record, onClose }) {
                 {record.discount > 0 && (
                   <tr>
                     <td>{++rowNo}</td>
-                    <td>Discount / Supplier Concession</td>
+                    <td>{t('Discount / Supplier Concession')}</td>
                     <td>—</td>
                     <td style={{ textAlign: 'right', color: '#c0392b' }}>- {formatCurrency(record.discount)}</td>
                   </tr>
@@ -1659,7 +1666,7 @@ function PrintableVoucherModal({ record, onClose }) {
               </tbody>
               <tfoot>
                 <tr>
-                  <th colSpan="3" style={{ textAlign: 'right' }}>TOTAL AMOUNT PAID:</th>
+                  <th colSpan="3" style={{ textAlign: 'right' }}>{t('TOTAL AMOUNT PAID')}:</th>
                   <th style={{ textAlign: 'right', fontSize: '15px' }}>{record.totalAmountDisplay || formatCurrency(record.totalAmount)}</th>
                 </tr>
               </tfoot>
@@ -1668,25 +1675,25 @@ function PrintableVoucherModal({ record, onClose }) {
 
           {/* Amount in words */}
           <div className="pay-voucher-words-box">
-            <span className="pay-v-label">Amount in Words:</span>
+            <span className="pay-v-label">{t('Amount in Words')}:</span>
             <strong className="pay-words-text">{amountInWords}</strong>
           </div>
 
           {/* Payment & Banking Verification */}
           <div className="pay-voucher-bank-strip">
             <div>
-              <span className="pay-v-label">Transaction / UTR Ref:</span>
+              <span className="pay-v-label">{t('Transaction / UTR Ref')}:</span>
               <span>{record.transactionRef || 'N/A'}</span>
             </div>
             {record.chequeNo && (
               <div>
-                <span className="pay-v-label">Cheque Details:</span>
-                <span>{record.chequeNo} (Dated: {formatDate(record.chequeDate) || 'N/A'})</span>
+                <span className="pay-v-label">{t('Cheque Details')}:</span>
+                <span>{record.chequeNo} ({t('Dated')}: {formatDate(record.chequeDate) || 'N/A'})</span>
               </div>
             )}
             <div>
-              <span className="pay-v-label">Disbursement Type:</span>
-              <span>Agricultural Expenditure</span>
+              <span className="pay-v-label">{t('Disbursement Type')}:</span>
+              <span>{t('Agricultural Expenditure')}</span>
             </div>
           </div>
 
@@ -1694,21 +1701,21 @@ function PrintableVoucherModal({ record, onClose }) {
           <div className="pay-voucher-signatures">
             <div className="pay-sig-block">
               <div className="pay-sig-line"></div>
-              <span>Prepared By (Accountant / Farmer)</span>
+              <span>{t('Prepared By (Accountant / Farmer)')}</span>
             </div>
             <div className="pay-sig-block">
               <div className="pay-sig-line"></div>
-              <span>Verified / Approved By</span>
+              <span>{t('Verified / Approved By')}</span>
             </div>
             <div className="pay-sig-block">
               <div className="pay-sig-line"></div>
-              <span>Receiver's Signature / Stamp</span>
+              <span>{t("Receiver's Signature / Stamp")}</span>
             </div>
           </div>
 
           {/* Footer note */}
           <div className="pay-voucher-footer">
-            <small>This is a computer-generated voucher from AGRIMAN Farm Financial Management System.</small>
+            <small>{t('This is a computer-generated voucher from AGRIMAN Farm Financial Management System.')}</small>
           </div>
         </div>
       </div>
@@ -1719,6 +1726,7 @@ function PrintableVoucherModal({ record, onClose }) {
 // ─── Delete Confirmation Modal ────────────────────────────────────────────────
 
 function DeleteDialog({ record, onConfirm, onCancel, busy }) {
+  const { t } = useLocalization()
   useEffect(() => {
     if (!record) return undefined
     const handleEsc = (e) => {
@@ -1740,17 +1748,17 @@ function DeleteDialog({ record, onConfirm, onCancel, busy }) {
       }}
     >
       <div className="pay-modal-box pay-del-card">
-        <h3 id="pay-del-title" style={{ margin: '0 0 10px', color: '#c0392b' }}>Delete Payment Record?</h3>
+        <h3 id="pay-del-title" style={{ margin: '0 0 10px', color: '#c0392b' }}>{t('Delete Payment Record?')}</h3>
         <p style={{ margin: '0 0 16px', color: 'var(--pay-text-muted)', fontSize: '13.5px', lineHeight: '1.5' }}>
-          Are you sure you want to permanently delete payment <strong>{record.paymentNo}</strong> for{' '}
-          <strong>{record.payeeName}</strong> ({formatCurrency(record.totalAmount)})? This action cannot be undone.
+          {t('Are you sure you want to permanently delete payment')} <strong>{record.paymentNo}</strong> {t('for')}{' '}
+          <strong>{record.payeeName}</strong> ({formatCurrency(record.totalAmount)})? {t('This action cannot be undone.')}
         </p>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
           <button type="button" className="pay-btn pay-btn-secondary" onClick={onCancel} disabled={busy}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button type="button" className="pay-btn pay-btn-danger" onClick={onConfirm} disabled={busy}>
-            {busy ? 'Deleting...' : 'Delete Permanently'}
+            {busy ? t('Deleting...') : t('Delete Permanently')}
           </button>
         </div>
       </div>
@@ -1761,6 +1769,7 @@ function DeleteDialog({ record, onConfirm, onCancel, busy }) {
 // ─── Cancel Payment Modal ─────────────────────────────────────────────────────
 
 function CancelDialog({ record, onConfirm, onCancel, busy }) {
+  const { t } = useLocalization()
   const [reason, setReason] = useState('Payment cancelled or reversed')
 
   useEffect(() => {
@@ -1785,28 +1794,28 @@ function CancelDialog({ record, onConfirm, onCancel, busy }) {
       }}
     >
       <div className="pay-modal-box pay-del-card">
-        <h3 id="pay-cancel-title" style={{ margin: '0 0 10px', color: '#b45309' }}>Cancel Payment Transaction?</h3>
+        <h3 id="pay-cancel-title" style={{ margin: '0 0 10px', color: '#b45309' }}>{t('Cancel Payment Transaction?')}</h3>
         <p style={{ margin: '0 0 12px', color: 'var(--pay-text-muted)', fontSize: '13.5px', lineHeight: '1.5' }}>
-          Mark payment <strong>{record.paymentNo}</strong> ({formatCurrency(record.totalAmount)}) as Cancelled.
-          This will exclude the amount from successful outflows while retaining the audit trail.
+          {t('Mark payment')} <strong>{record.paymentNo}</strong> ({formatCurrency(record.totalAmount)}) {t('as Cancelled.')}
+          {' '}{t('This will exclude the amount from successful outflows while retaining the audit trail.')}
         </p>
         <div className="pay-field" style={{ marginBottom: '16px' }}>
-          <label htmlFor="cancel-reason">Cancellation Reason</label>
+          <label htmlFor="cancel-reason">{t('Cancellation Reason')}</label>
           <input
             id="cancel-reason"
             type="text"
             className="pay-input"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="e.g. Cheque bounced, duplicate entry, incorrect amount"
+            placeholder={t('e.g. Cheque bounced, duplicate entry, incorrect amount')}
           />
         </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
           <button type="button" className="pay-btn pay-btn-secondary" onClick={onCancel} disabled={busy}>
-            Dismiss
+            {t('Dismiss')}
           </button>
           <button type="button" className="pay-btn pay-btn-warning" onClick={() => onConfirm(reason)} disabled={busy}>
-            {busy ? 'Cancelling...' : 'Confirm Cancellation'}
+            {busy ? t('Cancelling...') : t('Confirm Cancellation')}
           </button>
         </div>
       </div>
@@ -1817,6 +1826,7 @@ function CancelDialog({ record, onConfirm, onCancel, busy }) {
 // ─── Reports & Analytics Section ──────────────────────────────────────────────
 
 function ReportsSection({ filters = {}, refreshTrigger = 0, onError }) {
+  const { t } = useLocalization()
   const [selectedReport, setSelectedReport] = useState('summary')
   const [report, setReport] = useState({ isGrouped: false, groups: [], items: [], totalCount: 0, grandTotal: 0 })
   const [loadingReport, setLoadingReport] = useState(false)
@@ -1868,7 +1878,7 @@ function ReportsSection({ filters = {}, refreshTrigger = 0, onError }) {
   return (
     <div className="pay-reports-container">
       <aside className="pay-reports-sidebar">
-        <h3>Report Category</h3>
+        <h3>{t('Report Category')}</h3>
         <nav className="pay-reports-nav">
           {REPORT_TYPES.map((rt) => (
             <button
@@ -1878,7 +1888,7 @@ function ReportsSection({ filters = {}, refreshTrigger = 0, onError }) {
               onClick={() => setSelectedReport(rt.key)}
             >
               <span>{rt.icon}</span>
-              <span>{rt.label}</span>
+              <span>{t(rt.label)}</span>
             </button>
           ))}
         </nav>
@@ -1887,51 +1897,51 @@ function ReportsSection({ filters = {}, refreshTrigger = 0, onError }) {
       <section className="pay-reports-content">
         <div className="pay-report-top">
           <div>
-            <h2>{REPORT_TYPES.find((r) => r.key === selectedReport)?.label}</h2>
-            <p>Authoritative server-aggregated analysis across recorded disbursements.</p>
+            <h2>{t(REPORT_TYPES.find((r) => r.key === selectedReport)?.label || '')}</h2>
+            <p>{t('Authoritative server-aggregated analysis across recorded disbursements.')}</p>
           </div>
           <button type="button" className="pay-btn pay-btn-secondary" onClick={exportCSV} disabled={exporting}>
-            {exporting ? 'Exporting…' : '⬇ Export Report CSV'}
+            {exporting ? t('Exporting…') : `⬇ ${t('Export Report CSV')}`}
           </button>
         </div>
 
         {reportError && (
           <div className="pay-error-banner">
             <span>⚠ {reportError}</span>
-            <button type="button" className="pay-error-retry-btn" onClick={() => setReportRefreshKey((k) => k + 1)}>Retry</button>
+            <button type="button" className="pay-error-retry-btn" onClick={() => setReportRefreshKey((k) => k + 1)}>{t('Retry')}</button>
           </div>
         )}
 
         {!loadingReport && !reportError && (
           <div className="pay-report-summary-strip">
-            <span>Total Records: <strong>{report.totalCount}</strong></span>
-            <span>Grand Total: <strong>{formatCurrency(report.grandTotal)}</strong></span>
+            <span>{t('Total Records')}: <strong>{report.totalCount}</strong></span>
+            <span>{t('Grand Total')}: <strong>{formatCurrency(report.grandTotal)}</strong></span>
           </div>
         )}
 
         {!reportError && (
         <div className="pay-table-card">
           {loadingReport ? (
-            <div className="pay-empty-state" style={{ padding: '48px 16px' }}>Loading report from backend…</div>
+            <div className="pay-empty-state" style={{ padding: '48px 16px' }}>{t('Loading report from backend…')}</div>
           ) : (
           <table className="pay-table pay-reports-table">
             {report.isGrouped ? (
               <>
                 <thead>
                   <tr>
-                    <th>Category / Entity</th>
-                    <th>Transactions</th>
-                    <th className="pay-col-amount">Total Outflow Amount</th>
-                    <th className="pay-col-amount">% of Total</th>
+                    <th>{t('Category / Entity')}</th>
+                    <th>{t('Transactions')}</th>
+                    <th className="pay-col-amount">{t('Total Outflow Amount')}</th>
+                    <th className="pay-col-amount">{t('% of Total')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {report.groups.length === 0 ? (
-                    <tr><td colSpan={4} className="pay-empty-cell"><div className="pay-empty-state">No grouped report data found.</div></td></tr>
+                    <tr><td colSpan={4} className="pay-empty-cell"><div className="pay-empty-state">{t('No grouped report data found.')}</div></td></tr>
                   ) : report.groups.map((row, idx) => (
                     <tr key={idx}>
                       <td><strong>{row.label}</strong></td>
-                      <td>{row.count} payments</td>
+                      <td>{row.count} {t('payments')}</td>
                       <td className="pay-col-amount"><strong>{formatCurrency(row.totalAmount ?? row.total ?? 0)}</strong></td>
                       <td className="pay-col-amount">{Number(row.sharePercent ?? 0).toFixed(1)}%</td>
                     </tr>
@@ -1942,24 +1952,24 @@ function ReportsSection({ filters = {}, refreshTrigger = 0, onError }) {
               <>
                 <thead>
                   <tr>
-                    <th>Payment No</th>
-                    <th>Date</th>
-                    <th>Payee</th>
-                    <th>Purpose</th>
-                    <th>Farm / Crop</th>
-                    <th className="pay-col-amount">Amount</th>
-                    <th>Status</th>
+                    <th>{t('Payment No')}</th>
+                    <th>{t('Date')}</th>
+                    <th>{t('Payee')}</th>
+                    <th>{t('Purpose')}</th>
+                    <th>{t('Farm / Crop')}</th>
+                    <th className="pay-col-amount">{t('Amount')}</th>
+                    <th>{t('Status')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {report.items.length === 0 ? (
-                    <tr><td colSpan={7} className="pay-empty-cell"><div className="pay-empty-state">No records found for this report.</div></td></tr>
+                    <tr><td colSpan={7} className="pay-empty-cell"><div className="pay-empty-state">{t('No records found for this report.')}</div></td></tr>
                   ) : report.items.map((r) => (
                     <tr key={r.id}>
                       <td className="pay-col-id">{r.paymentNo}</td>
                       <td>{r.paymentDateDisplay || r.paymentDate}</td>
                       <td>{r.payeeName}</td>
-                      <td>{r.purpose}</td>
+                      <td>{t(r.purpose)}</td>
                       <td>{r.farm ? `${r.farm} ${r.crop ? `(${r.crop})` : ''}` : '—'}</td>
                       <td className="pay-col-amount"><strong>{r.totalAmountDisplay || formatCurrency(r.totalAmount)}</strong></td>
                       <td><StatusBadge status={r.status} /></td>
@@ -1980,6 +1990,7 @@ function ReportsSection({ filters = {}, refreshTrigger = 0, onError }) {
 // ─── Main Payments Component ──────────────────────────────────────────────────
 
 export default function Payments() {
+  const { t } = useLocalization()
   // Data State
   const [records, setRecords] = useState([])
   const [suppliers, setSuppliers] = useState([])
@@ -2359,18 +2370,18 @@ export default function Payments() {
       {/* Page Header */}
       <FinancePageHeader
         moduleKey="payments"
-        breadcrumb="Payments Management"
-        title="Payment Management"
-        description="Manage outgoing payments, supplier settlements, labour wages, loan repayments, and printable payment vouchers."
+        breadcrumb={t('Payments Management')}
+        title={t('Payments Management')}
+        description={t('Manage outgoing payments, supplier settlements, labour wages, loan repayments, and printable payment vouchers.')}
         actions={
           <>
             <button type="button" className="fin-btn-secondary" onClick={handleExportCSV} disabled={exportingCsv}>
               <DownloadSvgIcon />
-              {exportingCsv ? 'Exporting...' : 'Export CSV'}
+              {exportingCsv ? t('Exporting...') : t('Export CSV')}
             </button>
             <button type="button" className="fin-btn-primary" onClick={handleAddClick} disabled={busy}>
               <PlusSvgIcon />
-              Record Payment
+              {t('Record Payment')}
             </button>
           </>
         }
@@ -2383,14 +2394,14 @@ export default function Payments() {
           className={`pay-module-tab-btn ${activeTab === 'registry' ? 'active' : ''}`}
           onClick={() => setActiveTab('registry')}
         >
-          📋 Payment Registry &amp; Ledger
+          📋 {t('Payment Registry & Ledger')}
         </button>
         <button
           type="button"
           className={`pay-module-tab-btn ${activeTab === 'reports' ? 'active' : ''}`}
           onClick={() => setActiveTab('reports')}
         >
-          📊 Reports &amp; Outflow Analytics
+          📊 {t('Reports & Outflow Analytics')}
         </button>
       </div>
 
@@ -2403,7 +2414,7 @@ export default function Payments() {
           {loadError && (
             <div className="pay-error-banner" role="alert">
               <span>⚠ {safeLoadError}</span>
-              <button type="button" className="pay-error-retry-btn" onClick={fetchPayments}>Retry</button>
+              <button type="button" className="pay-error-retry-btn" onClick={fetchPayments}>{t('Retry')}</button>
             </div>
           )}
 
@@ -2420,13 +2431,13 @@ export default function Payments() {
               <input
                 type="search"
                 className="pay-input pay-search-input"
-                placeholder="Search Payments..."
+                placeholder={t('Search Payments...')}
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value)
                   setPage(1)
                 }}
-                aria-label="Search payment records"
+                aria-label={t('Search payment records')}
               />
             </div>
 
@@ -2448,10 +2459,10 @@ export default function Payments() {
                   setStatusFilter(e.target.value)
                   setPage(1)
                 }}
-                aria-label="Filter by payment status"
+                aria-label={t('Filter by payment status')}
               >
                 {STATUS_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  <option key={opt.value} value={opt.value}>{t(opt.label)}</option>
                 ))}
               </select>
             </div>
@@ -2463,7 +2474,7 @@ export default function Payments() {
               onClick={() => setShowMoreFilters((v) => !v)}
               aria-expanded={showMoreFilters}
             >
-              <span>More Filters</span>
+              <span>{t('More Filters')}</span>
               {advancedFilterCount > 0 && <span className="pay-filter-count">{advancedFilterCount}</span>}
             </button>
 
@@ -2473,15 +2484,15 @@ export default function Payments() {
               className="pay-reset-btn"
               onClick={resetFilters}
               disabled={!hasActiveFilters}
-              title="Reset all filters"
-              aria-label="Reset all filters"
+              title={t('Reset all filters')}
+              aria-label={t('Reset all filters')}
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <polyline points="23 4 23 10 17 10" />
                 <polyline points="1 20 1 14 7 14" />
                 <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
               </svg>
-              <span>Reset</span>
+              <span>{t('Reset')}</span>
             </button>
           </div>
 
@@ -2489,7 +2500,7 @@ export default function Payments() {
           {showMoreFilters && (
             <div className="pay-advanced-filters">
               <div className="pay-advanced-field">
-                <label htmlFor="pay-purpose-filter">Payment Purpose</label>
+                <label htmlFor="pay-purpose-filter">{t('Payment Purpose')}</label>
                 <select
                   id="pay-purpose-filter"
                   className="pay-input pay-select"
@@ -2499,14 +2510,14 @@ export default function Payments() {
                     setPage(1)
                   }}
                 >
-                  <option value="All Purposes">All Purposes</option>
+                  <option value="All Purposes">{t('All Purposes')}</option>
                   {PAYMENT_PURPOSES.map((p) => (
-                    <option key={p} value={p}>{p}</option>
+                    <option key={p} value={p}>{t(p)}</option>
                   ))}
                 </select>
               </div>
               <div className="pay-advanced-field">
-                <label htmlFor="pay-payee-filter">Payee</label>
+                <label htmlFor="pay-payee-filter">{t('Payee')}</label>
                 <select
                   id="pay-payee-filter"
                   className="pay-input pay-select"
@@ -2516,14 +2527,14 @@ export default function Payments() {
                     setPage(1)
                   }}
                 >
-                  <option value="All Payees">All Payees</option>
+                  <option value="All Payees">{t('All Payees')}</option>
                   {PAYEE_TYPES.map((pt) => (
-                    <option key={pt} value={pt}>{pt}</option>
+                    <option key={pt} value={pt}>{t(pt)}</option>
                   ))}
                 </select>
               </div>
               <div className="pay-advanced-field">
-                <label htmlFor="pay-mode-filter">Payment Mode</label>
+                <label htmlFor="pay-mode-filter">{t('Payment Mode')}</label>
                 <select
                   id="pay-mode-filter"
                   className="pay-input pay-select"
@@ -2533,14 +2544,14 @@ export default function Payments() {
                     setPage(1)
                   }}
                 >
-                  <option value="All Modes">All Modes</option>
+                  <option value="All Modes">{t('All Modes')}</option>
                   {paymentModes.map((m) => (
-                    <option key={m} value={m}>{m}</option>
+                    <option key={m} value={m}>{t(m)}</option>
                   ))}
                 </select>
               </div>
               <div className="pay-advanced-field">
-                <label htmlFor="pay-farm-filter">Farm</label>
+                <label htmlFor="pay-farm-filter">{t('Farm')}</label>
                 <select
                   id="pay-farm-filter"
                   className="pay-input pay-select"
@@ -2550,14 +2561,14 @@ export default function Payments() {
                     setPage(1)
                   }}
                 >
-                  <option value="">All Farms</option>
+                  <option value="">{t('All Farms')}</option>
                   {farms.map((f) => (
                     <option key={f.id ?? f.name} value={f.name}>{f.name}</option>
                   ))}
                 </select>
               </div>
               <div className="pay-advanced-field">
-                <label htmlFor="pay-crop-filter">Crop</label>
+                <label htmlFor="pay-crop-filter">{t('Crop')}</label>
                 <select
                   id="pay-crop-filter"
                   className="pay-input pay-select"
@@ -2567,14 +2578,14 @@ export default function Payments() {
                     setPage(1)
                   }}
                 >
-                  <option value="">All Crops</option>
+                  <option value="">{t('All Crops')}</option>
                   {crops.map((c) => (
                     <option key={c.id ?? c.name} value={c.name}>{c.name}</option>
                   ))}
                 </select>
               </div>
               <div className="pay-advanced-field">
-                <label htmlFor="pay-season-filter">Season</label>
+                <label htmlFor="pay-season-filter">{t('Season')}</label>
                 <select
                   id="pay-season-filter"
                   className="pay-input pay-select"
@@ -2584,9 +2595,9 @@ export default function Payments() {
                     setPage(1)
                   }}
                 >
-                  <option value="">All Seasons</option>
+                  <option value="">{t('All Seasons')}</option>
                   {SEASONS.map((s) => (
-                    <option key={s} value={s}>{s}</option>
+                    <option key={s} value={s}>{t(s)}</option>
                   ))}
                 </select>
               </div>
@@ -2598,38 +2609,38 @@ export default function Payments() {
             <div className="pay-active-chips">
               {purposeFilter !== 'All Purposes' && (
                 <span className="pay-filter-chip">
-                  Purpose: {purposeFilter}
-                  <button type="button" onClick={() => { setPurposeFilter('All Purposes'); setPage(1) }} aria-label="Clear purpose filter">×</button>
+                  {t('Purpose')}: {t(purposeFilter)}
+                  <button type="button" onClick={() => { setPurposeFilter('All Purposes'); setPage(1) }} aria-label={t('Clear purpose filter')}>×</button>
                 </span>
               )}
               {payeeTypeFilter !== 'All Payees' && (
                 <span className="pay-filter-chip">
-                  Payee: {payeeTypeFilter}
-                  <button type="button" onClick={() => { setPayeeTypeFilter('All Payees'); setPage(1) }} aria-label="Clear payee filter">×</button>
+                  {t('Payee')}: {t(payeeTypeFilter)}
+                  <button type="button" onClick={() => { setPayeeTypeFilter('All Payees'); setPage(1) }} aria-label={t('Clear payee filter')}>×</button>
                 </span>
               )}
               {modeFilter !== 'All Modes' && (
                 <span className="pay-filter-chip">
-                  Mode: {modeFilter}
-                  <button type="button" onClick={() => { setModeFilter('All Modes'); setPage(1) }} aria-label="Clear mode filter">×</button>
+                  {t('Mode')}: {t(modeFilter)}
+                  <button type="button" onClick={() => { setModeFilter('All Modes'); setPage(1) }} aria-label={t('Clear mode filter')}>×</button>
                 </span>
               )}
               {farmFilter && (
                 <span className="pay-filter-chip">
-                  Farm: {farmFilter}
-                  <button type="button" onClick={() => { setFarmFilter(''); setPage(1) }} aria-label="Clear farm filter">×</button>
+                  {t('Farm')}: {farmFilter}
+                  <button type="button" onClick={() => { setFarmFilter(''); setPage(1) }} aria-label={t('Clear farm filter')}>×</button>
                 </span>
               )}
               {cropFilter && (
                 <span className="pay-filter-chip">
-                  Crop: {cropFilter}
-                  <button type="button" onClick={() => { setCropFilter(''); setPage(1) }} aria-label="Clear crop filter">×</button>
+                  {t('Crop')}: {cropFilter}
+                  <button type="button" onClick={() => { setCropFilter(''); setPage(1) }} aria-label={t('Clear crop filter')}>×</button>
                 </span>
               )}
               {seasonFilter && (
                 <span className="pay-filter-chip">
-                  Season: {seasonFilter}
-                  <button type="button" onClick={() => { setSeasonFilter(''); setPage(1) }} aria-label="Clear season filter">×</button>
+                  {t('Season')}: {t(seasonFilter)}
+                  <button type="button" onClick={() => { setSeasonFilter(''); setPage(1) }} aria-label={t('Clear season filter')}>×</button>
                 </span>
               )}
             </div>
@@ -2638,43 +2649,43 @@ export default function Payments() {
           {/* Payment Registry Table */}
           <div className="pay-table-card">
             <div className="pay-table-wrap">
-              <table className="pay-table" aria-label="Payments registry table">
+              <table className="pay-table" aria-label={t('Payments registry table')}>
                 <thead>
                   <tr>
                     <th onClick={() => toggleSort('paymentNo')} style={{ cursor: 'pointer' }}>
-                      Payment No {sortBy === 'paymentNo' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
+                      {t('Payment No')} {sortBy === 'paymentNo' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
                     </th>
                     <th onClick={() => toggleSort('paymentDate')} style={{ cursor: 'pointer' }}>
-                      Date {sortBy === 'paymentDate' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
+                      {t('Date')} {sortBy === 'paymentDate' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
                     </th>
-                    <th>Purpose / Category</th>
-                    <th>Payee</th>
-                    <th>Reference</th>
+                    <th>{t('Purpose / Category')}</th>
+                    <th>{t('Payee')}</th>
+                    <th>{t('Reference')}</th>
                     <th className="pay-col-amount" onClick={() => toggleSort('totalAmount')} style={{ cursor: 'pointer' }}>
-                      Amount {sortBy === 'totalAmount' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
+                      {t('Amount')} {sortBy === 'totalAmount' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
                     </th>
-                    <th>Mode &amp; Account</th>
-                    <th>Txn / Cheque Ref</th>
-                    <th>Status</th>
-                    <th>Actions</th>
+                    <th>{t('Mode & Account')}</th>
+                    <th>{t('Txn / Cheque Ref')}</th>
+                    <th>{t('Status')}</th>
+                    <th>{t('Actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {loading ? (
                     <tr>
                       <td colSpan="10" className="pay-empty-cell">
-                        <div className="pay-loading-spinner">Loading payments...</div>
+                        <div className="pay-loading-spinner">{t('Loading payments...')}</div>
                       </td>
                     </tr>
                   ) : loadError && records.length === 0 ? (
                     <tr>
                       <td colSpan="10" className="pay-empty-cell">
                         <div className="pay-empty-state">
-                          <strong>Unable to load payment records</strong>
+                          <strong>{t('Unable to load payment records')}</strong>
                           <p>{safeLoadError}</p>
                           <div className="pay-empty-actions">
                             <button type="button" className="pay-btn pay-btn-primary" onClick={fetchPayments}>
-                              Retry Connection
+                              {t('Retry Connection')}
                             </button>
                           </div>
                         </div>
@@ -2684,20 +2695,20 @@ export default function Payments() {
                     <tr>
                       <td colSpan="10" className="pay-empty-cell">
                         <div className="pay-empty-state">
-                          <strong>No payment records found</strong>
+                          <strong>{t('No payment records found')}</strong>
                           <p>
                             {hasActiveFilters
-                              ? 'No payment records match your current search or filters.'
-                              : 'Record your first outgoing payment to track supplier, labour, and farm settlements.'}
+                              ? t('No payment records match your current search or filters.')
+                              : t('Record your first outgoing payment to track supplier, labour, and farm settlements.')}
                           </p>
                           <div className="pay-empty-actions">
                             {hasActiveFilters && (
                               <button type="button" className="pay-btn pay-btn-secondary" onClick={resetFilters}>
-                                Clear All Filters
+                                {t('Clear All Filters')}
                               </button>
                             )}
                             <button type="button" className="pay-btn pay-btn-primary" onClick={handleAddClick} disabled={busy}>
-                              + Record Payment
+                              + {t('Record Payment')}
                             </button>
                           </div>
                         </div>
@@ -2712,19 +2723,19 @@ export default function Payments() {
                         <td>{rec.paymentDateDisplay || rec.paymentDate}</td>
                         <td>
                           <div className="pay-purpose-cell">
-                            <strong>{rec.purpose}</strong>
+                            <strong>{t(rec.purpose)}</strong>
                             {rec.category && <small>{rec.category}</small>}
                           </div>
                         </td>
                         <td>
                           <div className="payee-cell">
                             <strong>{rec.payeeName}</strong>
-                            <small>{rec.payeeType}</small>
+                            <small>{t(rec.payeeType)}</small>
                           </div>
                         </td>
                         <td>
                           {rec.refType !== 'None' && rec.refNo ? (
-                            <span className="pay-ref-pill">{rec.refType}: {rec.refNo}</span>
+                            <span className="pay-ref-pill">{t(rec.refType)}: {rec.refNo}</span>
                           ) : (
                             <span className="pay-muted">—</span>
                           )}
@@ -2734,7 +2745,7 @@ export default function Payments() {
                         </td>
                         <td>
                           <div className="pay-mode-cell">
-                            <span>{rec.paymentMode}</span>
+                            <span>{t(rec.paymentMode)}</span>
                             <small>{rec.bankAccount}</small>
                           </div>
                         </td>
@@ -2749,18 +2760,18 @@ export default function Payments() {
                         <td>
                           <div className="pay-actions">
                             <TableActionMenu items={[
-                              { label: 'View Details', icon: 'view', onClick: () => handleViewClick(rec) },
-                              { label: 'Print Voucher', icon: 'pay', onClick: () => setVoucherRecord(rec) },
-                              { label: 'Edit Payment', icon: 'edit', onClick: () => handleEditClick(rec) },
-                              rec.status !== 'Completed' ? { label: 'Mark Completed', icon: 'pay', onClick: () => handleQuickStatusChange(rec, 'Completed') } : null,
-                              rec.status !== 'Pending' && rec.status !== 'Cancelled' ? { label: 'Mark Pending', icon: 'edit', onClick: () => handleQuickStatusChange(rec, 'Pending') } : null,
+                              { label: t('View Details'), icon: 'view', onClick: () => handleViewClick(rec) },
+                              { label: t('Print Voucher'), icon: 'pay', onClick: () => setVoucherRecord(rec) },
+                              { label: t('Edit Payment'), icon: 'edit', onClick: () => handleEditClick(rec) },
+                              rec.status !== 'Completed' ? { label: t('Mark Completed'), icon: 'pay', onClick: () => handleQuickStatusChange(rec, 'Completed') } : null,
+                              rec.status !== 'Pending' && rec.status !== 'Cancelled' ? { label: t('Mark Pending'), icon: 'edit', onClick: () => handleQuickStatusChange(rec, 'Pending') } : null,
                               rec.status !== 'Cancelled' ? {
-                                label: 'Cancel Payment',
+                                label: t('Cancel Payment'),
                                 icon: 'delete',
                                 danger: true,
                                 onClick: () => setCancelTarget(rec),
                               } : null,
-                              { label: 'Delete Record', icon: 'delete', danger: true, onClick: () => setDeleteTarget(rec) },
+                              { label: t('Delete Record'), icon: 'delete', danger: true, onClick: () => setDeleteTarget(rec) },
                             ].filter(Boolean)} />
                           </div>
                         </td>
@@ -2774,10 +2785,10 @@ export default function Payments() {
             {/* Pagination Footer */}
             <div className="pay-table-footer">
               <span>
-                Showing <strong>{totalRecords > 0 ? (currentPage - 1) * PAGE_SIZE + 1 : 0}–{Math.min(currentPage * PAGE_SIZE, totalRecords)}</strong> of <strong>{totalRecords}</strong> disbursements
+                {t('Showing')} <strong>{totalRecords > 0 ? (currentPage - 1) * PAGE_SIZE + 1 : 0}–{Math.min(currentPage * PAGE_SIZE, totalRecords)}</strong> {t('of')} <strong>{totalRecords}</strong> {t('disbursements')}
               </span>
               <div className="pay-pagination">
-                <button type="button" aria-label="Previous page" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>‹</button>
+                <button type="button" aria-label={t('Previous page')} disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>‹</button>
                 {Array.from({ length: Math.min(totalPages, 7) }, (_, i) => {
                   const p = totalPages <= 7 ? i + 1 : Math.max(1, Math.min(totalPages - 6, currentPage - 3)) + i
                   return (
@@ -2791,7 +2802,7 @@ export default function Payments() {
                     </button>
                   )
                 })}
-                <button type="button" aria-label="Next page" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)}>›</button>
+                <button type="button" aria-label={t('Next page')} disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)}>›</button>
               </div>
             </div>
           </div>

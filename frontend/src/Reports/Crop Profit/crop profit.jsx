@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react'
 import './crop profit.css'
+import { useLocalization } from '../../LocalizationContext.jsx'
 import {
   applyMetricOverrides,
   EXPENSE_BUCKET_COLORS,
@@ -81,6 +82,7 @@ function formatAxisTick(value) {
 }
 
 export default function CropProfit({ onBackToReports } = {}) {
+  const { t } = useLocalization()
   const [rawRows, setRawRows] = useState([])
   const [dataSource, setDataSource] = useState({ source: 'loading', label: 'Loading live data...' })
   const [loading, setLoading] = useState(true)
@@ -347,12 +349,12 @@ export default function CropProfit({ onBackToReports } = {}) {
   const handleCalculateWhatIf = async (e) => {
     e.preventDefault()
     if (!String(whatIfForm.crop || '').trim()) {
-      setWhatIfError('Crop name is required.')
+      setWhatIfError(t('Crop name is required.'))
       return
     }
     const numericFields = ['areaAcres', 'quantityKg', 'cropSales', 'seeds', 'fertilizer', 'labour', 'diesel', 'machinery', 'transport']
     if (numericFields.some((k) => whatIfForm[k] !== '' && Number(whatIfForm[k]) < 0)) {
-      setWhatIfError('All numeric inputs must be zero or positive.')
+      setWhatIfError(t('All numeric inputs must be zero or positive.'))
       return
     }
     setWhatIfLoading(true)
@@ -378,24 +380,23 @@ export default function CropProfit({ onBackToReports } = {}) {
             {onBackToReports && (
               <button type="button" className="cp-back-btn" onClick={onBackToReports}>
                 <ArrowLeft size={14} />
-                <span>Back to Reports</span>
+                <span>{t('Back to Reports')}</span>
               </button>
             )}
-            <span>REPORTS</span>
+            <span>{t('REPORTS')}</span>
             <span>/</span>
-            <strong>CROP-WISE PROFIT &amp; LOSS</strong>
-            <span className="cp-badge">Core AgriMan Feature</span>
+            <strong>{t('CROP-WISE PROFIT & LOSS')}</strong>
+            <span className="cp-badge">{t('Core AgriMan Feature')}</span>
             <span className={`cp-source-pill ${dataSource.source === 'benchmark' ? 'benchmark' : ''}`}>
-              {dataSource.label}
+              {t(dataSource.label)}
             </span>
           </div>
           <h1>
             <Sprout size={24} color="#245a36" />
-            Crop-wise Profit &amp; Loss
+            {t('Crop-wise Profit & Loss')}
           </h1>
           <p>
-            Analyze Income, itemized Expenses (Seeds, Fertilizer, Pesticides, Labour, Diesel, Machinery, Transport),
-            Net Profit, Cost &amp; Profit per Acre, Cost &amp; Selling Price per Kg, and ROI % for every crop.
+            {t('Analyze Income, itemized Expenses (Seeds, Fertilizer, Pesticides, Labour, Diesel, Machinery, Transport), Net Profit, Cost & Profit per Acre, Cost & Selling Price per Kg, and ROI % for every crop.')}
           </p>
         </div>
 
@@ -404,20 +405,20 @@ export default function CropProfit({ onBackToReports } = {}) {
             type="button"
             className="cp-btn-secondary"
             onClick={handleOpenWhatIf}
-            title="Run What-If Profitability Scenario via Backend Calculator"
+            title={t('Run What-If Profitability Scenario via Backend Calculator')}
           >
             <Calculator size={15} />
-            <span>What-If Calculator</span>
+            <span>{t('What-If Calculator')}</span>
           </button>
 
           <button
             type="button"
             className={`cp-btn-secondary ${benchmarkMode ? 'active' : ''}`}
             onClick={() => setBenchmarkMode((v) => !v)}
-            title="Toggle between live database records and the Cotton 10-acre benchmark dataset"
+            title={t('Toggle between live database records and the Cotton 10-acre benchmark dataset')}
           >
             <Layers size={15} />
-            <span>{benchmarkMode ? 'Using Sample Benchmark' : 'Preview Cotton Benchmark'}</span>
+            <span>{benchmarkMode ? t('Using Sample Benchmark') : t('Preview Cotton Benchmark')}</span>
           </button>
 
           <button
@@ -427,7 +428,7 @@ export default function CropProfit({ onBackToReports } = {}) {
             disabled={loading || filtered.length === 0}
           >
             <Printer size={15} />
-            <span>Print Statement</span>
+            <span>{t('Print Statement')}</span>
           </button>
 
           <button
@@ -437,7 +438,7 @@ export default function CropProfit({ onBackToReports } = {}) {
             disabled={loading || Boolean(exportingFormat)}
           >
             <FileSpreadsheet size={15} />
-            <span>{exportingFormat === 'excel' ? 'Exporting…' : 'Export Excel'}</span>
+            <span>{exportingFormat === 'excel' ? t('Exporting…') : t('Export Excel')}</span>
           </button>
 
           <button
@@ -447,7 +448,7 @@ export default function CropProfit({ onBackToReports } = {}) {
             disabled={loading || Boolean(exportingFormat)}
           >
             <FileText size={15} />
-            <span>{exportingFormat === 'pdf' ? 'Exporting…' : 'Export PDF'}</span>
+            <span>{exportingFormat === 'pdf' ? t('Exporting…') : t('Export PDF')}</span>
           </button>
 
           <button
@@ -457,7 +458,7 @@ export default function CropProfit({ onBackToReports } = {}) {
             disabled={loading || Boolean(exportingFormat)}
           >
             <Download size={15} />
-            <span>{exportingFormat === 'csv' ? 'Exporting…' : 'Export CSV'}</span>
+            <span>{exportingFormat === 'csv' ? t('Exporting…') : t('Export CSV')}</span>
           </button>
         </div>
       </div>
@@ -472,12 +473,12 @@ export default function CropProfit({ onBackToReports } = {}) {
             {apiError && (
               <button type="button" className="cp-btn-secondary" onClick={loadData}>
                 <RefreshCw size={13} />
-                <span>Retry</span>
+                <span>{t('Retry')}</span>
               </button>
             )}
             {exportError && (
               <button type="button" className="cp-btn-secondary" onClick={() => setExportError('')}>
-                Dismiss
+                {t('Dismiss')}
               </button>
             )}
           </div>
@@ -491,9 +492,9 @@ export default function CropProfit({ onBackToReports } = {}) {
             <IndianRupee size={20} />
           </div>
           <div className="cp-kpi-body">
-            <small>Total Crop Income</small>
+            <small>{t('Total Crop Income')}</small>
             <strong style={{ color: '#059669' }}>{formatINR(portfolio.totalIncome)}</strong>
-            <span>Across {filtered.length} crop{filtered.length === 1 ? '' : 's'}</span>
+            <span>{t('Across')} {filtered.length} {filtered.length === 1 ? t('crop') : t('crops')}</span>
           </div>
         </article>
 
@@ -502,9 +503,9 @@ export default function CropProfit({ onBackToReports } = {}) {
             <TrendingDown size={20} />
           </div>
           <div className="cp-kpi-body">
-            <small>Total Crop Expenses</small>
+            <small>{t('Total Crop Expenses')}</small>
             <strong style={{ color: '#b45309' }}>{formatINR(portfolio.totalExpenses)}</strong>
-            <span>Seeds, Inputs, Labour, Fuel &amp; Transport</span>
+            <span>{t('Seeds, Inputs, Labour, Fuel & Transport')}</span>
           </div>
         </article>
 
@@ -513,11 +514,11 @@ export default function CropProfit({ onBackToReports } = {}) {
             <TrendingUp size={20} />
           </div>
           <div className="cp-kpi-body">
-            <small>Net Profit</small>
+            <small>{t('Net Profit')}</small>
             <strong style={{ color: portfolio.netProfit >= 0 ? '#15803d' : '#dc2626' }}>
               {formatINR(portfolio.netProfit)}
             </strong>
-            <span>Income − Expenses ({formatPercent(portfolio.marginPercent)} margin)</span>
+            <span>{t('Income − Expenses')} ({formatPercent(portfolio.marginPercent)} {t('margin')})</span>
           </div>
         </article>
 
@@ -526,9 +527,9 @@ export default function CropProfit({ onBackToReports } = {}) {
             <Percent size={20} />
           </div>
           <div className="cp-kpi-body">
-            <small>Portfolio ROI %</small>
+            <small>{t('Portfolio ROI %')}</small>
             <strong style={{ color: '#4338ca' }}>{formatPercent(portfolio.roiPercent)}</strong>
-            <span>{portfolio.totalArea > 0 ? `${portfolio.totalArea} Acres cultivated` : 'Net Profit ÷ Total Expense'}</span>
+            <span>{portfolio.totalArea > 0 ? `${portfolio.totalArea} ${t('Acres cultivated')}` : t('Net Profit ÷ Total Expense')}</span>
           </div>
         </article>
       </div>
@@ -539,8 +540,8 @@ export default function CropProfit({ onBackToReports } = {}) {
           <div className="cp-search">
             <Search size={15} />
             <input
-              aria-label="Search crop P&L"
-              placeholder="Search crop, farm, or season..."
+              aria-label={t('Search crop P&L')}
+              placeholder={t('Search crop, farm, or season...')}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value)
@@ -550,9 +551,9 @@ export default function CropProfit({ onBackToReports } = {}) {
           </div>
 
           <div className="cp-filter-group">
-            <span>From</span>
+            <span>{t('From')}</span>
             <input
-              aria-label="From date"
+              aria-label={t('From date')}
               type="date"
               value={dateFrom}
               onChange={(e) => {
@@ -560,9 +561,9 @@ export default function CropProfit({ onBackToReports } = {}) {
                 setPage(1)
               }}
             />
-            <span>To</span>
+            <span>{t('To')}</span>
             <input
-              aria-label="To date"
+              aria-label={t('To date')}
               type="date"
               value={dateTo}
               onChange={(e) => {
@@ -573,9 +574,9 @@ export default function CropProfit({ onBackToReports } = {}) {
           </div>
 
           <div className="cp-filter-group">
-            <span>Farm</span>
+            <span>{t('Farm')}</span>
             <select
-              aria-label="Filter by farm"
+              aria-label={t('Filter by farm')}
               value={farmFilter}
               onChange={(e) => {
                 setFarmFilter(e.target.value)
@@ -584,16 +585,16 @@ export default function CropProfit({ onBackToReports } = {}) {
             >
               {farmOptions.map((f) => (
                 <option key={f} value={f}>
-                  {f === 'All' ? 'All Farms' : f}
+                  {f === 'All' ? t('All Farms') : f}
                 </option>
               ))}
             </select>
           </div>
 
           <div className="cp-filter-group">
-            <span>Season</span>
+            <span>{t('Season')}</span>
             <select
-              aria-label="Filter by season"
+              aria-label={t('Filter by season')}
               value={seasonFilter}
               onChange={(e) => {
                 setSeasonFilter(e.target.value)
@@ -602,23 +603,23 @@ export default function CropProfit({ onBackToReports } = {}) {
             >
               {seasonOptions.map((s) => (
                 <option key={s} value={s}>
-                  {s === 'All' ? 'All Seasons' : s}
+                  {s === 'All' ? t('All Seasons') : s}
                 </option>
               ))}
             </select>
           </div>
 
           <div className="cp-filter-group">
-            <span>Farmer</span>
+            <span>{t('Farmer')}</span>
             <select
-              aria-label="Filter by farmer"
+              aria-label={t('Filter by farmer')}
               value={farmerFilter}
               onChange={(e) => {
                 setFarmerFilter(e.target.value)
                 setPage(1)
               }}
             >
-              <option value="All">All Farmers</option>
+              <option value="All">{t('All Farmers')}</option>
               {farmersList.map((f) => (
                 <option key={f.id} value={String(f.id)}>
                   {f.name}
@@ -628,24 +629,24 @@ export default function CropProfit({ onBackToReports } = {}) {
           </div>
 
           <div className="cp-filter-group">
-            <span>Sort</span>
-            <select aria-label="Sort crops" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
-              <option value="netProfit">Highest Net Profit</option>
-              <option value="roiPercent">Highest ROI %</option>
-              <option value="totalIncome">Highest Income</option>
-              <option value="totalExpenses">Highest Expense</option>
-              <option value="areaAcres">Largest Area</option>
+            <span>{t('Sort')}</span>
+            <select aria-label={t('Sort crops')} value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+              <option value="netProfit">{t('Highest Net Profit')}</option>
+              <option value="roiPercent">{t('Highest ROI %')}</option>
+              <option value="totalIncome">{t('Highest Income')}</option>
+              <option value="totalExpenses">{t('Highest Expense')}</option>
+              <option value="areaAcres">{t('Largest Area')}</option>
             </select>
           </div>
 
           <button type="button" className="cp-btn-secondary" onClick={handleResetFilters}>
             <RefreshCw size={13} />
-            <span>Reset</span>
+            <span>{t('Reset')}</span>
           </button>
         </div>
 
         <div className="cp-cost-sources-bar">
-          <span className="cp-crop-pills-label">Cost Sources:</span>
+          <span className="cp-crop-pills-label">{t('Cost Sources:')}</span>
           {COST_SOURCE_OPTIONS.map((opt) => (
             <label key={opt.key} className={`cp-source-toggle ${costSources[opt.key] ? 'active' : ''}`}>
               <input
@@ -653,14 +654,14 @@ export default function CropProfit({ onBackToReports } = {}) {
                 checked={Boolean(costSources[opt.key])}
                 onChange={() => handleToggleCostSource(opt.key)}
               />
-              <span>{opt.label}</span>
+              <span>{t(opt.label)}</span>
             </label>
           ))}
         </div>
 
         {filtered.length > 0 && (
           <div className="cp-crop-pills">
-            <span className="cp-crop-pills-label">Select Crop:</span>
+            <span className="cp-crop-pills-label">{t('Select Crop:')}</span>
             {filtered.map((item) => {
               const isSelected = selectedCrop?.id === item.id
               return (
@@ -684,15 +685,15 @@ export default function CropProfit({ onBackToReports } = {}) {
       {/* 4. Core Crop P&L Statement + Important Metrics + Breakdown Chart */}
       {loading ? (
         <div className="cp-card cp-empty-box">
-          <h3>Calculating Crop-wise Profit &amp; Loss...</h3>
-          <p>Aggregating Crop Sales, Income, Expenses, Land Area, and Yield records.</p>
+          <h3>{t('Calculating Crop-wise Profit & Loss...')}</h3>
+          <p>{t('Aggregating Crop Sales, Income, Expenses, Land Area, and Yield records.')}</p>
         </div>
       ) : !selectedCrop ? (
         <div className="cp-card cp-empty-box">
-          <h3>No matching crop P&amp;L records found</h3>
-          <p>Adjust your filters or switch to Sample Benchmark Preview to inspect the Cotton 10-acre P&amp;L model.</p>
+          <h3>{t('No matching crop P&L records found')}</h3>
+          <p>{t('Adjust your filters or switch to Sample Benchmark Preview to inspect the Cotton 10-acre P&L model.')}</p>
           <button type="button" className="cp-btn-primary" onClick={handleResetFilters}>
-            Clear Filters
+            {t('Clear Filters')}
           </button>
         </div>
       ) : (
@@ -703,17 +704,17 @@ export default function CropProfit({ onBackToReports } = {}) {
               <div className="cp-statement-title">
                 <h2>
                   <Sprout size={19} color="#245a36" />
-                  Crop: {selectedCrop.crop}
+                  {t('Crop:')} {selectedCrop.crop}
                 </h2>
                 <div className="cp-meta-chips">
                   <span className="cp-meta-chip area">
-                    Area: {selectedCrop.areaAcres > 0 ? `${selectedCrop.areaAcres} Acres` : 'Not set'}
+                    {t('Area:')} {selectedCrop.areaAcres > 0 ? `${selectedCrop.areaAcres} ${t('Acres')}` : t('Not set')}
                   </span>
                   <span className="cp-meta-chip">
-                    Yield / Sold:{' '}
+                    {t('Yield / Sold:')}{' '}
                     {selectedCrop.totalQuantityKg > 0
                       ? `${selectedCrop.totalQuantityKg.toLocaleString('en-IN')} Kg`
-                      : 'Not recorded'}
+                      : t('Not recorded')}
                   </span>
                   {selectedCrop.seasons?.length > 0 && (
                     <span className="cp-meta-chip">{selectedCrop.seasons.join(', ')}</span>
@@ -728,17 +729,17 @@ export default function CropProfit({ onBackToReports } = {}) {
                 type="button"
                 className="cp-btn-secondary"
                 onClick={() => setShowAdjustBar((v) => !v)}
-                title="Adjust Area (Acres) or Harvest Weight (Kg) to recalculate per-acre & per-kg metrics"
+                title={t('Adjust Area (Acres) or Harvest Weight (Kg) to recalculate per-acre & per-kg metrics')}
               >
                 <Calculator size={14} />
-                <span>{showAdjustBar ? 'Hide Calculator' : 'Adjust Area / Kg'}</span>
+                <span>{showAdjustBar ? t('Hide Calculator') : t('Adjust Area / Kg')}</span>
               </button>
             </div>
 
             {showAdjustBar && (
               <div className="cp-override-bar">
                 <label>
-                  Area (Acres)
+                  {t('Area (Acres)')}
                   <input
                     type="number"
                     min="0"
@@ -749,7 +750,7 @@ export default function CropProfit({ onBackToReports } = {}) {
                   />
                 </label>
                 <label>
-                  Quantity (Kg)
+                  {t('Quantity (Kg)')}
                   <input
                     type="number"
                     min="0"
@@ -770,7 +771,7 @@ export default function CropProfit({ onBackToReports } = {}) {
                     })
                   }
                 >
-                  Reset to Recorded
+                  {t('Reset to Recorded')}
                 </button>
               </div>
             )}
@@ -779,8 +780,8 @@ export default function CropProfit({ onBackToReports } = {}) {
               {/* Income Section */}
               <div className="cp-ledger-section">
                 <div className="cp-ledger-heading income">
-                  <span>Income</span>
-                  <span>Amount</span>
+                  <span>{t('Income')}</span>
+                  <span>{t('Amount')}</span>
                 </div>
                 {(selectedCrop.incomeBreakdown?.items || []).length === 0 ? (
                   <button
@@ -788,7 +789,7 @@ export default function CropProfit({ onBackToReports } = {}) {
                     className="cp-ledger-row cp-ledger-row-clickable"
                     onClick={() => handleOpenDrillDown('Income', 'Crop Sales')}
                   >
-                    <span className="cp-ledger-row-name">Crop Sales</span>
+                    <span className="cp-ledger-row-name">{t('Crop Sales')}</span>
                     <div className="cp-share-bar-wrap">
                       <div className="cp-share-track" />
                       <span className="cp-share-pct">0%</span>
@@ -807,11 +808,11 @@ export default function CropProfit({ onBackToReports } = {}) {
                         type="button"
                         className="cp-ledger-row cp-ledger-row-clickable"
                         onClick={() => handleOpenDrillDown('Income', item.category)}
-                        title={`View ${item.category} transactions`}
+                        title={`${t('View')} ${t(item.category)} ${t('transactions')}`}
                       >
                         <span className="cp-ledger-row-name">
                           <span className="cp-dot" style={{ background: '#059669' }} />
-                          {item.category}
+                          {t(item.category)}
                         </span>
                         <div className="cp-share-bar-wrap">
                           <div className="cp-share-track">
@@ -828,7 +829,7 @@ export default function CropProfit({ onBackToReports } = {}) {
                   })
                 )}
                 <div className="cp-ledger-total income">
-                  <span>Total Income</span>
+                  <span>{t('Total Income')}</span>
                   <span>{formatINR(selectedCrop.totalIncome)}</span>
                 </div>
               </div>
@@ -836,8 +837,8 @@ export default function CropProfit({ onBackToReports } = {}) {
               {/* Expenses Section */}
               <div className="cp-ledger-section">
                 <div className="cp-ledger-heading expense">
-                  <span>Expenses</span>
-                  <span>Amount</span>
+                  <span>{t('Expenses')}</span>
+                  <span>{t('Amount')}</span>
                 </div>
                 {(selectedCrop.expenseBreakdown?.items || []).map((item) => {
                   const pct =
@@ -851,11 +852,11 @@ export default function CropProfit({ onBackToReports } = {}) {
                       type="button"
                       className="cp-ledger-row cp-ledger-row-clickable"
                       onClick={() => handleOpenDrillDown('Expense', item.category)}
-                      title={`View ${item.category} transactions`}
+                      title={`${t('View')} ${t(item.category)} ${t('transactions')}`}
                     >
                       <span className="cp-ledger-row-name">
                         <span className="cp-dot" style={{ background: color }} />
-                        {item.category}
+                        {t(item.category)}
                       </span>
                       <div className="cp-share-bar-wrap">
                         <div className="cp-share-track">
@@ -871,7 +872,7 @@ export default function CropProfit({ onBackToReports } = {}) {
                   )
                 })}
                 <div className="cp-ledger-total expense">
-                  <span>Total Expense</span>
+                  <span>{t('Total Expense')}</span>
                   <span>{formatINR(selectedCrop.totalExpenses)}</span>
                 </div>
               </div>
@@ -880,7 +881,7 @@ export default function CropProfit({ onBackToReports } = {}) {
               <div className={`cp-net-profit-banner ${selectedCrop.netProfit < 0 ? 'loss' : ''}`}>
                 <div className="cp-formula-text">
                   <span className="cp-formula-label">
-                    Formula: Net Profit = Total Income − Total Expenses
+                    {t('Formula: Net Profit = Total Income − Total Expenses')}
                   </span>
                   <span className="cp-formula-eq">
                     {formatINR(selectedCrop.totalIncome)} − {formatINR(selectedCrop.totalExpenses)}
@@ -896,68 +897,68 @@ export default function CropProfit({ onBackToReports } = {}) {
             <article className="cp-card">
               <div className="cp-card-header">
                 <div className="cp-statement-title">
-                  <h2>Important Metrics — {selectedCrop.crop}</h2>
+                  <h2>{t('Important Metrics')} — {selectedCrop.crop}</h2>
                   <span style={{ fontSize: '12px', color: '#64748b' }}>
-                    Unit economics per Acre, per Kg, and Return on Investment
+                    {t('Unit economics per Acre, per Kg, and Return on Investment')}
                   </span>
                 </div>
               </div>
 
               <div className="cp-metrics-grid">
                 <div className="cp-metric-tile">
-                  <small>Cost / Acre</small>
+                  <small>{t('Cost / Acre')}</small>
                   <strong>{formatMetricINR(selectedCrop.costPerAcre)}</strong>
                   <span>
                     {selectedCrop.areaAcres > 0
-                      ? `Expense ÷ ${selectedCrop.areaAcres} Ac`
-                      : 'Set area to compute'}
+                      ? `${t('Expense')} ÷ ${selectedCrop.areaAcres} Ac`
+                      : t('Set area to compute')}
                   </span>
                 </div>
 
                 <div className="cp-metric-tile">
-                  <small>Income / Acre</small>
+                  <small>{t('Income / Acre')}</small>
                   <strong>{formatMetricINR(selectedCrop.incomePerAcre)}</strong>
                   <span>
                     {selectedCrop.areaAcres > 0
-                      ? `Income ÷ ${selectedCrop.areaAcres} Ac`
-                      : 'Set area to compute'}
+                      ? `${t('Income')} ÷ ${selectedCrop.areaAcres} Ac`
+                      : t('Set area to compute')}
                   </span>
                 </div>
 
                 <div className="cp-metric-tile highlight">
-                  <small>Profit / Acre</small>
+                  <small>{t('Profit / Acre')}</small>
                   <strong>{formatMetricINR(selectedCrop.profitPerAcre)}</strong>
                   <span>
                     {selectedCrop.areaAcres > 0
-                      ? `Net Profit ÷ ${selectedCrop.areaAcres} Ac`
-                      : 'Set area to compute'}
+                      ? `${t('Net Profit')} ÷ ${selectedCrop.areaAcres} Ac`
+                      : t('Set area to compute')}
                   </span>
                 </div>
 
                 <div className="cp-metric-tile">
-                  <small>Cost / Kg</small>
+                  <small>{t('Cost / Kg')}</small>
                   <strong>{formatMetricINR(selectedCrop.costPerKg)}</strong>
                   <span>
                     {selectedCrop.totalQuantityKg > 0
-                      ? `Expense ÷ ${selectedCrop.totalQuantityKg.toLocaleString('en-IN')} Kg`
-                      : 'Record yield/sales Kg'}
+                      ? `${t('Expense')} ÷ ${selectedCrop.totalQuantityKg.toLocaleString('en-IN')} Kg`
+                      : t('Record yield/sales Kg')}
                   </span>
                 </div>
 
                 <div className="cp-metric-tile">
-                  <small>Selling Price / Kg</small>
+                  <small>{t('Selling Price / Kg')}</small>
                   <strong>{formatMetricINR(selectedCrop.sellingPricePerKg)}</strong>
                   <span>
                     {selectedCrop.totalQuantityKg > 0
-                      ? `Sales ÷ ${selectedCrop.totalQuantityKg.toLocaleString('en-IN')} Kg`
-                      : 'Record sales Kg'}
+                      ? `${t('Sales')} ÷ ${selectedCrop.totalQuantityKg.toLocaleString('en-IN')} Kg`
+                      : t('Record sales Kg')}
                   </span>
                 </div>
 
                 <div className="cp-metric-tile roi">
-                  <small>ROI %</small>
+                  <small>{t('ROI %')}</small>
                   <strong>{formatPercent(selectedCrop.roiPercent, 1)}</strong>
-                  <span>Net Profit ÷ Total Expense</span>
+                  <span>{t('Net Profit ÷ Total Expense')}</span>
                 </div>
               </div>
             </article>
@@ -965,9 +966,9 @@ export default function CropProfit({ onBackToReports } = {}) {
             <article className="cp-card">
               <div className="cp-card-header">
                 <div className="cp-statement-title">
-                  <h2>Expense Breakdown — {selectedCrop.crop}</h2>
+                  <h2>{t('Expense Breakdown')} — {selectedCrop.crop}</h2>
                   <span style={{ fontSize: '12px', color: '#64748b' }}>
-                    Cost distribution across Seeds, Fertilizer, Pesticides, Labour, Diesel, Machinery &amp; Transport
+                    {t('Cost distribution across Seeds, Fertilizer, Pesticides, Labour, Diesel, Machinery & Transport')}
                   </span>
                 </div>
               </div>
@@ -1006,9 +1007,9 @@ export default function CropProfit({ onBackToReports } = {}) {
         <article className="cp-card">
           <div className="cp-card-header">
             <div className="cp-statement-title">
-              <h2>Crop-wise Income vs Expenses vs Net Profit</h2>
+              <h2>{t('Crop-wise Income vs Expenses vs Net Profit')}</h2>
               <span style={{ fontSize: '12px', color: '#64748b' }}>
-                Side-by-side profitability comparison across cultivated crops
+                {t('Side-by-side profitability comparison across cultivated crops')}
               </span>
             </div>
           </div>
@@ -1036,9 +1037,9 @@ export default function CropProfit({ onBackToReports } = {}) {
       <article className="cp-card">
         <div className="cp-card-header">
           <div className="cp-statement-title">
-            <h2>All Crops Profit &amp; Loss Matrix</h2>
+            <h2>{t('All Crops Profit & Loss Matrix')}</h2>
             <span style={{ fontSize: '12px', color: '#64748b' }}>
-              Click any crop row to open its full itemized P&amp;L statement above
+              {t('Click any crop row to open its full itemized P&L statement above')}
             </span>
           </div>
         </div>
@@ -1047,24 +1048,24 @@ export default function CropProfit({ onBackToReports } = {}) {
           <table className="cp-table">
             <thead>
               <tr>
-                <th>Crop</th>
-                <th className="num">Area</th>
-                <th className="num">Total Income</th>
-                <th className="num">Total Expense</th>
-                <th className="num">Net Profit</th>
-                <th className="num">Cost / Acre</th>
-                <th className="num">Income / Acre</th>
-                <th className="num">Profit / Acre</th>
-                <th className="num">Cost / Kg</th>
-                <th className="num">Selling / Kg</th>
-                <th className="num">ROI %</th>
+                <th>{t('Crop')}</th>
+                <th className="num">{t('Area')}</th>
+                <th className="num">{t('Total Income')}</th>
+                <th className="num">{t('Total Expense')}</th>
+                <th className="num">{t('Net Profit')}</th>
+                <th className="num">{t('Cost / Acre')}</th>
+                <th className="num">{t('Income / Acre')}</th>
+                <th className="num">{t('Profit / Acre')}</th>
+                <th className="num">{t('Cost / Kg')}</th>
+                <th className="num">{t('Selling / Kg')}</th>
+                <th className="num">{t('ROI %')}</th>
               </tr>
             </thead>
             <tbody>
               {pageRows.length === 0 ? (
                 <tr>
                   <td colSpan={11} style={{ textAlign: 'center', padding: '28px' }}>
-                    No crop P&amp;L records match the active filters.
+                    {t('No crop P&L records match the active filters.')}
                   </td>
                 </tr>
               ) : (
@@ -1120,17 +1121,17 @@ export default function CropProfit({ onBackToReports } = {}) {
 
         <div className="cp-table-footer">
           <span>
-            Showing{' '}
+            {t('Showing')}{' '}
             <strong>
               {filtered.length ? (currentPage - 1) * PAGE_SIZE + 1 : 0}–
               {Math.min(currentPage * PAGE_SIZE, filtered.length)}
             </strong>{' '}
-            of <strong>{filtered.length}</strong> crops
+            {t('of')} <strong>{filtered.length}</strong> {t('crops')}
           </span>
           <div className="cp-pagination">
             <button
               type="button"
-              aria-label="Previous page"
+              aria-label={t('Previous page')}
               disabled={currentPage === 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
@@ -1148,7 +1149,7 @@ export default function CropProfit({ onBackToReports } = {}) {
             ))}
             <button
               type="button"
-              aria-label="Next page"
+              aria-label={t('Next page')}
               disabled={currentPage === pageCount}
               onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
             >
@@ -1159,26 +1160,26 @@ export default function CropProfit({ onBackToReports } = {}) {
       </article>
 
       <div className="cp-disclaimer">
-        Formula: <strong>Net Profit = Total Income − Total Expenses</strong> •{' '}
-        <strong>ROI % = (Net Profit ÷ Total Expenses) × 100</strong> • Data source: {dataSource.label}.
+        {t('Formula:')} <strong>{t('Net Profit = Total Income − Total Expenses')}</strong> •{' '}
+        <strong>{t('ROI % = (Net Profit ÷ Total Expenses) × 100')}</strong> • {t('Data source:')} {t(dataSource.label)}.
       </div>
 
       {/* Transaction Drill-Down Modal */}
       {drillDown && (
-        <div className="cp-modal-overlay" role="dialog" aria-modal="true" aria-label="Crop Transactions">
+        <div className="cp-modal-overlay" role="dialog" aria-modal="true" aria-label={t('Crop Transactions')}>
           <div className="cp-modal-card cp-modal-wide">
             <div className="cp-modal-header">
               <div>
-                <h3>{drillDown.cropName} — {drillDown.category}</h3>
-                <p>{drillDown.type} transactions returned by backend API</p>
+                <h3>{drillDown.cropName} — {t(drillDown.category)}</h3>
+                <p>{t(drillDown.type)} {t('transactions returned by backend API')}</p>
               </div>
-              <button type="button" className="cp-modal-close" onClick={() => setDrillDown(null)} aria-label="Close">
+              <button type="button" className="cp-modal-close" onClick={() => setDrillDown(null)} aria-label={t('Close')}>
                 <X size={18} />
               </button>
             </div>
             <div className="cp-modal-body">
               {drillLoading ? (
-                <div className="cp-empty-box">Loading transactions…</div>
+                <div className="cp-empty-box">{t('Loading transactions…')}</div>
               ) : drillError ? (
                 <div className="cp-error-banner" role="alert">
                   <div className="cp-error-msg">
@@ -1187,26 +1188,26 @@ export default function CropProfit({ onBackToReports } = {}) {
                   </div>
                   <button type="button" className="cp-btn-secondary" onClick={() => loadTransactions(drillDown)}>
                     <RefreshCw size={13} />
-                    <span>Retry</span>
+                    <span>{t('Retry')}</span>
                   </button>
                 </div>
               ) : drillRows.length === 0 ? (
                 <div className="cp-empty-box">
-                  <h3>No transactions found</h3>
-                  <p>No {drillDown.type.toLowerCase()} records matched {drillDown.category} for {drillDown.cropName}.</p>
+                  <h3>{t('No transactions found')}</h3>
+                  <p>{t('No matching records found for')} {t(drillDown.category)} — {drillDown.cropName}.</p>
                 </div>
               ) : (
                 <div className="cp-table-wrap">
                   <table className="cp-table cp-modal-table">
                     <thead>
                       <tr>
-                        <th>Date</th>
-                        <th>Reference Number</th>
-                        <th>Source</th>
-                        <th>Party</th>
-                        <th>Farm</th>
-                        <th className="num">Amount</th>
-                        <th>Status</th>
+                        <th>{t('Date')}</th>
+                        <th>{t('Reference Number')}</th>
+                        <th>{t('Source')}</th>
+                        <th>{t('Party')}</th>
+                        <th>{t('Farm')}</th>
+                        <th className="num">{t('Amount')}</th>
+                        <th>{t('Status')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1218,7 +1219,7 @@ export default function CropProfit({ onBackToReports } = {}) {
                           <td>{tx.party}</td>
                           <td>{tx.farm}</td>
                           <td className="num"><strong>{formatINR(tx.amount)}</strong></td>
-                          <td><span className="cp-status-pill">{tx.status}</span></td>
+                          <td><span className="cp-status-pill">{t(tx.status)}</span></td>
                         </tr>
                       ))}
                     </tbody>
@@ -1232,14 +1233,14 @@ export default function CropProfit({ onBackToReports } = {}) {
 
       {/* What-If Scenario Calculator Modal */}
       {showWhatIf && (
-        <div className="cp-modal-overlay" role="dialog" aria-modal="true" aria-label="What-If Scenario Calculator">
+        <div className="cp-modal-overlay" role="dialog" aria-modal="true" aria-label={t('What-If Scenario Calculator')}>
           <div className="cp-modal-card">
             <div className="cp-modal-header">
               <div>
-                <h3>What-If Scenario Calculator</h3>
-                <p>Server-calculated crop P&amp;L and unit economics via /api/crop-profitability/calculate</p>
+                <h3>{t('What-If Scenario Calculator')}</h3>
+                <p>{t('Server-calculated crop P&L and unit economics via /api/crop-profitability/calculate')}</p>
               </div>
-              <button type="button" className="cp-modal-close" onClick={() => setShowWhatIf(false)} aria-label="Close">
+              <button type="button" className="cp-modal-close" onClick={() => setShowWhatIf(false)} aria-label={t('Close')}>
                 <X size={18} />
               </button>
             </div>
@@ -1254,7 +1255,7 @@ export default function CropProfit({ onBackToReports } = {}) {
               )}
               <div className="cp-whatif-grid">
                 <label>
-                  Crop Name *
+                  {t('Crop Name')} *
                   <input
                     type="text"
                     value={whatIfForm.crop}
@@ -1263,7 +1264,7 @@ export default function CropProfit({ onBackToReports } = {}) {
                   />
                 </label>
                 <label>
-                  Area (Acres)
+                  {t('Area (Acres)')}
                   <input
                     type="number"
                     min="0"
@@ -1273,7 +1274,7 @@ export default function CropProfit({ onBackToReports } = {}) {
                   />
                 </label>
                 <label>
-                  Quantity (Kg)
+                  {t('Quantity (Kg)')}
                   <input
                     type="number"
                     min="0"
@@ -1283,7 +1284,7 @@ export default function CropProfit({ onBackToReports } = {}) {
                   />
                 </label>
                 <label>
-                  Crop Sales (₹)
+                  {t('Crop Sales (₹)')}
                   <input
                     type="number"
                     min="0"
@@ -1293,7 +1294,7 @@ export default function CropProfit({ onBackToReports } = {}) {
                   />
                 </label>
                 <label>
-                  Seeds (₹)
+                  {t('Seeds (₹)')}
                   <input
                     type="number"
                     min="0"
@@ -1303,7 +1304,7 @@ export default function CropProfit({ onBackToReports } = {}) {
                   />
                 </label>
                 <label>
-                  Fertilizer (₹)
+                  {t('Fertilizer (₹)')}
                   <input
                     type="number"
                     min="0"
@@ -1313,7 +1314,7 @@ export default function CropProfit({ onBackToReports } = {}) {
                   />
                 </label>
                 <label>
-                  Labour (₹)
+                  {t('Labour (₹)')}
                   <input
                     type="number"
                     min="0"
@@ -1323,7 +1324,7 @@ export default function CropProfit({ onBackToReports } = {}) {
                   />
                 </label>
                 <label>
-                  Diesel (₹)
+                  {t('Diesel (₹)')}
                   <input
                     type="number"
                     min="0"
@@ -1333,7 +1334,7 @@ export default function CropProfit({ onBackToReports } = {}) {
                   />
                 </label>
                 <label>
-                  Machinery (₹)
+                  {t('Machinery (₹)')}
                   <input
                     type="number"
                     min="0"
@@ -1343,7 +1344,7 @@ export default function CropProfit({ onBackToReports } = {}) {
                   />
                 </label>
                 <label>
-                  Transport (₹)
+                  {t('Transport (₹)')}
                   <input
                     type="number"
                     min="0"
@@ -1357,19 +1358,19 @@ export default function CropProfit({ onBackToReports } = {}) {
               {whatIfResult && (
                 <div className="cp-whatif-results">
                   <div className="cp-metric-tile highlight">
-                    <small>Net Profit</small>
+                    <small>{t('Net Profit')}</small>
                     <strong>{formatINR(whatIfResult.netProfit ?? 0)}</strong>
                   </div>
                   <div className="cp-metric-tile">
-                    <small>Cost per Acre</small>
+                    <small>{t('Cost per Acre')}</small>
                     <strong>{formatMetricINR(whatIfResult.metrics?.costPerAcre ?? 0)}</strong>
                   </div>
                   <div className="cp-metric-tile">
-                    <small>Cost per Kg</small>
+                    <small>{t('Cost per Kg')}</small>
                     <strong>{formatMetricINR(whatIfResult.metrics?.costPerKg ?? 0)}</strong>
                   </div>
                   <div className="cp-metric-tile roi">
-                    <small>ROI %</small>
+                    <small>{t('ROI %')}</small>
                     <strong>{formatPercent(whatIfResult.metrics?.roiPercent ?? 0)}</strong>
                   </div>
                 </div>
@@ -1385,11 +1386,11 @@ export default function CropProfit({ onBackToReports } = {}) {
                     setWhatIfError('')
                   }}
                 >
-                  Reset
+                  {t('Reset')}
                 </button>
                 <button type="submit" className="cp-btn-primary" disabled={whatIfLoading}>
                   <Calculator size={14} />
-                  <span>{whatIfLoading ? 'Calculating…' : 'Calculate'}</span>
+                  <span>{whatIfLoading ? t('Calculating…') : t('Calculate')}</span>
                 </button>
               </div>
             </form>

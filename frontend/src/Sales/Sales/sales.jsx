@@ -1,11 +1,13 @@
 import TableActionMenu from '../../TableActionMenu';
 import { useEffect, useMemo, useState, useRef } from 'react';
+import { useLocalization } from '../../LocalizationContext.jsx';
 import salesService, { formatCurrency, formatDate } from '../../services/salesService';
 import ComboInput from '../ComboInput';
 import TodaysPriceModal from './TodaysPriceModal';
 import './sales.css';
 
 export default function Sales({ onNavigate }) {
+  const { t } = useLocalization();
   const [sales, setSales] = useState([]);
   const [buyers, setBuyers] = useState([]);
   const [farms, setFarms] = useState([]);
@@ -276,25 +278,25 @@ export default function Sales({ onNavigate }) {
   // Validate form
   const validateForm = () => {
     const errors = {};
-    if (!formData.buyer?.trim()) errors.buyer = 'Buyer is required.';
-    if (!formData.farm?.trim()) errors.farm = 'Farm is required.';
-    if (!formData.crop?.trim()) errors.crop = 'Crop is required.';
-    if (!formData.unit?.trim()) errors.unit = 'Unit is required.';
-    if (!formData.salesDate) errors.salesDate = 'Sales Date is required.';
+    if (!formData.buyer?.trim()) errors.buyer = t('Buyer is required.');
+    if (!formData.farm?.trim()) errors.farm = t('Farm is required.');
+    if (!formData.crop?.trim()) errors.crop = t('Crop is required.');
+    if (!formData.unit?.trim()) errors.unit = t('Unit is required.');
+    if (!formData.salesDate) errors.salesDate = t('Sales Date is required.');
 
     const qty = parseFloat(formData.quantity);
-    if (isNaN(qty) || qty <= 0) errors.quantity = 'Quantity must be greater than 0.';
+    if (isNaN(qty) || qty <= 0) errors.quantity = t('Quantity must be greater than 0.');
 
     const rate = parseFloat(formData.rate);
-    if (isNaN(rate) || rate <= 0) errors.rate = 'Rate must be greater than 0.';
+    if (isNaN(rate) || rate <= 0) errors.rate = t('Rate must be greater than 0.');
 
     const comm = parseFloat(formData.commission);
-    if (isNaN(comm) || comm < 0) errors.commission = 'Commission cannot be negative.';
+    if (isNaN(comm) || comm < 0) errors.commission = t('Commission cannot be negative.');
 
     const transp = parseFloat(formData.transport);
-    if (isNaN(transp) || transp < 0) errors.transport = 'Transport cannot be negative.';
+    if (isNaN(transp) || transp < 0) errors.transport = t('Transport cannot be negative.');
 
-    if (formData.netAmount < 0) errors.netAmount = 'Net Amount cannot be negative.';
+    if (formData.netAmount < 0) errors.netAmount = t('Net Amount cannot be negative.');
 
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
@@ -441,13 +443,13 @@ export default function Sales({ onNavigate }) {
       <div className="users-title-row">
         <div>
           <div className="users-eyebrow">
-            SALES <span>/</span> SALES TRANSACTIONS
+            {t('SALES')} <span>/</span> {t('SALES TRANSACTIONS')}
           </div>
-          <h1>Sales Transactions</h1>
-          <p>Record crop and farm produce sales, automated pricing, deductions, and payment status.</p>
+          <h1>{t('Sales Transactions')}</h1>
+          <p>{t('Record crop and farm produce sales, automated pricing, deductions, and payment status.')}</p>
         </div>
         <button className="users-add" type="button" onClick={openAddModal}>
-          <span>＋</span> Add New Sale
+          <span>＋</span> {t('Add New Sale')}
         </button>
       </div>
 
@@ -456,14 +458,14 @@ export default function Sales({ onNavigate }) {
         <article className="sales-stat-card">
           <span className="sales-stat-icon sales-icon-green">▤</span>
           <div className="sales-stat-info">
-            <small>TOTAL SALES</small>
-            <strong>{totalSalesCount} Transactions</strong>
-            <span>Recorded sales cycles</span>
+            <small>{t('TOTAL SALES')}</small>
+            <strong>{totalSalesCount} {t('Transactions')}</strong>
+            <span>{t('Recorded sales cycles')}</span>
           </div>
         </article>
 
         <article className="sales-stat-card">
-          <span className="sales-stat-icon sales-icon-blue" aria-label="Indian Rupee">
+          <span className="sales-stat-icon sales-icon-blue" aria-label={t('Indian Rupee')}>
             <svg
               width="17"
               height="17"
@@ -482,27 +484,27 @@ export default function Sales({ onNavigate }) {
             </svg>
           </span>
           <div className="sales-stat-info">
-            <small>GROSS AMOUNT</small>
+            <small>{t('GROSS AMOUNT')}</small>
             <strong>{formatCurrency(totalGross)}</strong>
-            <span>Total harvest billing</span>
+            <span>{t('Total harvest billing')}</span>
           </div>
         </article>
 
         <article className="sales-stat-card">
           <span className="sales-stat-icon sales-icon-amber">⇄</span>
           <div className="sales-stat-info">
-            <small>COMMISSION & TRANSPORT</small>
+            <small>{t('COMMISSION & TRANSPORT')}</small>
             <strong>{formatCurrency(totalDeductions)}</strong>
-            <span>Operational deductions</span>
+            <span>{t('Operational deductions')}</span>
           </div>
         </article>
 
         <article className="sales-stat-card">
           <span className="sales-stat-icon sales-icon-purple">✓</span>
           <div className="sales-stat-info">
-            <small>NET REALIZED AMOUNT</small>
+            <small>{t('NET REALIZED AMOUNT')}</small>
             <strong>{formatCurrency(totalNet)}</strong>
-            <span>Actual farm receivables</span>
+            <span>{t('Actual farm receivables')}</span>
           </div>
         </article>
       </div>
@@ -529,7 +531,7 @@ export default function Sales({ onNavigate }) {
             </svg>
             <input
               type="text"
-              placeholder="Search by Sales No, Buyer, Farm, Crop..."
+              placeholder={t('Search by Sales No, Buyer, Farm, Crop...')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -540,9 +542,9 @@ export default function Sales({ onNavigate }) {
               type="button"
               className="sales-todays-price-btn"
               onClick={() => setShowTodaysPrice(true)}
-              title="View today's crop market prices"
+              title={t("View today's crop market prices")}
             >
-              Today&apos;s Price
+              {t("Today's Price")}
             </button>
 
             {/* Unified "Filters" Dropdown */}
@@ -551,11 +553,11 @@ export default function Sales({ onNavigate }) {
               type="button"
               className={`sales-filters-btn ${isFilterOpen ? 'active' : ''} ${activeFiltersCount > 0 ? 'has-active' : ''}`}
               onClick={() => setIsFilterOpen((prev) => !prev)}
-              title="Filter by date, buyer, farm, crop, status"
+              title={t('Filter by date, buyer, farm, crop, status')}
               aria-haspopup="true"
               aria-expanded={isFilterOpen}
             >
-              <span>Filters</span>
+              <span>{t('Filters')}</span>
               {activeFiltersCount > 0 && (
                 <span className="sales-filters-count-badge">{activeFiltersCount}</span>
               )}
@@ -578,7 +580,7 @@ export default function Sales({ onNavigate }) {
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                       <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
                     </svg>
-                    <span>Filter Sales</span>
+                    <span>{t('Filter Sales')}</span>
                   </div>
                   {activeFiltersCount > 0 && (
                     <button
@@ -593,7 +595,7 @@ export default function Sales({ onNavigate }) {
                         setStatusFilter('All');
                       }}
                     >
-                      Clear all
+                      {t('Clear all')}
                     </button>
                   )}
                 </div>
@@ -601,24 +603,24 @@ export default function Sales({ onNavigate }) {
                 <div className="sales-filters-dropdown-body">
                   {/* Sales Date Range: From & To */}
                   <div className="sales-filter-group">
-                    <label className="sales-filter-group-label">Sales Date Range</label>
+                    <label className="sales-filter-group-label">{t('Sales Date Range')}</label>
                     <div className="sales-filter-dates-row">
                       <div className="sales-filter-date-col">
-                        <span>From:</span>
+                        <span>{t('From:')}</span>
                         <input
                           type="date"
                           value={fromDate}
                           onChange={(e) => setFromDate(e.target.value)}
-                          title="Filter from sales date"
+                          title={t('Filter from sales date')}
                         />
                       </div>
                       <div className="sales-filter-date-col">
-                        <span>To:</span>
+                        <span>{t('To:')}</span>
                         <input
                           type="date"
                           value={toDate}
                           onChange={(e) => setToDate(e.target.value)}
-                          title="Filter to sales date"
+                          title={t('Filter to sales date')}
                         />
                       </div>
                     </div>
@@ -627,13 +629,13 @@ export default function Sales({ onNavigate }) {
                   <div className="sales-filter-dropdowns-grid">
                     {/* Buyer */}
                     <div className="sales-filter-group">
-                      <label className="sales-filter-group-label">Buyer</label>
+                      <label className="sales-filter-group-label">{t('Buyer')}</label>
                       <select
                         value={buyerFilter}
                         onChange={(e) => setBuyerFilter(e.target.value)}
-                        title="Filter by Buyer"
+                        title={t('Filter by Buyer')}
                       >
-                        <option value="All">All Buyers</option>
+                        <option value="All">{t('All Buyers')}</option>
                         {buyers.map((b) => (
                           <option key={b.id || b.buyerCode} value={b.buyerName}>
                             {b.buyerName}
@@ -644,13 +646,13 @@ export default function Sales({ onNavigate }) {
 
                     {/* Farm */}
                     <div className="sales-filter-group">
-                      <label className="sales-filter-group-label">Farm</label>
+                      <label className="sales-filter-group-label">{t('Farm')}</label>
                       <select
                         value={farmFilter}
                         onChange={(e) => setFarmFilter(e.target.value)}
-                        title="Filter by Farm"
+                        title={t('Filter by Farm')}
                       >
-                        <option value="All">All Farms</option>
+                        <option value="All">{t('All Farms')}</option>
                         {farms.map((f) => (
                           <option key={f} value={f}>
                             {f}
@@ -661,13 +663,13 @@ export default function Sales({ onNavigate }) {
 
                     {/* Crop */}
                     <div className="sales-filter-group">
-                      <label className="sales-filter-group-label">Crop</label>
+                      <label className="sales-filter-group-label">{t('Crop')}</label>
                       <select
                         value={cropFilter}
                         onChange={(e) => setCropFilter(e.target.value)}
-                        title="Filter by Crop"
+                        title={t('Filter by Crop')}
                       >
-                        <option value="All">All Crops</option>
+                        <option value="All">{t('All Crops')}</option>
                         {crops.map((c) => (
                           <option key={c} value={c}>
                             {c}
@@ -678,16 +680,16 @@ export default function Sales({ onNavigate }) {
 
                     {/* Payment Status */}
                     <div className="sales-filter-group">
-                      <label className="sales-filter-group-label">Payment Status</label>
+                      <label className="sales-filter-group-label">{t('Payment Status')}</label>
                       <select
                         value={statusFilter}
                         onChange={(e) => setStatusFilter(e.target.value)}
-                        title="Filter by Payment Status"
+                        title={t('Filter by Payment Status')}
                       >
-                        <option value="All">All Payment Statuses</option>
-                        <option value="Paid">Paid</option>
-                        <option value="Partially Paid">Partially Paid</option>
-                        <option value="Pending">Pending</option>
+                        <option value="All">{t('All Payment Statuses')}</option>
+                        <option value="Paid">{t('Paid')}</option>
+                        <option value="Partially Paid">{t('Partially Paid')}</option>
+                        <option value="Pending">{t('Pending')}</option>
                       </select>
                     </div>
                   </div>
@@ -699,7 +701,7 @@ export default function Sales({ onNavigate }) {
                     className="sales-filters-apply-action"
                     onClick={() => setIsFilterOpen(false)}
                   >
-                    Done
+                    {t('Done')}
                   </button>
                 </div>
               </div>
@@ -713,27 +715,27 @@ export default function Sales({ onNavigate }) {
           <table className="sales-table sales-records-table">
             <thead>
               <tr>
-                <th>SALES NO</th>
-                <th>SALES DATE</th>
-                <th>BUYER</th>
-                <th>FARM</th>
-                <th>CROP</th>
-                <th>QTY</th>
-                <th>UNIT</th>
-                <th>RATE</th>
-                <th>GROSS AMOUNT</th>
-                <th>COMMISSION</th>
-                <th>TRANSPORT</th>
-                <th>NET AMOUNT</th>
-                <th>STATUS</th>
-                <th style={{ textAlign: 'center' }}>ACTIONS</th>
+                <th>{t('SALES NO')}</th>
+                <th>{t('SALES DATE')}</th>
+                <th>{t('BUYER')}</th>
+                <th>{t('FARM')}</th>
+                <th>{t('CROP')}</th>
+                <th>{t('QTY')}</th>
+                <th>{t('UNIT')}</th>
+                <th>{t('RATE')}</th>
+                <th>{t('GROSS AMOUNT')}</th>
+                <th>{t('COMMISSION')}</th>
+                <th>{t('TRANSPORT')}</th>
+                <th>{t('NET AMOUNT')}</th>
+                <th>{t('STATUS')}</th>
+                <th style={{ textAlign: 'center' }}>{t('ACTIONS')}</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
                   <td colSpan="14" style={{ textAlign: 'center', padding: '36px' }}>
-                    <div style={{ color: '#64748b', fontSize: '13px' }}>Loading sales transactions...</div>
+                    <div style={{ color: '#64748b', fontSize: '13px' }}>{t('Loading sales transactions...')}</div>
                   </td>
                 </tr>
               ) : pageRows.length === 0 ? (
@@ -741,10 +743,10 @@ export default function Sales({ onNavigate }) {
                   <td colSpan="14">
                     <div className="users-empty">
                       <span>⌕</span>
-                      <strong>No sales transactions found</strong>
-                      <p>Try clearing filters or add a new sales entry.</p>
+                      <strong>{t('No sales transactions found')}</strong>
+                      <p>{t('Try clearing filters or add a new sales entry.')}</p>
                       <button type="button" onClick={resetFilters}>
-                        Clear Filters
+                        {t('Clear Filters')}
                       </button>
                     </div>
                   </td>
@@ -785,16 +787,16 @@ export default function Sales({ onNavigate }) {
                               : 'sales-status-pending'
                           }`}
                         >
-                          <i /> {status}
+                          <i /> {t(status)}
                         </span>
                       </td>
                       <td>
                         <div className="sales-actions-cell" style={{ justifyContent: 'center' }}>
                           <TableActionMenu
                             items={[
-                              { label: 'View Details', icon: 'view', onClick: () => setViewDetails(sale) },
-                              { label: 'Edit Sale', icon: 'edit', onClick: () => openEditModal(sale) },
-                              { label: 'Delete Sale', icon: 'delete', danger: true, onClick: () => setDeleteConfirm(sale) },
+                              { label: t('View Details'), icon: 'view', onClick: () => setViewDetails(sale) },
+                              { label: t('Edit Sale'), icon: 'edit', onClick: () => openEditModal(sale) },
+                              { label: t('Delete Sale'), icon: 'delete', danger: true, onClick: () => setDeleteConfirm(sale) },
                             ]}
                           />
                         </div>
@@ -810,7 +812,7 @@ export default function Sales({ onNavigate }) {
         {/* Table Footer & Pagination */}
         <div className="users-table-footer">
           <span>
-            Showing <strong>{totalRecords ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, totalRecords)}</strong> of <strong>{totalRecords}</strong> sales records
+            {t('Showing')} <strong>{totalRecords ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, totalRecords)}</strong> {t('of')} <strong>{totalRecords}</strong> {t('sales records')}
           </span>
           <div className="pagination">
             <button
@@ -850,9 +852,9 @@ export default function Sales({ onNavigate }) {
           <form className="user-modal sales-modal-large" onSubmit={handleSave}>
             <header className="modal-header">
               <div>
-                <span>{saleModal.isEdit ? 'SALES / EDIT SALE' : 'SALES'}</span>
-                <h2>{saleModal.isEdit ? `Edit Sale #${formData.salesNo}` : 'Add New Sale'}</h2>
-                <p>Fill in the sales information, product rates, deductions, and payment status.</p>
+                <span>{saleModal.isEdit ? t('SALES / EDIT SALE') : t('SALES')}</span>
+                <h2>{saleModal.isEdit ? `${t('Edit Sale')} #${formData.salesNo}` : t('Add New Sale')}</h2>
+                <p>{t('Fill in the sales information, product rates, deductions, and payment status.')}</p>
               </div>
               <button
                 type="button"
@@ -866,22 +868,22 @@ export default function Sales({ onNavigate }) {
             <div className="modal-body" style={{ padding: 0 }}>
               {/* SECTION 1: Sales Information */}
               <div className="sales-form-section">
-                <div className="sales-section-title">1. Sales Information</div>
+                <div className="sales-section-title">{t('1. Sales Information')}</div>
                 <div className="sales-form-grid-3">
                   <label>
-                    Sales No
+                    {t('Sales No')}
                     <input
                       type="text"
                       name="salesNo"
                       value={formData.salesNo}
                       readOnly
                       style={{ background: '#f8fafc', color: '#64748b', cursor: 'not-allowed' }}
-                      title="Auto-generated unique Sales Number"
+                      title={t('Auto-generated unique Sales Number')}
                     />
                   </label>
 
                   <label>
-                    Sales Date *
+                    {t('Sales Date')} *
                     <input
                       type="date"
                       name="salesDate"
@@ -893,13 +895,13 @@ export default function Sales({ onNavigate }) {
                   </label>
 
                   <label>
-                    Buyer / Customer *
+                    {t('Buyer / Customer')} *
                     <ComboInput
                       name="buyer"
                       value={formData.buyer}
                       onChange={handleFormChange}
                       options={buyerOptions}
-                      placeholder="Select or enter Buyer"
+                      placeholder={t('Select or enter Buyer')}
                       required
                     />
                     {formErrors.buyer && <small className="field-error">{formErrors.buyer}</small>}
@@ -908,26 +910,26 @@ export default function Sales({ onNavigate }) {
 
                 <div className="sales-form-grid-2" style={{ marginTop: '8px' }}>
                   <label>
-                    Farm *
+                    {t('Farm')} *
                     <ComboInput
                       name="farm"
                       value={formData.farm}
                       onChange={handleFormChange}
                       options={farmOptions}
-                      placeholder="Select or enter Farm"
+                      placeholder={t('Select or enter Farm')}
                       required
                     />
                     {formErrors.farm && <small className="field-error">{formErrors.farm}</small>}
                   </label>
 
                   <label>
-                    Crop *
+                    {t('Crop')} *
                     <ComboInput
                       name="crop"
                       value={formData.crop}
                       onChange={handleFormChange}
                       options={cropOptions}
-                      placeholder="Select or enter Crop"
+                      placeholder={t('Select or enter Crop')}
                       required
                     />
                     {formErrors.crop && <small className="field-error">{formErrors.crop}</small>}
@@ -937,16 +939,16 @@ export default function Sales({ onNavigate }) {
 
               {/* SECTION 2: Product / Sales Details */}
               <div className="sales-form-section">
-                <div className="sales-section-title">2. Product / Sales Details</div>
+                <div className="sales-section-title">{t('2. Product / Sales Details')}</div>
                 <div className="sales-form-grid-3">
                   <label>
-                    Quantity *
+                    {t('Quantity')} *
                     <input
                       type="number"
                       name="quantity"
                       step="any"
                       min="0.01"
-                      placeholder="e.g. 150"
+                      placeholder={t('e.g. 150')}
                       value={formData.quantity}
                       onChange={handleFormChange}
                       required
@@ -955,31 +957,31 @@ export default function Sales({ onNavigate }) {
                   </label>
 
                   <label>
-                    Unit *
+                    {t('Unit')} *
                     <select
                       name="unit"
                       value={formData.unit}
                       onChange={handleFormChange}
                       required
                     >
-                      <option value="">Select Unit</option>
-                      <option value="Quintals">Quintals</option>
-                      <option value="kg">kg</option>
-                      <option value="Ton">Ton</option>
-                      <option value="Bags">Bags</option>
-                      <option value="Litre">Litre</option>
+                      <option value="">{t('Select Unit')}</option>
+                      <option value="Quintals">{t('Quintals')}</option>
+                      <option value="kg">{t('kg')}</option>
+                      <option value="Ton">{t('Ton')}</option>
+                      <option value="Bags">{t('Bags')}</option>
+                      <option value="Litre">{t('Litre')}</option>
                     </select>
                     {formErrors.unit && <small className="field-error">{formErrors.unit}</small>}
                   </label>
 
                   <label>
-                    Rate (₹ per unit) *
+                    {t('Rate (₹ per unit)')} *
                     <input
                       type="number"
                       name="rate"
                       step="any"
                       min="0.01"
-                      placeholder="e.g. 2200"
+                      placeholder={t('e.g. 2200')}
                       value={formData.rate}
                       onChange={handleFormChange}
                       required
@@ -991,28 +993,28 @@ export default function Sales({ onNavigate }) {
 
               {/* SECTION 3: Amount & Payment Details */}
               <div className="sales-form-section">
-                <div className="sales-section-title">3. Amount & Payment Details (Auto-Calculated)</div>
+                <div className="sales-section-title">{t('3. Amount & Payment Details (Auto-Calculated)')}</div>
                 <div className="sales-form-grid-2">
                   <div className="sales-calc-display-box">
-                    <small>GROSS AMOUNT (Qty × Rate)</small>
+                    <small>{t('GROSS AMOUNT (Qty × Rate)')}</small>
                     <strong>{formatCurrency(formData.grossAmount)}</strong>
                   </div>
 
                   <div className="sales-calc-display-box" style={{ background: '#f8fafc', borderColor: '#cbd5e1' }}>
-                    <small>NET REALIZED AMOUNT (Gross − Deductions)</small>
+                    <small>{t('NET REALIZED AMOUNT (Gross − Deductions)')}</small>
                     <strong style={{ color: '#0f172a' }}>{formatCurrency(formData.netAmount)}</strong>
                   </div>
                 </div>
 
                 <div className="sales-form-grid-3" style={{ marginTop: '8px' }}>
                   <label>
-                    Commission (₹)
+                    {t('Commission (₹)')}
                     <input
                       type="number"
                       name="commission"
                       step="any"
                       min="0"
-                      placeholder="e.g. 1500"
+                      placeholder={t('e.g. 1500')}
                       value={formData.commission}
                       onChange={handleFormChange}
                     />
@@ -1020,13 +1022,13 @@ export default function Sales({ onNavigate }) {
                   </label>
 
                   <label>
-                    Transport (₹)
+                    {t('Transport (₹)')}
                     <input
                       type="number"
                       name="transport"
                       step="any"
                       min="0"
-                      placeholder="e.g. 2000"
+                      placeholder={t('e.g. 2000')}
                       value={formData.transport}
                       onChange={handleFormChange}
                     />
@@ -1034,16 +1036,16 @@ export default function Sales({ onNavigate }) {
                   </label>
 
                   <label>
-                    Payment Status
+                    {t('Payment Status')}
                     <select
                       name="paymentStatus"
                       value={formData.paymentStatus}
                       onChange={handleFormChange}
                     >
-                      <option value="">Select Payment Status</option>
-                      <option value="Pending">Pending (Unpaid)</option>
-                      <option value="Partially Paid">Partially Paid</option>
-                      <option value="Paid">Paid (Full Settlement)</option>
+                      <option value="">{t('Select Payment Status')}</option>
+                      <option value="Pending">{t('Pending (Unpaid)')}</option>
+                      <option value="Partially Paid">{t('Partially Paid')}</option>
+                      <option value="Paid">{t('Paid (Full Settlement)')}</option>
                     </select>
                   </label>
                 </div>
@@ -1051,13 +1053,13 @@ export default function Sales({ onNavigate }) {
             </div>
 
             <footer className="modal-footer">
-              <span>Automatic computation: Gross = Qty × Rate; Net = Gross − Comm − Transp</span>
+              <span>{t('Automatic computation: Gross = Qty × Rate; Net = Gross − Comm − Transp')}</span>
               <div>
                 <button type="button" onClick={() => setSaleModal(null)}>
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button className="save-button" type="submit" disabled={saving}>
-                  {saving ? 'Saving...' : saleModal.isEdit ? 'Update Sale Record' : 'Save Sale Record'}
+                  {saving ? t('Saving...') : saleModal.isEdit ? t('Update Sale Record') : t('Save Sale Record')}
                 </button>
               </div>
             </footer>
@@ -1074,9 +1076,9 @@ export default function Sales({ onNavigate }) {
           <div className="user-modal sales-modal-large" style={{ maxWidth: '680px' }}>
             <header className="modal-header">
               <div>
-                <span>SALES / SALE DETAILS</span>
-                <h2>Sale #{getDisplaySalesNo(viewDetails)}</h2>
-                <p>Complete harvest billing, breakdown, and collection history.</p>
+                <span>{t('SALES / SALE DETAILS')}</span>
+                <h2>{t('Sale')} #{getDisplaySalesNo(viewDetails)}</h2>
+                <p>{t('Complete harvest billing, breakdown, and collection history.')}</p>
               </div>
               <button
                 type="button"
@@ -1091,15 +1093,15 @@ export default function Sales({ onNavigate }) {
               <div className="sales-detail-card">
                 <div className="sales-detail-row">
                   <div className="sales-detail-item">
-                    <small>SALES NUMBER</small>
+                    <small>{t('SALES NUMBER')}</small>
                     <span className="sales-code-badge">{getDisplaySalesNo(viewDetails)}</span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>SALES DATE</small>
+                    <small>{t('SALES DATE')}</small>
                     <span>{formatDate(viewDetails.salesDate)}</span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>PAYMENT STATUS</small>
+                    <small>{t('PAYMENT STATUS')}</small>
                     <div>
                       <span
                         className={`sales-status-badge ${
@@ -1110,7 +1112,7 @@ export default function Sales({ onNavigate }) {
                             : 'sales-status-pending'
                         }`}
                       >
-                        <i /> {viewDetails.paymentStatus || 'Pending'}
+                        <i /> {t(viewDetails.paymentStatus || 'Pending')}
                       </span>
                     </div>
                   </div>
@@ -1118,47 +1120,47 @@ export default function Sales({ onNavigate }) {
 
                 <div className="sales-detail-row">
                   <div className="sales-detail-item">
-                    <small>BUYER / CUSTOMER</small>
+                    <small>{t('BUYER / CUSTOMER')}</small>
                     <strong>{getDisplayBuyerName(viewDetails.buyer)}</strong>
                   </div>
                   <div className="sales-detail-item">
-                    <small>FARM</small>
+                    <small>{t('FARM')}</small>
                     <span>{viewDetails.farm || '—'}</span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>CROP PRODUCE</small>
+                    <small>{t('CROP PRODUCE')}</small>
                     <span className="sales-crop-pill">{viewDetails.crop}</span>
                   </div>
                 </div>
 
                 <div className="sales-detail-row">
                   <div className="sales-detail-item">
-                    <small>QUANTITY & UNIT</small>
+                    <small>{t('QUANTITY & UNIT')}</small>
                     <span>
                       {(Number(viewDetails.quantity) || 0).toLocaleString('en-IN')} {viewDetails.unit}
                     </span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>UNIT RATE</small>
+                    <small>{t('UNIT RATE')}</small>
                     <span>{formatCurrency(viewDetails.rate)} / {viewDetails.unit}</span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>GROSS AMOUNT</small>
+                    <small>{t('GROSS AMOUNT')}</small>
                     <strong style={{ color: '#2563eb' }}>{formatCurrency(viewDetails.grossAmount)}</strong>
                   </div>
                 </div>
 
                 <div className="sales-detail-row" style={{ background: '#f8fafc', padding: '12px', borderRadius: '6px' }}>
                   <div className="sales-detail-item">
-                    <small>COMMISSION</small>
+                    <small>{t('COMMISSION')}</small>
                     <span style={{ color: '#b45309' }}>− {formatCurrency(viewDetails.commission || 0)}</span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>TRANSPORT</small>
+                    <small>{t('TRANSPORT')}</small>
                     <span style={{ color: '#b45309' }}>− {formatCurrency(viewDetails.transport || 0)}</span>
                   </div>
                   <div className="sales-detail-item">
-                    <small>NET REALIZED AMOUNT</small>
+                    <small>{t('NET REALIZED AMOUNT')}</small>
                     <strong style={{ color: '#15803d', fontSize: '18px' }}>
                       {formatCurrency(viewDetails.netAmount)}
                     </strong>
@@ -1169,7 +1171,7 @@ export default function Sales({ onNavigate }) {
                 <div style={{ marginTop: '8px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div className="sales-section-title" style={{ margin: 0 }}>
-                      Related Payment Collections
+                      {t('Related Payment Collections')}
                     </div>
                     {onNavigate && (
                       <button
@@ -1181,7 +1183,7 @@ export default function Sales({ onNavigate }) {
                           onNavigate('Payments & Receivables');
                         }}
                       >
-                        Go to Payments & Receivables →
+                        {t('Go to Payments & Receivables →')}
                       </button>
                     )}
                   </div>
@@ -1199,7 +1201,7 @@ export default function Sales({ onNavigate }) {
                     if (related.length === 0) {
                       return (
                         <div style={{ padding: '16px', textAlign: 'center', background: '#fafafa', borderRadius: '6px', color: '#64748b', fontSize: '12px', marginTop: '8px' }}>
-                          No payment receipts recorded yet for this sale. Outstanding balance: <strong>{formatCurrency(viewDetails.netAmount)}</strong>.
+                          {t('No payment receipts recorded yet for this sale. Outstanding balance:')} <strong>{formatCurrency(viewDetails.netAmount)}</strong>.
                         </div>
                       );
                     }
@@ -1209,11 +1211,11 @@ export default function Sales({ onNavigate }) {
                         <table className="sales-mini-table">
                           <thead>
                             <tr>
-                              <th>VOUCHER</th>
-                              <th>DATE</th>
-                              <th>MODE</th>
-                              <th>REF NO</th>
-                              <th>AMOUNT</th>
+                              <th>{t('VOUCHER')}</th>
+                              <th>{t('DATE')}</th>
+                              <th>{t('MODE')}</th>
+                              <th>{t('REF NO')}</th>
+                              <th>{t('AMOUNT')}</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -1229,8 +1231,8 @@ export default function Sales({ onNavigate }) {
                           </tbody>
                         </table>
                         <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 4px 0', fontSize: '12px' }}>
-                          <span>Total Collected: <strong style={{ color: '#15803d' }}>{formatCurrency(totalCollected)}</strong></span>
-                          <span>Balance Due: <strong style={{ color: balanceDue > 0 ? '#b91c1c' : '#15803d' }}>{formatCurrency(balanceDue)}</strong></span>
+                          <span>{t('Total Collected:')} <strong style={{ color: '#15803d' }}>{formatCurrency(totalCollected)}</strong></span>
+                          <span>{t('Balance Due:')} <strong style={{ color: balanceDue > 0 ? '#b91c1c' : '#15803d' }}>{formatCurrency(balanceDue)}</strong></span>
                         </div>
                       </div>
                     );
@@ -1240,10 +1242,10 @@ export default function Sales({ onNavigate }) {
             </div>
 
             <footer className="modal-footer">
-              <span>View-only details mode</span>
+              <span>{t('View-only details mode')}</span>
               <div>
                 <button type="button" onClick={() => setViewDetails(null)}>
-                  Close
+                  {t('Close')}
                 </button>
                 <button
                   type="button"
@@ -1254,7 +1256,7 @@ export default function Sales({ onNavigate }) {
                     openEditModal(target);
                   }}
                 >
-                  Edit This Sale
+                  {t('Edit This Sale')}
                 </button>
               </div>
             </footer>
@@ -1270,11 +1272,11 @@ export default function Sales({ onNavigate }) {
         >
           <div className="sales-delete-modal">
             <span className="sales-delete-icon">⚠️</span>
-            <h3>Confirm Deletion</h3>
+            <h3>{t('Confirm Deletion')}</h3>
             <p>
-              Are you sure you want to delete sales record <strong>#{getDisplaySalesNo(deleteConfirm)}</strong> for <strong>{getDisplayBuyerName(deleteConfirm.buyer)}</strong> ({formatCurrency(deleteConfirm.netAmount)})?
+              {t('Are you sure you want to delete sales record')} <strong>#{getDisplaySalesNo(deleteConfirm)}</strong> {t('for')} <strong>{getDisplayBuyerName(deleteConfirm.buyer)}</strong> ({formatCurrency(deleteConfirm.netAmount)})?
               <br />
-              <span style={{ fontSize: '11px', color: '#dc2626' }}>This will remove associated line items and payment references.</span>
+              <span style={{ fontSize: '11px', color: '#dc2626' }}>{t('This will remove associated line items and payment references.')}</span>
             </p>
             <div className="sales-delete-actions">
               <button
@@ -1282,14 +1284,14 @@ export default function Sales({ onNavigate }) {
                 className="sales-delete-cancel"
                 onClick={() => setDeleteConfirm(null)}
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 type="button"
                 className="sales-delete-confirm"
                 onClick={handleDelete}
               >
-                Yes, Delete Record
+                {t('Yes, Delete Record')}
               </button>
             </div>
           </div>

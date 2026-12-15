@@ -10,6 +10,7 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { useInventoryContext } from '../InventoryContext'
+import { useLocalization } from '../../LocalizationContext.jsx'
 import '../inventory.css'
 import './lowStock.css'
 
@@ -24,6 +25,7 @@ function getCategoryClass(cat = '') {
 }
 
 export default function LowStock({ onNavigate }) {
+  const { t } = useLocalization()
   const {
     lowStockProducts,
     categories,
@@ -104,7 +106,7 @@ export default function LowStock({ onNavigate }) {
     setSelectedCategory('All')
     setSelectedSeverity('All')
     setPage(1)
-    showToast('Filters reset.')
+    showToast(t('Filters reset.'))
   }
 
   // Handle Quick Reorder / Stock In action
@@ -122,7 +124,7 @@ export default function LowStock({ onNavigate }) {
         suggestedQty: product.deficit > 0 ? product.deficit : product.minimumStockLevel,
       })
     }
-    showToast(`Selected ${product.productName} for incoming stock.`)
+    showToast(`${t('Selected')} ${product.productName} ${t('for incoming stock.')}`)
     if (onNavigate) {
       onNavigate('Stock In')
     }
@@ -134,9 +136,9 @@ export default function LowStock({ onNavigate }) {
       <div className="inv-header ls-header">
         <div className="ls-header-top">
           <div className="inv-breadcrumb">
-            <span>INVENTORY</span>
+            <span>{t('INVENTORY')}</span>
             <span>/</span>
-            <strong>LOW STOCK ALERTS</strong>
+            <strong>{t('LOW STOCK ALERTS')}</strong>
             <span
               className="inv-badge-live"
               style={{
@@ -144,17 +146,17 @@ export default function LowStock({ onNavigate }) {
                 color: '#dc2626',
               }}
             >
-              <i style={{ background: '#dc2626' }} /> Automated Threshold Detection
+              <i style={{ background: '#dc2626' }} /> {t('Automated Threshold Detection')}
             </span>
           </div>
         </div>
         <div className="ls-header-center">
           <h1>
             <AlertTriangle size={22} color="#dc2626" strokeWidth={2.2} aria-hidden="true" />
-            Low Stock &amp; Reorder Monitor
+            {t('Low Stock & Reorder Monitor')}
           </h1>
           <p>
-            Real-time replenishment alerts for inventory products whose current stock is at or below defined minimum safety thresholds.
+            {t('Real-time replenishment alerts for inventory products whose current stock is at or below defined minimum safety thresholds.')}
           </p>
         </div>
       </div>
@@ -166,9 +168,9 @@ export default function LowStock({ onNavigate }) {
             <PackageX size={20} strokeWidth={2} />
           </div>
           <div className="inv-stat-info">
-            <small>Out of Stock</small>
+            <small>{t('Out of Stock')}</small>
             <strong style={{ color: '#dc2626' }}>{metrics.outOfStock}</strong>
-            <span>Zero units remaining in store</span>
+            <span>{t('Zero units remaining in store')}</span>
           </div>
         </div>
 
@@ -177,9 +179,9 @@ export default function LowStock({ onNavigate }) {
             <TriangleAlert size={20} strokeWidth={2} />
           </div>
           <div className="inv-stat-info">
-            <small>Critical Low (&le; 50% min)</small>
+            <small>{t('Critical Low (≤ 50% min)')}</small>
             <strong style={{ color: '#ea580c' }}>{metrics.criticalLow}</strong>
-            <span>Severely depleted inventory</span>
+            <span>{t('Severely depleted inventory')}</span>
           </div>
         </div>
 
@@ -188,9 +190,9 @@ export default function LowStock({ onNavigate }) {
             <Bell size={20} strokeWidth={2} />
           </div>
           <div className="inv-stat-info">
-            <small>Below Minimum Level</small>
+            <small>{t('Below Minimum Level')}</small>
             <strong style={{ color: '#ca8a04' }}>{metrics.lowStock}</strong>
-            <span>Approaching minimum threshold</span>
+            <span>{t('Approaching minimum threshold')}</span>
           </div>
         </div>
 
@@ -199,9 +201,9 @@ export default function LowStock({ onNavigate }) {
             <PackagePlus size={20} strokeWidth={2} />
           </div>
           <div className="inv-stat-info">
-            <small>Total Replenishment Deficit</small>
+            <small>{t('Total Replenishment Deficit')}</small>
             <strong>{metrics.totalDeficit.toLocaleString()}</strong>
-            <span>Units required to reach safety buffer</span>
+            <span>{t('Units required to reach safety buffer')}</span>
           </div>
         </div>
       </div>
@@ -215,9 +217,9 @@ export default function LowStock({ onNavigate }) {
               <Search size={16} strokeWidth={2} />
             </span>
             <input
-              aria-label="Search Low Stock"
+              aria-label={t('Search Low Stock')}
               type="text"
-              placeholder="Search low-stock products by name, code or category..."
+              placeholder={t('Search low-stock products by name, code or category...')}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value)
@@ -234,12 +236,12 @@ export default function LowStock({ onNavigate }) {
               setSelectedSeverity(e.target.value)
               setPage(1)
             }}
-            title="Filter by Severity"
+            title={t('Filter by Severity')}
           >
-            <option value="All">All Severity Levels ({lowStockProducts.length})</option>
-            <option value="Out of Stock">Out of Stock ({metrics.outOfStock})</option>
-            <option value="Critical Low">Critical Low ({metrics.criticalLow})</option>
-            <option value="Low Stock">Low Stock ({metrics.lowStock})</option>
+            <option value="All">{t('All Severity Levels')} ({lowStockProducts.length})</option>
+            <option value="Out of Stock">{t('Out of Stock')} ({metrics.outOfStock})</option>
+            <option value="Critical Low">{t('Critical Low')} ({metrics.criticalLow})</option>
+            <option value="Low Stock">{t('Low Stock')} ({metrics.lowStock})</option>
           </select>
 
           {/* Category Filter */}
@@ -250,9 +252,9 @@ export default function LowStock({ onNavigate }) {
               setSelectedCategory(e.target.value)
               setPage(1)
             }}
-            title="Filter by Category"
+            title={t('Filter by Category')}
           >
-            <option value="All">All Categories ({categories.length})</option>
+            <option value="All">{t('All Categories')} ({categories.length})</option>
             {categories.map((cat) => (
               <option key={cat} value={cat}>
                 {cat}
@@ -263,12 +265,12 @@ export default function LowStock({ onNavigate }) {
           {/* Reset Filters */}
           <button className="inv-reset-btn ls-reset-btn" type="button" onClick={handleResetFilters}>
             <RotateCcw size={15} strokeWidth={2} aria-hidden="true" />
-            Reset Filters
+            {t('Reset Filters')}
           </button>
         </div>
 
         {/* Low Stock Table */}
-        <div className="inv-table-wrap ls-table-wrap" tabIndex={0} role="region" aria-label="Low Stock table">
+        <div className="inv-table-wrap ls-table-wrap" tabIndex={0} role="region" aria-label={t('Low Stock table')}>
           <table className="inv-table ls-table">
             <colgroup>
               <col style={{ width: '144px' }} />
@@ -284,16 +286,16 @@ export default function LowStock({ onNavigate }) {
             </colgroup>
             <thead>
               <tr>
-                <th scope="col" className="ls-col-center">Severity Status</th>
-                <th scope="col" className="ls-col-center">Product Code</th>
-                <th scope="col" className="ls-col-left">Product Name</th>
-                <th scope="col" className="ls-col-center">Category</th>
-                <th scope="col" className="ls-col-center">Current Stock</th>
-                <th scope="col" className="ls-col-center">Min. Safety Level</th>
-                <th scope="col" className="ls-col-center">Replenishment Deficit</th>
-                <th scope="col" className="ls-col-center">Stock Health</th>
-                <th scope="col" className="ls-col-center">Unit</th>
-                <th scope="col" className="ls-col-center">Quick Action</th>
+                <th scope="col" className="ls-col-center">{t('Severity Status')}</th>
+                <th scope="col" className="ls-col-center">{t('Product Code')}</th>
+                <th scope="col" className="ls-col-left">{t('Product Name')}</th>
+                <th scope="col" className="ls-col-center">{t('Category')}</th>
+                <th scope="col" className="ls-col-center">{t('Current Stock')}</th>
+                <th scope="col" className="ls-col-center">{t('Min. Safety Level')}</th>
+                <th scope="col" className="ls-col-center">{t('Replenishment Deficit')}</th>
+                <th scope="col" className="ls-col-center">{t('Stock Health')}</th>
+                <th scope="col" className="ls-col-center">{t('Unit')}</th>
+                <th scope="col" className="ls-col-center">{t('Quick Action')}</th>
               </tr>
             </thead>
             <tbody>
@@ -317,7 +319,7 @@ export default function LowStock({ onNavigate }) {
                   <tr key={product.id}>
                     <td className="ls-col-center">
                       <span className={`inv-status-pill ${statusClass}`}>
-                        <i /> {product.severity}
+                        <i /> {t(product.severity)}
                       </span>
                     </td>
                     <td className="ls-col-center">
@@ -329,7 +331,7 @@ export default function LowStock({ onNavigate }) {
                           {product.productName}
                         </strong>
                         <span className="ls-product-desc" title={product.description || product.storageLocation}>
-                          {product.storageLocation ? `Location: ${product.storageLocation}` : ''}
+                          {product.storageLocation ? `${t('Location')}: ${product.storageLocation}` : ''}
                           {product.storageLocation && product.description ? ' • ' : ''}
                           {product.description || ''}
                         </span>
@@ -381,10 +383,10 @@ export default function LowStock({ onNavigate }) {
                         className="inv-reorder-btn"
                         type="button"
                         onClick={() => handleQuickStockIn(product)}
-                        title={`Record Stock In for ${product.productName}`}
+                        title={`${t('Record Stock In for')} ${product.productName}`}
                       >
                         <Plus size={13} strokeWidth={2.5} aria-hidden="true" />
-                        Stock In
+                        {t('Stock In')}
                       </button>
                     </td>
                   </tr>
@@ -403,27 +405,27 @@ export default function LowStock({ onNavigate }) {
                       </div>
                       <strong>
                         {loading
-                          ? 'Checking low stock thresholds...'
+                          ? t('Checking low stock thresholds...')
                           : lowStockError
-                          ? 'Unable to load low stock alerts'
-                          : 'No low stock alerts match your filters!'}
+                          ? t('Unable to load low stock alerts')
+                          : t('No low stock alerts match your filters!')}
                       </strong>
                       <p>
                         {lowStockError
                           ? lowStockError
                           : lowStockProducts.length === 0
-                          ? 'All inventory items are currently well stocked above minimum thresholds.'
-                          : 'Try adjusting your search query, severity, or category filter.'}
+                          ? t('All inventory items are currently well stocked above minimum thresholds.')
+                          : t('Try adjusting your search query, severity, or category filter.')}
                       </p>
                       <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
                         {lowStockError && (
                           <button className="inv-secondary-btn" type="button" onClick={refreshInventoryData}>
-                            Retry
+                            {t('Retry')}
                           </button>
                         )}
                         {lowStockProducts.length > 0 && (
                           <button className="inv-secondary-btn" type="button" onClick={handleResetFilters}>
-                            Reset Filters
+                            {t('Reset Filters')}
                           </button>
                         )}
                       </div>
@@ -438,13 +440,13 @@ export default function LowStock({ onNavigate }) {
         {/* Footer & Pagination */}
         <div className="ls-pagination-footer">
           <span className="ls-pagination-summary">
-            Showing{' '}
+            {t('Showing')}{' '}
             <strong>
               {filteredProducts.length ? (currentPage - 1) * pageSize + 1 : 0}–
               {Math.min(currentPage * pageSize, filteredProducts.length)}
             </strong>{' '}
-            of <strong>{filteredProducts.length}</strong> items needing reorder (
-            {lowStockProducts.length} total alerts)
+            {t('of')} <strong>{filteredProducts.length}</strong> {t('items needing reorder')} (
+            {lowStockProducts.length} {t('total alerts')})
           </span>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -455,7 +457,7 @@ export default function LowStock({ onNavigate }) {
               disabled={currentPage === 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
-              ‹ Previous
+              ‹ {t('Previous')}
             </button>
             {Array.from({ length: pageCount }, (_, i) => i + 1)
               .filter((p) => p === 1 || p === pageCount || Math.abs(p - currentPage) <= 1)
@@ -492,7 +494,7 @@ export default function LowStock({ onNavigate }) {
               disabled={currentPage === pageCount}
               onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
             >
-              Next ›
+              {t('Next')} ›
             </button>
           </div>
         </div>
@@ -503,7 +505,7 @@ export default function LowStock({ onNavigate }) {
         <div className="user-toast" role="status">
           <span>✓</span>
           {toast}
-          <button type="button" aria-label="Dismiss notification" onClick={() => setToast('')}>
+          <button type="button" aria-label={t('Dismiss notification')} onClick={() => setToast('')}>
             ×
           </button>
         </div>
