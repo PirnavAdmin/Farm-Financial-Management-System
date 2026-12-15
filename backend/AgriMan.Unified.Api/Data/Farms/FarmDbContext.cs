@@ -1694,6 +1694,7 @@ WHERE `FinalAmount` = 0 AND `Amount` > 0;");
                     ("BoundariesEast", "ALTER TABLE `farm_land_details` ADD COLUMN `BoundariesEast` VARCHAR(200) NULL"),
                     ("BoundariesWest", "ALTER TABLE `farm_land_details` ADD COLUMN `BoundariesWest` VARCHAR(200) NULL"),
                     ("Remarks", "ALTER TABLE `farm_land_details` ADD COLUMN `Remarks` VARCHAR(500) NULL"),
+                    ("CropName", "ALTER TABLE `farm_land_details` ADD COLUMN `CropName` VARCHAR(100) NULL"),
                     ("UpdatedAt", "ALTER TABLE `farm_land_details` ADD COLUMN `UpdatedAt` DATETIME NULL")
                 };
                 foreach (var (col, sql) in landCols)

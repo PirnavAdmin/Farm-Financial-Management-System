@@ -56,6 +56,9 @@ public class FarmLandDetail
     [MaxLength(500)]
     public string? Remarks { get; set; }
 
+    [MaxLength(100)]
+    public string? CropName { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public DateTime? UpdatedAt { get; set; }

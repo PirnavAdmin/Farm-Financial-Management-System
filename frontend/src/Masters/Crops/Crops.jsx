@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { cropService } from '../../services/cropService';
 import { labourService } from '../../services/labourService';
+import api from '../../services/api';
 import {
   formatDateDDMMYYYY,
   formatDateInputYYYYMMDD,
@@ -56,6 +57,14 @@ const formatRupeeText = (val) => {
   if (!digits || Number.isNaN(Number(digits))) return str;
   return `₹ ${Number(digits).toLocaleString('en-IN')}`;
 };
+
+function nextCropCode(crops) {
+  const maxNumber = crops.reduce((max, crop) => {
+    const match = String(crop.cropCode || crop.code || '').match(/^CRP-(\d+)$/i);
+    return Math.max(max, Number(match?.[1]) || 0);
+  }, 0);
+  return `CRP-${String(maxNumber + 1).padStart(3, '0')}`;
+}
 
 /* ─── Crop Activity File & Photo Upload Utilities ─── */
 const SUPPORTED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'pdf', 'doc', 'docx', 'xls', 'xlsx'];
@@ -592,14 +601,171 @@ function CropsInner({ initialTab = 'crop-management', onNavigate }) {
     setLoading(true);
     setFetchError(null);
     try {
-      const [crops, categories, varieties, seasons, activities] = await Promise.all([
+      const fetchLandRecords = url => api.get(url).then(response => {
+        const data = response.data?.data || response.data || [];
+        const records = Array.isArray(data) ? data : data?.items || data?.results || data?.records || [];
+        return { records: Array.isArray(records) ? records : [], error: null };
+      }).catch(error => ({ records: [], error }));
+      const [crops, categories, varieties, seasons, activities, farmsResult, landDetailsResult] = await Promise.all([
         cropService.getCrops(),
         cropService.getCategories(),
         cropService.getVarieties(),
         cropService.getSeasons(),
-        cropService.getActivities ? cropService.getActivities() : Promise.resolve([])
+        cropService.getActivities ? cropService.getActivities() : Promise.resolve([]),
+        fetchLandRecords('/api/Farms'),
+        fetchLandRecords('/api/FarmLandDetails')
       ]);
-      setCropsList(crops || []);
+      const sourceErrors = [
+        farmsResult.error && 'Farm records could not be loaded.',
+        landDetailsResult.error && 'Farm land details could not be loaded.',
+      ].filter(Boolean);
+      if (sourceErrors.length) {
+        console.error('[Crops] Failed to load related farm records:', farmsResult.error || landDetailsResult.error);
+        setFetchError(`${sourceErrors.join(' ')} Crop records from available sources are still shown.`);
+      }
+      const masterCrops = Array.isArray(crops) ? crops : [];
+      const mergedByName = new Map();
+      masterCrops.forEach((crop, index) => {
+        const name = String(crop.cropName || crop.name || '').trim();
+        if (!name) return;
+        mergedByName.set(name.toLowerCase(), {
+          ...crop,
+          cropName: name,
+          cropCode: crop.cropCode || crop.code || `CRP-${String(index + 1).padStart(3, '0')}`,
+          cultivatedArea: Number(crop.cultivatedArea) || 0,
+          masterCultivatedArea: Number(crop.cultivatedArea) || 0,
+          farm: crop.farm || 'Not assigned',
+          surveyNumber: crop.surveyNumber || '',
+          landRecords: [],
+          sourceLabels: ['Crop Master'],
+        });
+      });
+
+      const farms = farmsResult.records;
+      const landDetails = landDetailsResult.records;
+      landDetails.forEach(detail => {
+        const farm = farms.find(item => String(item.id || item.farmId) === String(detail.farmId));
+        const name = String(detail.cropName || detail.farmName || farm?.cropName || farm?.farmName || '').trim();
+        if (!name) return;
+        const key = name.toLowerCase();
+        const existing = mergedByName.get(key);
+        const farmName = detail.farmName || farm?.farmName || farm?.name || 'Farm';
+        const surveyNumber = detail.surveyNumber || '';
+        const landRecord = {
+          source: 'Farms',
+          farmName,
+          surveyNumber,
+          area: Number(detail.landArea) || 0,
+          areaUnit: detail.areaUnit || 'Acres',
+        };
+        if (existing) {
+          existing.farm = existing.farm && existing.farm !== 'Not assigned' ? existing.farm : farmName;
+          existing.surveyNumber = existing.surveyNumber || surveyNumber;
+          existing.landRecords = [...(existing.landRecords || []), landRecord];
+          existing.sourceLabels = [...new Set([...(existing.sourceLabels || []), 'Farms'])];
+        } else {
+          mergedByName.set(key, {
+            id: `farm-${detail.id || detail.farmId || name}`,
+            cropCode: nextCropCode([...mergedByName.values()]),
+            cropName: name,
+            cropType: 'Field Crop',
+            cropCategory: 'Cereal',
+            defaultUnit: detail.areaUnit || 'Acres',
+            status: 'Active',
+            cultivatedArea: Number(detail.landArea) || 0,
+            masterCultivatedArea: 0,
+            farm: farmName,
+            surveyNumber,
+            landRecords: [landRecord],
+            sourceLabels: ['Farms'],
+          });
+        }
+      });
+      const farmsWithLandDetails = new Set(landDetails.map(detail => String(detail.farmId)));
+      farms.forEach(farm => {
+        if (farmsWithLandDetails.has(String(farm.id || farm.farmId))) return;
+        const name = String(farm.cropName || farm.farmName || farm.name || '').trim();
+        if (!name) return;
+        const key = name.toLowerCase();
+        const existing = mergedByName.get(key);
+        const landRecord = {
+          source: 'Farms',
+          farmName: farm.farmName || farm.name || 'Farm',
+          surveyNumber: farm.surveyNumber || '',
+          area: Number(farm.landArea) || 0,
+          areaUnit: farm.areaUnit || 'Acres',
+        };
+        if (existing) {
+          existing.landRecords = [...(existing.landRecords || []), landRecord];
+          existing.sourceLabels = [...new Set([...(existing.sourceLabels || []), 'Farms'])];
+        } else {
+          mergedByName.set(key, {
+            id: `farm-${farm.id || farm.farmId || name}`,
+            cropCode: nextCropCode([...mergedByName.values()]),
+            cropName: name,
+            cropType: 'Field Crop',
+            cropCategory: 'Cereal',
+            defaultUnit: farm.areaUnit || 'Acres',
+            status: 'Active',
+            cultivatedArea: Number(farm.landArea) || 0,
+            masterCultivatedArea: 0,
+            farm: farm.farmName || farm.name || 'Farm',
+            surveyNumber: farm.surveyNumber || '',
+            landRecords: [landRecord],
+            sourceLabels: ['Farms'],
+          });
+        }
+      });
+
+      if (typeof localStorage !== 'undefined') {
+        for (let index = 0; index < localStorage.length; index += 1) {
+          const key = localStorage.key(index);
+          if (!key?.startsWith('agriman_rental_crop_allocations_')) continue;
+          let allocations = [];
+          try {
+            allocations = JSON.parse(localStorage.getItem(key) || '[]');
+          } catch {
+            allocations = [];
+          }
+          if (!Array.isArray(allocations)) continue;
+          allocations.forEach((allocation, allocationIndex) => {
+            const name = String(allocation.crop || '').trim();
+            const area = Number(allocation.area);
+            if (!name || !Number.isFinite(area) || area <= 0) return;
+            const mapKey = name.toLowerCase();
+            const existing = mergedByName.get(mapKey);
+            const landRecord = {
+              source: 'Rental Land',
+              farmName: 'Rental Land',
+              surveyNumber: '',
+              area,
+              areaUnit: 'Acres',
+            };
+            if (existing) {
+              existing.landRecords = [...(existing.landRecords || []), landRecord];
+              existing.sourceLabels = [...new Set([...(existing.sourceLabels || []), 'Rental Land'])];
+            } else {
+              mergedByName.set(mapKey, {
+                id: `rental-${key}-${allocationIndex}`,
+                cropCode: nextCropCode([...mergedByName.values()]),
+                cropName: name,
+                cropType: 'Field Crop',
+                cropCategory: 'Cereal',
+                defaultUnit: 'Acres',
+                status: 'Active',
+                cultivatedArea: area,
+                masterCultivatedArea: 0,
+                farm: 'Rental Land',
+                surveyNumber: '',
+                landRecords: [landRecord],
+                sourceLabels: ['Rental Land'],
+              });
+            }
+          });
+        }
+      }
+
+      setCropsList([...mergedByName.values()]);
       setCategoriesList(categories || []);
       setVarietiesList(varieties || []);
       setSeasonsList(seasons || []);
@@ -794,6 +960,7 @@ const resolveCropType = (crop) => {
         String(r.cropCategory || '').toLowerCase().includes(q) ||
         String(r.varietyName || '').toLowerCase().includes(q) ||
         String(r.season || '').toLowerCase().includes(q) ||
+        String(r.rawCrop?.landRecords?.map(record => `${record.farmName} ${record.surveyNumber} ${record.source}`).join(' ') || '').toLowerCase().includes(q) ||
         String(r.durationDays || '').toLowerCase().includes(q)
       );
       const matchCropType = ct === 'all' || String(r.cropType || '').toLowerCase() === ct;
@@ -1152,7 +1319,20 @@ const resolveCropType = (crop) => {
           { label: 'Duration (Days)', value: item.durationDays ? `${item.durationDays} Days` : '—' },
           { label: 'Season', value: item.season || '—' },
           { label: 'Status', value: item.status || 'Active' },
-          { label: 'Cultivated Farm', value: item.rawCrop?.farm || 'Sample Farm' },
+          { label: 'Crop Master Area', value: item.rawCrop?.masterCultivatedArea ? `${item.rawCrop.masterCultivatedArea} ${item.rawCrop.defaultUnit || 'Acres'}` : '—' },
+          {
+            label: 'Farm / Rental Land Details',
+            value: item.rawCrop?.landRecords?.length
+              ? item.rawCrop.landRecords.map(record => [
+                record.source,
+                record.farmName,
+                record.surveyNumber ? `Survey ${record.surveyNumber}` : '',
+                `${record.area} ${record.areaUnit}`,
+              ].filter(Boolean).join(' · ')).join('; ')
+              : item.rawCrop?.farm || 'Not assigned',
+            fullWidth: true,
+          },
+          { label: 'Sources', value: item.rawCrop?.sourceLabels?.join(', ') || 'Crop Master' },
           { label: 'Description & Notes', value: (typeof item.rawCrop?.description === 'string' && item.rawCrop.description.trim() && !item.rawCrop.description.toLowerCase().includes('standard cultivar') && !item.rawCrop.description.toLowerCase().includes('standard agricultural cultivar')) ? item.rawCrop.description : '—', fullWidth: true }
         ]
       });
@@ -1458,9 +1638,8 @@ const resolveCropType = (crop) => {
         );
 
         if (!targetCrop) {
-          const nextCropSeq = safeCrops.length + 1;
           const newCropPayload = {
-            cropCode: `CRP-${String(nextCropSeq).padStart(3, '0')}`,
+            cropCode: nextCropCode(safeCrops),
             cropName: cName,
             cropType: cType,
             cropCategory: cCat,
@@ -1535,9 +1714,9 @@ const resolveCropType = (crop) => {
       return;
     }
     if (activeTab === 'crops') {
-      const nextNum = cropsList.length + 1;
+      const cropCode = nextCropCode(cropsList);
       setCropForm({
-        cropCode: `CRP-${String(nextNum).padStart(3, '0')}`,
+        cropCode,
         cropName: '',
         cropType: '',
         cropCategory: '',
@@ -2446,6 +2625,29 @@ const resolveCropType = (crop) => {
                     </td>
                     <td>
                       <span className="cr-item-title">{row.cropName}</span>
+                      {row.rawCrop?.landRecords?.length > 0 ? (
+                        <>
+                          <small style={{ display: 'block', marginTop: '4px', color: '#64748b', lineHeight: 1.4 }}>
+                            {row.rawCrop.landRecords.map((record, index) => (
+                              <span key={`${record.source}-${record.farmName}-${record.surveyNumber}-${index}`}>
+                                {index > 0 && ' | '}
+                                {record.source}: {record.farmName}
+                                {record.surveyNumber ? ` · Survey ${record.surveyNumber}` : ''}
+                                {` · ${record.area} ${record.areaUnit}`}
+                              </span>
+                            ))}
+                          </small>
+                          {row.rawCrop.masterCultivatedArea > 0 && (
+                            <small style={{ display: 'block', marginTop: '4px', color: '#64748b' }}>
+                              {`Crop Master reported area: ${row.rawCrop.masterCultivatedArea} ${row.rawCrop.defaultUnit || 'Acres'}`}
+                            </small>
+                          )}
+                        </>
+                      ) : row.rawCrop?.masterCultivatedArea > 0 ? (
+                        <small style={{ display: 'block', marginTop: '4px', color: '#64748b' }}>
+                          {`Crop Master reported area: ${row.rawCrop.masterCultivatedArea} ${row.rawCrop.defaultUnit || 'Acres'}`}
+                        </small>
+                      ) : null}
                     </td>
                     <td>
                       <span className="cr-tag-pill">{row.cropType}</span>

@@ -1299,6 +1299,12 @@
   overflow-wrap: anywhere;
 }
 
+.fm-rental-table .fm-td-id {
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .fm-table td.fm-td-status .fm-status-pill,
 .fm-rental-table .fm-status-pill,
 .fm-rental-status {

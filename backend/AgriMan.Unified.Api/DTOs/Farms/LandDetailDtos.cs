@@ -20,6 +20,7 @@ public class LandDetailDto
     public string? BoundariesEast { get; set; }
     public string? BoundariesWest { get; set; }
     public string? Remarks { get; set; }
+    public string? CropName { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
 }
@@ -63,6 +64,9 @@ public class CreateLandDetailRequest
 
     [MaxLength(500)]
     public string? Remarks { get; set; }
+
+    [MaxLength(100)]
+    public string? CropName { get; set; }
 }
 
 public class UpdateLandDetailRequest
@@ -101,4 +105,7 @@ public class UpdateLandDetailRequest
 
     [MaxLength(500)]
     public string? Remarks { get; set; }
+
+    [MaxLength(100)]
+    public string? CropName { get; set; }
 }

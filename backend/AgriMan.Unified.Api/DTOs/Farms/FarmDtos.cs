@@ -6,6 +6,7 @@ public class FarmListItemDto
 {
     public int Id { get; set; }
     public string FarmName { get; set; } = string.Empty;
+    public string CropName { get; set; } = string.Empty;
     public string SurveyNumber { get; set; } = string.Empty;
     public string LandType { get; set; } = string.Empty;
     public int FarmerId { get; set; }
@@ -113,6 +114,9 @@ public class CreateFarmRequest
 
     [MaxLength(500)]
     public string? Remarks { get; set; }
+
+    [MaxLength(100)]
+    public string? CropName { get; set; }
 }
 
 public class UpdateFarmRequest
@@ -186,4 +190,7 @@ public class UpdateFarmRequest
 
     [MaxLength(500)]
     public string? Remarks { get; set; }
+
+    [MaxLength(100)]
+    public string? CropName { get; set; }
 }

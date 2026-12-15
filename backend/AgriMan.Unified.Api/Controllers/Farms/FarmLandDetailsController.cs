@@ -64,6 +64,7 @@ public class FarmLandDetailsController : ControllerBase
             BoundariesEast = ld.BoundariesEast,
             BoundariesWest = ld.BoundariesWest,
             Remarks = ld.Remarks,
+            CropName = ld.CropName,
             CreatedAt = ld.CreatedAt,
             UpdatedAt = ld.UpdatedAt
         }).ToList();
@@ -100,6 +101,7 @@ public class FarmLandDetailsController : ControllerBase
             BoundariesEast = ld.BoundariesEast,
             BoundariesWest = ld.BoundariesWest,
             Remarks = ld.Remarks,
+            CropName = ld.CropName,
             CreatedAt = ld.CreatedAt,
             UpdatedAt = ld.UpdatedAt
         }).ToList();
@@ -140,6 +142,7 @@ public class FarmLandDetailsController : ControllerBase
             BoundariesEast = ld.BoundariesEast,
             BoundariesWest = ld.BoundariesWest,
             Remarks = ld.Remarks,
+            CropName = ld.CropName,
             CreatedAt = ld.CreatedAt,
             UpdatedAt = ld.UpdatedAt
         };
@@ -175,6 +178,7 @@ public class FarmLandDetailsController : ControllerBase
             BoundariesEast = string.IsNullOrWhiteSpace(request.BoundariesEast) ? null : request.BoundariesEast.Trim(),
             BoundariesWest = string.IsNullOrWhiteSpace(request.BoundariesWest) ? null : request.BoundariesWest.Trim(),
             Remarks = string.IsNullOrWhiteSpace(request.Remarks) ? null : request.Remarks.Trim(),
+            CropName = string.IsNullOrWhiteSpace(request.CropName) ? null : request.CropName.Trim(),
             CreatedAt = DateTime.UtcNow
         };
 
@@ -197,6 +201,7 @@ public class FarmLandDetailsController : ControllerBase
             BoundariesEast = land.BoundariesEast,
             BoundariesWest = land.BoundariesWest,
             Remarks = land.Remarks,
+            CropName = land.CropName,
             CreatedAt = land.CreatedAt
         });
     }
@@ -226,6 +231,7 @@ public class FarmLandDetailsController : ControllerBase
         land.BoundariesEast = request.BoundariesEast?.Trim();
         land.BoundariesWest = request.BoundariesWest?.Trim();
         land.Remarks = request.Remarks?.Trim();
+        land.CropName = request.CropName?.Trim();
         land.UpdatedAt = DateTime.UtcNow;
 
         await _context.SaveChangesAsync();

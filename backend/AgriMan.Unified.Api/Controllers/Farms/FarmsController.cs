@@ -71,6 +71,7 @@ public class FarmsController : ControllerBase
             {
                 Id = f.Id,
                 FarmName = f.FarmName,
+                CropName = primaryLand?.CropName ?? "",
                 SurveyNumber = primaryLand?.SurveyNumber ?? "N/A",
                 LandType = primaryLand?.LandType ?? "Agricultural",
                 FarmerId = f.FarmerId,
@@ -145,6 +146,7 @@ public class FarmsController : ControllerBase
                 BoundariesEast = ld.BoundariesEast,
                 BoundariesWest = ld.BoundariesWest,
                 Remarks = ld.Remarks,
+                CropName = ld.CropName,
                 CreatedAt = ld.CreatedAt,
                 UpdatedAt = ld.UpdatedAt
             }).ToList(),
@@ -220,6 +222,7 @@ public class FarmsController : ControllerBase
                     BoundariesEast = ld.BoundariesEast,
                     BoundariesWest = ld.BoundariesWest,
                     Remarks = ld.Remarks,
+                    CropName = ld.CropName,
                     CreatedAt = ld.CreatedAt
                 }).ToList()
             }).ToList()
@@ -282,6 +285,7 @@ public class FarmsController : ControllerBase
                 BoundariesEast = string.IsNullOrWhiteSpace(request.BoundariesEast) ? null : request.BoundariesEast.Trim(),
                 BoundariesWest = string.IsNullOrWhiteSpace(request.BoundariesWest) ? null : request.BoundariesWest.Trim(),
                 Remarks = string.IsNullOrWhiteSpace(request.Remarks) ? null : request.Remarks.Trim(),
+                CropName = string.IsNullOrWhiteSpace(request.CropName) ? null : request.CropName.Trim(),
                 CreatedAt = DateTime.UtcNow
             };
 
@@ -359,6 +363,7 @@ public class FarmsController : ControllerBase
             landDetail.BoundariesEast = request.BoundariesEast?.Trim();
             landDetail.BoundariesWest = request.BoundariesWest?.Trim();
             landDetail.Remarks = request.Remarks?.Trim();
+            landDetail.CropName = request.CropName?.Trim();
             landDetail.UpdatedAt = DateTime.UtcNow;
         }
         else
@@ -378,6 +383,7 @@ public class FarmsController : ControllerBase
                 BoundariesEast = request.BoundariesEast?.Trim(),
                 BoundariesWest = request.BoundariesWest?.Trim(),
                 Remarks = request.Remarks?.Trim(),
+                CropName = request.CropName?.Trim(),
                 CreatedAt = DateTime.UtcNow
             };
             _context.FarmLandDetails.Add(newLand);
@@ -449,6 +455,7 @@ public class FarmsController : ControllerBase
                 BoundariesEast = ld.BoundariesEast,
                 BoundariesWest = ld.BoundariesWest,
                 Remarks = ld.Remarks,
+                CropName = ld.CropName,
                 CreatedAt = ld.CreatedAt,
                 UpdatedAt = ld.UpdatedAt
             }).ToList(),

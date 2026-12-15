@@ -788,6 +788,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasColumnType("datetime(6)")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
+                    b.Property<string>("CropName")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
                     b.Property<int>("FarmId")
                         .HasColumnType("int");
 

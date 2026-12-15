@@ -153,6 +153,7 @@ public class FarmersController : ControllerBase
                     BoundariesEast = ld.BoundariesEast,
                     BoundariesWest = ld.BoundariesWest,
                     Remarks = ld.Remarks,
+                    CropName = ld.CropName,
                     CreatedAt = ld.CreatedAt
                 }).ToList()
             }).ToList()

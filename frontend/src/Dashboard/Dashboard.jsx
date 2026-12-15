@@ -1,13 +1,39 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  XAxis,
-  YAxis,
-  CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  AreaChart,
-  Area
+  PieChart,
+  Pie,
+  Cell,
+  Legend
 } from 'recharts';
+import { labourService } from '../services/labourService';
+import { cropService } from '../services/cropService';
+import { extractDocumentText, parseImportedDocument } from '../services/documentImportService';
+import {
+  createIncome,
+  listIncome,
+  listIncomeCategories,
+  listIncomeCrops,
+  listIncomeFarmers,
+} from '../Finance/Income/incomeService';
+import {
+  buildExpensePayload,
+  createExpense,
+  listExpenses,
+  listExpenseCategories,
+  listExpenseCrops,
+  listExpenseFarmers,
+} from '../Finance/Expenses/expenseService';
+
+async function generateDocumentFingerprint(file, text) {
+  const identity = `${file.name.toLowerCase()}|${file.size}|${String(text || '').replace(/\s+/g, ' ').trim().toLowerCase()}`
+  if (globalThis.crypto?.subtle) {
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity))
+    return Array.from(new Uint8Array(digest)).map(byte => byte.toString(16).padStart(2, '0')).join('')
+  }
+  return `${file.name.toLower()}-${file.size}-${String(text || '').length}`
+}
 import {
   loadCompleteDashboard,
   buildDashboardWidgets,
@@ -71,7 +97,6 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
   const [widgets, setWidgets] = useState(() => buildDashboardWidgets({}));
 
   // Analytical Charts
-  const [monthlyCashflowData, setMonthlyCashflowData] = useState([]);
   const [cropProfitData, setCropProfitData] = useState([]);
   const [cropMetric, setCropMetric] = useState('area'); // 'area' or 'profit'
 
@@ -82,6 +107,22 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
   const [lowStockItems, setLowStockItems] = useState([]);
   const [profileFarmArea, setProfileFarmArea] = useState(null)
   const [profileFarmAreaError, setProfileFarmAreaError] = useState('')
+  const [labourOptions, setLabourOptions] = useState([])
+  const [workTypeOptions, setWorkTypeOptions] = useState([])
+  const [labourSheet, setLabourSheet] = useState({
+    date: new Date().toISOString().split('T')[0],
+    labourId: '',
+    workType: 'Land Preparation',
+    unitsWorked: 1,
+    rate: 500,
+  })
+  const [labourSheetMessage, setLabourSheetMessage] = useState('')
+  const [dashboardDocuments, setDashboardDocuments] = useState([])
+  const [documentImportPreview, setDocumentImportPreview] = useState([])
+  const [documentImportPreviewOpen, setDocumentImportPreviewOpen] = useState(false)
+  const [documentImportLoading, setDocumentImportLoading] = useState(false)
+  const [documentImportMessage, setDocumentImportMessage] = useState('')
+  const dashboardUploadRef = useRef(null)
 
   /**
    * Fetch all dashboard data from backend API
@@ -95,7 +136,6 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
 
       setFinancialCards(data.financialCards);
       setWidgets(data.widgets);
-      setMonthlyCashflowData(data.monthlyData);
       setCropProfitData(data.cropProfitData || []);
       setActiveCrops(data.activeCrops);
       setUpcomingPayments(data.upcomingPayments);
@@ -134,6 +174,494 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
     fetchDashboardData();
   }, [fetchDashboardData]);
 
+  useEffect(() => {
+    const loadLabourOptions = async () => {
+      try {
+        const [labours, workTypes] = await Promise.all([
+          labourService.getLabours(),
+          labourService.getWorkTypes(),
+        ])
+        setLabourOptions((labours || []).filter(labour => labour.status !== 'Inactive'))
+        setWorkTypeOptions((workTypes || []).filter(workType => workType.status !== 'Inactive'))
+      } catch (labourError) {
+        console.error('[Dashboard] Could not load labour options:', labourError)
+      }
+    }
+
+    loadLabourOptions()
+
+    try {
+      const savedDocuments = JSON.parse(localStorage.getItem('agriman_dashboard_documents') || '[]')
+      if (Array.isArray(savedDocuments)) setDashboardDocuments(savedDocuments)
+    } catch (documentError) {
+      console.warn('[Dashboard] Could not load dashboard documents:', documentError)
+    }
+  }, [])
+
+  const handleLabourSheetChange = (field, value) => {
+    setLabourSheetMessage('')
+    setLabourSheet(current => {
+      const next = { ...current, [field]: value }
+      if (field === 'labourId') {
+        const labour = labourOptions.find(item => String(item.id) === String(value))
+        if (labour) next.rate = Number(labour.dailyRate) || next.rate
+      }
+      if (field === 'workType') {
+        const workType = workTypeOptions.find(item => item.workTypeName === value)
+        if (workType) next.rate = Number(workType.defaultRate) || next.rate
+      }
+      return next
+    })
+  }
+
+  const saveLabourSheetEntry = async () => {
+    if (!labourSheet.date) {
+      setLabourSheetMessage('Please select a work date.')
+      return
+    }
+    if (!labourSheet.labourId) {
+      setLabourSheetMessage('Please select a labourer.')
+      return
+    }
+
+    const labour = labourOptions.find(item => String(item.id) === String(labourSheet.labourId))
+    const unitsWorked = Number(labourSheet.unitsWorked)
+    const rate = Number(labourSheet.rate)
+    if (!Number.isFinite(unitsWorked) || unitsWorked <= 0 || !Number.isFinite(rate) || rate < 0) {
+      setLabourSheetMessage('Enter valid units and rate.')
+      return
+    }
+
+    try {
+      await labourService.createAttendance({
+        date: labourSheet.date,
+        labourId: Number(labourSheet.labourId),
+        labourName: labour?.labourName || 'Unknown Labourer',
+        farmName: 'Farm 1 (South Block)',
+        cropName: 'General Farm Work',
+        workType: labourSheet.workType,
+        workBasis: 'Days',
+        unitsWorked,
+        rate,
+        amount: Math.round(unitsWorked * rate * 100) / 100,
+        notes: 'Added from Dashboard Daily Labour Update',
+      })
+      setLabourSheetMessage(`Saved for ${labourSheet.date}. It is now in Labour Attendance.`)
+    } catch (saveError) {
+      setLabourSheetMessage(saveError.message || 'Could not save the labour update.')
+    }
+  }
+
+  const markDuplicateImports = async (previews) => {
+    let savedFingerprints = []
+    try {
+      savedFingerprints = JSON.parse(localStorage.getItem('agriman_document_import_fingerprints') || '[]')
+    } catch {
+      savedFingerprints = []
+    }
+
+    let existingIncomes = []
+    let existingExpenses = []
+    let existingAttendance = []
+    try {
+      existingIncomes = await listIncome({ pageSize: 500 })
+    } catch {}
+    try {
+      const expenseResponse = await listExpenses({ pageSize: 500 })
+      existingExpenses = Array.isArray(expenseResponse)
+        ? expenseResponse
+        : (Array.isArray(expenseResponse?.data) ? expenseResponse.data : [])
+    } catch {}
+    try {
+      existingAttendance = await labourService.getAttendance()
+    } catch {}
+
+    for (const preview of previews) {
+      if (preview.fingerprint && savedFingerprints.includes(preview.fingerprint)) {
+        preview.status = 'Already exists'
+        preview.selected = false
+        continue
+      }
+
+      const normalizedDate = preview.date
+      const normalizedAmount = Number(preview.amount) || 0
+      if (preview.recordType === 'income') {
+        const duplicate = existingIncomes.some(record =>
+          String(record.incomeDate || '').slice(0, 10) === normalizedDate &&
+          Number(record.amount ?? record.netAmount ?? 0) === normalizedAmount &&
+          (!preview.cropName || String(record.crop || '').toLowerCase() === preview.cropName.toLowerCase())
+        )
+        if (duplicate) {
+          preview.status = 'Already exists'
+          preview.selected = false
+        }
+      } else if (preview.recordType === 'expense') {
+        const duplicate = existingExpenses.some(record =>
+          String(record.expenseDate || record.expenseDateRaw || '').slice(0, 10) === normalizedDate &&
+          Number(record.amount ?? record.totalAmount ?? 0) === normalizedAmount &&
+          (!preview.cropName || String(record.crop || '').toLowerCase() === preview.cropName.toLowerCase())
+        )
+        if (duplicate) {
+          preview.status = 'Already exists'
+          preview.selected = false
+        }
+      } else if (preview.recordType === 'labour') {
+        const duplicate = existingAttendance.some(record =>
+          String(record.date || '').slice(0, 10) === normalizedDate &&
+          String(record.labourName || '').toLowerCase() === preview.labourName.toLowerCase() &&
+          String(record.workType || '').toLowerCase() === preview.workType.toLowerCase()
+        )
+        if (duplicate) {
+          preview.status = 'Already exists'
+          preview.selected = false
+        }
+      }
+    }
+  }
+
+  const updateDocumentImportPreview = (index, field, value) => {
+    setDocumentImportPreview(current => current.map((item, itemIndex) => (
+      itemIndex === index ? { ...item, [field]: value, status: 'New' } : item
+    )))
+  }
+
+  const saveDocumentImports = async (importsOverride = null) => {
+    const importsToSave = (importsOverride || documentImportPreview).filter(item => item.selected)
+    if (!importsToSave.length) {
+      setDocumentImportMessage('Select at least one new record to save.')
+      return
+    }
+
+    setDocumentImportLoading(true)
+    setDocumentImportMessage('')
+    let importedCount = 0
+    const savedFingerprints = (() => {
+      try {
+        return JSON.parse(localStorage.getItem('agriman_document_import_fingerprints') || '[]')
+      } catch {
+        return []
+      }
+    })()
+
+    for (const item of importsToSave) {
+      if (item.status === 'Already exists') continue
+      if (item.recordType === 'review') {
+        item.status = item.error || 'Needs review'
+        continue
+      }
+
+      try {
+        if (item.cropName) {
+          const crops = await cropService.getCrops()
+          const existingCrop = crops.find(crop =>
+            String(crop.cropName || '').trim().toLowerCase() === item.cropName.trim().toLowerCase()
+          )
+          if (!existingCrop) {
+            await cropService.createCrop({
+              cropName: item.cropName.trim(),
+              cropType: 'Field Crop',
+              defaultUnit: 'Quintals',
+              status: 'Active',
+            })
+          }
+        }
+
+        if (item.recordType === 'income') {
+          const [categories, farmers, crops] = await Promise.all([
+            listIncomeCategories(),
+            listIncomeFarmers(),
+            listIncomeCrops(),
+          ])
+          const category = categories.find(record =>
+            /(sale|harvest|crop|produce)/i.test(record.name)
+          ) || categories[0]
+          if (!category) throw new Error('No Income category is available.')
+          const cropName = item.cropName || crops[0]?.name || ''
+          const quantity = Number(item.quantity) > 0 ? Number(item.quantity) : 1
+          const rate = Number(item.rate) > 0
+            ? Number(item.rate)
+            : (Number(item.amount) > 0 ? Number(item.amount) : 1)
+          await createIncome({
+            incomeDate: item.date || new Date().toISOString().slice(0, 10),
+            incomeType: category.name,
+            incomeSource: 'Harvest Crop Sales',
+            farmer: farmers[0]?.name || '',
+            farm: '',
+            fieldParcel: '',
+            crop: cropName,
+            season: 'Annual / Perennial',
+            quantity,
+            unit: 'quintal',
+            rate,
+            discount: '0',
+            otherCharges: '0',
+            buyer: '',
+            expectedCollectionDate: '',
+            paymentTerms: 'Immediate / Cash on Delivery',
+            amountReceived: '',
+            paymentMode: 'Bank Transfer',
+            bankCash: '',
+            referenceNumber: item.documentId || '',
+            invoiceNo: '',
+            status: 'Received',
+            remarks: `Imported from ${item.fileName}`,
+            description: `Imported crop record from ${item.fileName}`,
+          }, categories, farmers)
+        } else if (item.recordType === 'expense') {
+          const [categories, farmers, crops] = await Promise.all([
+            listExpenseCategories(),
+            listExpenseFarmers(),
+            listExpenseCrops(),
+          ])
+          const categoryName = categories.find(record =>
+            /(seed|fertilizer|pesticide|labour|machinery|diesel)/i.test(record.name)
+          )?.name || categories[0]?.name || 'Other Expenses'
+          const cropName = item.cropName || crops[0]?.name || ''
+          const amount = Number(item.amount) > 0
+            ? Number(item.amount)
+            : (Number(item.quantity) * Number(item.rate)) || 0
+          if (amount <= 0) throw new Error(`No valid amount was found in ${item.fileName}.`)
+          const payload = buildExpensePayload({
+            expenseDate: item.date || new Date().toISOString().slice(0, 10),
+            expenseCategory: categoryName,
+            categoryId: categories.find(record => record.name === categoryName)?.id || null,
+            supplier: 'Direct Purchase',
+            farmer: farmers[0]?.name || '',
+            farm: '',
+            crop: cropName,
+            fieldParcel: '',
+            season: 'Annual / Perennial',
+            invoiceNo: '',
+            invoiceDate: '',
+            supplierRef: '',
+            dueDate: '',
+            bankCash: '',
+            paymentRef: item.documentId || '',
+            calcMode: 'direct',
+            quantity: '',
+            rate: '',
+            amount,
+            discount: '0',
+            taxPercent: '0',
+            otherCharges: '0',
+            description: `Imported document expense from ${item.fileName}`,
+            remarks: `Imported from ${item.fileName}`,
+            paymentMode: 'Cash',
+            status: 'Paid',
+          }, categories, farmers)
+          await createExpense(payload)
+        } else if (item.recordType === 'labour') {
+          const labourName = item.labourName?.trim()
+          if (!labourName) throw new Error(`Labourer name was not found in ${item.fileName}.`)
+          const labours = await labourService.getLabours()
+          let labour = labours.find(record =>
+            String(record.labourName || '').trim().toLowerCase() === labourName.toLowerCase()
+          )
+          if (!labour) {
+            labour = await labourService.createLabour({
+              labourName,
+              dailyRate: Number(item.rate) || 400,
+              status: 'Active',
+            })
+          }
+          await labourService.createAttendance({
+            date: item.date || new Date().toISOString().slice(0, 10),
+            labourId: labour.id,
+            labourName: labour.labourName,
+            farmName: 'Farm 1 (South Block)',
+            cropName: item.cropName || 'General Farm Work',
+            workType: item.workType || 'Field Operations',
+            workBasis: 'Days',
+            unitsWorked: Number(item.quantity) > 0 ? Number(item.quantity) : 1,
+            rate: Number(item.rate) > 0 ? Number(item.rate) : Number(labour.dailyRate) || 400,
+            notes: `Imported from ${item.fileName}`,
+          })
+        }
+
+        importedCount += 1
+        if (item.fingerprint && !savedFingerprints.includes(item.fingerprint)) {
+          savedFingerprints.push(item.fingerprint)
+        }
+      } catch (saveError) {
+        item.status = saveError.message
+      }
+    }
+
+    localStorage.setItem('agriman_document_import_fingerprints', JSON.stringify(savedFingerprints))
+    setDocumentImportPreview(current => [...current])
+    setDocumentImportLoading(false)
+    const message = importedCount
+      ? `${importedCount} document record${importedCount === 1 ? '' : 's'} imported and duplicated entries skipped.`
+      : 'No new records were imported.'
+    setDocumentImportMessage(message)
+    return {
+      importedCount,
+      recordTypes: [...new Set(importsToSave.map(item => item.recordType).filter(type => type !== 'review'))],
+    }
+  }
+
+  const processDashboardFiles = (files) => {
+    if (!files.length) return Promise.resolve({ importedCount: 0, recordTypes: [] })
+
+    setDocumentImportLoading(true)
+    setDocumentImportMessage('')
+
+    const readerTasks = files.map(file => new Promise((resolve, reject) => {
+      if (file.size > 10 * 1024 * 1024) {
+        reject(new Error(`${file.name} is larger than 10 MB.`))
+        return
+      }
+      const reader = new FileReader()
+      reader.onload = () => resolve({
+        id: `${Date.now()}-${file.name}`,
+        name: file.name,
+        type: file.type,
+        size: file.size,
+        dataUrl: reader.result,
+        uploadedAt: new Date().toISOString(),
+      })
+      reader.onerror = () => reject(new Error(`Could not read ${file.name}.`))
+      reader.readAsDataURL(file)
+    }))
+
+    return Promise.allSettled(readerTasks)
+      .then(async uploadResults => {
+        const nextFiles = uploadResults
+          .filter(result => result.status === 'fulfilled')
+          .map(result => result.value)
+        const nextDocuments = [...nextFiles, ...dashboardDocuments].slice(0, 5)
+        try {
+          localStorage.setItem('agriman_dashboard_documents', JSON.stringify(nextDocuments))
+          setDashboardDocuments(nextDocuments)
+        } catch {
+          setDocumentImportMessage('Document is too large to save in browser storage.')
+        }
+
+        const crops = await cropService.getCrops()
+        const previews = []
+        for (const file of files) {
+          try {
+            const text = await extractDocumentText(file)
+            const parsed = parseImportedDocument(text, file.name, crops)
+            const fingerprint = await generateDocumentFingerprint(file, text)
+            previews.push({
+              ...parsed,
+              fingerprint,
+              status: 'New',
+              selected: true,
+              documentId: nextFiles.find(item => item.name === file.name)?.id || `${Date.now()}-${file.name}`,
+            })
+          } catch (importError) {
+            previews.push({
+              fileName: file.name,
+              recordType: 'review',
+              date: '',
+              cropName: '',
+              amount: 0,
+              quantity: 0,
+              rate: 0,
+              labourName: '',
+              workType: 'Field Operations',
+              text: '',
+              status: 'Review required',
+              selected: true,
+              error: importError.message,
+            })
+          }
+        }
+
+        await markDuplicateImports(previews)
+        setDocumentImportPreview(previews)
+        setDocumentImportPreviewOpen(false)
+        setDocumentImportLoading(false)
+        if (previews.length) {
+          return await saveDocumentImports(previews)
+        } else {
+          setDocumentImportMessage('No document data could be read.')
+          return { importedCount: 0, recordTypes: [] }
+        }
+      })
+      .catch(uploadError => {
+        setDocumentImportLoading(false)
+        setDocumentImportMessage(uploadError.message)
+      })
+  }
+
+  const dataUrlToFile = async (document) => {
+    const response = await fetch(document.dataUrl)
+    const blob = await response.blob()
+    return new File([blob], document.name, { type: document.type || blob.type || 'application/octet-stream' })
+  }
+
+  const sendDashboardDocuments = async () => {
+    if (!dashboardDocuments.length) {
+      setDocumentImportMessage('Upload a photo or document before sending.')
+      return
+    }
+
+    setDocumentImportLoading(true)
+    setDocumentImportMessage('Reading and importing document...')
+    try {
+      const files = await Promise.all(dashboardDocuments.map(dataUrlToFile))
+      const result = await processDashboardFiles(files)
+      if (result?.recordTypes?.length && onNavigate) {
+        const moduleName = result.recordTypes.includes('labour')
+          ? 'Labour Attendance'
+          : result.recordTypes.includes('expense')
+            ? 'Expenses'
+            : result.recordTypes.includes('income')
+              ? 'Income'
+              : 'Crops'
+        onNavigate(moduleName)
+      }
+    } catch (sendError) {
+      setDocumentImportLoading(false)
+      setDocumentImportMessage(sendError.message || 'Could not send the uploaded documents.')
+    }
+  }
+
+  const handleDashboardDocumentUpload = (event) => {
+    const files = Array.from(event.target.files || [])
+    if (!files.length) return
+
+    const readerTasks = files.map(file => new Promise((resolve, reject) => {
+      if (file.size > 10 * 1024 * 1024) {
+        reject(new Error(`${file.name} is larger than 10 MB.`))
+        return
+      }
+      const reader = new FileReader()
+      reader.onload = () => resolve({
+        id: `${Date.now()}-${file.name}`,
+        name: file.name,
+        type: file.type,
+        size: file.size,
+        dataUrl: reader.result,
+        uploadedAt: new Date().toISOString(),
+      })
+      reader.onerror = () => reject(new Error(`Could not read ${file.name}.`))
+      reader.readAsDataURL(file)
+    }))
+
+    Promise.allSettled(readerTasks).then(results => {
+      const nextFiles = results
+        .filter(result => result.status === 'fulfilled')
+        .map(result => result.value)
+      if (!nextFiles.length) {
+        setDocumentImportMessage('Could not upload the selected file.')
+        return
+      }
+      const nextDocuments = [...nextFiles, ...dashboardDocuments].slice(0, 5)
+      try {
+        localStorage.setItem('agriman_dashboard_documents', JSON.stringify(nextDocuments))
+        setDashboardDocuments(nextDocuments)
+        setDocumentImportMessage('')
+      } catch {
+        setDocumentImportMessage('Document is too large to save in browser storage.')
+      }
+    })
+    event.target.value = ''
+  }
+
   // Click outside to close season dropdown
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -166,19 +694,10 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
   const totalCropArea = cropProfitData.reduce((acc, c) => acc + (Number(c.acres) || 0), 0) || (farmAreaWidget?.numeric || 50);
   const maxCropProfit = Math.max(...cropProfitData.map((c) => Math.abs(Number(c.netProfit) || 0)), 1);
 
-  // Format Y-axis tick values like 0, 50K, 1.0L, 1.5L, 2.0L, 2.5L
-  const formatYAxisTick = (val) => {
-    if (val === 0) return '0';
-    if (val >= 100000) {
-      const l = val / 100000;
-      return Number.isInteger(l) ? `${l}.0L` : `${l.toFixed(1)}L`;
-    }
-    if (val >= 1000) {
-      const k = val / 1000;
-      return `${k.toFixed(0)}K`;
-    }
-    return String(val);
-  };
+  const pieChartData = [
+    { name: 'Income', value: Number(financialCards.rawIncome) || 0, color: '#16a34a' },
+    { name: 'Expenses', value: Number(financialCards.rawExpense) || 0, color: '#ea580c' },
+  ].filter(item => item.value > 0)
 
   return (
     <div className="dashboard-page">
@@ -335,96 +854,340 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
           </div>
         </div>
 
-        {/* COLUMN 2: Income vs Expense Chart Panel */}
-        <div className="income-expense-chart-card">
-          <div className="chart-header-row">
-            <h3 className="chart-panel-title">{t('Income vs Expense')}</h3>
-            <div className="chart-legend-pills">
-              <span className="chart-legend-item green">
-                <span className="legend-dot green" /> {t('Income')}
-              </span>
-              <span className="chart-legend-item orange">
-                <span className="legend-dot orange" /> {t('Expenses')}
-              </span>
-            </div>
-          </div>
-
-          <div className="chart-body-container">
-            {monthlyCashflowData.length === 0 ? (
-              <div className="chart-empty-state">
-                <p>No monthly transaction records available for this season.</p>
+        {/* COLUMN 2: PIE CHART, DOCUMENTS, AND DAILY LABOUR UPDATE */}
+        <div className="income-expense-chart-card dashboard-operational-card">
+          <div className="dashboard-operational-grid">
+            <section className="dashboard-pie-section" aria-label="Income and expense pie chart">
+              <div className="chart-header-row">
+                <h3 className="chart-panel-title">{t('Income vs Expense')}</h3>
               </div>
-            ) : (
-              <ResponsiveContainer width="100%" height={300}>
-                <AreaChart
-                  data={monthlyCashflowData}
-                  margin={{ top: 20, right: 20, left: -10, bottom: 5 }}
-                >
-                  <defs>
-                    <linearGradient id="chartIncomeGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#16a34a" stopOpacity={0.22} />
-                      <stop offset="95%" stopColor="#16a34a" stopOpacity={0.0} />
-                    </linearGradient>
-                    <linearGradient id="chartExpenseGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#e58a2b" stopOpacity={0.25} />
-                      <stop offset="95%" stopColor="#e58a2b" stopOpacity={0.0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f0f3ef" vertical={false} />
-                  <XAxis
-                    dataKey="month"
-                    tick={{ fill: '#64748b', fontSize: 12, fontWeight: 500 }}
-                    axisLine={{ stroke: '#e2e8f0' }}
-                    tickLine={false}
+              <div className="dashboard-pie-body">
+                {pieChartData.length === 0 ? (
+                  <div className="chart-empty-state">
+                    <p>No income or expense records available.</p>
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height={260}>
+                    <PieChart>
+                      <Pie
+                        data={pieChartData}
+                        dataKey="value"
+                        nameKey="name"
+                        cx="50%"
+                        cy="48%"
+                        innerRadius={58}
+                        outerRadius={92}
+                        paddingAngle={2}
+                      >
+                        {pieChartData.map(item => (
+                          <Cell key={item.name} fill={item.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip formatter={value => `₹ ${Number(value).toLocaleString('en-IN')}`} />
+                      <Legend />
+                    </PieChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </section>
+
+            <aside className="dashboard-right-stack">
+              <section className="dashboard-upload-card" aria-label="Upload pictures or documents">
+                <div className="dashboard-card-heading">
+                  <div>
+                    <h3>Documents</h3>
+                    <p>Upload pictures or files</p>
+                  </div>
+                  <div className="dashboard-card-actions">
+                    <button
+                      type="button"
+                      className="dashboard-upload-btn"
+                      onClick={() => dashboardUploadRef.current?.click()}
+                    >
+                      Upload
+                    </button>
+                    <button
+                      type="button"
+                      className="dashboard-send-btn"
+                      onClick={sendDashboardDocuments}
+                      disabled={documentImportLoading}
+                    >
+                      {documentImportLoading ? 'Sending...' : 'Send'}
+                    </button>
+                  </div>
+                  <input
+                    ref={dashboardUploadRef}
+                    type="file"
+                    accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,image/*"
+                    multiple
+                    hidden
+                    onChange={handleDashboardDocumentUpload}
                   />
-                  <YAxis
-                    tickFormatter={formatYAxisTick}
-                    tick={{ fill: '#64748b', fontSize: 11 }}
-                    axisLine={{ stroke: '#e2e8f0' }}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    formatter={(val, name) => [
-                      `₹ ${Number(val).toLocaleString('en-IN')}`,
-                      name === 'income' ? 'Income' : 'Expense'
-                    ]}
-                    contentStyle={{
-                      backgroundColor: '#ffffff',
-                      borderColor: '#e2e8f0',
-                      borderRadius: '8px',
-                      boxShadow: '0 4px 14px rgba(0,0,0,0.08)',
-                      fontSize: '12px'
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="income"
-                    stroke="#16a34a"
-                    strokeWidth={2.5}
-                    fillOpacity={1}
-                    fill="url(#chartIncomeGrad)"
-                    name="income"
-                    dot={{ r: 4, fill: '#ffffff', stroke: '#16a34a', strokeWidth: 2 }}
-                    activeDot={{ r: 6, fill: '#16a34a', stroke: '#ffffff', strokeWidth: 2 }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="expense"
-                    stroke="#e58a2b"
-                    strokeWidth={2.5}
-                    fillOpacity={1}
-                    fill="url(#chartExpenseGrad)"
-                    name="expense"
-                    dot={{ r: 4, fill: '#ffffff', stroke: '#e58a2b', strokeWidth: 2 }}
-                    activeDot={{ r: 6, fill: '#e58a2b', stroke: '#ffffff', strokeWidth: 2 }}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            )}
+                </div>
+                {dashboardDocuments.length === 0 ? (
+                  <button
+                    type="button"
+                    className="dashboard-upload-dropzone"
+                    onClick={() => dashboardUploadRef.current?.click()}
+                  >
+                    <span className="dashboard-upload-icon">＋</span>
+                    <strong>Upload Photo / Document</strong>
+                    <small>PDF, DOC, JPG or PNG · 10 MB each</small>
+                  </button>
+                ) : (
+                  <div className="dashboard-document-list">
+                    {dashboardDocuments.slice(0, 3).map(document => (
+                      <div key={document.id} className="dashboard-document-row">
+                        <a
+                          className="dashboard-document-link"
+                          href={document.dataUrl}
+                          download={document.name}
+                          title={`Download ${document.name}`}
+                        >
+                          <span className="dashboard-document-icon">
+                            {document.type?.startsWith('image/') ? 'IMG' : 'DOC'}
+                          </span>
+                          <span>
+                            <strong>{document.name}</strong>
+                            <small>{(document.size / 1024).toFixed(1)} KB</small>
+                          </span>
+                        </a>
+                        <button
+                          type="button"
+                          className="dashboard-document-remove"
+                          aria-label={`Remove ${document.name}`}
+                          title="Remove"
+                          onClick={() => {
+                            const nextDocuments = dashboardDocuments.filter(item => item.id !== document.id)
+                            setDashboardDocuments(nextDocuments)
+                            try {
+                              localStorage.setItem('agriman_dashboard_documents', JSON.stringify(nextDocuments))
+                            } catch {}
+                            setDocumentImportMessage(`${document.name} removed.`)
+                          }}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {documentImportLoading && (
+                  <p className="dashboard-document-loading">Reading and importing document...</p>
+                )}
+              </section>
+
+              <section className="dashboard-labour-sheet" aria-label="Daily labour update">
+                <div className="dashboard-card-heading">
+                  <div>
+                    <h3>Daily Labour Update</h3>
+                    <p>Record attendance for Labour Management</p>
+                  </div>
+                </div>
+                <div className="dashboard-labour-grid">
+                  <label>
+                    Date
+                    <input
+                      type="date"
+                      value={labourSheet.date}
+                      onChange={event => handleLabourSheetChange('date', event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Labourer
+                    <select
+                      value={labourSheet.labourId}
+                      onChange={event => handleLabourSheetChange('labourId', event.target.value)}
+                    >
+                      <option value="">Select labourer</option>
+                      {labourOptions.map(labour => (
+                        <option key={labour.id} value={labour.id}>
+                          {labour.labourName}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Work Type
+                    <select
+                      value={labourSheet.workType}
+                      onChange={event => handleLabourSheetChange('workType', event.target.value)}
+                    >
+                      {workTypeOptions.map(workType => (
+                        <option key={workType.id} value={workType.workTypeName}>
+                          {workType.workTypeName}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Units / Days
+                    <input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      value={labourSheet.unitsWorked}
+                      onChange={event => handleLabourSheetChange('unitsWorked', event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Daily Rate
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={labourSheet.rate}
+                      onChange={event => handleLabourSheetChange('rate', event.target.value)}
+                    />
+                  </label>
+                  <button type="button" className="dashboard-labour-save" onClick={saveLabourSheetEntry}>
+                    Save update
+                  </button>
+                </div>
+                {labourSheetMessage && (
+                  <p className="dashboard-labour-message" role="status">{labourSheetMessage}</p>
+                )}
+              </section>
+            </aside>
           </div>
         </div>
 
       </section>
+
+      {documentImportPreviewOpen && (
+        <div className="dashboard-import-overlay" role="dialog" aria-modal="true" onClick={() => setDocumentImportPreviewOpen(false)}>
+          <section className="dashboard-import-modal" onClick={event => event.stopPropagation()}>
+            <header className="dashboard-import-header">
+              <div>
+                <h2>Review Document Data</h2>
+                <p>Check extracted fields before they are added to Crop, Income, Expense, or Labour Attendance.</p>
+              </div>
+              <button type="button" onClick={() => setDocumentImportPreviewOpen(false)} aria-label="Close">×</button>
+            </header>
+            <div className="dashboard-import-list">
+              {documentImportPreview.map((item, index) => (
+                <article className="dashboard-import-row" key={`${item.fileName}-${index}`}>
+                  <div className="dashboard-import-row-head">
+                    <label className="dashboard-import-select">
+                      <input
+                        type="checkbox"
+                        checked={item.selected && item.status !== 'Already exists'}
+                        disabled={item.status === 'Already exists'}
+                        onChange={event => updateDocumentImportPreview(index, 'selected', event.target.checked)}
+                      />
+                      <strong>{item.fileName}</strong>
+                    </label>
+                    <span className={`dashboard-import-status ${item.status === 'Already exists' ? 'duplicate' : ''}`}>
+                      {item.status}
+                    </span>
+                  </div>
+                  {item.error && <p className="dashboard-import-error">{item.error}</p>}
+                  <div className="dashboard-import-fields">
+                    <label>
+                      Module
+                      <select
+                        value={item.recordType}
+                        onChange={event => updateDocumentImportPreview(index, 'recordType', event.target.value)}
+                      >
+                        <option value="income">Income</option>
+                        <option value="expense">Expense</option>
+                        <option value="labour">Labour Attendance</option>
+                        <option value="review">Needs review</option>
+                      </select>
+                    </label>
+                    <label>
+                      Date
+                      <input
+                        type="date"
+                        value={item.date || ''}
+                        onChange={event => updateDocumentImportPreview(index, 'date', event.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Crop
+                      <input
+                        type="text"
+                        value={item.cropName || ''}
+                        onChange={event => updateDocumentImportPreview(index, 'cropName', event.target.value)}
+                        placeholder="Crop name"
+                      />
+                    </label>
+                    {item.recordType === 'labour' ? (
+                      <>
+                        <label>
+                          Labourer
+                          <input
+                            type="text"
+                            value={item.labourName || ''}
+                            onChange={event => updateDocumentImportPreview(index, 'labourName', event.target.value)}
+                          />
+                        </label>
+                        <label>
+                          Work Type
+                          <input
+                            type="text"
+                            value={item.workType || ''}
+                            onChange={event => updateDocumentImportPreview(index, 'workType', event.target.value)}
+                          />
+                        </label>
+                        <label>
+                          Units / Days
+                          <input
+                            type="number"
+                            value={item.quantity || ''}
+                            onChange={event => updateDocumentImportPreview(index, 'quantity', Number(event.target.value))}
+                          />
+                        </label>
+                        <label>
+                          Rate
+                          <input
+                            type="number"
+                            value={item.rate || ''}
+                            onChange={event => updateDocumentImportPreview(index, 'rate', Number(event.target.value))}
+                          />
+                        </label>
+                      </>
+                    ) : (
+                      <>
+                        <label>
+                          Quantity
+                          <input
+                            type="number"
+                            value={item.quantity || ''}
+                            onChange={event => updateDocumentImportPreview(index, 'quantity', Number(event.target.value))}
+                          />
+                        </label>
+                        <label>
+                          Amount
+                          <input
+                            type="number"
+                            value={item.amount || ''}
+                            onChange={event => updateDocumentImportPreview(index, 'amount', Number(event.target.value))}
+                          />
+                        </label>
+                      </>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+            {documentImportMessage && <p className="dashboard-import-message">{documentImportMessage}</p>}
+            <footer className="dashboard-import-footer">
+              <button type="button" className="dashboard-import-cancel" onClick={() => setDocumentImportPreviewOpen(false)}>
+                Close
+              </button>
+              <button
+                type="button"
+                className="dashboard-import-save"
+                onClick={saveDocumentImports}
+                disabled={documentImportLoading}
+              >
+                {documentImportLoading ? 'Importing...' : 'Import selected'}
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
 
       {/* =========================================================================
           3. MORE FARM METRICS SECTION (Farm metrics and financial cards)

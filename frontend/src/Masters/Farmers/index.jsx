@@ -7,6 +7,7 @@ import {
 } from '../../services/farmerService'
 import { farmerAddressService } from '../../services/farmerAddressService'
 import { farmerBankService } from '../../services/farmerBankService'
+import { cropService } from '../../services/cropService'
 import api from '../../services/api'
 import { useLocalization } from '../../LocalizationContext.jsx'
 import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
@@ -147,14 +148,6 @@ function getLeaseDuration(start, end) {
   return `${days} day${days === 1 ? '' : 's'}`
 }
 
-function defaultCropAllocations() {
-  return [
-    { crop: 'Paddy', area: 5 },
-    { crop: 'Chilli', area: 5 },
-    { crop: 'Corn', area: 5 },
-  ]
-}
-
 function rentalCropStorageKey(record) {
   const identifier = record.id ?? `${record.tenantName}-${record.surveyNumber}`
   return `agriman_rental_crop_allocations_${encodeURIComponent(identifier)}`
@@ -163,20 +156,38 @@ function rentalCropStorageKey(record) {
 function loadRentalCropAllocations(record) {
   try {
     const saved = localStorage.getItem(rentalCropStorageKey(record))
-    if (saved === null) return { allocations: defaultCropAllocations(), isSample: true, error: '' }
+    if (saved === null) return { allocations: [], error: '' }
     const allocations = JSON.parse(saved)
-    if (!Array.isArray(allocations) || allocations.length === 0 || allocations.some(item => (
-      typeof item.crop !== 'string' || !item.crop.trim() || !Number.isFinite(Number(item.area)) || Number(item.area) <= 0
+    if (!Array.isArray(allocations) || allocations.some(item => (
+      !item || typeof item.crop !== 'string' || !item.crop.trim() || !Number.isFinite(Number(item.area)) || Number(item.area) <= 0
     ))) {
       throw new Error('Saved crop chart data has an invalid format.')
     }
-    return { allocations, isSample: false, error: '' }
+    return { allocations, error: '' }
   } catch (error) {
     return {
-      allocations: defaultCropAllocations(),
-      isSample: true,
+      allocations: [],
       error: `Saved crop chart data could not be loaded: ${error.message}`,
     }
+  }
+}
+
+async function syncRentalCropsToMaster(allocations) {
+  const cropMasterRecords = await cropService.getCrops()
+  const cropNames = new Set(cropMasterRecords.map(item => String(item.cropName || '').trim().toLowerCase()))
+  for (const allocation of allocations) {
+    const cropKey = allocation.crop.toLowerCase()
+    if (cropNames.has(cropKey)) continue
+    await cropService.createCrop({
+      cropName: allocation.crop,
+      cropType: 'Field Crop',
+      cropCategory: 'Cereal',
+      cropCategoryId: 1,
+      defaultUnit: 'Acres',
+      cultivatedArea: allocation.area,
+      status: 'Active',
+    })
+    cropNames.add(cropKey)
   }
 }
 
@@ -185,10 +196,31 @@ function RentalLandDetails({ record, records, farmer, onClose, onDownloadDocumen
   const [editingCropAllocation, setEditingCropAllocation] = useState(false)
   const [cropAllocationDraft, setCropAllocationDraft] = useState([])
   const [cropAllocationError, setCropAllocationError] = useState(cropAllocationState.error)
+  const [savingCropAllocation, setSavingCropAllocation] = useState(false)
+  const cropMasterSyncQueue = useRef(Promise.resolve())
   const cropChartData = cropAllocationState.allocations.map(item => ({
     name: item.crop,
     value: Number(item.area),
   }))
+
+  const syncCropMaster = useCallback((allocations) => {
+    const queuedSync = cropMasterSyncQueue.current
+      .catch(() => {})
+      .then(() => syncRentalCropsToMaster(allocations))
+    cropMasterSyncQueue.current = queuedSync
+    return queuedSync
+  }, [])
+
+  useEffect(() => {
+    if (!cropAllocationState.allocations.length) return undefined
+    let active = true
+    syncCropMaster(cropAllocationState.allocations).catch(error => {
+      if (active) setCropAllocationError(`Crop Master could not be updated: ${error.message}`)
+    })
+    return () => {
+      active = false
+    }
+  }, [cropAllocationState.allocations, syncCropMaster])
   const totalFarmAcres = Number(farmer?.totalLand) || 0
   const activeRentalRecords = records.filter(item => item.status === 'Active')
   const activelyLeasedAcres = activeRentalRecords
@@ -223,23 +255,38 @@ function RentalLandDetails({ record, records, farmer, onClose, onDownloadDocumen
     setEditingCropAllocation(true)
   }
 
-  function saveCropAllocation(event) {
+  async function saveCropAllocation(event) {
     event.preventDefault()
     const allocations = cropAllocationDraft.map(item => ({
-      crop: item.crop.trim(),
+      crop: String(item.crop || '').trim(),
       area: Number(item.area),
     }))
-    if (!allocations.length || allocations.some(item => !item.crop || !Number.isFinite(item.area) || item.area <= 0)) {
-      setCropAllocationError('Enter a crop name and a positive acreage for each chart entry.')
+    if (allocations.some(item => !item.crop || !Number.isFinite(item.area) || item.area <= 0)) {
+      setCropAllocationError('Enter a crop name and positive acreage for each chart entry.')
       return
     }
+
+    setSavingCropAllocation(true)
     try {
-      localStorage.setItem(rentalCropStorageKey(record), JSON.stringify(allocations))
-      setCropAllocationState({ allocations, isSample: false, error: '' })
+      try {
+        await syncCropMaster(allocations)
+      } catch (error) {
+        setCropAllocationError(`Could not finish adding crops to Crop Master. Some names may already be added; chart was not saved: ${error.message}`)
+        return
+      }
+
+      try {
+        localStorage.setItem(rentalCropStorageKey(record), JSON.stringify(allocations))
+      } catch (error) {
+        setCropAllocationError(`Crops were added to Crop Master, but the chart could not be saved in this browser: ${error.message}`)
+        return
+      }
+
+      setCropAllocationState({ allocations, error: '' })
       setCropAllocationError('')
       setEditingCropAllocation(false)
-    } catch (error) {
-      setCropAllocationError(`Crop chart could not be saved in this browser: ${error.message}`)
+    } finally {
+      setSavingCropAllocation(false)
     }
   }
 
@@ -291,11 +338,7 @@ function RentalLandDetails({ record, records, farmer, onClose, onDownloadDocumen
           <div className="fm-tenant-charts">
             <section className="fm-tenant-chart-card">
               <h3>Crop-wise land allocation</h3>
-              <p>
-                {cropAllocationState.isSample
-                  ? 'Sample crop areas on this leased land, in acres.'
-                  : 'Crop acreage saved in this browser, in acres.'}
-              </p>
+              <p>Enter the crops and acreage assigned to this rental record, in acres.</p>
               {cropChartData.length ? (
                 <ResponsiveContainer width="100%" height={260}>
                   <PieChart>
@@ -317,7 +360,9 @@ function RentalLandDetails({ record, records, farmer, onClose, onDownloadDocumen
                   </PieChart>
                 </ResponsiveContainer>
               ) : (
-                <div className="fm-tenant-chart-empty">Add crop and acreage values to show the pie chart.</div>
+                <div className="fm-tenant-chart-empty">
+                  Add crop names and acreage to show the pie chart.
+                </div>
               )}
               {cropAllocationError && <p className="fm-tenant-chart-note" role="alert">{cropAllocationError}</p>}
               {!editingCropAllocation ? (
@@ -331,10 +376,12 @@ function RentalLandDetails({ record, records, farmer, onClose, onDownloadDocumen
                       <label>
                         Crop
                         <input
+                          type="text"
                           value={item.crop}
                           onChange={event => setCropAllocationDraft(current => current.map((crop, cropIndex) => (
                             cropIndex === index ? { ...crop, crop: event.target.value } : crop
                           )))}
+                          placeholder="Enter crop name"
                           maxLength={60}
                           required
                         />
@@ -361,14 +408,20 @@ function RentalLandDetails({ record, records, farmer, onClose, onDownloadDocumen
                     </div>
                   ))}
                   <div className="fm-crop-allocation-actions">
-                    <button type="button" className="fm-tenant-chart-edit" onClick={() => setCropAllocationDraft(current => [...current, { crop: '', area: '' }])}>
+                    <button
+                      type="button"
+                      className="fm-tenant-chart-edit"
+                      onClick={() => setCropAllocationDraft(current => [...current, { crop: '', area: '' }])}
+                    >
                       + Add crop
                     </button>
                     <div>
-                      <button type="button" className="fm-btn-secondary fm-foot-btn" onClick={() => { setEditingCropAllocation(false); setCropAllocationError('') }}>
+                      <button type="button" className="fm-btn-secondary fm-foot-btn" onClick={() => { setEditingCropAllocation(false); setCropAllocationError('') }} disabled={savingCropAllocation}>
                         Cancel
                       </button>
-                      <button type="submit" className="fm-btn-primary fm-foot-btn">Save chart</button>
+                      <button type="submit" className="fm-btn-primary fm-foot-btn" disabled={savingCropAllocation}>
+                        {savingCropAllocation ? 'Adding crops...' : 'Save chart'}
+                      </button>
                     </div>
                   </div>
                 </form>
@@ -1329,7 +1382,9 @@ export default function Farmers({ profileEmail, profileName }) {
       if (!Array.isArray(records)) {
         throw new Error('The Rental Lands API returned an unsupported response.')
       }
-      setRentalLands(records.map(mapRentalLand))
+      setRentalLands(records
+        .map(mapRentalLand)
+        .sort((first, second) => Number(first.id) - Number(second.id)))
     } catch (error) {
       setRentalLands([])
       setRentalLoadError(errorText(error, 'list rental land'))
@@ -1925,17 +1980,19 @@ export default function Farmers({ profileEmail, profileName }) {
       <div className="fm-table-wrap fm-rental-table-wrap">
         <table className="fm-table fm-rental-table">
           <colgroup>
-            <col style={{ width: '16%' }} />
-            <col style={{ width: '13%' }} />
-            <col style={{ width: '11%' }} />
-            <col style={{ width: '11%' }} />
+            <col style={{ width: '6%' }} />
+            <col style={{ width: '15%' }} />
+            <col style={{ width: '12%' }} />
+            <col style={{ width: '10%' }} />
+            <col style={{ width: '10%' }} />
             <col style={{ width: '14%' }} />
-            <col style={{ width: '19%' }} />
-            <col style={{ width: '9%' }} />
+            <col style={{ width: '18%' }} />
+            <col style={{ width: '8%' }} />
             <col style={{ width: '7%' }} />
           </colgroup>
           <thead>
             <tr>
+              <th className="fm-th-id">ID</th>
               <th className="fm-th-tenant">{t('TENANT / RECEIVER')}</th>
               <th className="fm-th-mobile">{t('MOBILE')}</th>
               <th className="fm-th-survey">{t('SURVEY NO.')}</th>
@@ -1949,13 +2006,13 @@ export default function Farmers({ profileEmail, profileName }) {
           <tbody>
             {loading && !hasLoaded ? (
               <tr>
-                <td colSpan={8} className="fm-state-cell">
+                <td colSpan={9} className="fm-state-cell">
                   <div className="fm-loading-state"><div className="fm-loading-spinner"></div><p>{t('Loading rental land…')}</p></div>
                 </td>
               </tr>
             ) : !currentFarmer ? (
               <tr>
-                <td colSpan={8} className="fm-state-cell">
+                <td colSpan={9} className="fm-state-cell">
                   <div className="fm-empty-state">
                     <div className="fm-empty-icon">⚠</div>
                     <p>{t('No linked land owner profile.')}</p>
@@ -1965,7 +2022,7 @@ export default function Farmers({ profileEmail, profileName }) {
               </tr>
             ) : rentalLoadError ? (
               <tr>
-                <td colSpan={8} className="fm-state-cell">
+                <td colSpan={9} className="fm-state-cell">
                   <div className="fm-empty-state">
                     <div className="fm-empty-icon">⚠</div>
                     <p>{t('Rental land could not be loaded.')}</p>
@@ -1976,13 +2033,13 @@ export default function Farmers({ profileEmail, profileName }) {
               </tr>
             ) : rentalLoading ? (
               <tr>
-                <td colSpan={8} className="fm-state-cell">
+                <td colSpan={9} className="fm-state-cell">
                   <div className="fm-loading-state"><div className="fm-loading-spinner"></div><p>{t('Loading rental land…')}</p></div>
                 </td>
               </tr>
             ) : visibleRentalLands.length === 0 ? (
               <tr>
-                <td colSpan={8} className="fm-state-cell">
+                <td colSpan={9} className="fm-state-cell">
                   <div className="fm-empty-state">
                     <div className="fm-empty-icon">🌾</div>
                     <p>{rentalLands.length ? t('No rental land matches your search.') : t('No rental land records to display.')}</p>
@@ -1990,8 +2047,9 @@ export default function Farmers({ profileEmail, profileName }) {
                   </div>
                 </td>
               </tr>
-            ) : visibleRentalLands.map(record => (
+            ) : visibleRentalLands.map((record, index) => (
                 <tr key={record.id}>
+                  <td className="fm-td-id">{index + 1}</td>
                   <td className="fm-td-tenant">
                     <button
                       type="button"
@@ -2135,6 +2193,7 @@ export default function Farmers({ profileEmail, profileName }) {
       )}
       {selectedRentalDetail && (
         <RentalLandDetails
+          key={selectedRentalDetail.id}
           record={selectedRentalDetail}
           records={rentalLands}
           farmer={currentFarmer}
