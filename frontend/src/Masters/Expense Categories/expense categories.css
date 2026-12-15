@@ -44,8 +44,8 @@
 .expense-categories-page .user-modal .modal-footer button { font-size:10px; }
 
 @media(max-width:600px) {
-  .expense-categories-page .users-stats small { font-size:8px; }
-  .expense-categories-page .stat-hint { font-size:9px; }
+  .expense-categories-page .users-stats small { font-size:10px; }
+  .expense-categories-page .stat-hint { font-size:10px; }
 }
 
 .expense-categories-page .users-panel {

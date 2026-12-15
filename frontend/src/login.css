@@ -1,22 +1,23 @@
 /* AGRIMAN Login Page - High Fidelity Visual Recreation */
 
 .agriman-login-container {
-  height: 100vh;
   min-height: 100vh;
-  max-height: 100vh;
+  min-height: 100dvh;
+  height: auto;
   width: 100%;
   box-sizing: border-box;
   position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 clamp(32px, 6vw, 96px);
+  padding: 24px clamp(32px, 6vw, 96px);
   background-color: #274720;
   background-image: url('/agriman-farm-bg.jpg');
   background-size: cover;
   background-position: center 60%;
   background-repeat: no-repeat;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 }
 
@@ -613,7 +614,13 @@
 /* RESPONSIVE DESIGN */
 @media (max-width: 1024px) {
   .agriman-login-container {
-    padding: 0 clamp(24px, 4vw, 44px);
+    padding: 24px clamp(24px, 4vw, 44px);
+  }
+  .agriman-left-intro {
+    height: auto;
+    padding-top: 20px;
+    padding-bottom: 20px;
+    gap: 28px;
   }
   .agriman-intro-content {
     margin-left: 36px;
@@ -663,14 +670,16 @@
   .agriman-login-container {
     height: auto;
     min-height: 100vh;
+    min-height: 100dvh;
     max-height: none;
     overflow-y: auto;
+    overflow-x: hidden;
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    gap: 36px;
-    padding: 44px 20px;
-    background-attachment: fixed;
+    gap: 28px;
+    padding: 36px 20px;
+    background-attachment: scroll;
   }
 
   .agriman-left-intro {
@@ -743,8 +752,8 @@
 
 @media (max-width: 520px) {
   .agriman-login-container {
-    padding: 28px 16px;
-    gap: 28px;
+    padding: 24px 14px;
+    gap: 22px;
   }
 
   .agriman-intro-content {
@@ -754,18 +763,27 @@
   }
 
   .agriman-main-heading {
-    font-size: 32px;
+    font-size: clamp(23px, 7vw, 31px);
+    max-width: 100%;
+  }
+
+  .heading-line-dark,
+  .heading-line-green {
+    white-space: normal;
   }
 
   .agriman-intro-description {
-    font-size: 15px;
+    font-size: 14px;
+    line-height: 1.5;
   }
 
   .agriman-features-row {
     gap: 6px;
-    max-width: min(100%, 340px);
-    padding: 6px 10px;
+    width: 100%;
+    max-width: 100%;
+    padding: 8px 10px;
     border-radius: 14px;
+    justify-content: space-around;
   }
 
   .feature-icon-wrapper {
@@ -774,8 +792,8 @@
   }
 
   .feature-icon {
-    width: 26px;
-    height: 26px;
+    width: 24px;
+    height: 24px;
   }
 
   .feature-item:not(:last-child)::after {
@@ -790,11 +808,19 @@
 
   .feature-label {
     font-size: 10.5px;
+    white-space: normal;
+    line-height: 1.2;
+  }
+
+  .agriman-right-panel {
+    width: 100%;
+    max-width: 100%;
   }
 
   .agriman-glass-card {
-    padding: 20px 18px 18px;
-    border-radius: 24px;
+    width: 100%;
+    padding: 18px 16px 18px;
+    border-radius: 22px;
   }
 
   .agriman-card-header {

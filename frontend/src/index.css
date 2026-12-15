@@ -23,5 +23,5 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; overflow: hidden; }
-body { min-width: 320px; height: 100vh; }
-ebutton { font: inherit; }
+body { min-width: 320px; height: 100vh; height: 100dvh; }
+button { font: inherit; }

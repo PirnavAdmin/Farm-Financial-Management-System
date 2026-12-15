@@ -371,7 +371,8 @@
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  width: 304px;
+  width: min(304px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
   background: var(--pay-bg-card);
   border: 1px solid var(--pay-border);
   border-radius: 12px;
@@ -1591,7 +1592,7 @@ textarea.pay-input {
   .pay-more-filters-btn,
   .pay-reset-btn {
     width: 100%;
-    flex: 1 1 100%;
+    flex: 0 0 auto;
   }
   .pay-more-filters-btn,
   .pay-reset-btn {
@@ -1609,6 +1610,27 @@ textarea.pay-input {
   .pay-voucher-signatures {
     grid-template-columns: 1fr;
     gap: 16px;
+  }
+  .pay-table-footer {
+    height: auto;
+    padding: 12px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .pay-pagination {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .pay-modal-box {
+    max-width: calc(100vw - 24px);
+    max-height: 92dvh;
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .pay-voucher-meta-grid {
+    grid-template-columns: 1fr;
   }
 }
 

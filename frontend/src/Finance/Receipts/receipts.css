@@ -364,7 +364,8 @@
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  width: 304px;
+  width: min(304px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
   background: var(--rec-bg-card);
   border: 1px solid var(--rec-border);
   border-radius: 12px;
@@ -1576,7 +1577,7 @@ textarea.rec-input {
   .rec-more-filters-btn,
   .rec-reset-btn {
     width: 100%;
-    flex: 1 1 100%;
+    flex: 0 0 auto;
   }
   .rec-more-filters-btn,
   .rec-reset-btn {
@@ -1594,6 +1595,27 @@ textarea.rec-input {
   .rec-voucher-signatures {
     grid-template-columns: 1fr;
     gap: 16px;
+  }
+  .rec-table-footer {
+    height: auto;
+    padding: 12px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .rec-pagination {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .rec-modal-box {
+    max-width: calc(100vw - 24px);
+    max-height: 92dvh;
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .rec-voucher-meta-grid {
+    grid-template-columns: 1fr;
   }
 }
 

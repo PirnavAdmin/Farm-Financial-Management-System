@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
    AGRIMAN – Expense Module CSS
    Prefix: exp-* | Primary: #245a36
    ============================================================ */
@@ -451,7 +451,8 @@
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  width: 304px;
+  width: min(304px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
   background: var(--exp-bg-card);
   border: 1.5px solid var(--exp-border);
   border-radius: 12px;
@@ -1499,7 +1500,7 @@
   .exp-reset-btn {
     width: 100%;
     max-width: 100%;
-    flex: 1 1 100%;
+    flex: 0 0 auto;
   }
   .exp-more-filters-btn,
   .exp-reset-btn,
@@ -1515,13 +1516,16 @@
   }
   .exp-module-tabs { overflow-x: auto; }
   .exp-form-overlay { padding: 0; }
-  .exp-form-card { border-radius: 0; min-height: 100vh; }
+  .exp-form-card { border-radius: 0; min-height: 100vh; min-height: 100dvh; }
   .exp-modal-backdrop { padding: 12px; }
   .exp-cat-modal-box { max-width: 100%; }
   .exp-cat-toolbar { flex-direction: column; align-items: stretch; }
   .exp-cat-form-grid { grid-template-columns: 1fr; }
   .exp-cat-form-footer { flex-direction: column; align-items: stretch; }
   .exp-cat-confirm-bar { flex-direction: column; align-items: stretch; }
+  .exp-modal-box { max-width: calc(100vw - 24px); max-height: 92dvh; overflow-y: auto; }
+  .exp-table-footer { height: auto; padding: 12px; flex-wrap: wrap; gap: 10px; }
+  .exp-pagination { flex-wrap: wrap; gap: 6px; }
   .exp-reports-toolbar { flex-direction: column; align-items: flex-start; }
 }
 

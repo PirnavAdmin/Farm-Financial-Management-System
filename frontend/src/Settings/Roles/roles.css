@@ -9,3 +9,4 @@
 .roles-table th:nth-child(6),.roles-table td:nth-child(6) { width:12%; }
 .role-name { display:block; color:#1e293b; font-size:13px; font-weight:600; text-align:center; }
 .permission-summary { display:block; width:100%; overflow:hidden; color:#64748b; text-overflow:ellipsis; white-space:nowrap; }
+@media (max-width: 767px) { .roles-table { min-width: 720px; } }

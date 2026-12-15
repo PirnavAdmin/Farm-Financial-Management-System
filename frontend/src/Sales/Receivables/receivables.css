@@ -232,3 +232,26 @@
   padding: 2px 7px;
   font-size: 10px;
 }
+
+@media (max-width: 1023px) {
+  .receivables-page-container .users-table-wrap {
+    overflow-x: auto;
+  }
+
+  .receivables-main-table,
+  .payments-history-table {
+    min-width: 820px;
+  }
+}
+
+@media (max-width: 767px) {
+  .receivables-page-container .sales-toolbar .sales-search {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+
+  .receivables-page-container .sales-filters-dropdown-menu {
+    width: calc(100vw - 28px);
+    padding: 14px;
+  }
+}

@@ -69,7 +69,7 @@
   .farm-field-wide { grid-column: auto; }
   .farm-modal-backdrop { padding: 8px; }
   .farm-modal-header { padding: 17px 15px 13px; }
-  .farm-modal-footer { padding: 12px 15px 15px; }
+  .farm-modal-footer { padding: 12px 15px 15px; flex-wrap: wrap; }
 }
 
 .farms-heading h1 { font-size: 24px; }
