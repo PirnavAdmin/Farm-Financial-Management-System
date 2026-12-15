@@ -37,7 +37,8 @@ for ($i = 0; $i -lt 45; $i++) {
 
 # 2. Ensure Backend API is running (ports 5147 & 5200)
 if (-not (Test-LocalPort -Port $BackendPort)) {
-    $backendCmd = "Set-Location '$apiDir'; while (`$true) { dotnet run --urls 'http://0.0.0.0:$BackendPort;http://0.0.0.0:5200' *>> '$logDir\backend-auto.log'; Start-Sleep -Seconds 3 }"
+    $assetsFlag = if (Test-Path (Join-Path $apiDir "obj\project.assets.json")) { "--no-restore " } else { "" }
+    $backendCmd = "Set-Location '$apiDir'; while (`$true) { dotnet run ${assetsFlag}--urls 'http://0.0.0.0:$BackendPort;http://0.0.0.0:5200' *>> '$logDir\backend-auto.log'; Start-Sleep -Seconds 3 }"
     Start-Process powershell -WindowStyle Minimized -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $backendCmd | Out-Null
 }
 
