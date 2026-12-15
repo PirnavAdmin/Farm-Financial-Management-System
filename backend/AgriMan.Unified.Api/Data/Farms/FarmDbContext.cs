@@ -777,6 +777,9 @@ namespace FarmManagementApi.Data
                 entity.HasIndex(e => e.FarmId);
                 entity.HasIndex(e => e.CropId);
                 entity.HasIndex(e => e.SeasonId);
+                entity.Property(e => e.MaterialQuantity).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.StorageLocation).HasMaxLength(100);
+                entity.Property(e => e.StockTransactionNo).HasMaxLength(100);
             });
 
             // ==========================================
@@ -1057,6 +1060,10 @@ CREATE TABLE IF NOT EXISTS `crop_activities` (
     `LabourWorkers` VARCHAR(150) NULL,
     `Machinery` VARCHAR(150) NULL,
     `MaterialsUsed` VARCHAR(300) NULL,
+    `ProductId` INT NULL,
+    `MaterialQuantity` DECIMAL(18,2) NULL,
+    `StorageLocation` VARCHAR(100) NULL,
+    `StockTransactionNo` VARCHAR(100) NULL,
     `TotalCost` DECIMAL(18,2) NOT NULL DEFAULT 0,
     `Status` VARCHAR(50) NOT NULL DEFAULT 'Completed',
     `Supervisor` VARCHAR(150) NULL,
@@ -1789,6 +1796,17 @@ WHERE `FinalAmount` = 0 AND `Amount` > 0;");
                 };
                 foreach (var (col, sql) in invTxCols)
                     await EnsureColumnExistsAsync(context, "inventory_transactions", col, sql);
+
+                // 6b2. Align crop_activities with CropActivity.cs Stock Out integration columns
+                var cropActivityCols = new (string Col, string AlterSql)[]
+                {
+                    ("ProductId", "ALTER TABLE `crop_activities` ADD COLUMN `ProductId` INT NULL"),
+                    ("MaterialQuantity", "ALTER TABLE `crop_activities` ADD COLUMN `MaterialQuantity` DECIMAL(18,2) NULL"),
+                    ("StorageLocation", "ALTER TABLE `crop_activities` ADD COLUMN `StorageLocation` VARCHAR(100) NULL"),
+                    ("StockTransactionNo", "ALTER TABLE `crop_activities` ADD COLUMN `StockTransactionNo` VARCHAR(100) NULL")
+                };
+                foreach (var (col, sql) in cropActivityCols)
+                    await EnsureColumnExistsAsync(context, "crop_activities", col, sql);
 
                 // 6c. Align machinery_expenses with MachineryExpense.cs (FarmerId, FarmId, FarmName, CropId, CropName)
                 var machExpCols = new (string Col, string AlterSql)[]
