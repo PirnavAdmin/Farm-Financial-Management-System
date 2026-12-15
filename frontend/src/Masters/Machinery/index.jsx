@@ -405,13 +405,25 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
   // ─── Metrics Summary ──────────────────────────────────────────────────────
   const metrics = useMemo(() => {
     const totalMachines = machineryList.length;
-    const available = machineryList.filter((m) => m.status === 'Available').length;
-    const rented = machineryList.filter((m) => m.status === 'Rented/In Use').length;
+    const activeRentals = rentalsList.filter((r) => r.status === 'Active');
+    const activeRentalMachineIds = new Set(
+      activeRentals
+        .map((r) => String(r.machineryId || r.machineCode || ''))
+        .filter(Boolean)
+    );
+    const rentedFromActiveRentals = machineryList.filter(
+      (m) => activeRentalMachineIds.has(String(m.id)) || activeRentalMachineIds.has(String(m.machineCode))
+    ).length;
+    const currentlyRented = activeRentals.length > 0
+      ? (rentedFromActiveRentals > 0 ? rentedFromActiveRentals : activeRentalMachineIds.size)
+      : 0;
+    const available = Math.max(0, totalMachines - currentlyRented);
+    const rented = currentlyRented;
     const underRepair = machineryList.filter((m) => m.status === 'Under Repair').length;
     const retired = machineryList.filter((m) => m.status === 'Retired').length;
     const totalAssetVal = machineryList.reduce((s, m) => s + (Number(m.currentValue) || 0), 0);
 
-    const activeRentalsCount = rentalsList.filter((r) => r.status === 'Active').length;
+    const activeRentalsCount = activeRentals.length;
     const scheduledRentalsCount = rentalsList.filter((r) => r.status === 'Scheduled').length;
     const totalRentalRevenue = rentalsList.reduce((s, r) => s + (Number(r.totalCharge) || 0), 0);
 
@@ -422,6 +434,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
       totalMachines,
       available,
       rented,
+      currentlyRented,
       underRepair,
       retired,
       totalAssetVal,
@@ -1687,18 +1700,29 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
           <div className="mch-stat-info">
             <span className="mch-stat-label">{t('Total Machinery')}</span>
             <span className="mch-stat-val">{metrics.totalMachines}</span>
-            <span className="mch-stat-hint">{metrics.available} {t('Available')} • {metrics.rented} {t('In Use')}</span>
+            <span className="mch-stat-hint">{metrics.available} {t('Available')} • {metrics.currentlyRented} {t('Rented')}</span>
           </div>
         </div>
 
         <div className="mch-stat-card" onClick={() => navigateTo('rentals')} style={{ cursor: 'pointer' }}>
+          <div className="mch-stat-icon warning">
+            <CalendarDays size={22} strokeWidth={1.8} />
+          </div>
+          <div className="mch-stat-info">
+            <span className="mch-stat-label">{t('Currently Rented')}</span>
+            <span className="mch-stat-val">{metrics.currentlyRented}</span>
+            <span className="mch-stat-hint">{metrics.scheduledRentalsCount} {t('Upcoming Scheduled')}</span>
+          </div>
+        </div>
+
+        <div className="mch-stat-card" onClick={() => navigateTo('details')} style={{ cursor: 'pointer' }}>
           <div className="mch-stat-icon active">
             <CircleCheck size={22} strokeWidth={1.8} />
           </div>
           <div className="mch-stat-info">
-            <span className="mch-stat-label">{t('Active Rentals')}</span>
-            <span className="mch-stat-val">{metrics.activeRentalsCount}</span>
-            <span className="mch-stat-hint">{metrics.scheduledRentalsCount} {t('Upcoming Scheduled')}</span>
+            <span className="mch-stat-label">{t('Available Machines')}</span>
+            <span className="mch-stat-val">{metrics.available}</span>
+            <span className="mch-stat-hint">{metrics.underRepair} {t('Under Repair')} • {metrics.retired} {t('Retired')}</span>
           </div>
         </div>
 
@@ -1723,17 +1747,6 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
             <span className="mch-stat-hint">{metrics.totalExpensesCount} {t('vouchers recorded')}</span>
           </div>
         </div>
-
-        <div className="mch-stat-card" onClick={() => navigateTo('details')} style={{ cursor: 'pointer' }}>
-          <div className="mch-stat-icon warning">
-            <Wrench size={22} strokeWidth={1.8} />
-          </div>
-          <div className="mch-stat-info">
-            <span className="mch-stat-label">{t('Under Repair')}</span>
-            <span className="mch-stat-val">{metrics.underRepair}</span>
-            <span className="mch-stat-hint">{metrics.retired} {t('retired equipment')}</span>
-          </div>
-        </div>
       </div>
 
       {/* ──────────────────────────────────────────────────────────────────── */}
@@ -1748,9 +1761,6 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 {t('Choose one of the three core workflows below to manage machinery master records, farmer equipment rentals, and operating or maintenance expenses.')}
               </p>
             </div>
-            <button className="mch-btn-primary" type="button" onClick={() => handleOpenAddRental()}>
-              <Plus size={15} /> {t('Quick Rental Booking')}
-            </button>
           </div>
 
           <div className="mch-hub-grid">
