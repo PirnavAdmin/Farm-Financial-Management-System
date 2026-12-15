@@ -56,9 +56,9 @@ function Start-BackendApi {
 }
 
 function Start-NgrokTunnel {
-    Write-Host "Starting ngrok tunnel for port $Port on https://travel-daringly-tapering.ngrok-free.dev..." -ForegroundColor Green
+    Write-Host "Starting ngrok tunnel for port $Port on https://lubricate-movable-dawdler.ngrok-free.dev..." -ForegroundColor Green
     return Start-Process -FilePath $ngrokPath `
-        -ArgumentList "http --url=travel-daringly-tapering.ngrok-free.dev $Port --log=stdout" `
+        -ArgumentList "http --url=lubricate-movable-dawdler.ngrok-free.dev $Port --log=stdout" `
         -WorkingDirectory $scriptDir `
         -RedirectStandardOutput $ngrokLog `
         -RedirectStandardError $ngrokErr `
