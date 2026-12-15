@@ -45,8 +45,8 @@ export default function Receivables({ onNavigate }) {
     if (buyerFilter !== 'All') count++;
     if (activeTab === 'receivables') {
       if (statusFilter !== 'All') count++;
-      if (modeFilter !== 'All') count++;
     } else {
+      if (modeFilter !== 'All') count++;
       if (dateFilter) count++;
     }
     return count;
@@ -61,6 +61,7 @@ export default function Receivables({ onNavigate }) {
   const [viewPayment, setViewPayment] = useState(null); // null | payment object
   const [viewSale, setViewSale] = useState(null); // null | sale object
   const [deleteConfirm, setDeleteConfirm] = useState(null); // null | payment object
+  const [deleteSaleConfirm, setDeleteSaleConfirm] = useState(null); // null | receivable object
 
   // Form matching EXACT screen fields dynamically for both tabs
   const initialForm = {
@@ -214,13 +215,10 @@ export default function Receivables({ onNavigate }) {
       const matchStatus =
         statusFilter === 'All' ||
         r.computedStatus.toLowerCase() === statusFilter.toLowerCase();
-      const matchMode =
-        modeFilter === 'All' ||
-        (r.paymentMode || '').toLowerCase() === modeFilter.toLowerCase();
 
-      return matchSearch && matchBuyer && matchStatus && matchMode;
+      return matchSearch && matchBuyer && matchStatus;
     });
-  }, [receivables, buyers, query, buyerFilter, statusFilter, modeFilter]);
+  }, [receivables, buyers, query, buyerFilter, statusFilter]);
 
   const comparePaymentNo = (a, b) => {
     const parseParts = (val) => {
@@ -258,12 +256,15 @@ export default function Receivables({ onNavigate }) {
 
         const matchBuyer =
           buyerFilter === 'All' || p.buyer === buyerFilter || displayBuyer === buyerFilter;
+        const matchMode =
+          modeFilter === 'All' ||
+          (p.paymentMode || '').toLowerCase() === modeFilter.toLowerCase();
         const matchDate = !dateFilter || (p.paymentDate || '').slice(0, 10) === dateFilter;
 
-        return matchSearch && matchBuyer && matchDate;
+        return matchSearch && matchBuyer && matchMode && matchDate;
       })
       .sort((a, b) => comparePaymentNo(b, a));
-  }, [payments, buyers, query, buyerFilter, dateFilter]);
+  }, [payments, buyers, query, buyerFilter, modeFilter, dateFilter]);
 
   // Current active page list
   const currentItems = activeTab === 'receivables' ? filteredReceivables : filteredPayments;
@@ -529,6 +530,7 @@ export default function Receivables({ onNavigate }) {
       if (!formData.salesNo?.trim()) errors.salesNo = t('Reference Sales Number is required.');
       const amt = parseFloat(formData.paymentAmount);
       if (isNaN(amt) || amt <= 0) errors.paymentAmount = t('Enter a valid payment amount greater than 0.');
+      if (!formData.paymentMode) errors.paymentMode = t('Payment Mode is required.');
     } else {
       if (!formData.buyer?.trim()) errors.buyer = t('Buyer is required.');
       if (!formData.salesNo?.trim()) errors.salesNo = t('Sales Number is required.');
@@ -595,6 +597,19 @@ export default function Receivables({ onNavigate }) {
       await loadData();
     } catch (err) {
       setToast(err.friendlyMessage || err.message || 'Failed to delete payment.');
+    }
+  };
+
+  const handleDeleteReceivable = async () => {
+    if (!deleteSaleConfirm) return;
+    try {
+      await salesService.deleteSale(deleteSaleConfirm.id);
+      setToast(`Receivable #${deleteSaleConfirm.salesNo} deleted.`);
+      setDeleteSaleConfirm(null);
+      if (viewSale?.id === deleteSaleConfirm.id) setViewSale(null);
+      await loadData();
+    } catch (err) {
+      setToast(err.friendlyMessage || err.message || 'Failed to delete receivable.');
     }
   };
 
@@ -800,23 +815,23 @@ export default function Receivables({ onNavigate }) {
                       </select>
                     </div>
 
-                    {/* Option 2: Payment Status */}
+                    {/* Option 2: Payment Status / Payment Mode & Payment Date */}
                     {activeTab === 'receivables' ? (
+                      <div className="sales-filter-group">
+                        <label className="sales-filter-group-label">{t('Payment Status')}</label>
+                        <select
+                          value={statusFilter}
+                          onChange={(e) => setStatusFilter(e.target.value)}
+                          title={t('Filter by payment status')}
+                        >
+                          <option value="All">{t('All Payment Statuses')}</option>
+                          <option value="Pending">{t('Pending')}</option>
+                          <option value="Partially Paid">{t('Partially Paid')}</option>
+                          <option value="Paid">{t('Paid')}</option>
+                        </select>
+                      </div>
+                    ) : (
                       <>
-                        <div className="sales-filter-group">
-                          <label className="sales-filter-group-label">{t('Payment Status')}</label>
-                          <select
-                            value={statusFilter}
-                            onChange={(e) => setStatusFilter(e.target.value)}
-                            title={t('Filter by payment status')}
-                          >
-                            <option value="All">{t('All Payment Statuses')}</option>
-                            <option value="Pending">{t('Pending')}</option>
-                            <option value="Partially Paid">{t('Partially Paid')}</option>
-                            <option value="Paid">{t('Paid')}</option>
-                          </select>
-                        </div>
-
                         <div className="sales-filter-group">
                           <label className="sales-filter-group-label">{t('Payment Mode')}</label>
                           <select
@@ -830,17 +845,17 @@ export default function Receivables({ onNavigate }) {
                             <option value="Cash">{t('Cash')}</option>
                           </select>
                         </div>
+
+                        <div className="sales-filter-group">
+                          <label className="sales-filter-group-label">{t('Payment Date')}</label>
+                          <input
+                            type="date"
+                            value={dateFilter}
+                            onChange={(e) => setDateFilter(e.target.value)}
+                            title={t('Filter by payment date')}
+                          />
+                        </div>
                       </>
-                    ) : (
-                      <div className="sales-filter-group">
-                        <label className="sales-filter-group-label">{t('Payment Date')}</label>
-                        <input
-                          type="date"
-                          value={dateFilter}
-                          onChange={(e) => setDateFilter(e.target.value)}
-                          title={t('Filter by payment date')}
-                        />
-                      </div>
                     )}
                   </div>
 
@@ -873,20 +888,19 @@ export default function Receivables({ onNavigate }) {
                   <th>{t('AMOUNT RECEIVED')}</th>
                   <th>{t('OUTSTANDING AMOUNT')}</th>
                   <th>{t('PAYMENT STATUS')}</th>
-                  <th>{t('PAYMENT MODE')}</th>
                   <th style={{ textAlign: 'center' }}>{t('ACTIONS')}</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan="9" style={{ textAlign: 'center', padding: '36px' }}>
+                    <td colSpan="8" style={{ textAlign: 'center', padding: '36px' }}>
                       <div style={{ color: '#64748b', fontSize: '13px' }}>{t('Loading receivables...')}</div>
                     </td>
                   </tr>
                 ) : pageRows.length === 0 ? (
                   <tr>
-                    <td colSpan="9">
+                    <td colSpan="8">
                       <div className="users-empty">
                         <span>⌕</span>
                         <strong>{t('No receivables records found')}</strong>
@@ -934,40 +948,12 @@ export default function Receivables({ onNavigate }) {
                           </span>
                         </td>
                         <td>
-                          {item.paymentMode ? (
-                            <span
-                              style={{
-                                padding: '3px 8px',
-                                borderRadius: '12px',
-                                fontSize: '10.5px',
-                                fontWeight: 650,
-                                background:
-                                  item.paymentMode === 'UPI'
-                                    ? '#eff6ff'
-                                    : item.paymentMode === 'Cash'
-                                    ? '#fefce8'
-                                    : '#f0fdf4',
-                                color:
-                                  item.paymentMode === 'UPI'
-                                    ? '#1d4ed8'
-                                    : item.paymentMode === 'Cash'
-                                    ? '#854d0e'
-                                    : '#15803d',
-                                border: '1px solid currentColor'
-                              }}
-                            >
-                              {t(item.paymentMode)}
-                            </span>
-                          ) : (
-                            '—'
-                          )}
-                        </td>
-                        <td>
                           <div className="sales-actions-cell" style={{ justifyContent: 'center' }}>
                             <TableActionMenu
                               items={[
                                 { label: t('Edit'), icon: 'edit', onClick: () => openRecordPaymentModal(item) },
                                 { label: t('View Sale Details'), icon: 'view', onClick: () => setViewSale(item) },
+                                { label: t('Delete'), icon: 'delete', danger: true, onClick: () => setDeleteSaleConfirm(item) },
                               ]}
                             />
                           </div>
@@ -990,6 +976,7 @@ export default function Receivables({ onNavigate }) {
                   <th>{t('BUYER')}</th>
                   <th>{t('REFERENCE SALES NO')}</th>
                   <th>{t('PAYMENT AMOUNT')}</th>
+                  <th>{t('PAYMENT MODE')}</th>
                   <th>{t('REFERENCE NO')}</th>
                   <th>{t('REMARKS')}</th>
                   <th style={{ textAlign: 'center' }}>{t('ACTIONS')}</th>
@@ -998,13 +985,13 @@ export default function Receivables({ onNavigate }) {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan="8" style={{ textAlign: 'center', padding: '36px' }}>
+                    <td colSpan="9" style={{ textAlign: 'center', padding: '36px' }}>
                       <div style={{ color: '#64748b', fontSize: '13px' }}>{t('Loading payment vouchers...')}</div>
                     </td>
                   </tr>
                 ) : pageRows.length === 0 ? (
                   <tr>
-                    <td colSpan="8">
+                    <td colSpan="9">
                       <div className="users-empty">
                         <span>⌕</span>
                         <strong>{t('No payment vouchers found')}</strong>
@@ -1040,6 +1027,31 @@ export default function Receivables({ onNavigate }) {
                       </td>
                       <td className="sales-bold-amount" style={{ color: '#166534' }}>
                         {formatCurrency(payment.paymentAmount)}
+                      </td>
+                      <td>
+                        <span
+                          style={{
+                            padding: '3px 8px',
+                            borderRadius: '12px',
+                            fontSize: '10.5px',
+                            fontWeight: 650,
+                            background:
+                              payment.paymentMode === 'UPI'
+                                ? '#eff6ff'
+                                : payment.paymentMode === 'Cash'
+                                ? '#fefce8'
+                                : '#f0fdf4',
+                            color:
+                              payment.paymentMode === 'UPI'
+                                ? '#1d4ed8'
+                                : payment.paymentMode === 'Cash'
+                                ? '#854d0e'
+                                : '#15803d',
+                            border: '1px solid currentColor'
+                          }}
+                        >
+                          {t(payment.paymentMode || 'Bank')}
+                        </span>
                       </td>
                       <td>
                         {payment.referenceNo ? (
@@ -1119,7 +1131,7 @@ export default function Receivables({ onNavigate }) {
                   <div>
                     <span>{t('SALES / RECORD PAYMENT')}</span>
                     <h2>{t('Record Payment')}</h2>
-                    <p>{t('Fields match the screen columns: Payment Number, Payment Date, Buyer, Reference Sales No, Payment Amount, Reference No, Remarks.')}</p>
+                    <p>{t('Fields match the screen columns: Payment Number, Payment Date, Buyer, Reference Sales No, Payment Amount, Payment Mode, Reference No, Remarks.')}</p>
                   </div>
                   <button
                     type="button"
@@ -1187,7 +1199,7 @@ export default function Receivables({ onNavigate }) {
                       </label>
                     </div>
 
-                    {/* 5. Payment Amount & 6. Reference No */}
+                    {/* 5. Payment Amount & 6. Payment Mode */}
                     <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
                       <label>
                         {t('Payment Amount (₹)')} *
@@ -1205,6 +1217,24 @@ export default function Receivables({ onNavigate }) {
                       </label>
 
                       <label>
+                        {t('Payment Mode')} *
+                        <select
+                          name="paymentMode"
+                          value={formData.paymentMode || 'Bank'}
+                          onChange={handleFormChange}
+                          required
+                        >
+                          <option value="Bank">{t('Bank Transfer')}</option>
+                          <option value="UPI">{t('UPI')}</option>
+                          <option value="Cash">{t('Cash')}</option>
+                        </select>
+                        {formErrors.paymentMode && <small className="field-error">{formErrors.paymentMode}</small>}
+                      </label>
+                    </div>
+
+                    {/* 7. Reference No & 8. Remarks */}
+                    <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
+                      <label>
                         {t('Reference No')}
                         <input
                           type="text"
@@ -1214,10 +1244,7 @@ export default function Receivables({ onNavigate }) {
                           onChange={handleFormChange}
                         />
                       </label>
-                    </div>
 
-                    {/* 7. Remarks */}
-                    <div style={{ marginTop: '10px' }}>
                       <label>
                         {t('Remarks')}
                         <input
@@ -1253,7 +1280,7 @@ export default function Receivables({ onNavigate }) {
                   <div>
                     <span>{t('SALES / RECORD PAYMENT')}</span>
                     <h2>{t('Record Payment & Receivable Details')}</h2>
-                    <p>{t('Fields match the screen columns: Buyer, Sales No, Sales Date, Amounts, Status, and Payment Mode.')}</p>
+                    <p>{t('Fields match the screen columns: Buyer, Sales No, Sales Date, Total Sales Amount, Amount Received, Outstanding Amount, and Payment Status.')}</p>
                   </div>
                   <button
                     type="button"
@@ -1359,8 +1386,8 @@ export default function Receivables({ onNavigate }) {
                       </label>
                     </div>
 
-                    {/* 7. Payment Status & 8. Payment Mode */}
-                    <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
+                    {/* 7. Payment Status */}
+                    <div style={{ marginTop: '10px' }}>
                       <label>
                         {t('Payment Status')} *
                         <select
@@ -1372,20 +1399,6 @@ export default function Receivables({ onNavigate }) {
                           <option value="Paid">{t('Paid')}</option>
                           <option value="Partially Paid">{t('Partially Paid')}</option>
                           <option value="Pending">{t('Pending')}</option>
-                        </select>
-                      </label>
-
-                      <label>
-                        {t('Payment Mode')} *
-                        <select
-                          name="paymentMode"
-                          value={formData.paymentMode || 'Bank'}
-                          onChange={handleFormChange}
-                          required
-                        >
-                          <option value="Bank">{t('Bank Transfer')}</option>
-                          <option value="UPI">{t('UPI')}</option>
-                          <option value="Cash">{t('Cash')}</option>
                         </select>
                       </label>
                     </div>
@@ -1633,6 +1646,38 @@ export default function Receivables({ onNavigate }) {
                 onClick={handleDeletePayment}
               >
                 {t('Yes, Delete Payment')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE RECEIVABLE CONFIRMATION MODAL */}
+      {deleteSaleConfirm && (
+        <div
+          className="dialog-backdrop sales-modal-backdrop"
+          onMouseDown={(e) => e.target === e.currentTarget && setDeleteSaleConfirm(null)}
+        >
+          <div className="sales-delete-modal">
+            <span className="sales-delete-icon">⚠️</span>
+            <h3>{t('Delete Receivable Record?')}</h3>
+            <p>
+              {t('Are you sure you want to delete receivable')} <strong>#{deleteSaleConfirm.salesNo}</strong> {t('for')} <strong>{getDisplayBuyerName(deleteSaleConfirm.buyer)}</strong> ({formatCurrency(deleteSaleConfirm.totalSalesAmount)})?
+            </p>
+            <div className="sales-delete-actions">
+              <button
+                type="button"
+                className="sales-delete-cancel"
+                onClick={() => setDeleteSaleConfirm(null)}
+              >
+                {t('Cancel')}
+              </button>
+              <button
+                type="button"
+                className="sales-delete-confirm"
+                onClick={handleDeleteReceivable}
+              >
+                {t('Yes, Delete Receivable')}
               </button>
             </div>
           </div>
