@@ -877,6 +877,10 @@ CREATE TABLE IF NOT EXISTS `crop_activities` (
     `LabourWorkers` VARCHAR(150) DEFAULT NULL,
     `Machinery` VARCHAR(150) DEFAULT NULL,
     `MaterialsUsed` VARCHAR(300) DEFAULT NULL,
+    `ProductId` INT DEFAULT NULL,
+    `MaterialQuantity` DECIMAL(18,2) DEFAULT NULL,
+    `StorageLocation` VARCHAR(100) DEFAULT NULL,
+    `StockTransactionNo` VARCHAR(100) DEFAULT NULL,
     `TotalCost` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
     `Status` VARCHAR(50) NOT NULL DEFAULT 'Completed',
     `Supervisor` VARCHAR(150) DEFAULT NULL,
@@ -885,6 +889,43 @@ CREATE TABLE IF NOT EXISTS `crop_activities` (
     PRIMARY KEY (`Id`),
     KEY `IX_crop_activities_ActivityCode` (`ActivityCode`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Ensure crop_activities has Stock Out integration columns (MySQL 8.0 idempotent migration)
+SET @col_ca_prod = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crop_activities' AND COLUMN_NAME = 'ProductId'
+);
+SET @sql_ca_prod = IF(@col_ca_prod = 0,
+    'ALTER TABLE `crop_activities` ADD COLUMN `ProductId` INT DEFAULT NULL AFTER `MaterialsUsed`',
+    'SELECT 1');
+PREPARE stmt_ca1 FROM @sql_ca_prod; EXECUTE stmt_ca1; DEALLOCATE PREPARE stmt_ca1;
+
+SET @col_ca_qty = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crop_activities' AND COLUMN_NAME = 'MaterialQuantity'
+);
+SET @sql_ca_qty = IF(@col_ca_qty = 0,
+    'ALTER TABLE `crop_activities` ADD COLUMN `MaterialQuantity` DECIMAL(18,2) DEFAULT NULL AFTER `ProductId`',
+    'SELECT 1');
+PREPARE stmt_ca2 FROM @sql_ca_qty; EXECUTE stmt_ca2; DEALLOCATE PREPARE stmt_ca2;
+
+SET @col_ca_loc = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crop_activities' AND COLUMN_NAME = 'StorageLocation'
+);
+SET @sql_ca_loc = IF(@col_ca_loc = 0,
+    'ALTER TABLE `crop_activities` ADD COLUMN `StorageLocation` VARCHAR(100) DEFAULT NULL AFTER `MaterialQuantity`',
+    'SELECT 1');
+PREPARE stmt_ca3 FROM @sql_ca_loc; EXECUTE stmt_ca3; DEALLOCATE PREPARE stmt_ca3;
+
+SET @col_ca_tx = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'crop_activities' AND COLUMN_NAME = 'StockTransactionNo'
+);
+SET @sql_ca_tx = IF(@col_ca_tx = 0,
+    'ALTER TABLE `crop_activities` ADD COLUMN `StockTransactionNo` VARCHAR(100) DEFAULT NULL AFTER `StorageLocation`',
+    'SELECT 1');
+PREPARE stmt_ca4 FROM @sql_ca_tx; EXECUTE stmt_ca4; DEALLOCATE PREPARE stmt_ca4;
 
 -- ----------------------------------------------------------
 -- 19. Rental Lands & Documents
