@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Http;
 using FarmManagementApi.DTOs;
@@ -9,6 +10,7 @@ namespace FarmManagementApi.Controllers;
 /// <summary>
 /// API endpoints for managing Product Categories (Seeds, Fertilizers, Pesticides, etc.).
 /// </summary>
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 [Route("api/v1/[controller]")]
@@ -58,6 +60,7 @@ public class ProductCategoriesController : ControllerBase
     /// <summary>
     /// Create a new product category.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
     [HttpPost]
     [ProducesResponseType(typeof(ProductCategoryDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -83,6 +86,7 @@ public class ProductCategoriesController : ControllerBase
     /// <summary>
     /// Update an existing product category.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
     [HttpPut("{id}")]
     [ProducesResponseType(typeof(ProductCategoryDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -113,6 +117,7 @@ public class ProductCategoriesController : ControllerBase
     /// <summary>
     /// Delete or deactivate a product category. Blocked if linked to active products.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager")]
     [HttpDelete("{id}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

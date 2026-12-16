@@ -118,7 +118,7 @@ namespace AgriMan.Unified.Api.Migrations.Farms
 
                     b.HasIndex("AccountName");
 
-                    b.HasIndex("AccountNumber")
+                    b.HasIndex("TenantId", "AccountNumber")
                         .IsUnique();
 
                     b.ToTable("bank_accounts", (string)null);
@@ -371,10 +371,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
 
                     b.HasKey("Id");
 
-                    b.HasIndex("AccountCode")
-                        .IsUnique();
-
                     b.HasIndex("AccountName");
+
+                    b.HasIndex("TenantId", "AccountCode")
+                        .IsUnique();
 
                     b.ToTable("cash_accounts", (string)null);
                 });
@@ -416,10 +416,17 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Property<int?>("DurationDays")
                         .HasColumnType("int");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
 
                     b.HasKey("Id");
 
@@ -472,6 +479,9 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<decimal?>("MaterialQuantity")
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<string>("MaterialsUsed")
                         .IsRequired()
                         .HasColumnType("longtext");
@@ -479,6 +489,9 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Property<string>("Notes")
                         .IsRequired()
                         .HasColumnType("longtext");
+
+                    b.Property<int?>("ProductId")
+                        .HasColumnType("int");
 
                     b.Property<string>("Season")
                         .IsRequired()
@@ -490,6 +503,14 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("longtext");
+
+                    b.Property<string>("StockTransactionNo")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("StorageLocation")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
 
                     b.Property<string>("Supervisor")
                         .IsRequired()
@@ -527,6 +548,13 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Property<string>("Description")
                         .HasMaxLength(250)
                         .HasColumnType("varchar(250)");
+
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
 
                     b.HasKey("Id");
 
@@ -674,6 +702,9 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int");
+
                     b.Property<string>("OwnershipType")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -694,6 +725,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)")
                         .HasDefaultValue("Active");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("datetime(6)");
@@ -885,12 +920,19 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)")
                         .HasDefaultValue("Active");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
 
                     b.Property<decimal>("TotalLand")
                         .HasColumnType("decimal(18,2)");
@@ -1165,10 +1207,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
 
                     b.HasIndex("PaymentMode");
 
-                    b.HasIndex("PaymentNo")
-                        .IsUnique();
-
                     b.HasIndex("Status");
+
+                    b.HasIndex("TenantId", "PaymentNo")
+                        .IsUnique();
 
                     b.ToTable("finance_payments", (string)null);
                 });
@@ -1341,10 +1383,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
 
                     b.HasIndex("PaymentMode");
 
-                    b.HasIndex("ReceiptNo")
-                        .IsUnique();
-
                     b.HasIndex("Status");
+
+                    b.HasIndex("TenantId", "ReceiptNo")
+                        .IsUnique();
 
                     b.ToTable("finance_receipts", (string)null);
                 });
@@ -1378,11 +1420,17 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Source")
                         .HasColumnType("longtext");
 
                     b.Property<string>("Status")
                         .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("TenantId")
                         .HasColumnType("longtext");
 
                     b.HasKey("Id");
@@ -1693,6 +1741,12 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasColumnType("decimal(18,2)")
                         .HasDefaultValue(0m);
 
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
+
                     b.Property<string>("StorageLocation")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -1893,6 +1947,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasColumnType("longtext")
                         .HasColumnName("notes");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int")
+                        .HasColumnName("owner_user_id");
+
                     b.Property<string>("Photo")
                         .HasColumnType("longtext")
                         .HasColumnName("photo");
@@ -1902,6 +1960,11 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)")
                         .HasColumnName("status");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("tenant_id");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("datetime(6)")
@@ -1969,9 +2032,18 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasColumnType("longtext")
                         .HasColumnName("notes");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int")
+                        .HasColumnName("owner_user_id");
+
                     b.Property<decimal>("Rate")
                         .HasColumnType("decimal(65,30)")
                         .HasColumnName("rate");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("tenant_id");
 
                     b.Property<decimal>("UnitsWorked")
                         .HasColumnType("decimal(65,30)")
@@ -2019,6 +2091,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasColumnType("longtext")
                         .HasColumnName("notes");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int")
+                        .HasColumnName("owner_user_id");
+
                     b.Property<string>("PaymentCode")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -2047,6 +2123,11 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)")
                         .HasColumnName("reference_no");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("tenant_id");
 
                     b.HasKey("Id");
 
@@ -2080,11 +2161,20 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasColumnType("longtext")
                         .HasColumnName("description");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int")
+                        .HasColumnName("owner_user_id");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)")
                         .HasColumnName("status");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("tenant_id");
 
                     b.Property<string>("Unit")
                         .IsRequired()
@@ -2228,10 +2318,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
 
                     b.HasIndex("BankLender");
 
-                    b.HasIndex("LoanNo")
-                        .IsUnique();
-
                     b.HasIndex("Status");
+
+                    b.HasIndex("TenantId", "LoanNo")
+                        .IsUnique();
 
                     b.ToTable("loans", (string)null);
                 });
@@ -2735,6 +2825,9 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasMaxLength(500)
                         .HasColumnType("varchar(500)");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int");
+
                     b.Property<decimal>("PaidAmount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("decimal(18,2)")
@@ -2767,6 +2860,9 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .ValueGeneratedOnAdd()
                         .HasColumnType("decimal(18,2)")
                         .HasDefaultValue(0m);
+
+                    b.Property<string>("TenantId")
+                        .HasColumnType("longtext");
 
                     b.Property<decimal>("TotalAmount")
                         .ValueGeneratedOnAdd()
@@ -3245,6 +3341,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasDefaultValue(0m)
                         .HasColumnName("opening_balance");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int")
+                        .HasColumnName("owner_user_id");
+
                     b.Property<string>("Phone")
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)")
@@ -3286,6 +3386,11 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasColumnType("varchar(100)")
                         .HasColumnName("supplier_type");
 
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("tenant_id");
+
                     b.HasKey("Id");
 
                     b.HasIndex("FarmerId");
@@ -3321,6 +3426,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasColumnType("longtext")
                         .HasColumnName("notes");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int")
+                        .HasColumnName("owner_user_id");
+
                     b.Property<string>("PaymentCode")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -3353,6 +3462,11 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasMaxLength(150)
                         .HasColumnType("varchar(150)")
                         .HasColumnName("supplier_name");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("tenant_id");
 
                     b.HasKey("Id");
 

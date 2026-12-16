@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Http;
 using FarmManagementApi.DTOs;
 using FarmManagementApi.Services;
@@ -9,6 +10,7 @@ namespace FarmManagementApi.Controllers;
 /// <summary>
 /// API endpoints for managing Products, Agricultural Inputs, and Inventory Master.
 /// </summary>
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 [Route("api/v1/[controller]")]
@@ -96,6 +98,7 @@ public class ProductsController : ControllerBase
     /// Create a new product. If Code is omitted, automatically assigns sequential PRD-NNN.
     /// Validates CategoryId and UnitId existence, and ensures ReorderLevel and StandardCost are non-negative.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff")]
     [HttpPost]
     [ProducesResponseType(typeof(ProductDetailDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -121,6 +124,7 @@ public class ProductsController : ControllerBase
     /// <summary>
     /// Update an existing product. Validates CategoryId and UnitId, and ensures non-negative numbers.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff")]
     [HttpPut("{id}")]
     [ProducesResponseType(typeof(ProductDetailDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -151,6 +155,7 @@ public class ProductsController : ControllerBase
     /// <summary>
     /// Update active status of a product (activate / deactivate).
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager")]
     [HttpPatch("{id}/status")]
     [ProducesResponseType(typeof(ProductDetailDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -181,6 +186,7 @@ public class ProductsController : ControllerBase
     /// <summary>
     /// Soft delete (deactivate) or permanently delete an unused product.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager")]
     [HttpDelete("{id}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

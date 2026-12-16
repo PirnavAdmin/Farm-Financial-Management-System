@@ -19,6 +19,10 @@ namespace FarmManagementApi.Services.Finance
                 || msg.Contains("1062", StringComparison.OrdinalIgnoreCase);
         }
 
+        public static bool IsTransientConcurrencyOrUniqueError(Exception ex)
+            => ex is DbUpdateConcurrencyException
+               || (ex is DbUpdateException dbEx && IsDuplicateKeyException(dbEx));
+
         public static Task<IActionResult> ExecuteAsync(
             DbContext context,
             Func<Task<(bool Commit, IActionResult Result)>> operation)

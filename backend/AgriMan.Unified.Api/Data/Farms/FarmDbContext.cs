@@ -592,6 +592,7 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.StorageLocation).HasMaxLength(100).HasDefaultValue("Main Warehouse").IsRequired();
                 entity.Property(e => e.CurrentStock).HasColumnType("decimal(18,2)").HasDefaultValue(0);
                 entity.Property(e => e.ReservedStock).HasColumnType("decimal(18,2)").HasDefaultValue(0);
+                entity.Property(e => e.RowVersion).IsConcurrencyToken().HasDefaultValue(1);
                 entity.Property(e => e.LastUpdated).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
                 entity.HasOne(i => i.Product)
@@ -956,7 +957,7 @@ CREATE TABLE IF NOT EXISTS `loans` (
     `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `UpdatedAt` DATETIME NULL,
     PRIMARY KEY (`Id`),
-    UNIQUE KEY `UX_loans_LoanNo` (`LoanNo`)
+    UNIQUE KEY `IX_loans_TenantId_LoanNo` (`TenantId`, `LoanNo`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `loan_disbursements` (
@@ -1099,10 +1100,11 @@ CREATE TABLE IF NOT EXISTS `cash_accounts` (
     `CurrentBalance` DECIMAL(18,2) NOT NULL DEFAULT 0,
     `Status` VARCHAR(30) NOT NULL DEFAULT 'Active',
     `Remarks` VARCHAR(500) NULL,
+    `TenantId` VARCHAR(64) NULL,
     `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `UpdatedAt` DATETIME NULL,
     PRIMARY KEY (`Id`),
-    UNIQUE KEY `UX_cash_accounts_AccountCode` (`AccountCode`)
+    UNIQUE KEY `IX_cash_accounts_TenantId_AccountCode` (`TenantId`, `AccountCode`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `payment_modes` (
@@ -1243,21 +1245,45 @@ CREATE TABLE IF NOT EXISTS `bank_account_transactions` (
                 // Seed default Cash Accounts if empty
                 if (!await context.CashAccounts.AnyAsync())
                 {
-                    context.CashAccounts.AddRange(
-                        new CashAccount
-                        {
-                            AccountCode = "CASH-001",
-                            AccountName = "Farm Cash",
-                            Location = "Main Farm Office",
-                            Custodian = "Farm Manager",
-                            OpeningBalance = 25000m,
-                            CurrentBalance = 38500m,
-                            Status = "Active",
-                            Remarks = "Primary petty cash account for field labour wages and local purchases",
-                            CreatedAt = DateTime.UtcNow
-                        }
-                    );
+                    var seededCash = new CashAccount
+                    {
+                        AccountCode = "CASH-001",
+                        AccountName = "Farm Cash",
+                        Location = "Main Farm Office",
+                        Custodian = "Farm Manager",
+                        OpeningBalance = 25000m,
+                        CurrentBalance = 25000m,
+                        Status = "Active",
+                        Remarks = "Primary petty cash account for field labour wages and local purchases",
+                        CreatedAt = DateTime.UtcNow
+                    };
+                    context.CashAccounts.Add(seededCash);
                     await context.SaveChangesAsync();
+
+                    if (!await context.BankAccountTransactions.AnyAsync(t => t.CashAccountId == seededCash.Id))
+                    {
+                        context.BankAccountTransactions.Add(new BankAccountTransaction
+                        {
+                            TransactionNo = $"CSH-OB-{seededCash.Id:D3}",
+                            AccountKind = "Cash",
+                            CashAccountId = seededCash.Id,
+                            AccountName = seededCash.AccountName,
+                            AccountNumber = seededCash.AccountCode,
+                            TransactionDate = seededCash.CreatedAt,
+                            TransactionType = "Opening Balance",
+                            Category = "Cash Account",
+                            Mode = "Opening",
+                            Description = $"Opening cash balance for {seededCash.AccountName}",
+                            Credit = seededCash.OpeningBalance,
+                            Debit = 0m,
+                            RunningBalance = seededCash.OpeningBalance,
+                            Status = "Completed",
+                            Reconciled = true,
+                            ReconciledDate = DateTime.UtcNow,
+                            CreatedAt = DateTime.UtcNow
+                        });
+                        await context.SaveChangesAsync();
+                    }
                 }
 
                 // Seed default Payment Modes if empty
@@ -1281,8 +1307,8 @@ CREATE TABLE IF NOT EXISTS `bank_account_transactions` (
                 {
                     var seededBanks = new[]
                     {
-                        new BankAccount { BankName = "HDFC Bank", AccountName = "AGRIMAN Farm Account", AccountNumber = "50200084821", Ifsc = "HDFC0001042", Branch = "Vijayawada", AccountType = "Current", OpeningBalance = 200000, CurrentBalance = 682450, Status = "Active" },
-                        new BankAccount { BankName = "State Bank of India", AccountName = "Kisan Credit Account", AccountNumber = "31980029141", Ifsc = "SBIN0004128", Branch = "Guntur", AccountType = "Current", OpeningBalance = 150000, CurrentBalance = 312000, Status = "Active" }
+                        new BankAccount { BankName = "HDFC Bank", AccountName = "AGRIMAN Farm Account", AccountNumber = "50200084821", Ifsc = "HDFC0001042", Branch = "Vijayawada", AccountType = "Current", OpeningBalance = 200000, CurrentBalance = 200000, Status = "Active" },
+                        new BankAccount { BankName = "State Bank of India", AccountName = "Kisan Credit Account", AccountNumber = "31980029141", Ifsc = "SBIN0004128", Branch = "Guntur", AccountType = "Current", OpeningBalance = 150000, CurrentBalance = 150000, Status = "Active" }
                     };
                     context.BankAccounts.AddRange(seededBanks);
                     await context.SaveChangesAsync();
@@ -1390,10 +1416,11 @@ CREATE TABLE IF NOT EXISTS `finance_payments` (
     `Status` VARCHAR(30) NOT NULL DEFAULT 'Completed',
     `CancellationReason` VARCHAR(300) NULL,
     `CancelledAt` DATETIME NULL,
+    `TenantId` VARCHAR(64) NULL,
     `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `UpdatedAt` DATETIME NULL,
     PRIMARY KEY (`Id`),
-    UNIQUE KEY `UQ_finance_payments_PaymentNo` (`PaymentNo`),
+    UNIQUE KEY `IX_finance_payments_TenantId_PaymentNo` (`TenantId`, `PaymentNo`),
     KEY `IX_finance_payments_Date` (`Date`),
     KEY `IX_finance_payments_Status` (`Status`),
     KEY `IX_finance_payments_PaymentMode` (`PaymentMode`)
@@ -1434,10 +1461,11 @@ CREATE TABLE IF NOT EXISTS `finance_receipts` (
     `Status` VARCHAR(30) NOT NULL DEFAULT 'Completed',
     `CancellationReason` VARCHAR(300) NULL,
     `CancelledAt` DATETIME NULL,
+    `TenantId` VARCHAR(64) NULL,
     `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `UpdatedAt` DATETIME NULL,
     PRIMARY KEY (`Id`),
-    UNIQUE KEY `UQ_finance_receipts_ReceiptNo` (`ReceiptNo`),
+    UNIQUE KEY `IX_finance_receipts_TenantId_ReceiptNo` (`TenantId`, `ReceiptNo`),
     KEY `IX_finance_receipts_Date` (`Date`),
     KEY `IX_finance_receipts_Status` (`Status`),
     KEY `IX_finance_receipts_PaymentMode` (`PaymentMode`)
@@ -1931,6 +1959,7 @@ CREATE TABLE IF NOT EXISTS `inventory` (
     `StorageLocation` VARCHAR(100) NOT NULL DEFAULT 'Main Warehouse',
     `CurrentStock` DECIMAL(18,2) NOT NULL DEFAULT 0,
     `ReservedStock` DECIMAL(18,2) NOT NULL DEFAULT 0,
+    `RowVersion` INT NOT NULL DEFAULT 1,
     `LastUpdated` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`Id`),
     UNIQUE KEY `UX_inventory_Product_Location` (`ProductId`, `StorageLocation`),
@@ -1993,6 +2022,11 @@ CREATE TABLE IF NOT EXISTS `stock_adjustments` (
                     {
                         await context.Database.ExecuteSqlRawAsync("ALTER TABLE `products` MODIFY COLUMN `ProductName` VARCHAR(150) NULL");
                         await context.Database.ExecuteSqlRawAsync("UPDATE `products` SET `Name` = `ProductName` WHERE (`Name` IS NULL OR `Name` = '') AND `ProductName` IS NOT NULL");
+                    }
+
+                    if (!await ColumnExistsAsync(context, "inventory", "RowVersion"))
+                    {
+                        await context.Database.ExecuteSqlRawAsync("ALTER TABLE `inventory` ADD COLUMN `RowVersion` INT NOT NULL DEFAULT 1");
                     }
                 }
                 catch (Exception ex)
@@ -2199,12 +2233,54 @@ CREATE TABLE IF NOT EXISTS `bank_reconciliations` (
 
             try
             {
-                var idxRows = await context.Database
-                    .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'bank_accounts' AND COLUMN_NAME = 'AccountNumber' AND NON_UNIQUE = 0")
-                    .ToListAsync();
-                if (idxRows.FirstOrDefault() == 0)
+                // Replace legacy global unique indexes with tenant-scoped composite unique indexes
+                var legacyIndexes = new (string Table, string IndexName)[]
                 {
-                    await context.Database.ExecuteSqlRawAsync("ALTER TABLE `bank_accounts` ADD UNIQUE KEY `UX_bank_accounts_AccountNumber` (`AccountNumber`)");
+                    ("bank_accounts", "UX_bank_accounts_AccountNumber"),
+                    ("bank_accounts", "IX_bank_accounts_AccountNumber"),
+                    ("cash_accounts", "UX_cash_accounts_AccountCode"),
+                    ("cash_accounts", "IX_cash_accounts_AccountCode"),
+                    ("loans", "UX_loans_LoanNo"),
+                    ("loans", "IX_loans_LoanNo"),
+                    ("finance_payments", "UQ_finance_payments_PaymentNo"),
+                    ("finance_payments", "IX_finance_payments_PaymentNo"),
+                    ("finance_receipts", "UQ_finance_receipts_ReceiptNo"),
+                    ("finance_receipts", "IX_finance_receipts_ReceiptNo")
+                };
+
+                foreach (var (tbl, idx) in legacyIndexes)
+                {
+                    var hasLegacy = await context.Database
+                        .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = {tbl} AND INDEX_NAME = {idx}")
+                        .ToListAsync();
+                    if (hasLegacy.FirstOrDefault() > 0)
+                    {
+#pragma warning disable EF1002 // Constant internal schema alignment DDL
+                        await context.Database.ExecuteSqlRawAsync($"ALTER TABLE `{tbl}` DROP INDEX `{idx}`");
+#pragma warning restore EF1002
+                    }
+                }
+
+                var compositeIndexes = new (string Table, string IndexName, string Columns)[]
+                {
+                    ("bank_accounts", "IX_bank_accounts_TenantId_AccountNumber", "`TenantId`, `AccountNumber`"),
+                    ("cash_accounts", "IX_cash_accounts_TenantId_AccountCode", "`TenantId`, `AccountCode`"),
+                    ("loans", "IX_loans_TenantId_LoanNo", "`TenantId`, `LoanNo`"),
+                    ("finance_payments", "IX_finance_payments_TenantId_PaymentNo", "`TenantId`, `PaymentNo`"),
+                    ("finance_receipts", "IX_finance_receipts_TenantId_ReceiptNo", "`TenantId`, `ReceiptNo`")
+                };
+
+                foreach (var (tbl, idx, cols) in compositeIndexes)
+                {
+                    var hasComposite = await context.Database
+                        .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = {tbl} AND INDEX_NAME = {idx}")
+                        .ToListAsync();
+                    if (hasComposite.FirstOrDefault() == 0)
+                    {
+#pragma warning disable EF1002 // Constant internal schema alignment DDL
+                        await context.Database.ExecuteSqlRawAsync($"ALTER TABLE `{tbl}` ADD UNIQUE KEY `{idx}` ({cols})");
+#pragma warning restore EF1002
+                    }
                 }
 
                 var idemIdxRows = await context.Database
