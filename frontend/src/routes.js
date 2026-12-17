@@ -99,6 +99,11 @@ export const SCREEN_ROUTES = [
   { path: '/settings/roles', active: 'Roles', aliases: ['roles'] },
   { path: '/settings/company', active: 'Company', aliases: ['company'] },
   { path: '/settings/audit-log', active: 'Audit Log', aliases: ['audit log'] },
+  {
+    path: '/settings/help-support',
+    active: 'Help & Support',
+    aliases: ['help & support', 'help support', 'support'],
+  },
 ]
 
 export function normalizePathname(pathname = '/') {

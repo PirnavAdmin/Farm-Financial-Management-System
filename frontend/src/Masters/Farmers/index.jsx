@@ -223,16 +223,30 @@ function RentalLandDetails({ record, records, farmer, onClose, onDownloadDocumen
   }, [cropAllocationState.allocations, syncCropMaster])
   const totalFarmAcres = Number(farmer?.totalLand) || 0
   const activeRentalRecords = records.filter(item => item.status === 'Active')
-  const activelyLeasedAcres = activeRentalRecords
-    .reduce((total, item) => total + areaInAcres(item.landArea, item.areaUnit), 0)
-  const chartLeasedAcres = Math.min(activelyLeasedAcres, totalFarmAcres)
+  const tenantAcres = new Map()
+  activeRentalRecords.forEach(item => {
+    const tenantName = String(item.tenantName || 'Unknown tenant').trim() || 'Unknown tenant'
+    const tenantKey = tenantName.toLocaleLowerCase()
+    const current = tenantAcres.get(tenantKey)
+    tenantAcres.set(tenantKey, {
+      name: tenantName,
+      value: (current?.value || 0) + areaInAcres(item.landArea, item.areaUnit),
+      kind: 'tenant',
+    })
+  })
+  const activelyLeasedAcres = [...tenantAcres.values()]
+    .reduce((total, item) => total + item.value, 0)
+  const remainingAcres = Math.max(0, totalFarmAcres - activelyLeasedAcres)
   const farmAllocation = totalFarmAcres > 0
     ? [
-        { name: 'Actively leased', value: chartLeasedAcres },
-        { name: 'Not actively leased', value: Math.max(0, totalFarmAcres - activelyLeasedAcres) },
-      ].filter(item => item.value > 0)
+        ...tenantAcres.values(),
+        ...(remainingAcres > 0
+          ? [{ name: `${farmer?.name || 'Farmer'} (remaining)`, value: remainingAcres, kind: 'remaining' }]
+          : []),
+      ]
     : []
   const colors = ['#15803d', '#86efac', '#f59e0b', '#0ea5e9', '#8b5cf6', '#f97316']
+  const farmAllocationColors = ['#15803d', '#2563eb', '#f59e0b', '#8b5cf6', '#f97316', '#0ea5e9']
   const details = [
     ['Tenant / Receiver', record.tenantName],
     ['Mobile number', record.tenantMobile],
@@ -445,17 +459,16 @@ function RentalLandDetails({ record, records, farmer, onClose, onDownloadDocumen
                         label={labelProps => {
                           const labelLines = [
                             `${Number(labelProps.value).toLocaleString('en-IN', { maximumFractionDigits: 2 })} acres`,
-                            ...(labelProps.name === 'Actively leased' && record.tenantName
-                              ? [record.tenantName]
-                              : []),
+                            labelProps.name,
                           ]
+                          const isRemaining = labelProps.name === `${farmer?.name || 'Farmer'} (remaining)`
 
                           return (
                             <text
                               x={labelProps.x}
                               y={labelProps.y}
                               textAnchor={labelProps.textAnchor}
-                              fill={labelProps.name === 'Actively leased' ? '#15803d' : '#64748b'}
+                              fill={isRemaining ? '#64748b' : '#15803d'}
                               fontSize={12}
                             >
                               {labelLines.map((line, index) => (
@@ -468,7 +481,12 @@ function RentalLandDetails({ record, records, farmer, onClose, onDownloadDocumen
                         }}
                       >
                         {farmAllocation.map((item, index) => (
-                          <Cell key={item.name} fill={index === 0 ? '#15803d' : '#dbeafe'} />
+                          <Cell
+                            key={item.name}
+                            fill={item.kind === 'remaining'
+                              ? '#dbeafe'
+                              : farmAllocationColors[index % farmAllocationColors.length]}
+                          />
                         ))}
                       </Pie>
                       <Tooltip formatter={value => `${Number(value).toLocaleString('en-IN', { maximumFractionDigits: 2 })} acres`} />
