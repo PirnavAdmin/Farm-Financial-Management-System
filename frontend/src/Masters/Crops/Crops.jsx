@@ -816,7 +816,27 @@ function CropsInner({ initialTab = 'crop-management', onNavigate }) {
     safeSeasons.forEach((s) => add(s.cropName || s.crop));
     safeActivities.forEach((a) => add(a.crop));
     safeVarieties.forEach((v) => add(v.cropName));
-    ['Paddy (Rice)', 'Cotton', 'Chilli', 'Groundnut', 'Maize', 'Tomato', 'Sugarcane'].forEach(add);
+    [
+      'Paddy (Rice)', 'Cotton', 'Chilli', 'Groundnut', 'Maize', 'Tomato', 'Sugarcane',
+      // Rice
+      'Basmati', 'Brown Rice', 'Red Rice', 'Black Rice', 'Aromatic Rice', 'Long-Grain Rice', 'Medium-Grain Rice', 'Short-Grain Rice',
+      // Wheat
+      'Bread Wheat', 'Durum Wheat', 'Emmer Wheat', 'Spelt', 'Einkorn', 'Hard Wheat', 'Soft Wheat',
+      // Maize
+      'Dent Corn', 'Flint Corn', 'Sweet Corn', 'Popcorn', 'Waxy Corn', 'Flour Corn', 'Field Corn',
+      // Millets
+      'Pearl Millet', 'Finger Millet (Ragi)', 'Foxtail Millet', 'Proso Millet', 'Little Millet', 'Kodo Millet', 'Barnyard Millet', 'Sorghum (Jowar)',
+      // Pulses
+      'Chickpea', 'Pigeon Pea', 'Mung Bean', 'Urad Bean', 'Lentil', 'Field Pea', 'Cowpea', 'Kidney Bean', 'Black-Eyed Pea', 'Horse Gram', 'Moth Bean', 'Lima Bean',
+      // Oilseeds
+      'Soybean', 'Mustard', 'Sunflower', 'Sesame', 'Rapeseed', 'Safflower', 'Linseed (Flaxseed)', 'Castor', 'Niger Seed',
+      // Vegetables
+      'Potato', 'Onion', 'Garlic', 'Eggplant', 'Okra', 'Cabbage', 'Cauliflower', 'Broccoli', 'Spinach', 'Lettuce', 'Carrot', 'Radish', 'Beetroot', 'Cucumber', 'Pumpkin', 'Bottle Gourd', 'Bitter Gourd', 'Ridge Gourd', 'Green Chilli', 'Capsicum', 'Peas', 'Beans',
+      // Fruits
+      'Mango', 'Banana', 'Guava', 'Papaya', 'Apple', 'Orange', 'Lemon', 'Lime', 'Grape', 'Pomegranate', 'Watermelon', 'Muskmelon', 'Pineapple', 'Jackfruit', 'Litchi', 'Pear', 'Peach', 'Plum', 'Avocado',
+      // Cash crops
+      'Jute', 'Tea', 'Coffee', 'Tobacco', 'Rubber', 'Cocoa', 'Coconut'
+    ].forEach(add);
     return Array.from(seen.values());
   }, [safeCrops, safeSeasons, safeActivities, safeVarieties]);
 

@@ -609,6 +609,17 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
   };
 
   // ─── Rental Form Open & Calculations ──────────────────────────────────────
+  const getMachineRentalDefaults = (machineId) => {
+    const machine = machineryList.find((m) => String(m.id) === String(machineId));
+    const hasSavedRate = Boolean(machine?.rentalRate && Number(machine.rentalRate) > 0);
+    return {
+      machine,
+      hasSavedRate,
+      usageBasis: machine?.rentalBasis || 'Hourly',
+      rate: hasSavedRate ? Number(machine.rentalRate) : ''
+    };
+  };
+
   const handleOpenAddRental = (preselectedMachineId = null) => {
     const startDT = getNowISO();
     const endDT = getFutureISO(8);
@@ -624,21 +635,34 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
       selectedMachId = freeMachine ? freeMachine.id : (machineryList[0]?.id || '');
     }
 
+    const defaults = getMachineRentalDefaults(selectedMachId);
+    const calc = machineryService.calculateRentalCharge({
+      usageBasis: defaults.usageBasis,
+      startDateTime: startDT,
+      endDateTime: endDT,
+      landArea: EMPTY_RENTAL_FORM.landArea,
+      rate: defaults.rate || 0
+    });
+
     const init = {
       ...EMPTY_RENTAL_FORM,
       machineryId: selectedMachId || '',
       startDateTime: startDT,
       endDateTime: endDT,
-      usageBasis: 'Hourly',
-      hourlyDuration: 8,
-      rate: 850,
-      totalCharge: 6800,
+      usageBasis: defaults.usageBasis,
+      hourlyDuration: calc.hourlyDuration,
+      rate: defaults.rate,
+      totalCharge: defaults.hasSavedRate ? calc.totalCharge : 0,
       photos: [SAMPLE_PHOTOS.rentalHandover]
     };
 
     setRentalFormData(init);
     setEditingRental(null);
-    setRentalFormErrors({});
+    setRentalFormErrors(
+      selectedMachId && !defaults.hasSavedRate
+        ? { rate: 'Selected machine has no saved rental rate. Please enter a rate for this machine.' }
+        : {}
+    );
     setIsRentalModalOpen(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
@@ -652,6 +676,18 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
   const handleOpenEditRental = (rental) => {
     setEditingRental(rental);
+    const defaults = getMachineRentalDefaults(rental.machineryId);
+    const effectiveUsageBasis = rental.usageBasis || defaults.usageBasis;
+    const effectiveRate = defaults.hasSavedRate ? defaults.rate : (Number(rental.rate) > 0 ? Number(rental.rate) : '');
+    const calc = machineryService.calculateRentalCharge({
+      usageBasis: effectiveUsageBasis,
+      startDateTime: rental.startDateTime || getNowISO(),
+      endDateTime: rental.endDateTime || getFutureISO(6),
+      hourlyDuration: rental.hourlyDuration,
+      landArea: rental.landArea,
+      rate: effectiveRate || 0
+    });
+
     setRentalFormData({
       rentalCode: rental.rentalCode || '',
       farmerId: rental.farmerId || '',
@@ -662,16 +698,20 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
       machineryId: rental.machineryId || '',
       startDateTime: rental.startDateTime || getNowISO(),
       endDateTime: rental.endDateTime || getFutureISO(6),
-      usageBasis: rental.usageBasis || 'Hourly',
-      hourlyDuration: rental.hourlyDuration || 0,
-      rate: rental.rate || 0,
-      totalCharge: rental.totalCharge || 0,
+      usageBasis: effectiveUsageBasis,
+      hourlyDuration: rental.hourlyDuration || calc.hourlyDuration || 0,
+      rate: effectiveRate,
+      totalCharge: effectiveRate ? calc.totalCharge : 0,
       purpose: rental.purpose || '',
       photos: Array.isArray(rental.photos) ? rental.photos : [],
       notes: rental.notes || '',
       status: rental.status || 'Active'
     });
-    setRentalFormErrors({});
+    setRentalFormErrors(
+      rental.machineryId && !effectiveRate
+        ? { rate: 'Selected machine has no saved rental rate. Please enter a rate for this machine.' }
+        : {}
+    );
     setIsRentalModalOpen(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
@@ -693,8 +733,28 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
   // Dynamic Rental Calculation on field changes
   const handleRentalFieldChange = (field, value) => {
+    let missingRateError = null;
+    if (field === 'machineryId' && value) {
+      const defaults = getMachineRentalDefaults(value);
+      if (!defaults.hasSavedRate) {
+        missingRateError = 'Selected machine has no saved rental rate. Please enter a rate for this machine.';
+      }
+    }
+
     setRentalFormData((prev) => {
       const updated = { ...prev, [field]: value };
+
+      // If machine selected, load its saved rental rate & pricing basis
+      if (field === 'machineryId') {
+        if (value) {
+          const defaults = getMachineRentalDefaults(value);
+          updated.usageBasis = defaults.usageBasis;
+          updated.rate = defaults.rate;
+        } else {
+          updated.rate = '';
+          updated.totalCharge = 0;
+        }
+      }
 
       // If farmer selected from registered farmers list
       if (field === 'farmerId' && value) {
@@ -712,24 +772,37 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
       const endToCheck = field === 'endDateTime' ? value : updated.endDateTime;
 
       if (['machineryId', 'startDateTime', 'endDateTime'].includes(field)) {
-        checkRentalConflict(machineToCheck, startToCheck, endToCheck, editingRental?.id);
+        if (updated.status !== 'Completed' && updated.status !== 'Cancelled') {
+          checkRentalConflict(machineToCheck, startToCheck, endToCheck, editingRental?.id);
+        } else {
+          setRentalConflictObj(null);
+        }
+      }
+
+      if (field === 'status') {
+        if (value === 'Completed' || value === 'Cancelled') {
+          setRentalConflictObj(null);
+        } else {
+          checkRentalConflict(machineToCheck, startToCheck, endToCheck, editingRental?.id);
+        }
       }
 
       // Recalculate duration & charges
-      if (['startDateTime', 'endDateTime', 'usageBasis', 'rate', 'landArea', 'hourlyDuration'].includes(field)) {
+      if (['machineryId', 'startDateTime', 'endDateTime', 'usageBasis', 'rate', 'landArea', 'hourlyDuration'].includes(field)) {
+        const shouldRecomputeHours = ['machineryId', 'startDateTime', 'endDateTime', 'usageBasis'].includes(field);
         const calc = machineryService.calculateRentalCharge({
           usageBasis: updated.usageBasis,
           startDateTime: updated.startDateTime,
           endDateTime: updated.endDateTime,
-          hourlyDuration: field === 'hourlyDuration' ? value : undefined,
+          hourlyDuration: field === 'hourlyDuration' ? value : (shouldRecomputeHours ? undefined : updated.hourlyDuration),
           landArea: updated.landArea,
-          rate: updated.rate
+          rate: updated.rate || 0
         });
 
-        if (field !== 'hourlyDuration' && updated.usageBasis === 'Hourly') {
+        if (shouldRecomputeHours && updated.usageBasis === 'Hourly') {
           updated.hourlyDuration = calc.hourlyDuration;
         }
-        updated.totalCharge = calc.totalCharge;
+        updated.totalCharge = updated.rate ? calc.totalCharge : 0;
       }
 
       return updated;
@@ -739,6 +812,15 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
     setRentalFormErrors((prev) => {
       const nextErrors = { ...prev };
       delete nextErrors[field];
+
+      if (field === 'machineryId') {
+        if (missingRateError) {
+          nextErrors.rate = missingRateError;
+        } else {
+          delete nextErrors.rate;
+        }
+        delete nextErrors.totalCharge;
+      }
 
       // If startDateTime or endDateTime changed, re-check cross-date validity
       if (field === 'startDateTime' || field === 'endDateTime') {
@@ -753,10 +835,12 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
     e.preventDefault();
     const errors = {};
 
+    const isTerminalStatus = rentalFormData.status === 'Completed' || rentalFormData.status === 'Cancelled';
+
     // 1. Machine selection & operational status check
     if (!rentalFormData.machineryId) {
       errors.machineryId = 'Please select an agricultural machine from Machinery Details';
-    } else {
+    } else if (!isTerminalStatus) {
       const selectedMachine = machineryList.find((m) => String(m.id) === String(rentalFormData.machineryId));
       if (selectedMachine?.status === 'Under Repair') {
         errors.machineryId = 'Selected machine is Under Repair and cannot be booked for rentals';
@@ -842,18 +926,20 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
       return;
     }
 
-    // Overlap conflict check: DO NOT ALLOW overlapping dates!
-    const conflictCheck = machineryService.checkMachineAvailability(
-      rentalFormData.machineryId,
-      rentalFormData.startDateTime,
-      rentalFormData.endDateTime,
-      editingRental?.id
-    );
+    // Overlap conflict check: DO NOT ALLOW overlapping dates for active/scheduled rentals!
+    if (!isTerminalStatus) {
+      const conflictCheck = machineryService.checkMachineAvailability(
+        rentalFormData.machineryId,
+        rentalFormData.startDateTime,
+        rentalFormData.endDateTime,
+        editingRental?.id
+      );
 
-    if (!conflictCheck.available) {
-      setRentalConflictObj(conflictCheck);
-      showToast(conflictCheck.message, 'error');
-      return;
+      if (!conflictCheck.available) {
+        setRentalConflictObj(conflictCheck);
+        showToast(conflictCheck.message, 'error');
+        return;
+      }
     }
 
     // Attach machine details
@@ -1521,7 +1607,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       <select
                         className="mch-select"
                         value={rentalFormData.status}
-                        onChange={(e) => setRentalFormData({ ...rentalFormData, status: e.target.value })}
+                        onChange={(e) => handleRentalFieldChange('status', e.target.value)}
                       >
                         <option value="Active">{t('Active (Currently deployed in field)')}</option>
                         <option value="Scheduled">{t('Scheduled (Upcoming reservation)')}</option>
