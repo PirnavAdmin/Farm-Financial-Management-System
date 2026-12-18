@@ -12,6 +12,13 @@ import {
   Search
 } from 'lucide-react'
 import { useInventoryContext } from '../InventoryContext'
+import useLocationStock from '../useLocationStock'
+import AutoReferenceField from '../AutoReferenceField'
+import {
+  fetchNextStockInNoApi,
+  getTodayIstDate,
+  getUnitQuantityRules,
+} from '../../services/inventoryService'
 import { useLocalization } from '../../LocalizationContext.jsx'
 import '../inventory.css'
 import './stock in.css'
@@ -64,16 +71,49 @@ export default function StockIn() {
   )
 
   // Modal open state
-  const [isModalOpen, setIsModalOpen] = useState(false)
+  const [isModalOpen, setIsModalOpen] = useState(() => Boolean(prefilledStockInProduct))
+
+  const todayIst = getTodayIstDate()
+
+  // Active master lists from backend
+  const activeProducts = useMemo(
+    () => (products || []).filter((p) => String(p?.status || 'Active').trim().toLowerCase() !== 'inactive'),
+    [products]
+  )
+  const activeSuppliers = useMemo(
+    () =>
+      (suppliers || [])
+        .filter((s) => String(s?.status || 'Active').trim().toLowerCase() !== 'inactive')
+        .map((s) => ({
+          id: String(s.id ?? s.supplierId ?? ''),
+          name: String(s.supplierName || s.name || '').trim(),
+          code: String(s.supplierCode || '').trim(),
+        }))
+        .filter((s) => s.id && s.name),
+    [suppliers]
+  )
 
   // Form states
-  const [selectedProductId, setSelectedProductId] = useState('')
-  const [receivedQty, setReceivedQty] = useState('')
-  const [unitPrice, setUnitPrice] = useState('')
-  const [supplierName, setSupplierName] = useState('')
-  const [purchaseDate, setPurchaseDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [selectedProductId, setSelectedProductId] = useState(() =>
+    prefilledStockInProduct ? String(prefilledStockInProduct.id) : ''
+  )
+  const [selectedSupplierId, setSelectedSupplierId] = useState(() =>
+    prefilledStockInProduct?.supplierId ? String(prefilledStockInProduct.supplierId) : ''
+  )
+  const [receivedQty, setReceivedQty] = useState(() => {
+    const qty = prefilledStockInProduct?.suggestedQty ?? prefilledStockInProduct?.deficit
+    return qty ? String(qty) : ''
+  })
+  const [unitPrice, setUnitPrice] = useState(() =>
+    prefilledStockInProduct?.costPrice != null && prefilledStockInProduct.costPrice !== ''
+      ? String(prefilledStockInProduct.costPrice)
+      : ''
+  )
+  const [purchaseDate, setPurchaseDate] = useState(() => getTodayIstDate())
   const [invoiceNumber, setInvoiceNumber] = useState('')
-  const [storageLocation, setStorageLocation] = useState('Main Warehouse')
+  const [storageLocation, setStorageLocation] = useState(() =>
+    prefilledStockInProduct?.storageLocation || ''
+  )
   const [remarks, setRemarks] = useState('')
   const [formError, setFormError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -85,58 +125,87 @@ export default function StockIn() {
   const [page, setPage] = useState(1)
   const pageSize = 8
 
-  // Handle prefill if navigated from Low Stock
+  // Clear consumed Low Stock prefill once mounted
   useEffect(() => {
     if (prefilledStockInProduct) {
-      setSelectedProductId(String(prefilledStockInProduct.id))
-      setUnitPrice(prefilledStockInProduct.costPrice ? String(prefilledStockInProduct.costPrice) : '')
-      if (prefilledStockInProduct.supplier) setSupplierName(prefilledStockInProduct.supplier)
-      if (prefilledStockInProduct.storageLocation) setStorageLocation(prefilledStockInProduct.storageLocation)
-      const prefillQty = prefilledStockInProduct.suggestedQty ?? prefilledStockInProduct.deficit
-      if (prefillQty) setReceivedQty(String(prefillQty))
       setPrefilledStockInProduct(null)
-      setIsModalOpen(true)
     }
   }, [prefilledStockInProduct, setPrefilledStockInProduct])
 
-  // Selected product object
+  // Selected product & supplier objects
   const selectedProduct = useMemo(() => {
-    return products.find((p) => String(p.id) === String(selectedProductId)) || null
-  }, [products, selectedProductId])
+    return activeProducts.find((p) => String(p.id) === String(selectedProductId)) || null
+  }, [activeProducts, selectedProductId])
 
-  // Auto calculate total
+  const selectedSupplier = useMemo(() => {
+    return activeSuppliers.find((s) => s.id === String(selectedSupplierId)) || null
+  }, [activeSuppliers, selectedSupplierId])
+
+  const effectiveStorageLocation = useMemo(() => {
+    if (storageLocation && locations.includes(storageLocation)) return storageLocation
+    return locations[0] || ''
+  }, [storageLocation, locations])
+
+  const { getAvailableAt, loadingStock } = useLocationStock(selectedProduct?.id)
+
+  const availableAtLocation = selectedProduct
+    ? getAvailableAt(effectiveStorageLocation, selectedProduct.currentStock)
+    : 0
+
+  const qtyRules = useMemo(() => getUnitQuantityRules(selectedProduct?.unit), [selectedProduct?.unit])
+
+  // Auto calculate total (NaN / invalid guarded)
   const totalAmount = useMemo(() => {
-    const q = Number(receivedQty) || 0
-    const p = Number(unitPrice) || 0
+    const q = Number(receivedQty)
+    const p = Number(unitPrice)
+    if (!Number.isFinite(q) || q <= 0 || unitPrice === '' || !Number.isFinite(p) || p < 0) {
+      return 0
+    }
     return q * p
   }, [receivedQty, unitPrice])
+
+  const updatedStockAfterReceipt = useMemo(() => {
+    if (!selectedProduct) return 0
+    const q = Number(receivedQty)
+    return availableAtLocation + (Number.isFinite(q) && q > 0 ? q : 0)
+  }, [selectedProduct, availableAtLocation, receivedQty])
 
   const showToast = (msg) => {
     setToast(msg)
     setTimeout(() => setToast(''), 3000)
   }
 
-  // Handle product selection change
+  // Handle product selection change (always clears/replaces stale product fields)
   const handleProductChange = (e) => {
     const prodId = e.target.value
     setSelectedProductId(prodId)
     setFormError('')
-    const found = products.find((p) => String(p.id) === String(prodId))
+
+    if (!prodId) {
+      setUnitPrice('')
+      setReceivedQty('')
+      return
+    }
+
+    const found = activeProducts.find((p) => String(p.id) === String(prodId))
     if (found) {
-      if (found.costPrice && !unitPrice) setUnitPrice(String(found.costPrice))
-      if (found.supplier && !supplierName) setSupplierName(found.supplier)
-      if (found.storageLocation) setStorageLocation(found.storageLocation)
+      setUnitPrice(found.costPrice != null ? String(found.costPrice) : '')
+      if (found.storageLocation && locations.includes(found.storageLocation)) {
+        setStorageLocation(found.storageLocation)
+      } else if (locations.length > 0 && !locations.includes(storageLocation)) {
+        setStorageLocation(locations[0])
+      }
     }
   }
 
   const handleResetForm = () => {
     setSelectedProductId('')
+    setSelectedSupplierId('')
     setReceivedQty('')
     setUnitPrice('')
-    setSupplierName('')
-    setPurchaseDate(new Date().toISOString().slice(0, 10))
+    setPurchaseDate(getTodayIstDate())
     setInvoiceNumber('')
-    setStorageLocation('Main Warehouse')
+    setStorageLocation(locations[0] || '')
     setRemarks('')
     setFormError('')
   }
@@ -144,36 +213,82 @@ export default function StockIn() {
   // Handle save stock in
   const handleSubmitStockIn = async (e) => {
     e.preventDefault()
-    if (submitting) return
+    if (submitting || loadingStock) return
     setFormError('')
 
     if (!selectedProduct) {
-      setFormError(t('Please select a valid inventory product.'))
+      setFormError(t('Please select a valid active product from Products Master.'))
+      return
+    }
+
+    if (endpointErrors?.suppliers) {
+      setFormError(`${t('Unable to load suppliers')}: ${endpointErrors.suppliers}`)
+      return
+    }
+    if (!activeSuppliers.length) {
+      setFormError(t('No active suppliers available. Please create a supplier in Masters -> Suppliers first.'))
+      return
+    }
+    if (!selectedSupplier) {
+      setFormError(t('Please select an active supplier from Suppliers Master.'))
+      return
+    }
+
+    if (endpointErrors?.locations && !effectiveStorageLocation) {
+      setFormError(`${t('Unable to load storage locations')}: ${endpointErrors.locations}`)
+      return
+    }
+    if (!effectiveStorageLocation) {
+      setFormError(t('Please select a valid backend storage location.'))
       return
     }
 
     const qty = Number(receivedQty)
-    if (!qty || qty <= 0) {
+    if (receivedQty === '' || !Number.isFinite(qty) || qty <= 0) {
       setFormError(t('Received quantity must be greater than zero.'))
+      return
+    }
+    if (qtyRules.isDiscrete && !Number.isInteger(qty)) {
+      setFormError(
+        `${t('Received quantity for')} ${selectedProduct.unit} ${t('must be a whole number.')}`
+      )
+      return
+    }
+    const [, decPart = ''] = String(receivedQty).trim().split('.')
+    if (decPart.length > qtyRules.maxDecimals) {
+      setFormError(
+        `${t('Received quantity for')} ${selectedProduct.unit || t('this unit')} ${t('supports at most')} ${qtyRules.maxDecimals} ${t('decimal places.')}`
+      )
       return
     }
 
     const price = Number(unitPrice)
-    if (unitPrice === '' || price < 0 || Number.isNaN(price)) {
-      setFormError(t('Please enter a valid non-negative unit price.'))
+    if (unitPrice === '' || !Number.isFinite(price) || price < 0) {
+      setFormError(t('Please enter a valid non-negative unit purchase price.'))
+      return
+    }
+
+    const currentTodayIst = getTodayIstDate()
+    if (!purchaseDate || Number.isNaN(Date.parse(purchaseDate))) {
+      setFormError(t('Please enter a valid Purchase / Delivery date.'))
+      return
+    }
+    if (purchaseDate > currentTodayIst) {
+      setFormError(t('Purchase / Delivery date cannot be in the future.'))
       return
     }
 
     const normalizedRef = invoiceNumber.trim().toLowerCase()
     if (normalizedRef) {
-      const duplicate = stockInRecords.find(
-        (rec) =>
-          String(rec.productId) === String(selectedProduct.id) &&
-          String(rec.invoiceNumber || '').trim().toLowerCase() === normalizedRef
-      )
+      const duplicate = stockInRecords.find((rec) => {
+        const recId = String(rec.id || '').trim().toLowerCase()
+        const recInv = String(rec.invoiceNumber || '').trim().toLowerCase()
+        if (recId === normalizedRef && recId.startsWith('pur-')) return true
+        return String(rec.productId) === String(selectedProduct.id) && (recId === normalizedRef || recInv === normalizedRef)
+      })
       if (duplicate) {
         setFormError(
-          `Duplicate Stock In prevented: "${invoiceNumber.trim()}" is already recorded for ${selectedProduct.productName}. Purchases already credit stock automatically.`
+          `Duplicate Stock In prevented: "${invoiceNumber.trim()}" is already recorded (${duplicate.id}). Purchases already credit stock automatically.`
         )
         return
       }
@@ -181,7 +296,7 @@ export default function StockIn() {
 
     setSubmitting(true)
     try {
-      await recordStockIn({
+      const saved = await recordStockIn({
         productId: selectedProduct.id,
         productCode: selectedProduct.productCode,
         productName: selectedProduct.productName,
@@ -189,14 +304,18 @@ export default function StockIn() {
         quantity: qty,
         unit: selectedProduct.unit,
         unitPrice: price,
-        supplierName: supplierName.trim() || selectedProduct.supplier || 'Direct Agro Supplier',
+        supplierId: Number(selectedSupplier.id),
+        supplierName: selectedSupplier.name,
         purchaseDate,
-        invoiceNumber: invoiceNumber.trim() || `INV-${Date.now().toString().slice(-4)}`,
-        storageLocation: storageLocation || selectedProduct.storageLocation || 'Main Warehouse',
+        invoiceNumber: invoiceNumber.trim() || undefined,
+        storageLocation: effectiveStorageLocation,
         remarks: remarks.trim(),
       })
 
-      showToast(`${t('Stock In recorded')}: +${qty} ${selectedProduct.unit} — ${selectedProduct.productName}`)
+      const txLabel = saved?.transactionNo ? ` (${saved.transactionNo})` : ''
+      showToast(
+        `${t('Stock In recorded')}${txLabel}: +${receivedQuantityFormat.format(qty)} ${selectedProduct.unit} — ${selectedProduct.productName}`
+      )
       handleResetForm()
       setIsModalOpen(false)
     } catch (err) {
@@ -360,19 +479,46 @@ export default function StockIn() {
 
               <div className="form-section">
                 <div className="form-grid">
+                  {/* Auto-generated Stock In Reference */}
+                  <AutoReferenceField
+                    className="field-wide"
+                    label="Stock In Ref"
+                    placeholder="SIN-YYYY-NNN"
+                    fetchNextNo={fetchNextStockInNoApi}
+                  />
+
                   {/* Select Product */}
                   <label className="field-wide">
                     {t('Select Product')} <em>*</em>
                     <select value={selectedProductId} onChange={handleProductChange} required>
-                      <option value="">{t('-- Choose product from catalog --')}</option>
-                      {products
-                        .filter((p) => p.status === 'Active')
-                        .map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.productName} ({p.productCode}) &bull; {t('Current Stock')}: {p.currentStock} {p.unit}
-                          </option>
-                        ))}
+                      <option value="">
+                        {loading && activeProducts.length === 0
+                          ? t('Loading products...')
+                          : activeProducts.length === 0
+                            ? t('No active products available')
+                            : t('-- Choose product from catalog --')}
+                      </option>
+                      {activeProducts.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.productName} ({p.productCode}) &bull; {t('Current Stock')}: {receivedQuantityFormat.format(p.currentStock)} {p.unit}
+                        </option>
+                      ))}
                     </select>
+                    {endpointErrors?.products && (
+                      <span className="field-error" style={{ color: '#b91c1c', fontSize: '12px', marginTop: '4px' }}>
+                        {endpointErrors.products}
+                      </span>
+                    )}
+                  </label>
+
+                  {/* Product Code Display */}
+                  <label>
+                    {t('Product Code')}
+                    <input
+                      readOnly
+                      value={selectedProduct ? selectedProduct.productCode : '—'}
+                      style={{ background: '#f8fafc', color: '#475569', fontWeight: 600 }}
+                    />
                   </label>
 
                   {/* Category Display */}
@@ -395,14 +541,30 @@ export default function StockIn() {
                     />
                   </label>
 
+                  {/* Current Available Stock at Location */}
+                  <label>
+                    {t('Current Available Stock')}
+                    <input
+                      readOnly
+                      value={
+                        selectedProduct
+                          ? (loadingStock
+                              ? t('Checking stock...')
+                              : `${receivedQuantityFormat.format(availableAtLocation)} ${selectedProduct.unit}`)
+                          : '—'
+                      }
+                      style={{ background: '#f8fafc', color: '#0f172a', fontWeight: 600 }}
+                    />
+                  </label>
+
                   {/* Received Quantity */}
                   <label>
                     {t('Received Quantity')} <em>*</em>
                     <input
                       type="number"
-                      min="0.01"
-                      step="any"
-                      placeholder={t('e.g. 50')}
+                      min={qtyRules.min}
+                      step={qtyRules.step}
+                      placeholder={qtyRules.isDiscrete ? t('e.g. 50') : t('e.g. 50.50')}
                       value={receivedQty}
                       onChange={(e) => {
                         setReceivedQty(e.target.value)
@@ -418,7 +580,7 @@ export default function StockIn() {
                     <input
                       type="number"
                       min="0"
-                      step="any"
+                      step="0.01"
                       placeholder={t('e.g. 270')}
                       value={unitPrice}
                       onChange={(e) => {
@@ -434,26 +596,56 @@ export default function StockIn() {
                     {t('Total Value (₹)')}
                     <input
                       readOnly
-                      value={totalAmount > 0 ? `₹${totalAmount.toLocaleString('en-IN')}` : '₹0'}
+                      value={stockInCurrencyFormat.format(Number.isFinite(totalAmount) ? totalAmount : 0)}
                       style={{ background: '#f8fafc', color: '#15803d', fontWeight: 700 }}
+                    />
+                  </label>
+
+                  {/* Updated Stock Preview */}
+                  <label>
+                    {t('Updated Stock (After Receipt)')}
+                    <input
+                      readOnly
+                      value={
+                        selectedProduct
+                          ? (loadingStock
+                              ? t('Checking stock...')
+                              : `${receivedQuantityFormat.format(updatedStockAfterReceipt)} ${selectedProduct.unit}`)
+                          : '—'
+                      }
+                      style={{ background: '#f0fdf4', color: '#15803d', fontWeight: 700 }}
                     />
                   </label>
 
                   {/* Supplier Name */}
                   <label>
-                    {t('Supplier Name')}
-                    <input
-                      type="text"
-                      placeholder={t('e.g. IFFCO Agro Center')}
-                      value={supplierName}
-                      list="stock-in-suppliers-list"
-                      onChange={(e) => setSupplierName(e.target.value)}
-                    />
-                    <datalist id="stock-in-suppliers-list">
-                      {(suppliers || []).map((s) => (
-                        <option key={s.id || s.supplierName} value={s.supplierName || s.name} />
+                    {t('Supplier')} <em>*</em>
+                    <select
+                      value={selectedSupplierId}
+                      onChange={(e) => {
+                        setSelectedSupplierId(e.target.value)
+                        setFormError('')
+                      }}
+                      required
+                    >
+                      <option value="">
+                        {loading && activeSuppliers.length === 0
+                          ? t('Loading suppliers...')
+                          : activeSuppliers.length === 0
+                            ? t('No active suppliers available')
+                            : t('-- Select supplier --')}
+                      </option>
+                      {activeSuppliers.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.code ? `${s.name} (${s.code})` : s.name}
+                        </option>
                       ))}
-                    </datalist>
+                    </select>
+                    {endpointErrors?.suppliers && (
+                      <span className="field-error" style={{ color: '#b91c1c', fontSize: '12px', marginTop: '4px' }}>
+                        {endpointErrors.suppliers}
+                      </span>
+                    )}
                   </label>
 
                   {/* Purchase Date */}
@@ -461,8 +653,12 @@ export default function StockIn() {
                     {t('Purchase / Delivery Date')} <em>*</em>
                     <input
                       type="date"
+                      max={todayIst}
                       value={purchaseDate}
-                      onChange={(e) => setPurchaseDate(e.target.value)}
+                      onChange={(e) => {
+                        setPurchaseDate(e.target.value)
+                        setFormError('')
+                      }}
                       required
                     />
                   </label>
@@ -471,16 +667,30 @@ export default function StockIn() {
                   <label>
                     {t('Storage Location')} <em>*</em>
                     <select
-                      value={storageLocation}
-                      onChange={(e) => setStorageLocation(e.target.value)}
+                      value={effectiveStorageLocation}
+                      onChange={(e) => {
+                        setStorageLocation(e.target.value)
+                        setFormError('')
+                      }}
                       required
                     >
-                      {(locations?.length ? locations : ['Main Warehouse']).map((loc) => (
-                        <option key={loc} value={loc}>
-                          {loc}
+                      {locations.length === 0 ? (
+                        <option value="">
+                          {loading ? t('Loading storage locations...') : t('No backend storage locations available')}
                         </option>
-                      ))}
+                      ) : (
+                        locations.map((loc) => (
+                          <option key={loc} value={loc}>
+                            {loc}
+                          </option>
+                        ))
+                      )}
                     </select>
+                    {endpointErrors?.locations && (
+                      <span className="field-error" style={{ color: '#b91c1c', fontSize: '12px', marginTop: '4px' }}>
+                        {endpointErrors.locations}
+                      </span>
+                    )}
                   </label>
 
                   {/* Invoice Number */}
@@ -490,7 +700,10 @@ export default function StockIn() {
                       type="text"
                       placeholder={t('e.g. INV-2026-101')}
                       value={invoiceNumber}
-                      onChange={(e) => setInvoiceNumber(e.target.value)}
+                      onChange={(e) => {
+                        setInvoiceNumber(e.target.value)
+                        setFormError('')
+                      }}
                     />
                   </label>
 
@@ -519,8 +732,8 @@ export default function StockIn() {
                 >
                   {t('Cancel')}
                 </button>
-                <button className="save-button" type="submit" disabled={submitting}>
-                  {submitting ? t('Saving...') : t('Save Inward Consignment')}
+                <button className="save-button" type="submit" disabled={submitting || loadingStock}>
+                  {submitting ? t('Saving...') : loadingStock ? t('Checking stock...') : t('Save Inward Consignment')}
                 </button>
               </div>
             </footer>
@@ -684,6 +897,7 @@ export default function StockIn() {
                           onClick={() => {
                             setQuery('')
                             setSelectedCategory('All')
+                            setPage(1)
                           }}
                         >
                           {t('Clear Filters')}

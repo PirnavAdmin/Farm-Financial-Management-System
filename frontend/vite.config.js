@@ -19,6 +19,12 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     cacheDir: '.vite-cache',
+    resolve: {
+      dedupe: ['react', 'react-dom']
+    },
+    optimizeDeps: {
+      include: ['i18next', 'react-i18next', 'pdfjs-dist', 'mammoth', 'tesseract.js']
+    },
     server: {
       proxy: {
         '/api': {

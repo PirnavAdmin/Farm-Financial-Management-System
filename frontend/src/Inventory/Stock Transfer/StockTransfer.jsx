@@ -2,6 +2,8 @@ import { ArrowLeftRight, ArrowRight, Check, ChevronLeft, ChevronRight, MapPin, P
 import { useMemo, useState } from 'react'
 import { useInventoryContext } from '../InventoryContext'
 import useLocationStock from '../useLocationStock.js'
+import AutoReferenceField from '../AutoReferenceField'
+import { fetchNextStockTransferNoApi } from '../../services/inventoryService'
 import { useLocalization } from '../../LocalizationContext.jsx'
 import '../inventory.css'
 import './stockTransfer.css'
@@ -143,7 +145,7 @@ export default function StockTransfer() {
         sourceLocation,
         destinationLocation,
         transferDate,
-        referenceNumber: referenceNumber.trim() || `TRF-${Date.now().toString().slice(-4)}`,
+        referenceNumber: referenceNumber.trim() || undefined,
         remarks: remarks.trim(),
       })
 
@@ -302,6 +304,14 @@ export default function StockTransfer() {
 
               <div className="form-section">
                 <div className="form-grid">
+                  {/* Auto-generated Stock Transfer Reference */}
+                  <AutoReferenceField
+                    className="field-wide"
+                    label="Transfer Voucher No"
+                    placeholder="STR-YYYY-NNN"
+                    fetchNextNo={fetchNextStockTransferNoApi}
+                  />
+
                   {/* Select Product */}
                   <label className="field-wide">
                     {t('Select Product to Transfer')} <em>*</em>

@@ -50,22 +50,107 @@ function normalizeProductsForDropdown(rawProducts = [], rawInventory = []) {
   }))
 }
 
+export function extractPurchaseNoSeq(purchaseNo = '') {
+  const s = String(purchaseNo || '').trim()
+  const idx = s.lastIndexOf('-')
+  if (idx >= 0 && idx < s.length - 1) {
+    const parsed = Number(s.slice(idx + 1))
+    if (Number.isFinite(parsed) && parsed > 0) return parsed
+  }
+  return Number.MAX_SAFE_INTEGER
+}
+
+export function comparePurchaseRecordsAsc(a, b) {
+  const noA = String(a?.['Purchase No'] ?? a?.purchaseNo ?? '')
+  const noB = String(b?.['Purchase No'] ?? b?.purchaseNo ?? '')
+  const seqA = extractPurchaseNoSeq(noA)
+  const seqB = extractPurchaseNoSeq(noB)
+  if (seqA !== seqB) return seqA - seqB
+  const textCmp = noA.localeCompare(noB, undefined, { numeric: true, sensitivity: 'base' })
+  if (textCmp !== 0) return textCmp
+  return (Number(a?._raw?.id ?? a?.id ?? 0) || 0) - (Number(b?._raw?.id ?? b?.id ?? 0) || 0)
+}
+
+export function compareCodeOrRefAsc(valA = '', valB = '', idA = 0, idB = 0) {
+  const aStr = String(valA || '').trim()
+  const bStr = String(valB || '').trim()
+  const textCmp = aStr.localeCompare(bStr, undefined, { numeric: true, sensitivity: 'base' })
+  if (textCmp !== 0) return textCmp
+  return (Number(idA) || 0) - (Number(idB) || 0)
+}
+
+export function compareLedgerAsc(a, b) {
+  const dateA = String(a?.rawDate || a?.date || a?.transactionDate || '').slice(0, 10)
+  const dateB = String(b?.rawDate || b?.date || b?.transactionDate || '').slice(0, 10)
+  if (dateA !== dateB) return dateA.localeCompare(dateB)
+  const idA = Number(a?.rawId ?? a?.id ?? 0) || 0
+  const idB = Number(b?.rawId ?? b?.id ?? 0) || 0
+  if (idA !== idB) return idA - idB
+  return String(a?.transactionId || a?.referenceNumber || '').localeCompare(
+    String(b?.transactionId || b?.referenceNumber || ''),
+    undefined,
+    { numeric: true, sensitivity: 'base' }
+  )
+}
+
+const DISCRETE_UNIT_TOKENS = new Set([
+  'bag', 'bags', 'bottle', 'bottles', 'box', 'boxes',
+  'can', 'cans', 'carton', 'cartons', 'drum', 'drums',
+  'kit', 'kits', 'no', 'nos', 'packet', 'packets', 'pack', 'packs',
+  'pc', 'pcs', 'piece', 'pieces', 'roll', 'rolls', 'set', 'sets',
+  'unit', 'units'
+])
+
+export function getUnitQuantityRules(unit = '') {
+  const normalized = String(unit || '').trim().toLowerCase()
+  const isDiscrete = Boolean(normalized) && DISCRETE_UNIT_TOKENS.has(normalized)
+  return {
+    isDiscrete,
+    step: isDiscrete ? '1' : '0.01',
+    min: isDiscrete ? '1' : '0.01',
+    maxDecimals: isDiscrete ? 0 : 2,
+  }
+}
+
+export function getTodayIstDate(date = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date)
+}
+
+export async function fetchLocationsApi() {
+  const res = await api.get('/api/Inventory/locations')
+  const data = res.data || {}
+  if (Array.isArray(data.locations)) {
+    return data.locations.map((loc) => String(loc || '').trim()).filter(Boolean)
+  }
+  const items = Array.isArray(data.items) ? data.items : (Array.isArray(data) ? data : [])
+  return items
+    .map((item) => String(item?.storageLocation || item?.name || item?.location || item || '').trim())
+    .filter(Boolean)
+}
+
 export async function loadInventory(screen) {
   if (screen !== 'Purchases') throw new Error(`Unsupported inventory screen: ${screen}`)
 
-  const [purchasesList, rawProducts, rawInventory, rawSuppliers, rawFarmers, rawFarms, rawCrops] = await Promise.all([
+  const [purchasesList, rawProducts, rawInventory, rawSuppliers, rawFarmers, rawFarms, rawCrops, rawCropSeasons] = await Promise.all([
     fetchInventoryList('/api/Purchases'),
     fetchInventoryList('/api/Products', { paginated: true }).catch(() => []),
     fetchInventoryList('/api/Inventory', { paginated: true }).catch(() => []),
     fetchInventoryList('/api/Suppliers').catch(() => []),
     fetchInventoryList('/api/Farmers').catch(() => []),
     fetchInventoryList('/api/Farms').catch(() => []),
-    fetchInventoryList('/api/Crop').catch(() => [])
+    fetchInventoryList('/api/Crop').catch(() => []),
+    fetchInventoryList('/api/CropSeason').catch(() => [])
   ])
 
   const suppliers = rawSuppliers.map((s) => ({
     supplierId: s.id ?? s.supplierId,
-    supplierName: s.name ?? s.supplierName ?? s.companyName ?? ''
+    supplierName: s.name ?? s.supplierName ?? s.companyName ?? '',
+    farmerId: s.farmerId ?? null
   }))
   const farmers = rawFarmers.map((f) => ({
     farmerId: f.id ?? f.farmerId,
@@ -73,13 +158,23 @@ export async function loadInventory(screen) {
   }))
   const farms = rawFarms.map((f) => ({
     farmId: f.id ?? f.farmId,
-    farmName: f.farmName ?? f.name ?? `Farm #${f.id ?? f.farmId}`
+    farmName: f.farmName ?? f.name ?? `Farm #${f.id ?? f.farmId}`,
+    farmerId: f.farmerId ?? null
   }))
   const crops = rawCrops.map((c) => ({
     cropId: c.id ?? c.cropId,
     cropName: c.cropName ?? c.name ?? '',
     cropType: c.cropType ?? ''
   }))
+  const cropSeasons = rawCropSeasons
+    .filter((cs) => cs && (cs.farmId || cs.cropId))
+    .map((cs) => ({
+      farmId: cs.farmId ?? cs.farm?.id ?? null,
+      farmName: cs.farmName ?? cs.farm?.farmName ?? '',
+      cropId: cs.cropId ?? cs.crop?.id ?? null,
+      cropName: cs.cropName ?? cs.crop?.cropName ?? cs.crop?.name ?? '',
+      seasonName: cs.seasonName ?? cs.season ?? ''
+    }))
 
   const inventory = normalizeProductsForDropdown(rawProducts, rawInventory)
   const supplierById = new Map(suppliers.map((s) => [Number(s.supplierId), s.supplierName]))
@@ -108,40 +203,57 @@ export async function loadInventory(screen) {
       Status: row.paymentStatus || 'Pending',
       _raw: row
     }
-  })
+  }).sort(comparePurchaseRecordsAsc)
 
-  return { records, inventory, suppliers, farmers, farms, crops }
+  return { records, inventory, suppliers, farmers, farms, crops, cropSeasons }
 }
 
 function buildPurchaseDto(values, inventory = [], suppliers = [], farmers = [], farms = [], crops = [], rawRecord = null) {
+  const cleanProduct = values.Product && values.Product !== '\u2014' ? String(values.Product).trim() : ''
+  if (!cleanProduct) {
+    throw new Error('Please select a product before saving the purchase.')
+  }
+
   const quantity = Number(values.Quantity)
   const rate = Number(values.Rate)
-  if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(rate) || rate < 0) {
-    throw new Error('Enter a positive quantity and a valid non-negative rate.')
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    throw new Error('Quantity must be greater than zero.')
+  }
+  if (!Number.isFinite(rate) || rate < 0) {
+    throw new Error('Please enter a valid non-negative rate.')
   }
   if (!values['Purchase Date'] || Number.isNaN(Date.parse(values['Purchase Date']))) {
     throw new Error('Enter a valid purchase date.')
   }
 
-  const matchedProduct = inventory.find((entry) => String(entry.inventoryId) === values.Product || entry.itemName === values.Product)
-  const productName = matchedProduct?.itemName || values.Product || 'Agricultural Input'
+  const matchedProduct = inventory.find((entry) => String(entry.inventoryId) === cleanProduct || entry.itemName === cleanProduct)
+  if (inventory.length > 0 && !matchedProduct) {
+    throw new Error('Please select a valid product from the catalog.')
+  }
+  const productName = matchedProduct?.itemName || cleanProduct
   const unit = matchedProduct?.unit || values.Unit || 'Unit'
 
-  const cleanSupplier = values.Supplier && values.Supplier !== '\u2014' ? values.Supplier.trim() : ''
+  const cleanSupplier = values.Supplier && values.Supplier !== '\u2014' ? String(values.Supplier).trim() : ''
+  if (!cleanSupplier && !rawRecord?.supplierId) {
+    throw new Error('Please select a supplier before saving the purchase.')
+  }
   const matchedSupplier = suppliers.find((s) =>
     String(s.supplierId) === cleanSupplier ||
-    s.supplierName?.toLowerCase() === cleanSupplier.toLowerCase()
+    s.supplierName?.trim().toLowerCase() === cleanSupplier.toLowerCase()
   )
-  const supplierId = matchedSupplier?.supplierId || rawRecord?.supplierId || suppliers[0]?.supplierId
+  const supplierId = matchedSupplier?.supplierId || (cleanSupplier ? null : rawRecord?.supplierId)
   if (!supplierId) {
-    throw new Error('No supplier available. Please create a supplier in Masters -> Suppliers first.')
+    throw new Error(
+      suppliers.length === 0
+        ? 'No suppliers available. Please ensure Masters -> Suppliers loaded or add a supplier first.'
+        : 'Please select a valid supplier from the list.'
+    )
   }
 
-  const farmerId = rawRecord?.farmerId || farmers[0]?.farmerId || 1
-
   let farmId = null
+  let matchedFarm = null
   if (values.Farm && values.Farm !== '\u2014' && values.Farm !== '-') {
-    const matchedFarm = farms.find((f) => String(f.farmId) === values.Farm || f.farmName === values.Farm)
+    matchedFarm = farms.find((f) => String(f.farmId) === values.Farm || f.farmName === values.Farm)
     farmId = matchedFarm ? matchedFarm.farmId : (Number(values.Farm) || null)
   }
 
@@ -151,8 +263,20 @@ function buildPurchaseDto(values, inventory = [], suppliers = [], farmers = [], 
     cropId = matchedCrop ? matchedCrop.cropId : (Number(values.Crop) || null)
   }
 
-  const discount = Number(values.Discount && values.Discount !== '\u2014' ? values.Discount : 0) || 0
-  const taxRate = Number(values.Tax && values.Tax !== '\u2014' ? values.Tax : 0) || 0
+  const farmerId = rawRecord?.farmerId || matchedFarm?.farmerId || matchedSupplier?.farmerId || farmers[0]?.farmerId
+  if (!farmerId) {
+    throw new Error('No farmer profile is linked to this account or supplier. Please create a farmer in Masters -> Farmers first.')
+  }
+
+  const rawDiscount = values.Discount === '' || values.Discount === '\u2014' || values.Discount == null ? 0 : Number(values.Discount)
+  const rawTax = values.Tax === '' || values.Tax === '\u2014' || values.Tax == null ? 0 : Number(values.Tax)
+  if (!Number.isFinite(rawDiscount) || rawDiscount < 0) {
+    throw new Error('Discount must be a valid non-negative number.')
+  }
+  if (!Number.isFinite(rawTax) || rawTax < 0) {
+    throw new Error('Tax must be a valid non-negative number.')
+  }
+
   const paymentStatus = mapUiPaymentStatusToApi(values['Payment Status'])
   const purchaseDate = values['Purchase Date'].includes('T') ? values['Purchase Date'] : `${values['Purchase Date']}T00:00:00`
 
@@ -172,11 +296,22 @@ function buildPurchaseDto(values, inventory = [], suppliers = [], farmers = [], 
         storageLocation: values.StorageLocation || rawRecord?.storageLocation || 'Main Warehouse',
         quantity,
         rate,
-        discount,
-        taxRate
+        discount: rawDiscount,
+        taxRate: rawTax
       }
     ]
   }
+}
+
+export async function fetchNextPurchaseNoApi() {
+  const res = await api.get('/api/Purchases/next-number')
+  const data = res.data || {}
+  const nextNo = data.nextPurchaseNo || data.purchaseNo || data.nextNumber || (typeof data === 'string' ? data : '')
+  const trimmed = String(nextNo).trim()
+  if (!trimmed) {
+    throw new Error('The backend /api/Purchases/next-number endpoint returned an empty Purchase Number.')
+  }
+  return trimmed
 }
 
 export async function createPurchase(values, inventory, farms, crops, suppliers = [], farmers = []) {
@@ -204,6 +339,7 @@ export async function fetchInventoryWorkspaceApi() {
   const requests = [
     ['products', fetchInventoryList('/api/Products', { paginated: true })],
     ['directory', fetchInventoryList('/api/Inventory', { paginated: true })],
+    ['locations', fetchLocationsApi()],
     ['categories', fetchInventoryList('/api/ProductCategories')],
     ['units', fetchInventoryList('/api/Units')],
     ['suppliers', fetchInventoryList('/api/Suppliers')],
@@ -237,6 +373,7 @@ export async function fetchInventoryWorkspaceApi() {
   return {
     products: results.products,
     directory: results.directory,
+    locations: results.locations,
     categories: results.categories,
     units: results.units,
     suppliers: results.suppliers,
@@ -248,6 +385,43 @@ export async function fetchInventoryWorkspaceApi() {
     lowStock: results.lowStock,
     endpointErrors
   }
+}
+
+async function fetchNextNumberApi(endpoint, label) {
+  const res = await api.get(endpoint)
+  const data = res.data || {}
+  const nextNo =
+    data.nextNumber ||
+    data.transactionNo ||
+    data.referenceNumber ||
+    data.adjustmentNumber ||
+    data.transferNo ||
+    data.nextPurchaseNo ||
+    data.purchaseNo ||
+    data.nextCode ||
+    data.code ||
+    (typeof data === 'string' ? data : '')
+  const trimmed = String(nextNo).trim()
+  if (!trimmed) {
+    throw new Error(`The backend ${endpoint} endpoint returned an empty ${label}.`)
+  }
+  return trimmed
+}
+
+export function fetchNextStockInNoApi() {
+  return fetchNextNumberApi('/api/Inventory/stock-in/next-number', 'Stock In reference')
+}
+
+export function fetchNextStockOutNoApi() {
+  return fetchNextNumberApi('/api/Inventory/stock-out/next-number', 'Stock Out reference')
+}
+
+export function fetchNextStockTransferNoApi() {
+  return fetchNextNumberApi('/api/Inventory/stock-transfer/next-number', 'Stock Transfer reference')
+}
+
+export function fetchNextStockAdjustmentNoApi() {
+  return fetchNextNumberApi('/api/Inventory/stock-adjustment/next-number', 'Adjustment reference')
 }
 
 export async function postStockInApi(payload) {

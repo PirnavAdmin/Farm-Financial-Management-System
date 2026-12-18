@@ -15,7 +15,7 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { mapLedgerTypeToUi, useInventoryContext } from '../InventoryContext'
-import { fetchInventorySummaryApi, fetchStockLedgerPageApi } from '../../services/inventoryService'
+import { compareLedgerAsc, fetchInventorySummaryApi, fetchStockLedgerPageApi } from '../../services/inventoryService'
 import { useLocalization } from '../../LocalizationContext.jsx'
 import '../inventory.css'
 import './stockLedger.css'
@@ -54,6 +54,8 @@ function mapLedgerRowToUi(row, productById) {
     ? 'Opening Stock'
     : mapLedgerTypeToUi(row.transactionType)
   return {
+    rawId: Number(row.id) || 0,
+    rawDate: row.transactionDate || '',
     id: `LED-${row.id}`,
     date: row.transactionDate?.slice(0, 10) || '',
     transactionId: row.referenceNumber || `TX-${row.id}`,
@@ -98,7 +100,7 @@ export default function StockLedger() {
   const [pagedRows, setPagedRows] = useState([])
   const [totalCount, setTotalCount] = useState(0)
   const [unfilteredTotalCount, setUnfilteredTotalCount] = useState(0)
-  const [pageLoading, setPageLoading] = useState(false)
+  const [loadedRequestKey, setLoadedRequestKey] = useState('')
   const [pageError, setPageError] = useState('')
   const [summaryTotals, setSummaryTotals] = useState(null)
 
@@ -127,8 +129,13 @@ export default function StockLedger() {
     }
   }, [selectedProductCode, products, selectedCategory, categoryOptions, selectedType, query, fromDate, toDate])
 
+  const currentRequestKey = useMemo(
+    () => JSON.stringify({ ...serverFilterParams, page, pageSize, rev: stockLedgerRecords.length }),
+    [serverFilterParams, page, pageSize, stockLedgerRecords.length]
+  )
+  const pageLoading = loadedRequestKey !== currentRequestKey
+
   const loadLedgerPage = useCallback(async () => {
-    setPageLoading(true)
     setPageError('')
     try {
       const res = await fetchStockLedgerPageApi({
@@ -136,7 +143,7 @@ export default function StockLedger() {
         page,
         pageSize,
       })
-      const mapped = (res.items || []).map((row) => mapLedgerRowToUi(row, productById))
+      const mapped = (res.items || []).map((row) => mapLedgerRowToUi(row, productById)).sort(compareLedgerAsc)
       setPagedRows(mapped)
       setTotalCount(res.totalCount)
       const hasFilters = Boolean(
@@ -154,13 +161,47 @@ export default function StockLedger() {
       setPageError(err?.friendlyMessage || err?.message || 'Failed to load stock ledger page.')
       setPagedRows([])
     } finally {
-      setPageLoading(false)
+      setLoadedRequestKey(currentRequestKey)
     }
-  }, [serverFilterParams, page, pageSize, productById])
+  }, [serverFilterParams, page, pageSize, productById, currentRequestKey])
 
   useEffect(() => {
-    loadLedgerPage()
-  }, [loadLedgerPage, stockLedgerRecords])
+    let active = true
+    fetchStockLedgerPageApi({
+      ...serverFilterParams,
+      page,
+      pageSize,
+    })
+      .then((res) => {
+        if (!active) return
+        setPageError('')
+        const mapped = (res.items || []).map((row) => mapLedgerRowToUi(row, productById)).sort(compareLedgerAsc)
+        setPagedRows(mapped)
+        setTotalCount(res.totalCount)
+        const hasFilters = Boolean(
+          serverFilterParams.productId ||
+          serverFilterParams.categoryId ||
+          serverFilterParams.transactionType ||
+          serverFilterParams.search ||
+          serverFilterParams.fromDate ||
+          serverFilterParams.toDate
+        )
+        if (!hasFilters) {
+          setUnfilteredTotalCount(res.totalCount)
+        }
+      })
+      .catch((err) => {
+        if (!active) return
+        setPageError(err?.friendlyMessage || err?.message || 'Failed to load stock ledger page.')
+        setPagedRows([])
+      })
+      .finally(() => {
+        if (active) setLoadedRequestKey(currentRequestKey)
+      })
+    return () => {
+      active = false
+    }
+  }, [serverFilterParams, page, pageSize, productById, currentRequestKey])
 
   useEffect(() => {
     let active = true
@@ -240,7 +281,7 @@ export default function StockLedger() {
         })
         collected.push(...(nextPage.items || []))
       }
-      exportRows = collected.map((row) => mapLedgerRowToUi(row, productById))
+      exportRows = collected.map((row) => mapLedgerRowToUi(row, productById)).sort(compareLedgerAsc)
     } catch {
       // Fallback to currently loaded rows if export fetch fails
     }
