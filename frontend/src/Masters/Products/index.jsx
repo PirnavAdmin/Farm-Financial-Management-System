@@ -11,7 +11,15 @@ import {
   TriangleAlert
 } from 'lucide-react';
 import productService, { sortAndSequenceProducts } from '../../services/productService.js';
+import { cropService } from '../../services/cropService.js';
+import {
+  buildCropLinkedProducts,
+  cropNamesMatch,
+  saveCatalogOverride,
+  saveProductCropLink
+} from './cropProductRequirements.js';
 import { useInventoryContext } from '../../Inventory/InventoryContext.jsx';
+import ComboInput from '../../Sales/ComboInput.jsx';
 import TableActionMenu from '../../TableActionMenu.jsx';
 import { useLocalization } from '../../LocalizationContext.jsx';
 import './products.css';
@@ -40,10 +48,13 @@ function formatINR(amount) {
 
 // ─── Main Products Master Component ──────────────────────────────────────────
 export default function Products({ onNavigate }) {
+  void onNavigate;
   const { t } = useLocalization();
   const { refreshInventoryData } = useInventoryContext();
+
   // State: Data
   const [products, setProducts] = useState([]);
+  const [crops, setCrops] = useState([]);
   const [categories, setCategories] = useState([]);
   const [units, setUnits] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -52,6 +63,7 @@ export default function Products({ onNavigate }) {
   // State: Search & Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedCrop, setSelectedCrop] = useState('All');
   const [selectedStatus, setSelectedStatus] = useState('All');
 
   // State: Pagination
@@ -67,12 +79,14 @@ export default function Products({ onNavigate }) {
   // State: Form State & Validation
   const initialFormState = {
     code: '',
+    primaryCrop: '',
     name: '',
     categoryId: 1,
     unitId: 5,
     standardCost: '',
     reorderLevel: '',
     description: '',
+    applicableCrops: [],
     status: 'Active'
   };
   const [formData, setFormData] = useState(initialFormState);
@@ -84,26 +98,40 @@ export default function Products({ onNavigate }) {
   // State: Feedback Toast
   const [toast, setToast] = useState(null);
 
-  const showToast = (message, type = 'success') => {
+  const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type });
     setTimeout(() => {
       setToast(null);
     }, 4000);
-  };
+  }, []);
+
+  const fetchProductsPayload = useCallback(async () => {
+    const [catList, unitList, prodList, cropList] = await Promise.all([
+      productService.getCategories(),
+      productService.getUnits(),
+      productService.getProducts(),
+      cropService.getCrops().catch(() => [])
+    ]);
+    const validCrops = Array.isArray(cropList) ? cropList : [];
+    const mergedProducts = buildCropLinkedProducts({
+      backendProducts: prodList,
+      crops: validCrops,
+      categories: catList,
+      units: unitList
+    });
+    return { catList, unitList, validCrops, mergedProducts };
+  }, []);
 
   // ─── Load Data ─────────────────────────────────────────────────────────────
   const loadData = useCallback(async () => {
     setLoading(true);
     setLoadError('');
     try {
-      const [catList, unitList, prodList] = await Promise.all([
-        productService.getCategories(),
-        productService.getUnits(),
-        productService.getProducts()
-      ]);
+      const { catList, unitList, validCrops, mergedProducts } = await fetchProductsPayload();
+      setCrops(validCrops);
       setCategories(catList);
       setUnits(unitList);
-      setProducts(prodList);
+      setProducts(mergedProducts);
     } catch (err) {
       const msg = err?.message || 'Unable to load products from backend.';
       setProducts([]);
@@ -112,13 +140,51 @@ export default function Products({ onNavigate }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchProductsPayload, showToast]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    let active = true;
+    fetchProductsPayload()
+      .then(({ catList, unitList, validCrops, mergedProducts }) => {
+        if (!active) return;
+        setLoadError('');
+        setCrops(validCrops);
+        setCategories(catList);
+        setUnits(unitList);
+        setProducts(mergedProducts);
+      })
+      .catch((err) => {
+        if (!active) return;
+        const msg = err?.message || 'Unable to load products from backend.';
+        setProducts([]);
+        setLoadError(msg);
+        showToast(msg, 'error');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchProductsPayload, showToast]);
 
-  // ─── Always keep products in ascending order (1, 2, 3...) ─────────────────
+  // ─── Unique Crop Options from Crops Module ─────────────────────────────────
+  const cropOptions = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    for (const c of crops) {
+      const name = String(c?.cropName || c?.name || '').trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(name);
+      }
+    }
+    return list;
+  }, [crops]);
+
+  // ─── Always keep products in ascending Product Code order ──────────────────
   const orderedProducts = useMemo(() => sortAndSequenceProducts(products), [products]);
 
   // ─── Filtered Data ─────────────────────────────────────────────────────────
@@ -134,7 +200,8 @@ export default function Products({ onNavigate }) {
           p.name?.toLowerCase().includes(q) ||
           p.categoryName?.toLowerCase().includes(q) ||
           p.description?.toLowerCase().includes(q) ||
-          p.unitName?.toLowerCase().includes(q)
+          p.unitName?.toLowerCase().includes(q) ||
+          (p.applicableCrops || []).some((c) => String(c).toLowerCase().includes(q))
       );
     }
 
@@ -145,25 +212,28 @@ export default function Products({ onNavigate }) {
       );
     }
 
+    // Crop filter
+    if (selectedCrop !== 'All') {
+      result = result.filter((p) =>
+        (p.applicableCrops || []).some((c) => cropNamesMatch(c, selectedCrop))
+      );
+    }
+
     // Status filter
     if (selectedStatus !== 'All') {
       result = result.filter((p) => p.status === selectedStatus);
     }
 
     return result;
-  }, [orderedProducts, searchQuery, selectedCategory, selectedStatus]);
-
-  // Reset page when filters change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchQuery, selectedCategory, selectedStatus]);
+  }, [orderedProducts, searchQuery, selectedCategory, selectedCrop, selectedStatus]);
 
   // ─── Pagination Calculations ───────────────────────────────────────────────
   const totalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
   const paginatedProducts = useMemo(() => {
-    const startIndex = (currentPage - 1) * pageSize;
+    const startIndex = (safeCurrentPage - 1) * pageSize;
     return filteredProducts.slice(startIndex, startIndex + pageSize);
-  }, [filteredProducts, currentPage, pageSize]);
+  }, [filteredProducts, safeCurrentPage, pageSize]);
 
   // ─── Summary Statistics ───────────────────────────────────────────────────
   const stats = useMemo(() => {
@@ -197,14 +267,17 @@ export default function Products({ onNavigate }) {
   };
 
   const openAddModal = () => {
+    const defaultCrop = selectedCrop !== 'All' ? selectedCrop : (cropOptions[0] || '');
     setFormData({
       code: '',
+      primaryCrop: defaultCrop,
       name: '',
       categoryId: categories[0]?.id || 1,
       unitId: units[0]?.id || 5,
       standardCost: '',
       reorderLevel: '',
       description: '',
+      applicableCrops: defaultCrop ? [defaultCrop] : [],
       status: 'Active'
     });
     setFormErrors({});
@@ -215,23 +288,103 @@ export default function Products({ onNavigate }) {
 
   const openEditModal = (product) => {
     setSelectedProduct(product);
+    const linked = Array.isArray(product.applicableCrops) ? [...product.applicableCrops] : [];
+    const activeCrop =
+      selectedCrop !== 'All' && linked.some((c) => cropNamesMatch(c, selectedCrop))
+        ? selectedCrop
+        : linked[0] || cropOptions[0] || '';
     setFormData({
       code: product.code || '',
+      primaryCrop: activeCrop,
       name: product.name || '',
       categoryId: product.categoryId || 1,
       unitId: product.unitId || 5,
       standardCost: product.standardCost != null ? String(product.standardCost) : '',
       reorderLevel: product.reorderLevel != null ? String(product.reorderLevel) : '',
       description: product.description || '',
+      applicableCrops: linked,
       status: product.status || 'Active'
     });
     setFormErrors({});
+    setNextCodeError('');
+    setNextCodeLoading(false);
     setModalMode('edit');
+  };
+
+  // Items needed options for the currently selected Crop Name in modal
+  const modalCropItemSuggestions = useMemo(() => {
+    const activeCrop = formData.primaryCrop;
+    const pool = activeCrop
+      ? orderedProducts.filter((p) =>
+          (p.applicableCrops || []).some((c) => cropNamesMatch(c, activeCrop))
+        )
+      : orderedProducts;
+    const seen = new Set();
+    const list = [];
+    for (const p of pool) {
+      if (!p?.name || seen.has(p.name)) continue;
+      seen.add(p.name);
+      list.push({
+        value: p.name,
+        label: `${p.name} (${p.categoryName || 'Input'})`
+      });
+    }
+    return list;
+  }, [orderedProducts, formData.primaryCrop]);
+
+  const handlePrimaryCropChange = (cropName) => {
+    setFormData((prev) => {
+      const existing = Array.isArray(prev.applicableCrops) ? prev.applicableCrops : [];
+      const hasCrop = !cropName || existing.some((c) => cropNamesMatch(c, cropName));
+      return {
+        ...prev,
+        primaryCrop: cropName,
+        applicableCrops: hasCrop ? existing : [cropName, ...existing]
+      };
+    });
+  };
+
+  const handleItemNeededChange = (e) => {
+    const nextName = e.target.value;
+    const matched = orderedProducts.find(
+      (p) => String(p.name || '').trim().toLowerCase() === String(nextName || '').trim().toLowerCase()
+    );
+    setFormData((prev) => {
+      if (!matched || modalMode === 'edit') {
+        return { ...prev, name: nextName };
+      }
+      return {
+        ...prev,
+        name: nextName,
+        categoryId: matched.categoryId || prev.categoryId,
+        unitId: matched.unitId || prev.unitId,
+        standardCost: prev.standardCost || (matched.standardCost != null ? String(matched.standardCost) : ''),
+        reorderLevel: prev.reorderLevel || (matched.reorderLevel != null ? String(matched.reorderLevel) : ''),
+        description: prev.description || matched.description || ''
+      };
+    });
+    if (formErrors.name) {
+      setFormErrors((prev) => {
+        const next = { ...prev };
+        delete next.name;
+        return next;
+      });
+    }
+  };
+
+  const toggleFormCrop = (cropName) => {
+    setFormData((prev) => {
+      const existing = Array.isArray(prev.applicableCrops) ? prev.applicableCrops : [];
+      const isSelected = existing.some((c) => cropNamesMatch(c, cropName));
+      const nextCrops = isSelected
+        ? existing.filter((c) => !cropNamesMatch(c, cropName))
+        : [...existing, cropName];
+      return { ...prev, applicableCrops: nextCrops };
+    });
   };
 
   const handleInputChange = (field, value) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
-    // Clear field-level error on change
     if (formErrors[field]) {
       setFormErrors((prev) => {
         const next = { ...prev };
@@ -253,7 +406,6 @@ export default function Products({ onNavigate }) {
     } else if (!trimmedCode) {
       errors.code = 'Product code is required.';
     } else {
-      // Duplicate code check
       const isDuplicate = products.some((p) => {
         if (modalMode === 'edit' && selectedProduct && String(p.id) === String(selectedProduct.id)) {
           return false;
@@ -302,16 +454,45 @@ export default function Products({ onNavigate }) {
 
     setIsSubmitting(true);
     try {
-      if (modalMode === 'add') {
-        const created = await productService.createProduct({ ...formData, autoAssignCode: true });
-        showToast(`Product "${created.name}" created successfully.`);
-      } else if (modalMode === 'edit' && selectedProduct) {
-        const updated = await productService.updateProduct(selectedProduct.id, formData);
-        showToast(`Product "${updated.name}" updated successfully.`);
+      if (modalMode === 'edit' && selectedProduct?.isCropCatalogItem) {
+        const catObj = categories.find((c) => String(c.id) === String(formData.categoryId));
+        const unitObj = units.find((u) => String(u.id) === String(formData.unitId));
+        const targetKey = selectedProduct.catalogKey || selectedProduct.code;
+        saveCatalogOverride(targetKey, {
+          code: formData.code.trim(),
+          name: formData.name.trim(),
+          categoryId: Number(formData.categoryId) || selectedProduct.categoryId,
+          categoryName: catObj?.name || selectedProduct.categoryName,
+          unitId: Number(formData.unitId) || selectedProduct.unitId,
+          unitName: unitObj?.name || selectedProduct.unitName,
+          unitShortCode: unitObj?.shortCode || selectedProduct.unitShortCode,
+          standardCost: Number(formData.standardCost) || 0,
+          reorderLevel: Number(formData.reorderLevel) || 0,
+          description: (formData.description || '').trim(),
+          status: formData.status || 'Active'
+        });
+        saveProductCropLink(targetKey, formData.applicableCrops);
+        saveProductCropLink(formData.code.trim(), formData.applicableCrops);
+        showToast(`Product "${formData.name.trim()}" updated successfully.`);
+        setModalMode(null);
+        setSelectedProduct(null);
+        await loadData();
+      } else {
+        if (modalMode === 'add') {
+          const created = await productService.createProduct({ ...formData, autoAssignCode: true });
+          saveProductCropLink(created.code, formData.applicableCrops);
+          if (created.id) saveProductCropLink(`ID:${created.id}`, formData.applicableCrops);
+          showToast(`Product "${created.name}" created successfully.`);
+        } else if (modalMode === 'edit' && selectedProduct) {
+          const updated = await productService.updateProduct(selectedProduct.id, formData);
+          saveProductCropLink(updated.code || formData.code, formData.applicableCrops);
+          if (selectedProduct.id) saveProductCropLink(`ID:${selectedProduct.id}`, formData.applicableCrops);
+          showToast(`Product "${updated.name}" updated successfully.`);
+        }
+        setModalMode(null);
+        setSelectedProduct(null);
+        await Promise.all([loadData(), refreshInventoryData()]);
       }
-      setModalMode(null);
-      setSelectedProduct(null);
-      await Promise.all([loadData(), refreshInventoryData()]);
     } catch (err) {
       setFormErrors((prev) => ({
         ...prev,
@@ -327,12 +508,25 @@ export default function Products({ onNavigate }) {
     if (!deactivateProduct) return;
     setIsSubmitting(true);
     try {
-      const res = await productService.deleteProduct(deactivateProduct.id, {
-        forceDeactivate: deactivateProduct.status === 'Active'
-      });
-      showToast(res.message || 'Product updated successfully.');
-      setDeactivateProduct(null);
-      await Promise.all([loadData(), refreshInventoryData()]);
+      if (deactivateProduct.isCropCatalogItem) {
+        const targetKey = deactivateProduct.catalogKey || deactivateProduct.code;
+        if (deactivateProduct.status === 'Active') {
+          saveCatalogOverride(targetKey, { status: 'Inactive' });
+          showToast(`Product "${deactivateProduct.name}" deactivated safely.`);
+        } else {
+          saveCatalogOverride(targetKey, { deleted: true });
+          showToast(`Product "${deactivateProduct.name}" deleted.`);
+        }
+        setDeactivateProduct(null);
+        await loadData();
+      } else {
+        const res = await productService.deleteProduct(deactivateProduct.id, {
+          forceDeactivate: deactivateProduct.status === 'Active'
+        });
+        showToast(res.message || 'Product updated successfully.');
+        setDeactivateProduct(null);
+        await Promise.all([loadData(), refreshInventoryData()]);
+      }
     } catch (err) {
       showToast(err.message || 'Failed to update product status.', 'error');
     } finally {
@@ -346,7 +540,7 @@ export default function Products({ onNavigate }) {
       showToast('No products to export in current filter view.', 'error');
       return;
     }
-    const headers = ['Product Code', 'Product Name', 'Category', 'Unit', 'Standard Cost (₹)', 'Reorder Level', 'Status', 'Description'];
+    const headers = ['Product Code', 'Product Name', 'Category', 'Unit', 'Standard Cost (₹)', 'Reorder Level', 'Applicable Crops', 'Status', 'Description'];
     const rows = filteredProducts.map((p) => [
       `"${p.code || ''}"`,
       `"${(p.name || '').replace(/"/g, '""')}"`,
@@ -354,6 +548,7 @@ export default function Products({ onNavigate }) {
       `"${p.unitName || ''} (${p.unitShortCode || ''})"`,
       `"${p.standardCost ?? 0}"`,
       `"${p.reorderLevel ?? 0}"`,
+      `"${(p.applicableCrops || []).join('; ').replace(/"/g, '""')}"`,
       `"${p.status || ''}"`,
       `"${(p.description || '').replace(/"/g, '""')}"`
     ]);
@@ -369,12 +564,18 @@ export default function Products({ onNavigate }) {
     showToast(`Exported ${filteredProducts.length} products to CSV.`);
   };
 
-  const hasActiveFilters = searchQuery.trim() !== '' || selectedCategory !== 'All' || selectedStatus !== 'All';
+  const hasActiveFilters =
+    searchQuery.trim() !== '' ||
+    selectedCategory !== 'All' ||
+    selectedCrop !== 'All' ||
+    selectedStatus !== 'All';
 
   const resetFilters = () => {
     setSearchQuery('');
     setSelectedCategory('All');
+    setSelectedCrop('All');
     setSelectedStatus('All');
+    setCurrentPage(1);
   };
 
   return (
@@ -475,12 +676,23 @@ export default function Products({ onNavigate }) {
             <input
               type="text"
               className="prd-search-input"
-              placeholder={t('Search products by code, name, category, or specs...')}
+              placeholder={t('Search products by code, name, category, crop, or specs...')}
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
             />
             {searchQuery && (
-              <button type="button" className="prd-search-clear" onClick={() => setSearchQuery('')} title={t('Clear search')}>
+              <button
+                type="button"
+                className="prd-search-clear"
+                onClick={() => {
+                  setSearchQuery('');
+                  setCurrentPage(1);
+                }}
+                title={t('Clear search')}
+              >
                 ✕
               </button>
             )}
@@ -488,12 +700,38 @@ export default function Products({ onNavigate }) {
 
           {/* Filters */}
           <div className="prd-toolbar-filters">
+            {/* Crop Filter */}
+            {cropOptions.length > 0 && (
+              <div className="prd-select-wrap">
+                <select
+                  className="prd-select-filter"
+                  value={selectedCrop}
+                  onChange={(e) => {
+                    setSelectedCrop(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  title={t('Filter by linked crop')}
+                >
+                  <option value="All">{t('All Crops')} ({cropOptions.length})</option>
+                  {cropOptions.map((cropName) => (
+                    <option key={cropName} value={cropName}>
+                      {cropName}
+                    </option>
+                  ))}
+                </select>
+                <span className="prd-select-arrow">▾</span>
+              </div>
+            )}
+
             {/* Category Filter */}
             <div className="prd-select-wrap">
               <select
                 className="prd-select-filter"
                 value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
+                onChange={(e) => {
+                  setSelectedCategory(e.target.value);
+                  setCurrentPage(1);
+                }}
                 title={t('Filter by input category')}
               >
                 <option value="All">{t('All Categories')} ({categories.length})</option>
@@ -511,7 +749,10 @@ export default function Products({ onNavigate }) {
               <select
                 className="prd-select-filter"
                 value={selectedStatus}
-                onChange={(e) => setSelectedStatus(e.target.value)}
+                onChange={(e) => {
+                  setSelectedStatus(e.target.value);
+                  setCurrentPage(1);
+                }}
                 title={t('Filter by active status')}
               >
                 <option value="All">{t('All Statuses')}</option>
@@ -537,9 +778,9 @@ export default function Products({ onNavigate }) {
             <thead>
               <tr>
                 <th style={{ width: '11%' }}>{t('Product Code')}</th>
-                <th style={{ width: '22%' }}>{t('Product Name & Specs')}</th>
-                <th style={{ width: '14%' }}>{t('Category')}</th>
-                <th style={{ width: '14%' }}>{t('Unit')}</th>
+                <th style={{ width: '24%' }}>{t('Product Name & Specs')}</th>
+                <th style={{ width: '13%' }}>{t('Category')}</th>
+                <th style={{ width: '13%' }}>{t('Unit')}</th>
                 <th style={{ width: '12%' }}>{t('Standard Cost')}</th>
                 <th style={{ width: '11%' }}>{t('Reorder Level')}</th>
                 <th style={{ width: '9%' }}>{t('Status')}</th>
@@ -595,21 +836,35 @@ export default function Products({ onNavigate }) {
                 paginatedProducts.map((p) => {
                   const catSlug = getCategorySlug(p.categoryName);
                   const isInactive = p.status === 'Inactive';
-
+                  const linkedCrops = Array.isArray(p.applicableCrops) ? p.applicableCrops : [];
                   return (
-                    <tr key={p.id}>
-                      {/* Product Code */}
+                    <tr key={p.id || p.code} style={isInactive ? { opacity: 0.72 } : {}}>
+                      {/* Code */}
                       <td>
                         <span className="prd-code-chip">{p.code}</span>
                       </td>
 
-                      {/* Product Name & Specs */}
+                      {/* Product Name & Crop Badges */}
                       <td>
                         <div className="prd-name-cell">
                           <div className="prd-name-info">
                             <span className="prd-name-text" title={p.name}>
                               {p.name}
                             </span>
+                            {linkedCrops.length > 0 && (
+                              <div className="prd-crop-badges" style={{ marginTop: '4px' }}>
+                                {linkedCrops.slice(0, 2).map((cropName) => (
+                                  <span key={cropName} className="prd-crop-pill" title={cropName}>
+                                    {cropName}
+                                  </span>
+                                ))}
+                                {linkedCrops.length > 2 && (
+                                  <span className="prd-crop-more" title={linkedCrops.slice(2).join(', ')}>
+                                    +{linkedCrops.length - 2}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -687,8 +942,8 @@ export default function Products({ onNavigate }) {
         {!loading && filteredProducts.length > 0 && (
           <div className="prd-table-footer">
             <div className="prd-pagination-info">
-              {t('Showing')} <strong>{(currentPage - 1) * pageSize + 1}</strong> {t('to')}{' '}
-              <strong>{Math.min(currentPage * pageSize, filteredProducts.length)}</strong> {t('of')}{' '}
+              {t('Showing')} <strong>{(safeCurrentPage - 1) * pageSize + 1}</strong> {t('to')}{' '}
+              <strong>{Math.min(safeCurrentPage * pageSize, filteredProducts.length)}</strong> {t('of')}{' '}
               <strong>{filteredProducts.length}</strong> {t('products')}
               {hasActiveFilters && ` (${t('filtered from')} ${products.length} ${t('total')})`}
             </div>
@@ -697,18 +952,18 @@ export default function Products({ onNavigate }) {
               <button
                 type="button"
                 className="prd-page-btn"
-                disabled={currentPage <= 1}
+                disabled={safeCurrentPage <= 1}
                 onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
               >
                 {t('Previous')}
               </button>
               <span className="prd-page-indicator">
-                {t('Page')} {currentPage} {t('of')} {totalPages}
+                {t('Page')} {safeCurrentPage} {t('of')} {totalPages}
               </span>
               <button
                 type="button"
                 className="prd-page-btn"
-                disabled={currentPage >= totalPages}
+                disabled={safeCurrentPage >= totalPages}
                 onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
               >
                 {t('Next')}
@@ -723,28 +978,33 @@ export default function Products({ onNavigate }) {
         <div className="prd-modal-backdrop" onClick={() => !isSubmitting && setModalMode(null)}>
           <div className="prd-modal" onClick={(e) => e.stopPropagation()}>
             <div className="prd-modal-header">
-              <h3>{modalMode === 'add' ? t('Add New Agricultural Product') : `${t('Edit Product')} — ${formData.code}`}</h3>
+              <h3>
+                {modalMode === 'add'
+                  ? t('Add New Agricultural Product')
+                  : `${t('Edit Product')} — ${formData.code}`}
+              </h3>
               <button
                 type="button"
                 className="prd-modal-close"
-                onClick={() => !isSubmitting && setModalMode(null)}
+                disabled={isSubmitting}
+                onClick={() => setModalMode(null)}
                 aria-label={t('Close')}
               >
                 ✕
               </button>
             </div>
 
-            <form className="prd-form" onSubmit={handleSubmit}>
+            <form onSubmit={handleSubmit}>
               <div className="prd-modal-body">
-                {/* Global error banner */}
                 {formErrors.submit && (
                   <div
                     style={{
+                      padding: '10px 14px',
+                      marginBottom: '16px',
                       background: '#fef2f2',
                       border: '1px solid #fecaca',
-                      color: '#b91c1c',
-                      padding: '10px 14px',
                       borderRadius: '8px',
+                      color: '#dc2626',
                       fontSize: '12.5px',
                       fontWeight: '500'
                     }}
@@ -754,7 +1014,7 @@ export default function Products({ onNavigate }) {
                 )}
 
                 <div className="prd-form-grid">
-                  {/* Product Code */}
+                  {/* Product Code (Read-only auto-generated in Add mode) */}
                   <div className="prd-field">
                     <label className="prd-label">
                       {t('Product Code')} <span className="prd-req">*</span>
@@ -802,39 +1062,50 @@ export default function Products({ onNavigate }) {
                     )}
                   </div>
 
-                  {/* Status */}
+                  {/* Primary Crop Selector */}
                   <div className="prd-field">
-                    <label className="prd-label">
-                      {t('Operational Status')} <span className="prd-req">*</span>
-                    </label>
+                    <label className="prd-label">{t('Primary Crop')}</label>
                     <div className="prd-select-wrap" style={{ width: '100%' }}>
                       <select
                         className="prd-select-filter"
                         style={{ width: '100%' }}
-                        value={formData.status}
-                        onChange={(e) => handleInputChange('status', e.target.value)}
+                        value={formData.primaryCrop || ''}
+                        onChange={(e) => handlePrimaryCropChange(e.target.value)}
                       >
-                        <option value="Active">{t('Active (Available for farm use)')}</option>
-                        <option value="Inactive">{t('Inactive (Deactivated)')}</option>
+                        <option value="">{t('All Crops / General')}</option>
+                        {cropOptions.map((cropName) => (
+                          <option key={cropName} value={cropName}>
+                            {cropName}
+                          </option>
+                        ))}
                       </select>
                       <span className="prd-select-arrow">▾</span>
                     </div>
-                    <span className="prd-field-hint">{t('Inactive products cannot be selected in new transactions.')}</span>
+                    <span className="prd-field-hint">{t('Select a crop to suggest matching agricultural inputs.')}</span>
                   </div>
 
-                  {/* Product Name */}
+                  {/* Product Name / Items Needed (ComboInput) */}
                   <div className="prd-field full">
                     <label className="prd-label">
                       {t('Product Name')} <span className="prd-req">*</span>
                     </label>
-                    <input
-                      type="text"
-                      className={`prd-input ${formErrors.name ? 'prd-input-invalid' : ''}`}
-                      placeholder={t('e.g. Paddy Seeds (BPT 5204) or Urea 46% Nitrogen')}
+                    <ComboInput
+                      name="name"
                       value={formData.name}
-                      onChange={(e) => handleInputChange('name', e.target.value)}
+                      onChange={handleItemNeededChange}
+                      options={modalCropItemSuggestions}
+                      placeholder={
+                        formData.primaryCrop
+                          ? t(`Select or enter item needed for ${formData.primaryCrop} (seeds, fertilizers, sprays...)`)
+                          : t('e.g. Paddy Seeds (BPT 5204) or Urea 46% Nitrogen')
+                      }
+                      className={formErrors.name ? 'prd-input-invalid' : ''}
                     />
-                    {formErrors.name && <span className="prd-field-error">⚠️ {formErrors.name}</span>}
+                    {formErrors.name ? (
+                      <span className="prd-field-error">⚠️ {formErrors.name}</span>
+                    ) : (
+                      <span className="prd-field-hint">{t('Enter product name or pick a crop-linked input suggestion.')}</span>
+                    )}
                   </div>
 
                   {/* Category */}
@@ -921,6 +1192,53 @@ export default function Products({ onNavigate }) {
                     )}
                   </div>
 
+                  {/* Operational Status */}
+                  <div className="prd-field full">
+                    <label className="prd-label">
+                      {t('Operational Status')} <span className="prd-req">*</span>
+                    </label>
+                    <div className="prd-select-wrap" style={{ width: '100%' }}>
+                      <select
+                        className="prd-select-filter"
+                        style={{ width: '100%' }}
+                        value={formData.status}
+                        onChange={(e) => handleInputChange('status', e.target.value)}
+                      >
+                        <option value="Active">{t('Active (Available for farm use)')}</option>
+                        <option value="Inactive">{t('Inactive (Deactivated)')}</option>
+                      </select>
+                      <span className="prd-select-arrow">▾</span>
+                    </div>
+                  </div>
+
+                  {/* Applicable Crops Chips */}
+                  {cropOptions.length > 0 && (
+                    <div className="prd-field full">
+                      <label className="prd-label">{t('Applicable Crops')}</label>
+                      <div className="prd-crop-selector-wrap">
+                        {cropOptions.map((cropName) => {
+                          const isSelected = (formData.applicableCrops || []).some((c) =>
+                            cropNamesMatch(c, cropName)
+                          );
+                          return (
+                            <button
+                              key={cropName}
+                              type="button"
+                              className={`prd-crop-chip-btn ${isSelected ? 'selected' : ''}`}
+                              onClick={() => toggleFormCrop(cropName)}
+                            >
+                              {isSelected ? '✓ ' : '+ '}
+                              {cropName}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <span className="prd-field-hint">
+                        {t('Select which crops from the Crops module require this input or implement.')}
+                      </span>
+                    </div>
+                  )}
+
                   {/* Description */}
                   <div className="prd-field full">
                     <label className="prd-label">{t('Description')}</label>
@@ -932,7 +1250,6 @@ export default function Products({ onNavigate }) {
                       onChange={(e) => handleInputChange('description', e.target.value)}
                     />
                   </div>
-
                 </div>
               </div>
 
@@ -1020,6 +1337,21 @@ export default function Products({ onNavigate }) {
                 <div className="prd-detail-item">
                   <span className="prd-detail-label">{t('Catalog Status')}</span>
                   <span className="prd-detail-val">{t(viewProduct.status || 'Active')}</span>
+                </div>
+
+                <div className="prd-detail-item full">
+                  <span className="prd-detail-label">{t('Applicable Crops')}</span>
+                  {Array.isArray(viewProduct.applicableCrops) && viewProduct.applicableCrops.length > 0 ? (
+                    <div className="prd-crop-badges" style={{ flexWrap: 'wrap', marginTop: '4px' }}>
+                      {viewProduct.applicableCrops.map((c) => (
+                        <span key={c} className="prd-crop-pill">
+                          {c}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="prd-detail-val">{t('All Crops / General')}</span>
+                  )}
                 </div>
 
                 <div className="prd-detail-item full">

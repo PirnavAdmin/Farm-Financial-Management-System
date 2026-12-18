@@ -274,9 +274,19 @@ public class ExpenseCategoriesController : ControllerBase
 
             if (!string.Equals(oldName, trimmedName, StringComparison.Ordinal))
             {
-                var linkedExpenses = await _context.ExpenseTransactions
-                    .Where(t => t.CategoryId == id || t.ExpenseCategory.ToLower() == oldName.ToLower())
-                    .ToListAsync();
+                var linkedQuery = _context.ExpenseTransactions
+                    .Where(t => t.CategoryId == id || t.ExpenseCategory.ToLower() == oldName.ToLower());
+                if (!string.IsNullOrWhiteSpace(entity.TenantId))
+                {
+                    var tid = entity.TenantId;
+                    linkedQuery = linkedQuery.Where(t => t.TenantId == tid);
+                }
+                else if (scope.IsAuthenticated && !string.IsNullOrWhiteSpace(scope.TenantId))
+                {
+                    var tid = scope.TenantId;
+                    linkedQuery = linkedQuery.Where(t => t.TenantId == tid);
+                }
+                var linkedExpenses = await linkedQuery.ToListAsync();
                 foreach (var exp in linkedExpenses)
                 {
                     exp.ExpenseCategory = trimmedName;
@@ -287,7 +297,13 @@ public class ExpenseCategoriesController : ControllerBase
             await _context.SaveChangesAsync();
             updatedEntity = entity;
 
-            var activeCount = await _context.ExpenseTransactions.CountAsync(t => t.CategoryId == id && !t.IsDeleted);
+            var activeCountQuery = _context.ExpenseTransactions.Where(t => t.CategoryId == id && !t.IsDeleted);
+            if (!string.IsNullOrWhiteSpace(entity.TenantId))
+            {
+                var tid = entity.TenantId;
+                activeCountQuery = activeCountQuery.Where(t => t.TenantId == tid);
+            }
+            var activeCount = await activeCountQuery.CountAsync();
             return (true, Ok(new ExpenseCategoryDto
             {
                 Id = entity.Id,
@@ -332,17 +348,27 @@ public class ExpenseCategoriesController : ControllerBase
                 return (false, Forbid());
             }
 
-            var inUse = await _context.ExpenseTransactions.AnyAsync(t =>
+            var inUseQuery = _context.ExpenseTransactions.Where(t =>
                 !t.IsDeleted && (t.CategoryId == id || t.ExpenseCategory.ToLower() == entity.Name.ToLower()));
+            if (!string.IsNullOrWhiteSpace(entity.TenantId))
+            {
+                var tid = entity.TenantId;
+                inUseQuery = inUseQuery.Where(t => t.TenantId == tid);
+            }
+            var inUse = await inUseQuery.AnyAsync();
             if (inUse)
             {
                 return (false, BadRequest(new { message = $"Cannot delete category '{entity.Name}' because active expenses reference it." }));
             }
 
             // Clear CategoryId on soft-deleted expenses before removal (also backed by ON DELETE SET NULL)
-            var softDeletedLinked = await _context.ExpenseTransactions
-                .Where(t => t.IsDeleted && t.CategoryId == id)
-                .ToListAsync();
+            var softDeletedQuery = _context.ExpenseTransactions.Where(t => t.IsDeleted && t.CategoryId == id);
+            if (!string.IsNullOrWhiteSpace(entity.TenantId))
+            {
+                var tid = entity.TenantId;
+                softDeletedQuery = softDeletedQuery.Where(t => t.TenantId == tid);
+            }
+            var softDeletedLinked = await softDeletedQuery.ToListAsync();
             foreach (var sd in softDeletedLinked)
             {
                 sd.CategoryId = null;

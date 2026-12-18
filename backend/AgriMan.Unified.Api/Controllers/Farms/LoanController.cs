@@ -233,7 +233,7 @@ namespace FarmManagementApi.Controllers
             var prefix = $"LOAN-{year}-";
             var query = _context.Loans
                 .AsNoTracking()
-                .Where(l => !l.IsDeleted && l.LoanNo.StartsWith(prefix));
+                .Where(l => l.LoanNo.StartsWith(prefix));
 
             if (scope.IsAuthenticated)
             {
@@ -945,7 +945,7 @@ namespace FarmManagementApi.Controllers
                 _context,
                 async _ =>
                 {
-                    var loanDupQuery = _context.Loans.Where(l => !l.IsDeleted && l.LoanNo.ToLower() == normalizedLoanNo.ToLower());
+                    var loanDupQuery = _context.Loans.Where(l => l.LoanNo.ToLower() == normalizedLoanNo.ToLower());
                     if (scope.IsAuthenticated)
                     {
                         loanDupQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
@@ -1101,12 +1101,12 @@ namespace FarmManagementApi.Controllers
                 async _ =>
                 {
                     var loan = await LoadLoanForUpdateAsync(id);
-                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId))
+                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId, forWrite: true))
                         return (false, (IActionResult)NotFound(new { message = $"Loan with ID {id} was not found." }));
 
                     if (!string.Equals(loan.LoanNo, dto.LoanNo.Trim(), StringComparison.OrdinalIgnoreCase))
                     {
-                        var loanDupQuery = _context.Loans.Where(l => !l.IsDeleted && l.Id != id && l.LoanNo.ToLower() == dto.LoanNo.Trim().ToLower());
+                        var loanDupQuery = _context.Loans.Where(l => l.Id != id && l.LoanNo.ToLower() == dto.LoanNo.Trim().ToLower());
                         if (scope.IsAuthenticated)
                         {
                             loanDupQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
@@ -1716,12 +1716,18 @@ namespace FarmManagementApi.Controllers
                 async _ =>
                 {
                     var loan = await LoadLoanForUpdateAsync(loanId);
-                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId))
+                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId, forWrite: true))
                         return (false, (IActionResult)NotFound(new { message = $"Loan with ID {loanId} was not found." }));
 
                     var payment = loan.Payments.FirstOrDefault(p => p.Id == paymentId);
                     if (payment == null)
                         return (false, (IActionResult)NotFound(new { message = $"Loan payment ID {paymentId} was not found." }));
+
+                    if (string.Equals(payment.PaymentType, "Finance Payment", StringComparison.OrdinalIgnoreCase) ||
+                        (!string.IsNullOrWhiteSpace(payment.VoucherNo) && payment.VoucherNo.StartsWith("PAY-", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return (false, (IActionResult)BadRequest(new { message = $"Loan payment #{paymentId} is linked to Finance Payment '{payment.VoucherNo}'. Cancel or delete that Finance Payment instead to avoid duplicate bank/cash reversals." }));
+                    }
 
                     var reversedVoucher = payment.VoucherNo;
                     var reversedTotal = payment.TotalPayment;

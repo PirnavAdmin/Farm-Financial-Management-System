@@ -1,8 +1,11 @@
+using System.Globalization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FarmManagementApi.Data;
 using FarmManagementApi.Models;
 using FarmManagementApi.DTOs;
+using FarmManagementApi.Services.Finance;
 using AgriMan.Api.Services;
 
 namespace FarmManagementApi.Controllers;
@@ -11,6 +14,7 @@ namespace FarmManagementApi.Controllers;
 /// Inventory Movements Engine &amp; Stock Operations Controller.
 /// Implements Part 2: Live Stock Directory, Stock In, Stock Out, and Inter-location Transfers.
 /// </summary>
+[Authorize]
 [Route("api/[controller]")]
 [ApiController]
 [Produces("application/json")]
@@ -314,7 +318,7 @@ public class InventoryController : ControllerBase
             .Include(t => t.Product)
                 .ThenInclude(p => p!.Units)
             .AsNoTracking()
-            .Where(t => t.TransactionType == "StockIn")
+            .Where(t => t.TransactionType == "StockIn" || t.TransactionType == "Stock In")
             .AsQueryable();
 
         if (fromDate.HasValue) query = query.Where(t => t.TransactionDate >= fromDate.Value);
@@ -331,7 +335,11 @@ public class InventoryController : ControllerBase
         if (!string.IsNullOrWhiteSpace(location))
             query = query.Where(t => t.StorageLocation.ToLower() == location.Trim().ToLower());
         if (supplierId.HasValue)
-            query = query.Where(t => t.Notes != null && t.Notes.Contains($"SupplierId:{supplierId.Value}"));
+        {
+            var supExact = $"SupplierId:{supplierId.Value}";
+            var supPipe = $"SupplierId:{supplierId.Value} |";
+            query = query.Where(t => t.Notes != null && (t.Notes == supExact || t.Notes.Contains(supPipe) || t.Notes.EndsWith(supExact)));
+        }
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToLower();
@@ -419,6 +427,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Receives goods into inventory, validates ProductId, updates stock balance, and auto-generates SIN-YYYY-NNN.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff")]
     [HttpPost("stock-in")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -526,8 +535,7 @@ public class InventoryController : ControllerBase
 
         var outcome = await ExecuteInTransactionAsync(async () =>
         {
-            var inv = await _context.Inventory
-                .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == normalizedLoc.ToLower());
+            var inv = await LockInventoryRowAsync(dto.ProductId, normalizedLoc);
 
             if (inv == null)
             {
@@ -536,6 +544,7 @@ public class InventoryController : ControllerBase
                     ProductId = dto.ProductId,
                     StorageLocation = normalizedLoc,
                     CurrentStock = dto.Quantity,
+                    RowVersion = 1,
                     LastUpdated = DateTime.UtcNow
                 };
                 _context.Inventory.Add(inv);
@@ -543,6 +552,7 @@ public class InventoryController : ControllerBase
             else
             {
                 inv.CurrentStock += dto.Quantity;
+                inv.RowVersion++;
                 inv.LastUpdated = DateTime.UtcNow;
             }
 
@@ -597,6 +607,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Updates an existing Stock In transaction and recalculates affected product/location stock balances.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff")]
     [HttpPut("stock-in/{id:long}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -625,8 +636,9 @@ public class InventoryController : ControllerBase
                     (IActionResult?)NotFound(new { error = "TRANSACTION_NOT_FOUND", message = $"Stock In transaction {id} was not found." }));
             }
 
-            var oldInv = await _context.Inventory.FirstOrDefaultAsync(
-                i => i.ProductId == txEntry.ProductId && i.StorageLocation.ToLower() == txEntry.StorageLocation.ToLower());
+            var oldProductId = txEntry.ProductId;
+            var oldLocation = txEntry.StorageLocation;
+            var oldInv = await LockInventoryRowAsync(oldProductId, oldLocation);
 
             var reverseErr = await TryReverseStockInAsync(txEntry, validateBalance: false);
             if (reverseErr != null)
@@ -636,6 +648,7 @@ public class InventoryController : ControllerBase
 
             var targetInv = await GetOrCreateInventoryAsync(dto.ProductId, targetLoc);
             targetInv.CurrentStock += dto.Quantity;
+            targetInv.RowVersion++;
             targetInv.LastUpdated = DateTime.UtcNow;
 
             if (oldInv != null && (oldInv.CurrentStock < 0 || oldInv.CurrentStock < oldInv.ReservedStock))
@@ -659,6 +672,12 @@ public class InventoryController : ControllerBase
             txEntry.BalanceAfterTransaction = targetInv.CurrentStock;
 
             await _context.SaveChangesAsync();
+            await RecalculateRunningBalancesAsync(oldProductId, oldLocation);
+            if (oldProductId != dto.ProductId || !string.Equals(oldLocation, targetLoc, StringComparison.OrdinalIgnoreCase))
+            {
+                await RecalculateRunningBalancesAsync(dto.ProductId, targetLoc);
+            }
+
             return (true, (ReferenceNumber: txEntry.ReferenceNumber ?? $"TX-{txEntry.Id}", CurrentStock: targetInv.CurrentStock), (IActionResult?)null);
         });
 
@@ -689,6 +708,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Deletes a Stock In transaction and deducts the previously added quantity from inventory.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager")]
     [HttpDelete("stock-in/{id:long}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -726,7 +746,7 @@ public class InventoryController : ControllerBase
             .Include(t => t.Product)
                 .ThenInclude(p => p!.Units)
             .AsNoTracking()
-            .Where(t => t.TransactionType == "StockOut")
+            .Where(t => t.TransactionType == "StockOut" || t.TransactionType == "Stock Out")
             .AsQueryable();
 
         if (fromDate.HasValue) query = query.Where(t => t.TransactionDate >= fromDate.Value);
@@ -743,9 +763,21 @@ public class InventoryController : ControllerBase
         if (!string.IsNullOrWhiteSpace(location))
             query = query.Where(t => t.StorageLocation.ToLower() == location.Trim().ToLower());
         if (farmId.HasValue)
-            query = query.Where(t => t.Notes != null && t.Notes.Contains($"FarmId:{farmId.Value}"));
+        {
+            var farmExact = $"FarmId:{farmId.Value}";
+            var farmPipe = $"FarmId:{farmId.Value} |";
+            query = query.Where(t =>
+                t.FarmId == farmId.Value ||
+                (t.Notes != null && (t.Notes == farmExact || t.Notes.Contains(farmPipe) || t.Notes.EndsWith(farmExact))));
+        }
         if (cropId.HasValue)
-            query = query.Where(t => t.Notes != null && t.Notes.Contains($"CropId:{cropId.Value}"));
+        {
+            var cropExact = $"CropId:{cropId.Value}";
+            var cropPipe = $"CropId:{cropId.Value} |";
+            query = query.Where(t =>
+                t.CropId == cropId.Value ||
+                (t.Notes != null && (t.Notes == cropExact || t.Notes.Contains(cropPipe) || t.Notes.EndsWith(cropExact))));
+        }
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToLower();
@@ -830,6 +862,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Issues goods out of inventory with strict insufficient-stock validation and auto-generates SOUT-YYYY-NNN.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff")]
     [HttpPost("stock-out")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -842,6 +875,16 @@ public class InventoryController : ControllerBase
         if (product == null)
         {
             return NotFound(new { error = "PRODUCT_NOT_FOUND", message = $"Product with ID {dto.ProductId} was not found." });
+        }
+
+        if (dto.FarmId.HasValue && !await _context.Farms.AsNoTracking().AnyAsync(f => f.Id == dto.FarmId.Value))
+        {
+            return BadRequest(new { error = "FARM_NOT_FOUND", message = $"Farm with ID {dto.FarmId.Value} was not found." });
+        }
+
+        if (dto.CropId.HasValue && !await _context.Crops.AsNoTracking().AnyAsync(c => c.Id == dto.CropId.Value))
+        {
+            return BadRequest(new { error = "CROP_NOT_FOUND", message = $"Crop with ID {dto.CropId.Value} was not found." });
         }
 
         var normalizedLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
@@ -860,8 +903,7 @@ public class InventoryController : ControllerBase
 
         var outcome = await ExecuteInTransactionAsync(async () =>
         {
-            var inv = await _context.Inventory
-                .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == normalizedLoc.ToLower());
+            var inv = await LockInventoryRowAsync(dto.ProductId, normalizedLoc);
 
             // Strict Insufficient-stock validation (respecting ReservedStock)
             var available = inv != null ? Math.Max(0, inv.CurrentStock - inv.ReservedStock) : 0;
@@ -876,6 +918,7 @@ public class InventoryController : ControllerBase
 
             var previousStock = inv.CurrentStock;
             inv.CurrentStock -= dto.Quantity;
+            inv.RowVersion++;
             inv.LastUpdated = DateTime.UtcNow;
 
             // Auto-generate collision-safe TransactionNo: SOUT-YYYY-NNN
@@ -931,6 +974,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Updates an existing Stock Out transaction, restoring the previous deduction before applying the updated deduction.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff")]
     [HttpPut("stock-out/{id:long}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -944,6 +988,12 @@ public class InventoryController : ControllerBase
         if (product == null)
             return NotFound(new { error = "PRODUCT_NOT_FOUND", message = $"Product with ID {dto.ProductId} was not found." });
 
+        if (dto.FarmId.HasValue && !await _context.Farms.AsNoTracking().AnyAsync(f => f.Id == dto.FarmId.Value))
+            return BadRequest(new { error = "FARM_NOT_FOUND", message = $"Farm with ID {dto.FarmId.Value} was not found." });
+
+        if (dto.CropId.HasValue && !await _context.Crops.AsNoTracking().AnyAsync(c => c.Id == dto.CropId.Value))
+            return BadRequest(new { error = "CROP_NOT_FOUND", message = $"Crop with ID {dto.CropId.Value} was not found." });
+
         var targetLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
         var notes = BuildStockOutNotes(dto);
 
@@ -956,10 +1006,12 @@ public class InventoryController : ControllerBase
                     (IActionResult?)NotFound(new { error = "TRANSACTION_NOT_FOUND", message = $"Stock Out transaction {id} was not found." }));
             }
 
+            var oldProductId = txEntry.ProductId;
+            var oldLocation = txEntry.StorageLocation;
+
             await ReverseStockOutAsync(txEntry);
 
-            var targetInv = await _context.Inventory
-                .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == targetLoc.ToLower());
+            var targetInv = await LockInventoryRowAsync(dto.ProductId, targetLoc);
 
             var available = targetInv != null ? Math.Max(0, targetInv.CurrentStock - targetInv.ReservedStock) : 0;
             if (targetInv == null || available < dto.Quantity)
@@ -973,6 +1025,7 @@ public class InventoryController : ControllerBase
             }
 
             targetInv.CurrentStock -= dto.Quantity;
+            targetInv.RowVersion++;
             targetInv.LastUpdated = DateTime.UtcNow;
 
             txEntry.ProductId = dto.ProductId;
@@ -987,6 +1040,12 @@ public class InventoryController : ControllerBase
             txEntry.BalanceAfterTransaction = targetInv.CurrentStock;
 
             await _context.SaveChangesAsync();
+            await RecalculateRunningBalancesAsync(oldProductId, oldLocation);
+            if (oldProductId != dto.ProductId || !string.Equals(oldLocation, targetLoc, StringComparison.OrdinalIgnoreCase))
+            {
+                await RecalculateRunningBalancesAsync(dto.ProductId, targetLoc);
+            }
+
             return (true, (ReferenceNumber: txEntry.ReferenceNumber ?? $"TX-{txEntry.Id}", CurrentStock: targetInv.CurrentStock), (IActionResult?)null);
         });
 
@@ -1017,6 +1076,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Deletes a Stock Out transaction and restores the issued quantity back into inventory.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager")]
     [HttpDelete("stock-out/{id:long}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -1064,13 +1124,25 @@ public class InventoryController : ControllerBase
         }
         if (productId.HasValue) query = query.Where(t => t.ProductId == productId.Value);
         if (!string.IsNullOrWhiteSpace(fromLocation))
+        {
+            var fromLocLower = fromLocation.Trim().ToLower();
+            var fromExact = $"from:{fromLocLower}";
+            var fromPipe = $"from:{fromLocLower} |";
             query = query.Where(t =>
-                (t.TransactionType == "TransferOut" && t.StorageLocation.ToLower() == fromLocation.Trim().ToLower()) ||
-                (t.TransactionType == "TransferIn" && t.Notes != null && t.Notes.Contains($"From:{fromLocation.Trim()}")));
+                (t.TransactionType == "TransferOut" && t.StorageLocation.ToLower() == fromLocLower) ||
+                (t.TransactionType == "TransferIn" && t.Notes != null &&
+                 (t.Notes.ToLower() == fromExact || t.Notes.ToLower().Contains(fromPipe) || t.Notes.ToLower().EndsWith(fromExact))));
+        }
         if (!string.IsNullOrWhiteSpace(toLocation))
+        {
+            var toLocLower = toLocation.Trim().ToLower();
+            var toExact = $"to:{toLocLower}";
+            var toPipe = $"to:{toLocLower} |";
             query = query.Where(t =>
-                (t.TransactionType == "TransferIn" && t.StorageLocation.ToLower() == toLocation.Trim().ToLower()) ||
-                (t.TransactionType == "TransferOut" && t.Notes != null && t.Notes.Contains($"To:{toLocation.Trim()}")));
+                (t.TransactionType == "TransferIn" && t.StorageLocation.ToLower() == toLocLower) ||
+                (t.TransactionType == "TransferOut" && t.Notes != null &&
+                 (t.Notes.ToLower() == toExact || t.Notes.ToLower().Contains(toPipe) || t.Notes.ToLower().EndsWith(toExact))));
+        }
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToLower();
@@ -1159,6 +1231,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Executes an atomic stock transfer between two locations with paired TransferOut and TransferIn ledger entries.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff")]
     [HttpPost("stock-transfer")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -1192,8 +1265,7 @@ public class InventoryController : ControllerBase
 
         var outcome = await ExecuteInTransactionAsync(async () =>
         {
-            var fromInv = await _context.Inventory
-                .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == fromLoc.ToLower());
+            var fromInv = await LockInventoryRowAsync(dto.ProductId, fromLoc);
 
             var availableFrom = fromInv != null ? Math.Max(0, fromInv.CurrentStock - fromInv.ReservedStock) : 0;
             if (fromInv == null || availableFrom < dto.Quantity)
@@ -1205,8 +1277,7 @@ public class InventoryController : ControllerBase
                 }));
             }
 
-            var toInv = await _context.Inventory
-                .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == toLoc.ToLower());
+            var toInv = await LockInventoryRowAsync(dto.ProductId, toLoc);
 
             if (toInv == null)
             {
@@ -1215,6 +1286,7 @@ public class InventoryController : ControllerBase
                     ProductId = dto.ProductId,
                     StorageLocation = toLoc,
                     CurrentStock = dto.Quantity,
+                    RowVersion = 1,
                     LastUpdated = DateTime.UtcNow
                 };
                 _context.Inventory.Add(toInv);
@@ -1222,10 +1294,12 @@ public class InventoryController : ControllerBase
             else
             {
                 toInv.CurrentStock += dto.Quantity;
+                toInv.RowVersion++;
                 toInv.LastUpdated = DateTime.UtcNow;
             }
 
             fromInv.CurrentStock -= dto.Quantity;
+            fromInv.RowVersion++;
             fromInv.LastUpdated = DateTime.UtcNow;
 
             var baseSequence = await GenerateNextReferenceAsync("STR", "STR-", prefix, 3, forUpdate: true);
@@ -1302,6 +1376,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Updates an existing paired Stock Transfer transaction and recalculates source and destination stock balances.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff")]
     [HttpPut("stock-transfer/{id:long}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -1336,10 +1411,36 @@ public class InventoryController : ControllerBase
 
             var baseRef = ExtractTransferBaseRef(anchorTx.ReferenceNumber);
             var pairedRows = await FindPairedTransferRowsAsync(anchorTx, baseRef);
-            var oldToRow = pairedRows.FirstOrDefault(r => string.Equals(r.TransactionType, "TransferIn", StringComparison.OrdinalIgnoreCase));
-            var oldToInv = oldToRow != null
-                ? await _context.Inventory.FirstOrDefaultAsync(i => i.ProductId == oldToRow.ProductId && i.StorageLocation.ToLower() == oldToRow.StorageLocation.ToLower())
-                : null;
+            var outRow = pairedRows.FirstOrDefault(r => string.Equals(r.TransactionType, "TransferOut", StringComparison.OrdinalIgnoreCase));
+            var inRow = pairedRows.FirstOrDefault(r => string.Equals(r.TransactionType, "TransferIn", StringComparison.OrdinalIgnoreCase));
+            if (outRow == null || inRow == null)
+            {
+                return (false, default,
+                    (IActionResult?)BadRequest(new
+                    {
+                        error = "BROKEN_TRANSFER_PAIR",
+                        message = $"Stock Transfer transaction #{id} is missing its paired TransferOut/TransferIn ledger row and cannot be safely updated."
+                    }));
+            }
+
+            var affectedPairs = new List<(int ProductId, string Location)>
+            {
+                (outRow.ProductId, outRow.StorageLocation),
+                (inRow.ProductId, inRow.StorageLocation),
+                (dto.ProductId, fromLoc),
+                (dto.ProductId, toLoc)
+            };
+
+            var oldToInv = await LockInventoryRowAsync(inRow.ProductId, inRow.StorageLocation);
+            if (oldToInv == null && Math.Abs(inRow.Quantity) > 0)
+            {
+                return (false, default,
+                    (IActionResult?)BadRequest(new
+                    {
+                        error = "INSUFFICIENT_STOCK",
+                        message = $"Cannot update Transfer #{id} because inventory record at previous destination '{inRow.StorageLocation}' was not found."
+                    }));
+            }
 
             var reverseErr = await TryReverseTransferRowsAsync(pairedRows, removeRows: false, validateBalance: false);
             if (reverseErr != null)
@@ -1347,8 +1448,7 @@ public class InventoryController : ControllerBase
                 return (false, default, reverseErr);
             }
 
-            var fromInv = await _context.Inventory
-                .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == fromLoc.ToLower());
+            var fromInv = await LockInventoryRowAsync(dto.ProductId, fromLoc);
 
             var availableFrom = fromInv != null ? Math.Max(0, fromInv.CurrentStock - fromInv.ReservedStock) : 0;
             if (fromInv == null || availableFrom < dto.Quantity)
@@ -1363,8 +1463,10 @@ public class InventoryController : ControllerBase
 
             var toInv = await GetOrCreateInventoryAsync(dto.ProductId, toLoc);
             fromInv.CurrentStock -= dto.Quantity;
+            fromInv.RowVersion++;
             fromInv.LastUpdated = DateTime.UtcNow;
             toInv.CurrentStock += dto.Quantity;
+            toInv.RowVersion++;
             toInv.LastUpdated = DateTime.UtcNow;
 
             if (oldToInv != null && (oldToInv.CurrentStock < 0 || oldToInv.CurrentStock < oldToInv.ReservedStock))
@@ -1378,40 +1480,42 @@ public class InventoryController : ControllerBase
             }
 
             var txDate = dto.TransactionDate ?? dto.TransferDate ?? anchorTx.TransactionDate;
-            var outRow = pairedRows.FirstOrDefault(r => string.Equals(r.TransactionType, "TransferOut", StringComparison.OrdinalIgnoreCase));
-            var inRow = pairedRows.FirstOrDefault(r => string.Equals(r.TransactionType, "TransferIn", StringComparison.OrdinalIgnoreCase));
 
             var outTags = new List<string> { $"To:{toLoc}" };
             if (cleanRef != null) outTags.Add($"Ref:{cleanRef}");
             if (cleanNotes != null) outTags.Add(cleanNotes);
 
-            if (outRow != null)
-            {
-                outRow.ProductId = dto.ProductId;
-                outRow.TransactionDate = txDate;
-                outRow.Quantity = -dto.Quantity;
-                outRow.UnitPrice = product.StandardCost;
-                outRow.StorageLocation = fromLoc;
-                outRow.Notes = string.Join(" | ", outTags);
-                outRow.BalanceAfterTransaction = fromInv.CurrentStock;
-            }
+            outRow.ProductId = dto.ProductId;
+            outRow.TransactionDate = txDate;
+            outRow.Quantity = -dto.Quantity;
+            outRow.UnitPrice = product.StandardCost;
+            outRow.StorageLocation = fromLoc;
+            outRow.Notes = string.Join(" | ", outTags);
+            outRow.BalanceAfterTransaction = fromInv.CurrentStock;
 
             var inTags = new List<string> { $"From:{fromLoc}" };
             if (cleanRef != null) inTags.Add($"Ref:{cleanRef}");
             if (cleanNotes != null) inTags.Add(cleanNotes);
 
-            if (inRow != null)
-            {
-                inRow.ProductId = dto.ProductId;
-                inRow.TransactionDate = txDate;
-                inRow.Quantity = dto.Quantity;
-                inRow.UnitPrice = product.StandardCost;
-                inRow.StorageLocation = toLoc;
-                inRow.Notes = string.Join(" | ", inTags);
-                inRow.BalanceAfterTransaction = toInv.CurrentStock;
-            }
+            inRow.ProductId = dto.ProductId;
+            inRow.TransactionDate = txDate;
+            inRow.Quantity = dto.Quantity;
+            inRow.UnitPrice = product.StandardCost;
+            inRow.StorageLocation = toLoc;
+            inRow.Notes = string.Join(" | ", inTags);
+            inRow.BalanceAfterTransaction = toInv.CurrentStock;
 
             await _context.SaveChangesAsync();
+
+            var recalced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in affectedPairs)
+            {
+                if (recalced.Add($"{pair.ProductId}|{pair.Location}"))
+                {
+                    await RecalculateRunningBalancesAsync(pair.ProductId, pair.Location);
+                }
+            }
+
             return (true, (BaseRef: baseRef ?? $"STR-{id}", FromStock: fromInv.CurrentStock, ToStock: toInv.CurrentStock), (IActionResult?)null);
         });
 
@@ -1439,6 +1543,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Deletes a paired Stock Transfer transaction and restores stock back from target location to source location.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager")]
     [HttpDelete("stock-transfer/{id:long}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -1568,6 +1673,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Records physical inventory count reconciliation with product validation, automatic adjustment type computation, and atomic ledger sync.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff")]
     [HttpPost("stock-adjustment")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -1579,11 +1685,15 @@ public class InventoryController : ControllerBase
             return BadRequest(new { error = "INVALID_PHYSICAL_STOCK", message = "Physical stock cannot be negative." });
         }
 
-        // 1. Product existence validation
+        // 1. Product existence & active validation
         var product = await _context.Products.FindAsync(dto.ProductId);
         if (product == null)
         {
             return NotFound(new { error = "PRODUCT_NOT_FOUND", message = $"Product with ID {dto.ProductId} was not found." });
+        }
+        if (!product.IsActive)
+        {
+            return BadRequest(new { error = "PRODUCT_INACTIVE", message = $"Product '{product.Name}' is inactive and cannot be adjusted." });
         }
 
         var normalizedLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
@@ -1604,8 +1714,16 @@ public class InventoryController : ControllerBase
         var outcome = await ExecuteInTransactionAsync(async () =>
         {
             // 2. Fetch or initialize inventory record
-            var inv = await _context.Inventory
-                .FirstOrDefaultAsync(i => i.ProductId == dto.ProductId && i.StorageLocation.ToLower() == normalizedLoc.ToLower());
+            var inv = await LockInventoryRowAsync(dto.ProductId, normalizedLoc);
+
+            if (inv != null && dto.PhysicalStock < inv.ReservedStock)
+            {
+                return (false, default((string AdjNumber, decimal BookStock, decimal Diff, string AdjustmentType)), (IActionResult?)BadRequest(new
+                {
+                    error = "INSUFFICIENT_STOCK",
+                    message = $"Physical stock ({dto.PhysicalStock}) cannot be less than reserved stock ({inv.ReservedStock}) for '{product.Name}' at '{normalizedLoc}'."
+                }));
+            }
 
             decimal bookStock = inv?.CurrentStock ?? 0;
             decimal diff = dto.PhysicalStock - bookStock;
@@ -1633,6 +1751,7 @@ public class InventoryController : ControllerBase
                     StorageLocation = normalizedLoc,
                     CurrentStock = dto.PhysicalStock,
                     ReservedStock = 0,
+                    RowVersion = 1,
                     LastUpdated = DateTime.UtcNow
                 };
                 _context.Inventory.Add(inv);
@@ -1640,6 +1759,7 @@ public class InventoryController : ControllerBase
             else
             {
                 inv.CurrentStock = dto.PhysicalStock;
+                inv.RowVersion++;
                 inv.LastUpdated = DateTime.UtcNow;
             }
 
@@ -1907,17 +2027,19 @@ public class InventoryController : ControllerBase
 
         foreach (var r in records)
         {
-            var prodCode = EscapeCsv(r.Product?.Code ?? string.Empty);
-            var prodName = EscapeCsv(r.Product?.Name ?? string.Empty);
-            var unit = EscapeCsv(r.Product?.Units?.ShortCode ?? string.Empty);
-            var transType = EscapeCsv(r.TransactionType);
-            var locationStr = EscapeCsv(r.StorageLocation);
-            var refType = EscapeCsv(r.ReferenceType ?? string.Empty);
-            var refNum = EscapeCsv(r.ReferenceNumber ?? string.Empty);
-            var notes = EscapeCsv(r.Notes ?? string.Empty);
+            var prodCode = FinanceCsvHelper.Escape(r.Product?.Code ?? string.Empty);
+            var prodName = FinanceCsvHelper.Escape(r.Product?.Name ?? string.Empty);
+            var unit = FinanceCsvHelper.Escape(r.Product?.Units?.ShortCode ?? string.Empty);
+            var transType = FinanceCsvHelper.Escape(r.TransactionType);
+            var locationStr = FinanceCsvHelper.Escape(r.StorageLocation);
+            var refType = FinanceCsvHelper.Escape(r.ReferenceType ?? string.Empty);
+            var refNum = FinanceCsvHelper.Escape(r.ReferenceNumber ?? string.Empty);
+            var notes = FinanceCsvHelper.Escape(r.Notes ?? string.Empty);
             var totalCost = Math.Abs(r.Quantity) * r.UnitPrice;
 
-            sb.AppendLine($"{r.Id},{r.TransactionDate:yyyy-MM-dd HH:mm:ss},{prodCode},{prodName},{transType},{r.Quantity},{unit},{r.UnitPrice:F2},{totalCost:F2},{r.BalanceAfterTransaction},{locationStr},{refType},{refNum},{notes}");
+            sb.AppendLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"{r.Id},{r.TransactionDate:yyyy-MM-dd HH:mm:ss},{prodCode},{prodName},{transType},{r.Quantity},{unit},{r.UnitPrice:F2},{totalCost:F2},{r.BalanceAfterTransaction},{locationStr},{refType},{refNum},{notes}"));
         }
 
         var utf8Encoding = new System.Text.UTF8Encoding(true);
@@ -2048,6 +2170,13 @@ public class InventoryController : ControllerBase
             }
         }
 
+        // Match GetLowStock: also count active products with ReorderLevel > 0 that have no Inventory rows yet
+        var productIdsWithInv = activeInventories.Select(i => i.ProductId).Distinct().ToList();
+        var uninitializedLowStockCount = await _context.Products
+            .AsNoTracking()
+            .CountAsync(p => p.IsActive && p.ReorderLevel > 0 && !productIdsWithInv.Contains(p.Id));
+        lowStockCount += uninitializedLowStockCount;
+
         var stockInTotal = await _context.InventoryTransactions
             .AsNoTracking()
             .Where(t => t.TransactionType == "StockIn" || t.TransactionType == "Stock In")
@@ -2140,6 +2269,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Deletes an inventory transaction (StockIn, StockOut, Transfer, or Adjustment) and safely reverses stock balances.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager")]
     [HttpDelete("transactions/{id:long}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -2179,14 +2309,18 @@ public class InventoryController : ControllerBase
                 .Select(p => p.Name)
                 .FirstOrDefaultAsync() ?? $"Product #{txEntry.ProductId}";
 
+            var affectedPairs = new List<(int ProductId, string Location)>();
+
             if (IsStockInType(txEntry.TransactionType))
             {
+                affectedPairs.Add((txEntry.ProductId, txEntry.StorageLocation));
                 var err = await TryReverseStockInAsync(txEntry);
                 if (err != null) return (false, default, err);
                 _context.InventoryTransactions.Remove(txEntry);
             }
             else if (IsStockOutType(txEntry.TransactionType))
             {
+                affectedPairs.Add((txEntry.ProductId, txEntry.StorageLocation));
                 await ReverseStockOutAsync(txEntry);
                 _context.InventoryTransactions.Remove(txEntry);
             }
@@ -2194,13 +2328,27 @@ public class InventoryController : ControllerBase
             {
                 var baseRef = ExtractTransferBaseRef(txEntry.ReferenceNumber);
                 var paired = await FindPairedTransferRowsAsync(txEntry, baseRef);
+                foreach (var row in paired)
+                {
+                    affectedPairs.Add((row.ProductId, row.StorageLocation));
+                }
                 var err = await TryReverseTransferRowsAsync(paired, removeRows: true);
                 if (err != null) return (false, default, err);
             }
             else
             {
-                var inv = await _context.Inventory.FirstOrDefaultAsync(
-                    i => i.ProductId == txEntry.ProductId && i.StorageLocation.ToLower() == txEntry.StorageLocation.ToLower());
+                affectedPairs.Add((txEntry.ProductId, txEntry.StorageLocation));
+                var inv = await LockInventoryRowAsync(txEntry.ProductId, txEntry.StorageLocation);
+                if (inv == null && txEntry.Quantity > 0)
+                {
+                    return (false, default,
+                        (IActionResult?)BadRequest(new
+                        {
+                            error = "INSUFFICIENT_STOCK",
+                            message = $"Cannot delete transaction #{id} because inventory record at '{txEntry.StorageLocation}' was not found."
+                        }));
+                }
+
                 if (inv != null)
                 {
                     var nextStock = inv.CurrentStock - txEntry.Quantity;
@@ -2214,12 +2362,38 @@ public class InventoryController : ControllerBase
                             }));
                     }
                     inv.CurrentStock = nextStock;
+                    inv.RowVersion++;
                     inv.LastUpdated = DateTime.UtcNow;
                 }
+
+                if ((string.Equals(txEntry.TransactionType, "Adjustment", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(txEntry.ReferenceType, "StockAdjustment", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(txEntry.ReferenceType, "Adjustment", StringComparison.OrdinalIgnoreCase)) &&
+                    !string.IsNullOrWhiteSpace(txEntry.ReferenceNumber))
+                {
+                    var adjRows = await _context.StockAdjustments
+                        .Where(sa => sa.AdjustmentNumber == txEntry.ReferenceNumber && sa.ProductId == txEntry.ProductId)
+                        .ToListAsync();
+                    if (adjRows.Count > 0)
+                    {
+                        _context.StockAdjustments.RemoveRange(adjRows);
+                    }
+                }
+
                 _context.InventoryTransactions.Remove(txEntry);
             }
 
             await _context.SaveChangesAsync();
+
+            var recalced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in affectedPairs)
+            {
+                if (recalced.Add($"{pair.ProductId}|{pair.Location}"))
+                {
+                    await RecalculateRunningBalancesAsync(pair.ProductId, pair.Location);
+                }
+            }
+
             return (true, (TxType: txEntry.TransactionType, RefNo: txEntry.ReferenceNumber ?? $"TX-{id}", ProductName: prodName), (IActionResult?)null);
         });
 
@@ -2277,10 +2451,31 @@ public class InventoryController : ControllerBase
         return metadataParts.Count > 0 ? string.Join(" | ", metadataParts) : "Standard Stock Out";
     }
 
+    private async Task<Inventory?> LockInventoryRowAsync(int productId, string location)
+    {
+        var tracked = _context.Inventory.Local.FirstOrDefault(
+            i => i.ProductId == productId && string.Equals(i.StorageLocation, location, StringComparison.OrdinalIgnoreCase));
+        if (tracked != null)
+        {
+            return tracked;
+        }
+
+        if (_context.Database.IsRelational() && _context.Database.CurrentTransaction != null)
+        {
+            var locLower = location.ToLower();
+            var rows = await _context.Inventory
+                .FromSqlInterpolated($"SELECT * FROM `inventory` WHERE `ProductId` = {productId} AND LOWER(`StorageLocation`) = {locLower} FOR UPDATE")
+                .ToListAsync();
+            return rows.FirstOrDefault();
+        }
+
+        return await _context.Inventory.FirstOrDefaultAsync(
+            i => i.ProductId == productId && i.StorageLocation.ToLower() == location.ToLower());
+    }
+
     private async Task<Inventory> GetOrCreateInventoryAsync(int productId, string location)
     {
-        var inv = await _context.Inventory.FirstOrDefaultAsync(
-            i => i.ProductId == productId && i.StorageLocation.ToLower() == location.ToLower());
+        var inv = await LockInventoryRowAsync(productId, location);
 
         if (inv == null)
         {
@@ -2289,6 +2484,7 @@ public class InventoryController : ControllerBase
                 ProductId = productId,
                 StorageLocation = location,
                 CurrentStock = 0,
+                RowVersion = 1,
                 LastUpdated = DateTime.UtcNow
             };
             _context.Inventory.Add(inv);
@@ -2300,27 +2496,37 @@ public class InventoryController : ControllerBase
     private async Task<IActionResult?> TryReverseStockInAsync(InventoryTransaction txEntry, bool validateBalance = true)
     {
         var qty = Math.Abs(txEntry.Quantity);
-        var inv = await _context.Inventory.FirstOrDefaultAsync(
-            i => i.ProductId == txEntry.ProductId && i.StorageLocation.ToLower() == txEntry.StorageLocation.ToLower());
+        var inv = await LockInventoryRowAsync(txEntry.ProductId, txEntry.StorageLocation);
 
-        if (inv != null)
+        if (inv == null)
         {
-            if (validateBalance)
+            if (validateBalance && qty > 0)
             {
-                var availableToReverse = Math.Max(0, inv.CurrentStock - inv.ReservedStock);
-                if (availableToReverse < qty)
+                return BadRequest(new
                 {
-                    return BadRequest(new
-                    {
-                        error = "INSUFFICIENT_STOCK",
-                        message = $"Cannot reverse Stock In #{txEntry.Id} ({qty}) at '{txEntry.StorageLocation}' because available stock is only {availableToReverse}."
-                    });
-                }
+                    error = "INSUFFICIENT_STOCK",
+                    message = $"Cannot reverse Stock In #{txEntry.Id} ({qty}) because inventory record at '{txEntry.StorageLocation}' was not found."
+                });
             }
-
-            inv.CurrentStock -= qty;
-            inv.LastUpdated = DateTime.UtcNow;
+            return null;
         }
+
+        if (validateBalance)
+        {
+            var availableToReverse = Math.Max(0, inv.CurrentStock - inv.ReservedStock);
+            if (availableToReverse < qty)
+            {
+                return BadRequest(new
+                {
+                    error = "INSUFFICIENT_STOCK",
+                    message = $"Cannot reverse Stock In #{txEntry.Id} ({qty}) at '{txEntry.StorageLocation}' because available stock is only {availableToReverse}."
+                });
+            }
+        }
+
+        inv.CurrentStock -= qty;
+        inv.RowVersion++;
+        inv.LastUpdated = DateTime.UtcNow;
 
         return null;
     }
@@ -2330,6 +2536,7 @@ public class InventoryController : ControllerBase
         var qty = Math.Abs(txEntry.Quantity);
         var inv = await GetOrCreateInventoryAsync(txEntry.ProductId, txEntry.StorageLocation);
         inv.CurrentStock += qty;
+        inv.RowVersion++;
         inv.LastUpdated = DateTime.UtcNow;
     }
 
@@ -2365,8 +2572,7 @@ public class InventoryController : ControllerBase
             if (string.Equals(row.TransactionType, "TransferIn", StringComparison.OrdinalIgnoreCase))
             {
                 var qty = Math.Abs(row.Quantity);
-                var toInv = await _context.Inventory.FirstOrDefaultAsync(
-                    i => i.ProductId == row.ProductId && i.StorageLocation.ToLower() == row.StorageLocation.ToLower());
+                var toInv = await LockInventoryRowAsync(row.ProductId, row.StorageLocation);
                 if (validateBalance)
                 {
                     var available = toInv != null ? Math.Max(0, toInv.CurrentStock - toInv.ReservedStock) : 0;
@@ -2383,6 +2589,7 @@ public class InventoryController : ControllerBase
                 if (toInv != null)
                 {
                     toInv.CurrentStock -= qty;
+                    toInv.RowVersion++;
                     toInv.LastUpdated = DateTime.UtcNow;
                 }
             }
@@ -2391,6 +2598,7 @@ public class InventoryController : ControllerBase
                 var qty = Math.Abs(row.Quantity);
                 var fromInv = await GetOrCreateInventoryAsync(row.ProductId, row.StorageLocation);
                 fromInv.CurrentStock += qty;
+                fromInv.RowVersion++;
                 fromInv.LastUpdated = DateTime.UtcNow;
             }
         }
@@ -2403,37 +2611,90 @@ public class InventoryController : ControllerBase
         return null;
     }
 
+    private async Task RecalculateRunningBalancesAsync(int productId, string location)
+    {
+        var locLower = location.ToLower();
+        var txs = await _context.InventoryTransactions
+            .Where(t => t.ProductId == productId && t.StorageLocation.ToLower() == locLower)
+            .OrderBy(t => t.TransactionDate)
+            .ThenBy(t => t.Id)
+            .ToListAsync();
+
+        if (txs.Count == 0) return;
+
+        var inv = await _context.Inventory.FirstOrDefaultAsync(
+            i => i.ProductId == productId && i.StorageLocation.ToLower() == locLower);
+        var currentStock = inv?.CurrentStock ?? 0m;
+        var netDelta = txs.Sum(t => t.Quantity);
+        var running = currentStock - netDelta;
+        var modified = false;
+
+        foreach (var tx in txs)
+        {
+            running += tx.Quantity;
+            if (tx.BalanceAfterTransaction != running)
+            {
+                tx.BalanceAfterTransaction = running;
+                modified = true;
+            }
+        }
+
+        if (modified)
+        {
+            await _context.SaveChangesAsync();
+        }
+    }
+
     private async Task<(bool Committed, T? Value, IActionResult? ErrorResult)> ExecuteInTransactionAsync<T>(
         Func<Task<(bool Commit, T? Value, IActionResult? ErrorResult)>> operation)
     {
         if (!_context.Database.IsRelational())
         {
-            return await operation();
+            var nonRelOutcome = await operation();
+            if (!nonRelOutcome.Commit)
+            {
+                _context.ChangeTracker.Clear();
+            }
+            return nonRelOutcome;
         }
 
-        var strategy = _context.Database.CreateExecutionStrategy();
-        return await strategy.ExecuteAsync(async () =>
+        const int maxAttempts = 3;
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            _context.ChangeTracker.Clear();
-            await using var tx = await _context.Database.BeginTransactionAsync();
             try
             {
-                var outcome = await operation();
-                if (!outcome.Commit)
+                var strategy = _context.Database.CreateExecutionStrategy();
+                return await strategy.ExecuteAsync(async () =>
                 {
-                    await tx.RollbackAsync();
-                    return outcome;
-                }
+                    _context.ChangeTracker.Clear();
+                    await using var tx = await _context.Database.BeginTransactionAsync();
+                    try
+                    {
+                        var outcome = await operation();
+                        if (!outcome.Commit)
+                        {
+                            await tx.RollbackAsync();
+                            return outcome;
+                        }
 
-                await tx.CommitAsync();
-                return outcome;
+                        await tx.CommitAsync();
+                        return outcome;
+                    }
+                    catch
+                    {
+                        await tx.RollbackAsync();
+                        throw;
+                    }
+                });
             }
-            catch
+            catch (Exception ex) when (attempt < maxAttempts && EfTransactionHelper.IsTransientConcurrencyOrUniqueError(ex))
             {
-                await tx.RollbackAsync();
-                throw;
+                _context.ChangeTracker.Clear();
+                await Task.Delay(25 * attempt);
             }
-        });
+        }
+
+        return (false, default, Conflict(new { error = "CONCURRENCY_CONFLICT", message = "Inventory was modified concurrently. Please retry." }));
     }
 
     private static int ExtractTrailingSequence(string value, string familyPrefix)
@@ -2526,11 +2787,22 @@ public class InventoryController : ControllerBase
         int padWidth,
         bool forUpdate = false)
     {
-        var existingRefs = await _context.InventoryTransactions
-            .AsNoTracking()
-            .Where(t => t.ReferenceNumber != null && t.ReferenceNumber.StartsWith(familyPrefix))
-            .Select(t => t.ReferenceNumber!)
-            .ToListAsync();
+        List<string> existingRefs;
+        if (_context.Database.IsRelational() && forUpdate && _context.Database.CurrentTransaction != null)
+        {
+            var pattern = $"{familyPrefix}%";
+            existingRefs = await _context.Database
+                .SqlQuery<string>($"SELECT `ReferenceNumber` AS `Value` FROM `inventory_transactions` WHERE `ReferenceNumber` LIKE {pattern} FOR UPDATE")
+                .ToListAsync();
+        }
+        else
+        {
+            existingRefs = await _context.InventoryTransactions
+                .AsNoTracking()
+                .Where(t => t.ReferenceNumber != null && t.ReferenceNumber.StartsWith(familyPrefix))
+                .Select(t => t.ReferenceNumber!)
+                .ToListAsync();
+        }
 
         return await AllocateSequenceAsync(
             scopeKey,
@@ -2552,11 +2824,22 @@ public class InventoryController : ControllerBase
         int padWidth,
         bool forUpdate = false)
     {
-        var existingNums = await _context.StockAdjustments
-            .AsNoTracking()
-            .Where(sa => sa.AdjustmentNumber.StartsWith(familyPrefix))
-            .Select(sa => sa.AdjustmentNumber)
-            .ToListAsync();
+        List<string> existingNums;
+        if (_context.Database.IsRelational() && forUpdate && _context.Database.CurrentTransaction != null)
+        {
+            var pattern = $"{familyPrefix}%";
+            existingNums = await _context.Database
+                .SqlQuery<string>($"SELECT `AdjustmentNumber` AS `Value` FROM `stock_adjustments` WHERE `AdjustmentNumber` LIKE {pattern} FOR UPDATE")
+                .ToListAsync();
+        }
+        else
+        {
+            existingNums = await _context.StockAdjustments
+                .AsNoTracking()
+                .Where(sa => sa.AdjustmentNumber.StartsWith(familyPrefix))
+                .Select(sa => sa.AdjustmentNumber)
+                .ToListAsync();
+        }
 
         return await AllocateSequenceAsync(
             scopeKey,
@@ -2566,16 +2849,6 @@ public class InventoryController : ControllerBase
             forUpdate,
             existingNums,
             candidate => _context.StockAdjustments.AsNoTracking().AnyAsync(sa => sa.AdjustmentNumber == candidate));
-    }
-
-    private static string EscapeCsv(string value)
-    {
-        if (string.IsNullOrEmpty(value)) return "\"\"";
-        if (value.Contains(",") || value.Contains("\"") || value.Contains("\n") || value.Contains("\r"))
-        {
-            return $"\"{value.Replace("\"", "\"\"")}\"";
-        }
-        return value;
     }
 
     private static string? ExtractNoteTag(string? notes, string tag)

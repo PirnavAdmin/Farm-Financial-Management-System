@@ -816,7 +816,27 @@ function CropsInner({ initialTab = 'crop-management', onNavigate }) {
     safeSeasons.forEach((s) => add(s.cropName || s.crop));
     safeActivities.forEach((a) => add(a.crop));
     safeVarieties.forEach((v) => add(v.cropName));
-    ['Paddy (Rice)', 'Cotton', 'Chilli', 'Groundnut', 'Maize', 'Tomato', 'Sugarcane'].forEach(add);
+    [
+      'Paddy (Rice)', 'Cotton', 'Chilli', 'Groundnut', 'Maize', 'Tomato', 'Sugarcane',
+      // Rice
+      'Basmati', 'Brown Rice', 'Red Rice', 'Black Rice', 'Aromatic Rice', 'Long-Grain Rice', 'Medium-Grain Rice', 'Short-Grain Rice',
+      // Wheat
+      'Bread Wheat', 'Durum Wheat', 'Emmer Wheat', 'Spelt', 'Einkorn', 'Hard Wheat', 'Soft Wheat',
+      // Maize
+      'Dent Corn', 'Flint Corn', 'Sweet Corn', 'Popcorn', 'Waxy Corn', 'Flour Corn', 'Field Corn',
+      // Millets
+      'Pearl Millet', 'Finger Millet (Ragi)', 'Foxtail Millet', 'Proso Millet', 'Little Millet', 'Kodo Millet', 'Barnyard Millet', 'Sorghum (Jowar)',
+      // Pulses
+      'Chickpea', 'Pigeon Pea', 'Mung Bean', 'Urad Bean', 'Lentil', 'Field Pea', 'Cowpea', 'Kidney Bean', 'Black-Eyed Pea', 'Horse Gram', 'Moth Bean', 'Lima Bean',
+      // Oilseeds
+      'Soybean', 'Mustard', 'Sunflower', 'Sesame', 'Rapeseed', 'Safflower', 'Linseed (Flaxseed)', 'Castor', 'Niger Seed',
+      // Vegetables
+      'Potato', 'Onion', 'Garlic', 'Eggplant', 'Okra', 'Cabbage', 'Cauliflower', 'Broccoli', 'Spinach', 'Lettuce', 'Carrot', 'Radish', 'Beetroot', 'Cucumber', 'Pumpkin', 'Bottle Gourd', 'Bitter Gourd', 'Ridge Gourd', 'Green Chilli', 'Capsicum', 'Peas', 'Beans',
+      // Fruits
+      'Mango', 'Banana', 'Guava', 'Papaya', 'Apple', 'Orange', 'Lemon', 'Lime', 'Grape', 'Pomegranate', 'Watermelon', 'Muskmelon', 'Pineapple', 'Jackfruit', 'Litchi', 'Pear', 'Peach', 'Plum', 'Avocado',
+      // Cash crops
+      'Jute', 'Tea', 'Coffee', 'Tobacco', 'Rubber', 'Cocoa', 'Coconut'
+    ].forEach(add);
     return Array.from(seen.values());
   }, [safeCrops, safeSeasons, safeActivities, safeVarieties]);
 
@@ -2757,17 +2777,16 @@ const resolveCropType = (crop) => {
                 <th><strong>{t('Crop Duration')}</strong></th>
                 <th><strong>{t('Time Remaining')}</strong></th>
                 <th><strong>{t('Yield')}</strong></th>
-                <th><strong>{t('Revenue')}</strong></th>
                 <th><strong>{t('Status')}</strong></th>
                 <th style={{ textAlign: 'center' }}><strong>{t('Actions')}</strong></th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="10" style={{ textAlign: 'center', padding: '32px' }}>{t('Loading seasons...')}</td></tr>
+                <tr><td colSpan="9" style={{ textAlign: 'center', padding: '32px' }}>{t('Loading seasons...')}</td></tr>
               ) : filteredSeasons.length === 0 ? (
                 <tr>
-                  <td colSpan="10" className="cr-empty">
+                  <td colSpan="9" className="cr-empty">
                     <div className="cr-empty-state">
                       <span className="cr-empty-icon">📅</span>
                       <p>{t('No crop season records found')}</p>
@@ -2787,20 +2806,6 @@ const resolveCropType = (crop) => {
                   const actualHarvestText = s.actualHarvestDate ? formatDateDDMMYYYY(s.actualHarvestDate) : null;
                   const cropDurationText = getCropDurationText(s.sowingDate, s.expectedHarvestDate);
                   const timeRemaining = getTimeRemainingInfo(s.expectedHarvestDate, s.status, currentDate);
-                  const sRevenue = typeof s.expectedRevenue === 'number'
-                    ? `₹ ${s.expectedRevenue.toLocaleString('en-IN')}`
-                    : String(s.expectedRevenue || '').startsWith('₹')
-                    ? s.expectedRevenue
-                    : s.expectedRevenue
-                    ? `₹ ${Number(String(s.expectedRevenue).replace(/[^\d]/g, '')).toLocaleString('en-IN')}`
-                    : '—';
-                  const sActualRevenue = typeof s.actualRevenue === 'number'
-                    ? `₹ ${s.actualRevenue.toLocaleString('en-IN')}`
-                    : String(s.actualRevenue || '').startsWith('₹')
-                    ? s.actualRevenue
-                    : s.actualRevenue
-                    ? `₹ ${Number(String(s.actualRevenue).replace(/[^\d]/g, '')).toLocaleString('en-IN')}`
-                    : '—';
 
                   return (
                     <tr key={s.id || sCode}>
@@ -2848,14 +2853,6 @@ const resolveCropType = (crop) => {
                         <div className="cr-stack-cell">
                           <span><strong>Exp:</strong> {s.expectedYield || '—'}</span>
                           <span className="cr-item-meta">Act: {s.actualYield || '—'}</span>
-                        </div>
-                      </td>
-                      <td data-label="Revenue">
-                        <div className="cr-stack-cell">
-                          <span style={{ fontWeight: 700, color: '#15803d' }}>Exp: {sRevenue}</span>
-                          <span className="cr-item-meta" style={{ color: s.actualRevenue ? '#15803d' : '#94a3b8' }}>
-                            Act: {sActualRevenue}
-                          </span>
                         </div>
                       </td>
                       <td data-label="Status">

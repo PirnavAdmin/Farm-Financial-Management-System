@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Http;
 using FarmManagementApi.DTOs;
@@ -9,6 +10,7 @@ namespace FarmManagementApi.Controllers;
 /// <summary>
 /// API endpoints for managing Units of Measurement (kg, Bags, Litre, Quintals, Packets, etc.).
 /// </summary>
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 [Route("api/v1/[controller]")]
@@ -56,6 +58,7 @@ public class UnitsController : ControllerBase
     /// <summary>
     /// Create a new unit of measurement.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
     [HttpPost]
     [ProducesResponseType(typeof(UnitDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -81,6 +84,7 @@ public class UnitsController : ControllerBase
     /// <summary>
     /// Update an existing unit of measurement.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
     [HttpPut("{id}")]
     [ProducesResponseType(typeof(UnitDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -111,6 +115,7 @@ public class UnitsController : ControllerBase
     /// <summary>
     /// Delete or deactivate a unit. Blocked if linked to active products.
     /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager")]
     [HttpDelete("{id}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

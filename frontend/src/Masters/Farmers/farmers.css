@@ -576,20 +576,23 @@
   gap: 6px;
   min-height: 36px;
   padding: 0 13px;
-  border: 1px solid #d6e8d5;
+  border: 1px solid #15803d;
   border-radius: 8px;
-  background: #edf7ed;
-  color: #34794a;
+  background: #15803d;
+  color: #ffffff;
   font-family: var(--sans, 'DM Sans', 'Segoe UI', sans-serif);
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  box-shadow: 0 3px 10px rgba(21, 128, 61, 0.22);
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.15s;
 }
 
 .fm-rental-add-btn:hover:not(:disabled) {
-  border-color: #b8d9ba;
-  background: #e2f1e2;
+  border-color: #166534;
+  background: #166534;
+  box-shadow: 0 5px 14px rgba(21, 128, 61, 0.28);
+  transform: translateY(-1px);
 }
 
 .fm-rental-add-btn:disabled {

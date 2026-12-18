@@ -459,13 +459,13 @@ namespace FarmManagementApi.Services
                     _context.BankAccounts.Add(account);
                     await _context.SaveChangesAsync(ct);
 
-                    if (account.CurrentBalance > 0m)
+                    if (opening > 0m)
                     {
                         var dispName = BuildDisplayName(account.BankName, account.AccountName);
                         _context.BankAccountTransactions.Add(new BankAccountTransaction
                         {
                             TransactionNo = $"BNK-{DateTime.UtcNow:yyyyMMdd}-{account.Id:D3}-001-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}",
-                            AccountKind = isCash ? "Cash" : "Bank",
+                            AccountKind = "Bank",
                             BankAccountId = account.Id,
                             AccountName = dispName,
                             AccountNumber = account.AccountNumber,
@@ -474,14 +474,44 @@ namespace FarmManagementApi.Services
                             Category = "Bank Account",
                             Mode = "Opening",
                             Description = Clamp($"Opening balance for {dispName}", 300),
-                            Credit = account.CurrentBalance,
+                            Credit = opening,
                             Debit = 0m,
-                            RunningBalance = account.CurrentBalance,
+                            RunningBalance = opening,
                             Status = "Completed",
                             Reconciled = true,
                             ReconciledDate = DateTime.UtcNow,
                             CreatedAt = DateTime.UtcNow
                         });
+                    }
+
+                    var initialDelta = Math.Round(initialCurrent - opening, 2, MidpointRounding.AwayFromZero);
+                    if (initialDelta != 0m)
+                    {
+                        var dispName = BuildDisplayName(account.BankName, account.AccountName);
+                        _context.BankAccountTransactions.Add(new BankAccountTransaction
+                        {
+                            TransactionNo = $"BNK-{DateTime.UtcNow:yyyyMMdd}-{account.Id:D3}-ADJ-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}",
+                            AccountKind = "Bank",
+                            BankAccountId = account.Id,
+                            AccountName = dispName,
+                            AccountNumber = account.AccountNumber,
+                            TransactionDate = account.OpeningBalanceDate ?? DateTime.UtcNow,
+                            TransactionType = "Initial Balance Adjustment",
+                            Category = "Bank Account",
+                            Mode = "Opening",
+                            Description = Clamp($"Initial balance alignment for {dispName}", 300),
+                            Credit = initialDelta > 0m ? initialDelta : 0m,
+                            Debit = initialDelta < 0m ? Math.Abs(initialDelta) : 0m,
+                            RunningBalance = initialCurrent,
+                            Status = "Completed",
+                            Reconciled = true,
+                            ReconciledDate = DateTime.UtcNow,
+                            CreatedAt = DateTime.UtcNow
+                        });
+                    }
+
+                    if (opening > 0m || initialDelta != 0m)
+                    {
                         await _context.SaveChangesAsync(ct);
                     }
 
@@ -506,7 +536,7 @@ namespace FarmManagementApi.Services
                 async _ =>
                 {
                     var existing = await LoadBankAccountForUpdateAsync(id, ct);
-                    if (existing == null || !scope.CanAccessRecord(existing.OwnerUserId, existing.FarmerId, existing.TenantId))
+                    if (existing == null || !scope.CanAccessRecord(existing.OwnerUserId, existing.FarmerId, existing.TenantId, forWrite: true))
                         return (false, (null, StatusCodes.Status404NotFound, $"Bank account with ID {id} was not found."));
 
                     var accNo = dto.AccountNumber.Trim();
@@ -567,14 +597,14 @@ namespace FarmManagementApi.Services
                         {
                             if (openingTxn != null)
                             {
-                                openingTxn.AccountKind = isCash ? "Cash" : "Bank";
+                                openingTxn.AccountKind = "Bank";
                                 openingTxn.AccountName = displayName;
                                 openingTxn.AccountNumber = existing.AccountNumber;
                                 openingTxn.TransactionDate = existing.OpeningBalanceDate ?? openingTxn.TransactionDate;
                                 openingTxn.Description = Clamp($"Opening balance for {displayName}", 300);
-                                openingTxn.Credit = Math.Max(0m, Math.Round(openingTxn.Credit + openingDelta, 2, MidpointRounding.AwayFromZero));
+                                openingTxn.Credit = newOpening;
                                 openingTxn.Debit = 0m;
-                                openingTxn.RunningBalance = openingTxn.Credit;
+                                openingTxn.RunningBalance = newOpening;
                                 openingTxn.UpdatedAt = DateTime.UtcNow;
                             }
                             else
@@ -582,7 +612,7 @@ namespace FarmManagementApi.Services
                                 _context.BankAccountTransactions.Add(new BankAccountTransaction
                                 {
                                     TransactionNo = $"BNK-{DateTime.UtcNow:yyyyMMdd}-{existing.Id:D3}-OPN-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}",
-                                    AccountKind = isCash ? "Cash" : "Bank",
+                                    AccountKind = "Bank",
                                     BankAccountId = existing.Id,
                                     AccountName = displayName,
                                     AccountNumber = existing.AccountNumber,
@@ -617,7 +647,7 @@ namespace FarmManagementApi.Services
                     }
                     else if (openingTxn != null)
                     {
-                        openingTxn.AccountKind = isCash ? "Cash" : "Bank";
+                        openingTxn.AccountKind = "Bank";
                         openingTxn.AccountName = displayName;
                         openingTxn.AccountNumber = existing.AccountNumber;
                         openingTxn.TransactionDate = existing.OpeningBalanceDate ?? openingTxn.TransactionDate;
@@ -1276,7 +1306,7 @@ namespace FarmManagementApi.Services
 
                     if (fromKind == "Cash")
                     {
-                        if (fromCash == null || !scope.CanAccessRecord(fromCash.OwnerUserId, fromCash.FarmerId, fromCash.TenantId))
+                        if (fromCash == null || !scope.CanAccessRecord(fromCash.OwnerUserId, fromCash.FarmerId, fromCash.TenantId, forWrite: true))
                             return (false, (string.Empty, 0m, 0m, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status404NotFound, $"Source cash account ID {dto.FromAccountId} was not found."));
                         fromName = Clamp(fromCash.AccountName, 150);
                         fromNumber = fromCash.AccountCode;
@@ -1285,7 +1315,7 @@ namespace FarmManagementApi.Services
                     }
                     else
                     {
-                        if (fromBank == null || !scope.CanAccessRecord(fromBank.OwnerUserId, fromBank.FarmerId, fromBank.TenantId))
+                        if (fromBank == null || !scope.CanAccessRecord(fromBank.OwnerUserId, fromBank.FarmerId, fromBank.TenantId, forWrite: true))
                             return (false, (string.Empty, 0m, 0m, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status404NotFound, $"Source bank account ID {dto.FromAccountId} was not found."));
                         fromName = BuildDisplayName(fromBank.BankName, fromBank.AccountName);
                         fromNumber = fromBank.AccountNumber;
@@ -1298,7 +1328,7 @@ namespace FarmManagementApi.Services
 
                     if (toKind == "Cash")
                     {
-                        if (toCash == null || !scope.CanAccessRecord(toCash.OwnerUserId, toCash.FarmerId, toCash.TenantId))
+                        if (toCash == null || !scope.CanAccessRecord(toCash.OwnerUserId, toCash.FarmerId, toCash.TenantId, forWrite: true))
                             return (false, (string.Empty, 0m, 0m, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status404NotFound, $"Destination cash account ID {dto.ToAccountId} was not found."));
                         toName = Clamp(toCash.AccountName, 150);
                         toNumber = toCash.AccountCode;
@@ -1307,7 +1337,7 @@ namespace FarmManagementApi.Services
                     }
                     else
                     {
-                        if (toBank == null || !scope.CanAccessRecord(toBank.OwnerUserId, toBank.FarmerId, toBank.TenantId))
+                        if (toBank == null || !scope.CanAccessRecord(toBank.OwnerUserId, toBank.FarmerId, toBank.TenantId, forWrite: true))
                             return (false, (string.Empty, 0m, 0m, (BankAccountTransaction?)null, (BankAccountTransaction?)null, StatusCodes.Status404NotFound, $"Destination bank account ID {dto.ToAccountId} was not found."));
                         toName = BuildDisplayName(toBank.BankName, toBank.AccountName);
                         toNumber = toBank.AccountNumber;
@@ -1610,7 +1640,7 @@ namespace FarmManagementApi.Services
                 .FirstOrDefaultAsync(r => r.Id == reconId, ct);
 
             if (recon == null || recon.BankAccount == null ||
-                !scope.CanAccessRecord(recon.BankAccount.OwnerUserId, recon.BankAccount.FarmerId, recon.BankAccount.TenantId))
+                !scope.CanAccessRecord(recon.BankAccount.OwnerUserId, recon.BankAccount.FarmerId, recon.BankAccount.TenantId, forWrite: true))
             {
                 return (null, StatusCodes.Status404NotFound, $"Bank reconciliation ID {reconId} was not found.");
             }
@@ -1675,7 +1705,7 @@ namespace FarmManagementApi.Services
                 .FirstOrDefaultAsync(r => r.Id == reconId, ct);
 
             if (recon == null || recon.BankAccount == null ||
-                !scope.CanAccessRecord(recon.BankAccount.OwnerUserId, recon.BankAccount.FarmerId, recon.BankAccount.TenantId))
+                !scope.CanAccessRecord(recon.BankAccount.OwnerUserId, recon.BankAccount.FarmerId, recon.BankAccount.TenantId, forWrite: true))
             {
                 return (false, StatusCodes.Status404NotFound, $"Bank reconciliation ID {reconId} was not found.");
             }

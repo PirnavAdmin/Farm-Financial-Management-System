@@ -36,6 +36,7 @@ import { REPORTS_CATALOG } from './Reports/reportsCatalog.js'
 import AuditLog from './Settings/Audit Log/audit log.jsx'
 import Company from './Settings/Company/company.jsx'
 import Roles from './Settings/Roles/roles.jsx'
+import HelpSupport from './Settings/Help Support/help support.jsx'
 import Labour from './Agriculture/Labour Attendance/Labour.jsx'
 import CropActivitiesPage from './Agriculture/Crop Activities/index.jsx'
 import CropSeasonsPage from './Agriculture/Crop Seasons/index.jsx'
@@ -533,7 +534,11 @@ function App() {
       label === 'Labour' ||
       label === 'Labour Master' ||
       label === 'Labour Payments'
-    const normalizedLabel = isLabourRoute ? 'Labour Management' : label
+    const normalizedLabel = isLabourRoute
+      ? 'Labour Management'
+      : label === 'Settings'
+      ? 'Users'
+      : label
 
     if (isLabourRoute) {
       setLabourInitialTab(
@@ -545,7 +550,7 @@ function App() {
       )
     }
 
-    const targetPath = getPathForScreen(label)
+    const targetPath = getPathForScreen(normalizedLabel)
     const resolvedTarget = resolveLocationState(targetPath, '')
     const canonicalActive = resolvedTarget.kind === 'app' ? resolvedTarget.active : normalizedLabel
 
@@ -692,6 +697,8 @@ function App() {
               <Company />
             ) : active === 'Audit Log' ? (
               <AuditLog />
+            ) : active === 'Help & Support' ? (
+              <HelpSupport />
             ) : active === 'Users' ? (
             <Users />
           ) : active === 'Farms' ? (

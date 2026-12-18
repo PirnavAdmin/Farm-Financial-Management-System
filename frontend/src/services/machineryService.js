@@ -12,26 +12,46 @@ export const SAMPLE_PHOTOS = {
 
 // ─── Machine Types ──────────────────────────────────────────────────────────
 export const DEFAULT_MACHINE_TYPES = [
+  // Tractors
   'Tractor',
+  'Mini Tractor',
+  'Standard Tractor',
+  'Heavy-Duty Tractor',
   'Power Tiller',
+  // Land preparation
   'Plough',
   'Cultivator',
   'Rotavator',
   'Harrow',
+  'Leveler',
+  // Sowing and planting
   'Seed Drill',
   'Planter',
   'Transplanter',
-  'Fertilizer Spreader',
+  // Crop care
   'Sprayer',
   'Weeder',
-  'Water Pump',
-  'Thresher',
+  'Fertilizer Spreader',
+  // Harvesting
   'Harvester',
-  'Combine Harvester',
+  'Thresher',
   'Reaper',
-  'Baler',
-  'Trailer',
+  'Combine Harvester',
+  // Post-harvest
+  'Sheller',
+  'Cleaner',
+  'Dryer',
   'Grain Dryer',
+  'Chaff Cutter',
+  // Transport and lifting
+  'Trailer',
+  'Trolley',
+  'Water Pump',
+  'Irrigation Pump',
+  // Other farm equipment
+  'Baler',
+  'Brush Cutter',
+  'Milking Machine',
   'Other'
 ];
 
@@ -74,7 +94,8 @@ export function normalizeStatus(rawStatus) {
   if (!rawStatus) return 'Available';
   const s = String(rawStatus).trim().toLowerCase();
   if (s === 'available') return 'Available';
-  if (s === 'rented' || s === 'in use' || s === 'rented/in use' || s === 'active') return 'Available'; // default active to available unless rented
+  if (s === 'rented' || s === 'in use' || s === 'rented/in use') return 'Rented/In Use';
+  if (s === 'active') return 'Available';
   if (s === 'under maintenance' || s === 'under repair' || s === 'maintenance' || s === 'repair') return 'Under Repair';
   if (s === 'retired' || s === 'inactive' || s === 'sold' || s === 'out of service') return 'Retired';
   return 'Available';
@@ -195,6 +216,26 @@ export function normalizeMachine(raw, index = 0) {
     else photos = [SAMPLE_PHOTOS.tractor];
   }
 
+  const seedMatch = SEED_MACHINERY.find(
+    (s) => String(s.id) === String(id) || (machineCode && String(s.machineCode).toLowerCase() === String(machineCode).toLowerCase())
+  );
+  const rawRentalRate =
+    raw.rentalRate ?? raw.rental_rate ?? raw.RentalRate ?? raw.hourlyRate ?? raw.dailyRate ?? raw.rate;
+  const parsedRentalRate =
+    rawRentalRate !== undefined && rawRentalRate !== null && rawRentalRate !== ''
+      ? Number(rawRentalRate)
+      : seedMatch?.rentalRate ?? null;
+  const rentalRate = parsedRentalRate !== null && !isNaN(parsedRentalRate) && parsedRentalRate > 0
+    ? parsedRentalRate
+    : null;
+  const rentalBasis =
+    raw.rentalBasis ||
+    raw.rental_basis ||
+    raw.RentalBasis ||
+    raw.usageBasis ||
+    seedMatch?.rentalBasis ||
+    'Hourly';
+
   const expenseCount = Number(raw.expenseCount ?? raw.ExpenseCount ?? 0) || 0;
   const totalExpenses = Number(raw.totalExpenses ?? raw.TotalExpenses ?? 0) || 0;
 
@@ -214,6 +255,8 @@ export function normalizeMachine(raw, index = 0) {
     manufacturer,
     notes,
     photos,
+    rentalRate,
+    rentalBasis,
     expenseCount,
     totalExpenses
   };
@@ -432,6 +475,8 @@ export const SEED_MACHINERY = [
     currentValue: 610000,
     fuelType: 'Diesel',
     status: 'Rented/In Use',
+    rentalBasis: 'Hourly',
+    rentalRate: 850,
     photos: [SAMPLE_PHOTOS.tractor],
     modelNumber: '575 DI (45 HP)',
     manufacturer: 'Mahindra & Mahindra',
@@ -450,6 +495,8 @@ export const SEED_MACHINERY = [
     currentValue: 195000,
     fuelType: 'Diesel',
     status: 'Available',
+    rentalBasis: 'Daily',
+    rentalRate: 1600,
     photos: [SAMPLE_PHOTOS.powerTiller],
     modelNumber: '130 DI (13 HP)',
     manufacturer: 'VST Tillers Tractors Ltd',
@@ -468,6 +515,8 @@ export const SEED_MACHINERY = [
     currentValue: 48000,
     fuelType: 'Petrol',
     status: 'Available',
+    rentalBasis: 'Fixed charge',
+    rentalRate: 1200,
     photos: [SAMPLE_PHOTOS.powerTiller],
     modelNumber: 'F300 4-Stroke OHV',
     manufacturer: 'Honda India Power Products',
@@ -486,6 +535,8 @@ export const SEED_MACHINERY = [
     currentValue: 85000,
     fuelType: 'PTO Driven',
     status: 'Under Repair',
+    rentalBasis: 'Hourly',
+    rentalRate: 450,
     photos: [SAMPLE_PHOTOS.sprayer],
     modelNumber: 'HTP 50 Bar Triple Piston',
     manufacturer: 'Aspee Group',
@@ -504,6 +555,8 @@ export const SEED_MACHINERY = [
     currentValue: 1780000,
     fuelType: 'Diesel',
     status: 'Available',
+    rentalBasis: 'Acreage-based',
+    rentalRate: 2200,
     photos: [SAMPLE_PHOTOS.harvester],
     modelNumber: 'Preet 987 Deluxe (101 HP)',
     manufacturer: 'Preet Agro Industries',
@@ -522,6 +575,8 @@ export const SEED_MACHINERY = [
     currentValue: 110000,
     fuelType: 'PTO Driven',
     status: 'Available',
+    rentalBasis: 'Hourly',
+    rentalRate: 600,
     photos: [SAMPLE_PHOTOS.tractor],
     modelNumber: 'Semi Champion 48-Blade (6ft)',
     manufacturer: 'Shaktiman (Tirth Agro)',
@@ -540,6 +595,8 @@ export const SEED_MACHINERY = [
     currentValue: 5800,
     fuelType: 'Battery / Electric',
     status: 'Retired',
+    rentalBasis: 'Daily',
+    rentalRate: 300,
     photos: [SAMPLE_PHOTOS.sprayer],
     modelNumber: '12V 12Ah Knapsack 16L',
     manufacturer: 'KisanKraft Machine Tools',
@@ -826,6 +883,19 @@ function readStorage(key, fallback) {
   return fallback;
 }
 
+function syncMachineStatusesWithRentals(machines, rentals) {
+  const activeMachineIds = new Set(
+    (rentals || [])
+      .filter((r) => r.status === 'Active')
+      .map((r) => String(r.machineryId))
+  );
+  return (machines || []).map((m) => {
+    if (m.status === 'Under Repair' || m.status === 'Retired') return m;
+    const nextStatus = activeMachineIds.has(String(m.id)) ? 'Rented/In Use' : 'Available';
+    return m.status === nextStatus ? m : { ...m, status: nextStatus };
+  });
+}
+
 function writeStorage(key, data) {
   try {
     localStorage.setItem(key, JSON.stringify(data));
@@ -912,7 +982,21 @@ export const machineryService = {
           : null;
 
       if (Array.isArray(rawData) && rawData.length > 0) {
-        const normalized = rawData.map((item, idx) => normalizeMachine(item, idx));
+        const localMachines = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine);
+        const localById = new Map(localMachines.map((m) => [String(m.id), m]));
+        const currentRentals = readStorage(STORAGE_KEY_RENTALS, SEED_RENTALS).map(normalizeRental);
+        const normalized = syncMachineStatusesWithRentals(
+          rawData.map((item, idx) => {
+            const norm = normalizeMachine(item, idx);
+            const localMatch = localById.get(String(norm.id));
+            return {
+              ...norm,
+              rentalRate: norm.rentalRate ?? localMatch?.rentalRate ?? null,
+              rentalBasis: norm.rentalBasis || localMatch?.rentalBasis || 'Hourly'
+            };
+          }),
+          currentRentals
+        );
         normalized.sort((a, b) => compareMachineCodes(a, b, 'asc'));
         if (!params.search && !params.machineType && !params.fuelType && !params.status) {
           writeStorage(STORAGE_KEY_MACHINERY, normalized);
@@ -979,7 +1063,11 @@ export const machineryService = {
       photos: Array.isArray(machineData.photos) && machineData.photos.length > 0 ? machineData.photos : [SAMPLE_PHOTOS.tractor],
       modelNumber: machineData.modelNumber ? machineData.modelNumber.trim() : '',
       manufacturer: machineData.manufacturer ? machineData.manufacturer.trim() : '',
-      notes: machineData.notes ? machineData.notes.trim() : ''
+      notes: machineData.notes ? machineData.notes.trim() : '',
+      rentalRate: machineData.rentalRate !== undefined && machineData.rentalRate !== null && machineData.rentalRate !== ''
+        ? Number(machineData.rentalRate)
+        : null,
+      rentalBasis: machineData.rentalBasis || 'Hourly'
     };
 
     let createdRecord = null;
@@ -1023,7 +1111,9 @@ export const machineryService = {
       photos: Array.isArray(machineData.photos) ? machineData.photos : existing.photos,
       modelNumber: machineData.modelNumber !== undefined ? machineData.modelNumber : existing.modelNumber,
       manufacturer: machineData.manufacturer !== undefined ? machineData.manufacturer : existing.manufacturer,
-      notes: machineData.notes !== undefined ? machineData.notes : existing.notes
+      notes: machineData.notes !== undefined ? machineData.notes : existing.notes,
+      rentalRate: machineData.rentalRate !== undefined ? machineData.rentalRate : existing.rentalRate,
+      rentalBasis: machineData.rentalBasis !== undefined ? machineData.rentalBasis : existing.rentalBasis
     };
 
     let updatedRecord = null;
@@ -1280,29 +1370,31 @@ export const machineryService = {
     const updatedList = [created, ...list];
     writeStorage(STORAGE_KEY_RENTALS, updatedList);
 
-    // Sync machine status to "Rented/In Use" if rental is Active
-    if (created.status === 'Active') {
-      const allMachines = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine);
-      const mIdx = allMachines.findIndex((m) => String(m.id) === String(created.machineryId));
-      if (mIdx !== -1) {
-        allMachines[mIdx].status = 'Rented/In Use';
-        writeStorage(STORAGE_KEY_MACHINERY, allMachines);
+    // Sync machine status and persist initial rental rate if machine had none
+    const allMachines = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine).map((m) => {
+      if (String(m.id) === String(created.machineryId) && (!m.rentalRate || Number(m.rentalRate) <= 0) && Number(created.rate) > 0) {
+        return { ...m, rentalRate: Number(created.rate), rentalBasis: created.usageBasis || m.rentalBasis || 'Hourly' };
       }
-    }
+      return m;
+    });
+    writeStorage(STORAGE_KEY_MACHINERY, syncMachineStatusesWithRentals(allMachines, updatedList));
 
     return created;
   },
 
   updateRental: async (id, rentalData) => {
-    // Check overlap validation excluding self
-    const check = machineryService.checkMachineAvailability(
-      rentalData.machineryId,
-      rentalData.startDateTime,
-      rentalData.endDateTime,
-      id
-    );
-    if (!check.available) {
-      throw new Error(check.message);
+    const isTerminalStatus = rentalData.status === 'Completed' || rentalData.status === 'Cancelled';
+    if (!isTerminalStatus) {
+      // Check overlap validation excluding self
+      const check = machineryService.checkMachineAvailability(
+        rentalData.machineryId,
+        rentalData.startDateTime,
+        rentalData.endDateTime,
+        id
+      );
+      if (!check.available) {
+        throw new Error(check.message);
+      }
     }
 
     const list = readStorage(STORAGE_KEY_RENTALS, SEED_RENTALS).map(normalizeRental);
@@ -1318,46 +1410,25 @@ export const machineryService = {
     const updatedList = list.map((r) => (String(r.id) === String(id) ? updated : r));
     writeStorage(STORAGE_KEY_RENTALS, updatedList);
 
-    // Update machine status if completed or active
-    const allMachines = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine);
-    const mIdx = allMachines.findIndex((m) => String(m.id) === String(updated.machineryId));
-    if (mIdx !== -1) {
-      if (updated.status === 'Completed' || updated.status === 'Cancelled') {
-        // Only reset if no other active rental exists for this machine
-        const hasOtherActive = updatedList.some(
-          (r) => String(r.machineryId) === String(updated.machineryId) && r.status === 'Active' && String(r.id) !== String(id)
-        );
-        if (!hasOtherActive) {
-          allMachines[mIdx].status = 'Available';
-          writeStorage(STORAGE_KEY_MACHINERY, allMachines);
-        }
-      } else if (updated.status === 'Active') {
-        allMachines[mIdx].status = 'Rented/In Use';
-        writeStorage(STORAGE_KEY_MACHINERY, allMachines);
+    // Sync machine statuses and persist rental rate if machine had none
+    const allMachines = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine).map((m) => {
+      if (String(m.id) === String(updated.machineryId) && (!m.rentalRate || Number(m.rentalRate) <= 0) && Number(updated.rate) > 0) {
+        return { ...m, rentalRate: Number(updated.rate), rentalBasis: updated.usageBasis || m.rentalBasis || 'Hourly' };
       }
-    }
+      return m;
+    });
+    writeStorage(STORAGE_KEY_MACHINERY, syncMachineStatusesWithRentals(allMachines, updatedList));
 
     return updated;
   },
 
   deleteRental: async (id) => {
     const list = readStorage(STORAGE_KEY_RENTALS, SEED_RENTALS).map(normalizeRental);
-    const target = list.find((r) => String(r.id) === String(id));
     const filtered = list.filter((r) => String(r.id) !== String(id));
     writeStorage(STORAGE_KEY_RENTALS, filtered);
 
-    // If target was active, restore machine status
-    if (target && target.status === 'Active') {
-      const hasOther = filtered.some((r) => String(r.machineryId) === String(target.machineryId) && r.status === 'Active');
-      if (!hasOther) {
-        const allMachines = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine);
-        const mIdx = allMachines.findIndex((m) => String(m.id) === String(target.machineryId));
-        if (mIdx !== -1 && allMachines[mIdx].status === 'Rented/In Use') {
-          allMachines[mIdx].status = 'Available';
-          writeStorage(STORAGE_KEY_MACHINERY, allMachines);
-        }
-      }
-    }
+    const allMachines = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine);
+    writeStorage(STORAGE_KEY_MACHINERY, syncMachineStatusesWithRentals(allMachines, filtered));
     return true;
   },
 

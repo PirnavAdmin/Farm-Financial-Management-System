@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace FarmManagementApi.Models;
@@ -19,6 +20,9 @@ public class Inventory
 
     [Column(TypeName = "decimal(18,2)")]
     public decimal ReservedStock { get; set; } = 0;
+
+    [ConcurrencyCheck]
+    public int RowVersion { get; set; } = 1;
 
     public DateTime LastUpdated { get; set; } = DateTime.UtcNow;
 }

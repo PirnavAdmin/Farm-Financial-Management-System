@@ -385,7 +385,8 @@ namespace FarmManagementApi.Controllers
             var scope = GetScope();
             var category = await _context.IncomeCategories.FindAsync(id);
             if (category == null) return NotFound();
-            if (!scope.CanAccessRecord(category.OwnerUserId, null, category.TenantId, forWrite: true))
+            var canManageShared = string.IsNullOrWhiteSpace(category.TenantId) && (!scope.IsAuthenticated || scope.IsOrgPrivileged);
+            if (!canManageShared && !scope.CanAccessRecord(category.OwnerUserId, null, category.TenantId, forWrite: true))
                 return Forbid();
 
             var inUseActive = await _context.IncomeTransactions.AnyAsync(t => t.CategoryId == id && !t.IsDeleted);
@@ -396,7 +397,11 @@ namespace FarmManagementApi.Controllers
             var hasArchivedRefs = await _context.IncomeTransactions.AnyAsync(t => t.CategoryId == id && t.IsDeleted);
             if (hasArchivedRefs)
             {
-                return Conflict(new { message = "Cannot delete category because archived income history references it. Deactivate it instead." });
+                category.IsActive = false;
+                category.Status = "Inactive";
+                await _context.SaveChangesAsync();
+                await WriteAuditAsync("DEACTIVATE", "IncomeCategory", id.ToString(), $"Deactivated income category {category.Name} due to archived income history");
+                return Conflict(new { message = "Category has archived income history and was deactivated instead of permanently deleted." });
             }
 
             var deletedName = category.Name;
@@ -939,13 +944,14 @@ namespace FarmManagementApi.Controllers
             if (!isValid)
                 return BadRequest(new { message = errorMessage });
 
-            var category = await _context.IncomeCategories.AsNoTracking().FirstOrDefaultAsync(c => c.Id == dto.CategoryId);
+            var scope = GetScope();
+            var category = await ApplyCategoryReadScope(_context.IncomeCategories.AsNoTracking(), scope)
+                .FirstOrDefaultAsync(c => c.Id == dto.CategoryId);
             if (category == null)
                 return BadRequest(new { message = $"Income category ID {dto.CategoryId} does not exist." });
             if (!category.IsActive)
                 return BadRequest(new { message = $"Income category '{category.Name}' is inactive and cannot be used for new transactions." });
 
-            var scope = GetScope();
             var resolvedFarmerId = scope.RequiresOwnerFilter ? scope.FarmerId : (dto.FarmerId ?? scope.FarmerId);
             if (resolvedFarmerId.HasValue)
             {
@@ -1085,11 +1091,12 @@ namespace FarmManagementApi.Controllers
             if (!isValid)
                 return BadRequest(new { message = errorMessage });
 
-            var category = await _context.IncomeCategories.AsNoTracking().FirstOrDefaultAsync(c => c.Id == dto.CategoryId);
+            var scope = GetScope();
+            var category = await ApplyCategoryReadScope(_context.IncomeCategories.AsNoTracking(), scope)
+                .FirstOrDefaultAsync(c => c.Id == dto.CategoryId);
             if (category == null)
                 return BadRequest(new { message = $"Income category ID {dto.CategoryId} does not exist." });
 
-            var scope = GetScope();
             if (!scope.RequiresOwnerFilter && dto.FarmerId.HasValue)
             {
                 var farmerExists = await _context.Farmers.AnyAsync(f => f.Id == dto.FarmerId.Value);
@@ -1103,7 +1110,7 @@ namespace FarmManagementApi.Controllers
                 async _ =>
                 {
                     var tx = await LoadIncomeForUpdateAsync(id);
-                    if (tx == null || !scope.CanAccessRecord(tx.OwnerUserId, tx.FarmerId, tx.TenantId))
+                    if (tx == null || !scope.CanAccessRecord(tx.OwnerUserId, tx.FarmerId, tx.TenantId, forWrite: true))
                         return (false, NotFound(new { message = $"Income transaction with ID {id} was not found." }));
 
                     if (!category.IsActive && tx.CategoryId != dto.CategoryId)
@@ -1368,7 +1375,7 @@ namespace FarmManagementApi.Controllers
                 async _ =>
                 {
                     var tx = await LoadIncomeForUpdateAsync(id);
-                    if (tx == null || !scope.CanAccessRecord(tx.OwnerUserId, tx.FarmerId, tx.TenantId))
+                    if (tx == null || !scope.CanAccessRecord(tx.OwnerUserId, tx.FarmerId, tx.TenantId, forWrite: true))
                         return (false, NotFound(new { message = $"Income transaction with ID {id} was not found." }));
 
                     if (string.Equals(tx.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
@@ -1483,12 +1490,15 @@ namespace FarmManagementApi.Controllers
                 async _ =>
                 {
                     var tx = await LoadIncomeForUpdateAsync(id);
-                    if (tx == null || !scope.CanAccessRecord(tx.OwnerUserId, tx.FarmerId, tx.TenantId))
+                    if (tx == null || !scope.CanAccessRecord(tx.OwnerUserId, tx.FarmerId, tx.TenantId, forWrite: true))
                         return (false, NotFound(new { message = $"Income transaction with ID {id} was not found." }));
 
                     var payment = tx.Payments.FirstOrDefault(p => p.Id == paymentId);
                     if (payment == null)
                         return (false, NotFound(new { message = $"Income payment ID {paymentId} was not found." }));
+
+                    if (IsFinanceReceiptLinked(payment))
+                        return (false, BadRequest(new { message = $"Payment #{paymentId} is linked to Finance Receipt '{payment.ReferenceNumber}'. Cancel or delete that Finance Receipt instead to avoid duplicate ledger reversals." }));
 
                     var reversedAmount = payment.Amount;
                     _context.IncomePayments.Remove(payment);
@@ -1559,7 +1569,7 @@ namespace FarmManagementApi.Controllers
                 async _ =>
                 {
                     var tx = await LoadIncomeForUpdateAsync(id);
-                    if (tx == null || !scope.CanAccessRecord(tx.OwnerUserId, tx.FarmerId, tx.TenantId))
+                    if (tx == null || !scope.CanAccessRecord(tx.OwnerUserId, tx.FarmerId, tx.TenantId, forWrite: true))
                     {
                         return (false, NotFound(new { message = $"Income transaction with ID {id} was not found." }));
                     }

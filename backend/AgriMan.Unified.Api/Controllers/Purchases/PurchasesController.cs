@@ -587,10 +587,56 @@ namespace FarmManagementApi.Controllers
                 return NotFound(new { message = $"Purchase with ID {id} not found." });
 
             // Reverse linked Purchase StockIn ledger entries cleanly if present
-            await ReversePurchaseStockAsync(purchase.PurchaseNo, clampToZero: true);
+            if (_context.Database.IsRelational())
+            {
+                var strategy = _context.Database.CreateExecutionStrategy();
+                var deleteError = await strategy.ExecuteAsync<string?>(async () =>
+                {
+                    await using var tx = await _context.Database.BeginTransactionAsync();
+                    try
+                    {
+                        var touched = await ReversePurchaseStockAsync(purchase.PurchaseNo, clampToZero: false);
+                        var invalidInv = touched.FirstOrDefault(i => i.CurrentStock < 0 || i.CurrentStock < i.ReservedStock);
+                        if (invalidInv != null)
+                        {
+                            await tx.RollbackAsync();
+                            return $"Cannot delete purchase '{purchase.PurchaseNo}' because stock at '{invalidInv.StorageLocation}' has already been issued or reserved (resulting stock: {invalidInv.CurrentStock}, reserved: {invalidInv.ReservedStock}).";
+                        }
 
-            _context.Purchases.Remove(purchase);
-            await _context.SaveChangesAsync();
+                        _context.Purchases.Remove(purchase);
+                        await _context.SaveChangesAsync();
+                        await tx.CommitAsync();
+                        return null;
+                    }
+                    catch
+                    {
+                        await tx.RollbackAsync();
+                        throw;
+                    }
+                });
+
+                if (deleteError != null)
+                {
+                    return BadRequest(new { error = "INSUFFICIENT_STOCK", message = deleteError });
+                }
+            }
+            else
+            {
+                var touched = await ReversePurchaseStockAsync(purchase.PurchaseNo, clampToZero: false);
+                var invalidInv = touched.FirstOrDefault(i => i.CurrentStock < 0 || i.CurrentStock < i.ReservedStock);
+                if (invalidInv != null)
+                {
+                    _context.ChangeTracker.Clear();
+                    return BadRequest(new
+                    {
+                        error = "INSUFFICIENT_STOCK",
+                        message = $"Cannot delete purchase '{purchase.PurchaseNo}' because stock at '{invalidInv.StorageLocation}' has already been issued or reserved (resulting stock: {invalidInv.CurrentStock}, reserved: {invalidInv.ReservedStock})."
+                    });
+                }
+
+                _context.Purchases.Remove(purchase);
+                await _context.SaveChangesAsync();
+            }
 
             return NoContent();
         }
@@ -604,12 +650,15 @@ namespace FarmManagementApi.Controllers
 
             foreach (var tx in purchaseTxs)
             {
-                var inv = await _context.Inventory.FirstOrDefaultAsync(
-                    i => i.ProductId == tx.ProductId && i.StorageLocation.ToLower() == tx.StorageLocation.ToLower());
+                var inv = _context.Inventory.Local.FirstOrDefault(
+                    i => i.ProductId == tx.ProductId && string.Equals(i.StorageLocation, tx.StorageLocation, StringComparison.OrdinalIgnoreCase))
+                    ?? await _context.Inventory.FirstOrDefaultAsync(
+                        i => i.ProductId == tx.ProductId && i.StorageLocation.ToLower() == tx.StorageLocation.ToLower());
                 if (inv != null)
                 {
                     var updatedStock = inv.CurrentStock - tx.Quantity;
                     inv.CurrentStock = clampToZero ? Math.Max(0, updatedStock) : updatedStock;
+                    inv.RowVersion++;
                     inv.LastUpdated = DateTime.UtcNow;
                     if (!touched.Contains(inv))
                     {
@@ -653,8 +702,10 @@ namespace FarmManagementApi.Controllers
                 }
 
                 var loc = string.IsNullOrWhiteSpace(itemDto.StorageLocation) ? defaultLocation : itemDto.StorageLocation.Trim();
-                var inv = await _context.Inventory.FirstOrDefaultAsync(
-                    i => i.ProductId == matchedProduct.Id && i.StorageLocation.ToLower() == loc.ToLower());
+                var inv = _context.Inventory.Local.FirstOrDefault(
+                    i => i.ProductId == matchedProduct.Id && string.Equals(i.StorageLocation, loc, StringComparison.OrdinalIgnoreCase))
+                    ?? await _context.Inventory.FirstOrDefaultAsync(
+                        i => i.ProductId == matchedProduct.Id && i.StorageLocation.ToLower() == loc.ToLower());
 
                 if (inv == null)
                 {
@@ -663,6 +714,7 @@ namespace FarmManagementApi.Controllers
                         ProductId = matchedProduct.Id,
                         StorageLocation = loc,
                         CurrentStock = itemDto.Quantity,
+                        RowVersion = 1,
                         LastUpdated = DateTime.UtcNow
                     };
                     _context.Inventory.Add(inv);
@@ -670,6 +722,7 @@ namespace FarmManagementApi.Controllers
                 else
                 {
                     inv.CurrentStock += itemDto.Quantity;
+                    inv.RowVersion++;
                     inv.LastUpdated = DateTime.UtcNow;
                 }
 
