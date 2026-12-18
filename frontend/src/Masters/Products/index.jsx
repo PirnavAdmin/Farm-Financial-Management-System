@@ -63,6 +63,8 @@ export default function Products({ onNavigate }) {
   };
   const [formData, setFormData] = useState(initialFormState);
   const [formErrors, setFormErrors] = useState({});
+  const [nextCodeLoading, setNextCodeLoading] = useState(false);
+  const [nextCodeError, setNextCodeError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // State: Feedback Toast
@@ -203,6 +205,7 @@ export default function Products({ onNavigate }) {
   }, [cropTableRows, viewCropName]);
 
   // ─── Form Handlers ─────────────────────────────────────────────────────────
+<<<<<<< HEAD
   const openAddModal = async (preselectedCrop = null) => {
     let nextCode = generateProductCode(orderedProducts);
     try {
@@ -213,13 +216,40 @@ export default function Products({ onNavigate }) {
       if (apiCode && !alreadyUsed) nextCode = apiCode;
     } catch {
       // Keep local generated non-colliding code
+=======
+  const fetchNextProductCode = async () => {
+    setNextCodeLoading(true);
+    setNextCodeError('');
+    try {
+      const nextCode = await productService.generateNextCode();
+      setFormData((prev) => ({ ...prev, code: nextCode }));
+      setFormErrors((prev) => {
+        if (!prev.code) return prev;
+        const next = { ...prev };
+        delete next.code;
+        return next;
+      });
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || 'Unable to generate next product code from backend.';
+      setNextCodeError(msg);
+      setFormData((prev) => ({ ...prev, code: '' }));
+    } finally {
+      setNextCodeLoading(false);
+>>>>>>> ca83a99901709c237519e0fa0a516d088f958f0e
     }
+  };
 
+<<<<<<< HEAD
     const explicitCrop = typeof preselectedCrop === 'string' ? preselectedCrop : '';
     const defaultCrop = explicitCrop || (selectedCrop !== 'All' ? selectedCrop : (cropOptions[0] || ''));
     setFormData({
       code: nextCode,
       primaryCrop: defaultCrop,
+=======
+  const openAddModal = () => {
+    setFormData({
+      code: '',
+>>>>>>> ca83a99901709c237519e0fa0a516d088f958f0e
       name: '',
       categoryId: categories[0]?.id || 1,
       unitId: units[0]?.id || 5,
@@ -232,6 +262,7 @@ export default function Products({ onNavigate }) {
     setFormErrors({});
     setSelectedProduct(null);
     setModalMode('add');
+    fetchNextProductCode();
   };
 
   const openEditModal = (product) => {
@@ -346,7 +377,11 @@ export default function Products({ onNavigate }) {
 
     // Product Code
     const trimmedCode = (formData.code || '').trim();
-    if (!trimmedCode) {
+    if (modalMode === 'add' && nextCodeError) {
+      errors.code = nextCodeError;
+    } else if (modalMode === 'add' && nextCodeLoading) {
+      errors.code = 'Generating product code from backend...';
+    } else if (!trimmedCode) {
       errors.code = 'Product code is required.';
     } else {
       // Duplicate code check
@@ -398,6 +433,7 @@ export default function Products({ onNavigate }) {
 
     setIsSubmitting(true);
     try {
+<<<<<<< HEAD
       if (modalMode === 'edit' && selectedProduct?.isCropCatalogItem) {
         const catObj = categories.find((c) => String(c.id) === String(formData.categoryId));
         const unitObj = units.find((u) => String(u.id) === String(formData.unitId));
@@ -436,6 +472,14 @@ export default function Products({ onNavigate }) {
         setModalMode(null);
         setSelectedProduct(null);
         await Promise.all([loadData(), refreshInventoryData()]);
+=======
+      if (modalMode === 'add') {
+        const created = await productService.createProduct({ ...formData, autoAssignCode: true });
+        showToast(`Product "${created.name}" created successfully.`);
+      } else if (modalMode === 'edit' && selectedProduct) {
+        const updated = await productService.updateProduct(selectedProduct.id, formData);
+        showToast(`Product "${updated.name}" updated successfully.`);
+>>>>>>> ca83a99901709c237519e0fa0a516d088f958f0e
       }
     } catch (err) {
       setFormErrors((prev) => ({
@@ -835,15 +879,48 @@ export default function Products({ onNavigate }) {
                     </label>
                     <input
                       type="text"
-                      className={`prd-input ${formErrors.code ? 'prd-input-invalid' : ''}`}
-                      placeholder="e.g. PRD-001"
-                      value={formData.code}
-                      onChange={(e) => handleInputChange('code', e.target.value)}
+                      className={`prd-input ${formErrors.code || nextCodeError ? 'prd-input-invalid' : ''}`}
+                      placeholder={
+                        modalMode === 'add'
+                          ? (nextCodeLoading ? t('Generating...') : t('Backend error'))
+                          : 'e.g. PRD-001'
+                      }
+                      value={modalMode === 'add' && nextCodeLoading ? t('Generating...') : formData.code}
+                      readOnly={modalMode === 'add'}
+                      onChange={modalMode === 'add' ? undefined : (e) => handleInputChange('code', e.target.value)}
                     />
-                    {formErrors.code ? (
+                    {nextCodeError && modalMode === 'add' ? (
+                      <div className="prd-field-error" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                        <span>⚠️ {nextCodeError}</span>
+                        <button
+                          type="button"
+                          onClick={fetchNextProductCode}
+                          disabled={nextCodeLoading}
+                          style={{
+                            border: 'none',
+                            background: 'transparent',
+                            color: 'inherit',
+                            fontWeight: 700,
+                            textDecoration: 'underline',
+                            cursor: 'pointer',
+                            padding: 0,
+                          }}
+                        >
+                          {t('Retry')}
+                        </button>
+                      </div>
+                    ) : formErrors.code ? (
                       <span className="prd-field-error">⚠️ {formErrors.code}</span>
                     ) : (
+<<<<<<< HEAD
                       <span className="prd-field-hint">{t('Unique product ID for this input.')}</span>
+=======
+                      <span className="prd-field-hint">
+                        {modalMode === 'add'
+                          ? t('Auto-generated sequentially by backend.')
+                          : t('Unique identifier for this agricultural inventory input.')}
+                      </span>
+>>>>>>> ca83a99901709c237519e0fa0a516d088f958f0e
                     )}
                   </div>
 

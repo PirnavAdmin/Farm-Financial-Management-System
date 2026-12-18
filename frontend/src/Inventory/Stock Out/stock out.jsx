@@ -12,6 +12,8 @@ import {
 } from 'lucide-react'
 import { useInventoryContext } from '../InventoryContext'
 import useLocationStock from '../useLocationStock.js'
+import AutoReferenceField from '../AutoReferenceField'
+import { fetchNextStockOutNoApi } from '../../services/inventoryService'
 import { useLocalization } from '../../LocalizationContext.jsx'
 import '../inventory.css'
 import './stock out.css'
@@ -150,7 +152,7 @@ export default function StockOut() {
         usagePurpose,
         issueDate,
         issuedTo: issuedTo.trim() || 'Field Farm Operation',
-        referenceNumber: referenceNumber.trim() || `ISS-${Date.now().toString().slice(-4)}`,
+        referenceNumber: referenceNumber.trim() || undefined,
         storageLocation: storageLocation || selectedProduct.storageLocation || 'Main Warehouse',
         remarks: remarks.trim(),
       })
@@ -318,6 +320,14 @@ export default function StockOut() {
 
               <div className="form-section">
                 <div className="form-grid">
+                  {/* Auto-generated Stock Out Reference */}
+                  <AutoReferenceField
+                    className="field-wide"
+                    label="Stock Out Ref"
+                    placeholder="SOUT-YYYY-NNN"
+                    fetchNextNo={fetchNextStockOutNoApi}
+                  />
+
                   {/* Product Select */}
                   <label className="field-wide">
                     {t('Select Product to Issue')} <em>*</em>

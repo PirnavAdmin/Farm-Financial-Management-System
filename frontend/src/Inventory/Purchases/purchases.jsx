@@ -1,5 +1,5 @@
 import TableActionMenu from '../../TableActionMenu'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown,
   ChevronLeft,
@@ -7,7 +7,6 @@ import {
   EllipsisVertical,
   Eye,
   FileText,
-  Filter,
   Package,
   Pencil,
   Plus,
@@ -19,6 +18,7 @@ import {
   X
 } from 'lucide-react'
 import useInventory from '../useInventory'
+import { comparePurchaseRecordsAsc, fetchNextPurchaseNoApi } from '../../services/inventoryService'
 import { useLocalization } from '../../LocalizationContext.jsx'
 import '../inventory.css'
 import './purchases.css'
@@ -57,16 +57,60 @@ const purchaseNumberFormat = new Intl.NumberFormat('en-IN', { maximumFractionDig
 const purchaseCurrencyFormat = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
 const description = 'Record agricultural input purchases, quantities, costs, and payment status.'
 
-function InventoryField({ field, formValues, setFormValues, inventory, suppliers = [], farms = [], crops = [], readOnly = false }) {
+function InventoryField({
+  field,
+  formValues,
+  setFormValues,
+  inventory,
+  suppliers = [],
+  farms = [],
+  crops = [],
+  cropSeasons = [],
+  readOnly = false,
+  nextNoLoading = false,
+  nextNoError = '',
+  onRetryNextNo
+}) {
   const { t } = useLocalization()
   const rawValue = formValues[field]
   const value = rawValue === '\u2014' || rawValue === '-' ? '' : (rawValue ?? '')
+
+  const availableCrops = useMemo(() => {
+    if (!formValues.Farm || formValues.Farm === '\u2014' || cropSeasons.length === 0) {
+      return crops
+    }
+    const selectedFarm = farms.find((f) => f.farmName === formValues.Farm || String(f.farmId) === String(formValues.Farm))
+    const mappedCropIds = new Set(
+      cropSeasons
+        .filter((cs) => (selectedFarm ? Number(cs.farmId) === Number(selectedFarm.farmId) : cs.farmName === formValues.Farm))
+        .map((cs) => Number(cs.cropId))
+        .filter((id) => Number.isFinite(id) && id > 0)
+    )
+    if (mappedCropIds.size === 0) return crops
+    const filtered = crops.filter((c) => mappedCropIds.has(Number(c.cropId)))
+    return filtered.length > 0 ? filtered : crops
+  }, [crops, cropSeasons, farms, formValues.Farm])
 
   const handleChange = (e) => {
     if (readOnly) return
     const val = e.target.value
     setFormValues((prev) => {
       const next = { ...prev, [field]: val }
+      if (field === 'Farm' && cropSeasons.length > 0) {
+        const selectedFarm = farms.find((f) => f.farmName === val || String(f.farmId) === String(val))
+        const mappedCropIds = new Set(
+          cropSeasons
+            .filter((cs) => (selectedFarm ? Number(cs.farmId) === Number(selectedFarm.farmId) : cs.farmName === val))
+            .map((cs) => Number(cs.cropId))
+            .filter((id) => Number.isFinite(id) && id > 0)
+        )
+        if (mappedCropIds.size > 0) {
+          const validCrops = crops.filter((c) => mappedCropIds.has(Number(c.cropId)))
+          if (validCrops.length > 0 && !validCrops.some((c) => c.cropName === next.Crop)) {
+            next.Crop = validCrops[0].cropName
+          }
+        }
+      }
       if (field === 'Product') {
         const matched = inventory.find((item) => item.itemName === val || String(item.inventoryId) === val)
         if (matched?.standardCost !== undefined && matched?.standardCost !== null) {
@@ -80,8 +124,8 @@ function InventoryField({ field, formValues, setFormValues, inventory, suppliers
         const q = Number(field === 'Quantity' ? val : next.Quantity) || 0
         const r = Number(field === 'Rate' ? val : next.Rate) || 0
         const d = Number(field === 'Discount' ? val : next.Discount) || 0
-        const t = Number(field === 'Tax' ? val : next.Tax) || 0
-        next.Total = q > 0 ? String(Math.max(0, q * r - d + t).toFixed(2)) : ''
+        const tVal = Number(field === 'Tax' ? val : next.Tax) || 0
+        next.Total = q > 0 ? String(Math.max(0, q * r - d + tVal).toFixed(2)) : ''
       }
       return next
     })
@@ -137,7 +181,7 @@ function InventoryField({ field, formValues, setFormValues, inventory, suppliers
     return (
       <select name={field} value={value} onChange={handleChange}>
         <option value="">{t('Select crop (optional)')}</option>
-        {crops.map((c) => (
+        {availableCrops.map((c) => (
           <option key={c.cropId} value={c.cropName}>
             {c.cropName} {c.cropType ? `(${c.cropType})` : ''}
           </option>
@@ -158,22 +202,54 @@ function InventoryField({ field, formValues, setFormValues, inventory, suppliers
   }
 
   if (field === 'Purchase No') {
-    return <input name={field} value={value} readOnly placeholder={t('Generated on save')} />
+    return (
+      <>
+        <input
+          name={field}
+          value={value}
+          readOnly
+          placeholder={
+            nextNoLoading
+              ? t('Loading next number...')
+              : nextNoError
+                ? t('Unavailable — retry below')
+                : t('PUR-YYYYMMDD-NNNN')
+          }
+        />
+        {nextNoError && (
+          <div className="field-error" role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginTop: '4px' }}>
+            <span>{nextNoError}</span>
+            {onRetryNextNo && (
+              <button
+                type="button"
+                className="inv-secondary-btn"
+                onClick={onRetryNextNo}
+                disabled={nextNoLoading}
+                style={{ height: '24px', padding: '0 8px', fontSize: '11px', flexShrink: 0 }}
+              >
+                {nextNoLoading ? t('Retrying...') : t('Retry')}
+              </button>
+            )}
+          </div>
+        )}
+      </>
+    )
   }
 
   if (field === 'Total') {
     return <input name={field} value={value} readOnly placeholder={t('Auto calculated (Qty × Rate)')} />
   }
 
-  if (field === 'Quantity' || field === 'Rate') {
+  if (field === 'Quantity' || field === 'Rate' || field === 'Discount' || field === 'Tax') {
+    const isRequired = field === 'Quantity' || field === 'Rate'
     return (
       <input
         name={field}
         type="number"
         step="any"
-        min="0"
+        min={field === 'Quantity' ? '0.001' : '0'}
         value={value}
-        required
+        required={isRequired}
         placeholder={`${t('Enter')} ${t(field).toLowerCase()}`}
         onChange={handleChange}
       />
@@ -195,21 +271,92 @@ function InventoryField({ field, formValues, setFormValues, inventory, suppliers
   )
 }
 
-function InventoryModal({ values, editing, viewing, onClose, onSave, inventory, suppliers, farms, crops, saving }) {
+function InventoryModal({ values, editing, viewing, onClose, onSave, inventory, suppliers, farms, crops, cropSeasons, saving }) {
   const { t } = useLocalization()
+  const shouldFetchPreview = !editing && !viewing && !values['Purchase No']
   const [formValues, setFormValues] = useState(() => ({ ...values }))
+  const [modalError, setModalError] = useState('')
+  const [nextNoLoading, setNextNoLoading] = useState(shouldFetchPreview)
+  const [nextNoError, setNextNoError] = useState('')
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  const formatNextNoError = useCallback((err) => {
+    const status = err?.statusCode || err?.response?.status
+    if (status === 404) {
+      return t('Preview API /api/Purchases/next-number returned 404 on the connected backend.')
+    }
+    if (status === 401) {
+      return t('Session expired (401). Sign in again to fetch next Purchase No.')
+    }
+    return err?.friendlyMessage || err?.message || t('Failed to fetch next Purchase No.')
+  }, [t])
+
+  const loadNextPurchaseNo = useCallback(async () => {
+    setNextNoLoading(true)
+    setNextNoError('')
+    try {
+      const nextNo = await fetchNextPurchaseNoApi()
+      if (mountedRef.current && nextNo) {
+        setFormValues((prev) => ({ ...prev, 'Purchase No': nextNo }))
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setNextNoError(formatNextNoError(err))
+      }
+    } finally {
+      if (mountedRef.current) {
+        setNextNoLoading(false)
+      }
+    }
+  }, [formatNextNoError])
+
+  useEffect(() => {
+    if (!shouldFetchPreview) return undefined
+    let active = true
+    fetchNextPurchaseNoApi()
+      .then((nextNo) => {
+        if (active && nextNo) {
+          setFormValues((prev) => ({ ...prev, 'Purchase No': nextNo }))
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setNextNoError(formatNextNoError(err))
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setNextNoLoading(false)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [shouldFetchPreview, formatNextNoError])
 
   return (
     <div className="dialog-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <form
         className="user-modal"
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault()
           if (viewing) {
             onClose()
             return
           }
-          onSave(formValues)
+          setModalError('')
+          try {
+            await onSave(formValues)
+          } catch (err) {
+            setModalError(err?.friendlyMessage || err?.message || 'Unable to save purchase record.')
+          }
         }}
       >
         <header className="modal-header">
@@ -233,6 +380,11 @@ function InventoryModal({ values, editing, viewing, onClose, onSave, inventory, 
           </button>
         </header>
         <div className="modal-body">
+          {modalError && (
+            <div className="inv-form-error" role="alert" style={{ marginTop: '14px' }}>
+              <span>{modalError}</span>
+            </div>
+          )}
           <div className="form-section">
             <div className="form-grid">
               {fields.map((field) => (
@@ -244,12 +396,19 @@ function InventoryModal({ values, editing, viewing, onClose, onSave, inventory, 
                   <InventoryField
                     field={field}
                     formValues={formValues}
-                    setFormValues={setFormValues}
+                    setFormValues={(updater) => {
+                      setModalError('')
+                      setFormValues(updater)
+                    }}
                     inventory={inventory}
                     suppliers={suppliers}
                     farms={farms}
                     crops={crops}
+                    cropSeasons={cropSeasons}
                     readOnly={Boolean(viewing)}
+                    nextNoLoading={nextNoLoading}
+                    nextNoError={nextNoError}
+                    onRetryNextNo={loadNextPurchaseNo}
                   />
                 </label>
               ))}
@@ -264,7 +423,7 @@ function InventoryModal({ values, editing, viewing, onClose, onSave, inventory, 
             </button>
             {!viewing && (
               <button className="save-button" type="submit" disabled={saving}>
-                {saving ? 'Saving...' : (editing ? 'Update Purchase' : 'Save Record')}
+                {saving ? t('Saving...') : (editing ? t('Update Purchase') : t('Save Record'))}
               </button>
             )}
           </div>
@@ -276,28 +435,30 @@ function InventoryModal({ values, editing, viewing, onClose, onSave, inventory, 
 
 export default function Purchases() {
   const { t } = useLocalization()
-  const { records, inventory, suppliers, farms, crops, loading, error, saving, save, remove, reload } = useInventory(screenName)
+  const { records, inventory, suppliers, farms, crops, cropSeasons, loading, error, saving, save, remove, reload } = useInventory(screenName)
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
   const [paymentStatus, setPaymentStatus] = useState(ALL_PAYMENT_STATUSES)
   const [modal, setModal] = useState(null)
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useState(null)
 
   useEffect(() => {
     if (!toast) return undefined
-    const timer = setTimeout(() => setToast(''), 3000)
+    const timer = setTimeout(() => setToast(null), 3000)
     return () => clearTimeout(timer)
   }, [toast])
 
   const filtered = useMemo(() => {
-    return records.filter((record) => {
-      const matchesText = fields
-        .map((field) => record[field] ?? '')
-        .join(' ')
-        .toLowerCase()
-        .includes(query.toLowerCase())
-      return matchesText && (paymentStatus === ALL_PAYMENT_STATUSES || record['Payment Status'] === paymentStatus)
-    })
+    return records
+      .filter((record) => {
+        const matchesText = fields
+          .map((field) => record[field] ?? '')
+          .join(' ')
+          .toLowerCase()
+          .includes(query.toLowerCase())
+        return matchesText && (paymentStatus === ALL_PAYMENT_STATUSES || record['Payment Status'] === paymentStatus)
+      })
+      .sort(comparePurchaseRecordsAsc)
   }, [records, query, paymentStatus])
 
   function resetFilters() {
@@ -312,15 +473,17 @@ export default function Purchases() {
   const pageRows = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize)
 
   async function saveRecord(values) {
-    try {
-      const isEdit = Boolean(modal?.isEdit)
-      const success = await save(values, modal?.rawRecord)
-      if (success) {
-        setModal(null)
-        setToast(isEdit ? `${t('Purchase')} ${modal?.rawRecord?.purchaseNo || ''} ${t('updated successfully.')}` : t('Purchase record saved successfully.'))
-      }
-    } catch (err) {
-      setToast(err.friendlyMessage || err.message)
+    const isEdit = Boolean(modal?.isEdit)
+    const saved = await save(values, modal?.rawRecord)
+    if (saved) {
+      const savedNo = saved?.purchaseNo || modal?.rawRecord?.purchaseNo || values['Purchase No'] || ''
+      setModal(null)
+      setToast({
+        message: isEdit
+          ? `${t('Purchase')} ${savedNo} ${t('updated successfully.')}`.replace(/\s+/g, ' ').trim()
+          : `${t('Purchase record')} ${savedNo ? `(${savedNo}) ` : ''}${t('saved successfully.')}`,
+        isError: false
+      })
     }
   }
 
@@ -332,9 +495,9 @@ export default function Purchases() {
     if (!window.confirm(confirmMsg)) return
     try {
       await remove(purchaseId)
-      setToast(`${t('Purchase')} #${displayNo} ${t('deleted successfully.')}`)
+      setToast({ message: `${t('Purchase')} #${displayNo} ${t('deleted successfully.')}`, isError: false })
     } catch (err) {
-      setToast(err.friendlyMessage || err.message)
+      setToast({ message: err.friendlyMessage || err.message || t('Failed to delete purchase record.'), isError: true })
     }
   }
 
@@ -366,7 +529,7 @@ export default function Purchases() {
                   Crop: crops[0]?.cropName || '',
                   Product: inventory[0]?.itemName || '',
                   Quantity: '',
-                  Rate: inventory[0]?.standardCost ? String(inventory[0].standardCost) : '',
+                  Rate: inventory[0]?.standardCost != null ? String(inventory[0].standardCost) : '',
                   Discount: '',
                   Tax: '',
                   Total: '',
@@ -562,7 +725,6 @@ export default function Purchases() {
                               }
                             },
                             {
-                              label: 'Edit Purchase',
                               label: t('Edit Purchase'),
                               type: 'edit',
                               icon: <Pencil size={18} aria-hidden="true" />,
@@ -691,15 +853,22 @@ export default function Purchases() {
           suppliers={suppliers}
           farms={farms}
           crops={crops}
+          cropSeasons={cropSeasons}
           saving={saving}
         />
       )}
 
       {toast && (
-        <div className="user-toast" role="status">
-          <span>&#10003;</span>
-          {toast}
-          <button type="button" aria-label={t('Dismiss notification')} onClick={() => setToast('')}>
+        <div
+          className="user-toast"
+          role={toast.isError ? 'alert' : 'status'}
+          style={toast.isError ? { borderColor: '#fecaca', color: '#b91c1c' } : undefined}
+        >
+          <span style={toast.isError ? { background: '#dc2626' } : undefined}>
+            {toast.isError ? '!' : '✓'}
+          </span>
+          {toast.message}
+          <button type="button" aria-label={t('Dismiss notification')} onClick={() => setToast(null)}>
             <X size={18} aria-hidden="true" />
           </button>
         </div>
