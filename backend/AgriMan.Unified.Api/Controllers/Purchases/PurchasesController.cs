@@ -20,6 +20,46 @@ namespace FarmManagementApi.Controllers
             _context = context;
         }
 
+        private static readonly SemaphoreSlim _sequenceTableInitLock = new(1, 1);
+        private static readonly SemaphoreSlim _nonRelationalSeqLock = new(1, 1);
+        private static int _sequenceTableReady;
+        private static int _nonRelationalLastSeq;
+
+        private static int ExtractPurchaseSequence(string? purchaseNo)
+        {
+            if (string.IsNullOrWhiteSpace(purchaseNo)) return 0;
+            var dashIdx = purchaseNo.LastIndexOf('-');
+            if (dashIdx < 0 || dashIdx >= purchaseNo.Length - 1) return 0;
+            return int.TryParse(purchaseNo.Substring(dashIdx + 1), out var seq) && seq > 0 ? seq : 0;
+        }
+
+        private async Task EnsurePurchaseSequenceTableAsync()
+        {
+            if (!_context.Database.IsRelational() || Volatile.Read(ref _sequenceTableReady) == 1)
+                return;
+
+            await _sequenceTableInitLock.WaitAsync();
+            try
+            {
+                if (Volatile.Read(ref _sequenceTableReady) == 1)
+                    return;
+
+                await _context.Database.ExecuteSqlRawAsync(@"
+                    CREATE TABLE IF NOT EXISTS `purchase_number_sequences` (
+                        `id` INT NOT NULL PRIMARY KEY,
+                        `last_seq` INT NOT NULL DEFAULT 0
+                    );");
+                await _context.Database.ExecuteSqlRawAsync(@"
+                    INSERT IGNORE INTO `purchase_number_sequences` (`id`, `last_seq`) VALUES (1, 0);");
+
+                Interlocked.Exchange(ref _sequenceTableReady, 1);
+            }
+            finally
+            {
+                _sequenceTableInitLock.Release();
+            }
+        }
+
         private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
 
         private static IQueryable<Purchase> ApplyPurchaseScope(IQueryable<Purchase> query, FinanceCallerScope scope)
@@ -95,7 +135,12 @@ namespace FarmManagementApi.Controllers
                     p.Items.Any(i => i.ProductName.ToLower().Contains(term)));
             }
 
-            var purchases = await query.OrderByDescending(p => p.PurchaseDate).ToListAsync();
+            var rawPurchases = await query.ToListAsync();
+            var purchases = rawPurchases
+                .OrderBy(p => ExtractPurchaseSequence(p.PurchaseNo) == 0 ? int.MaxValue : ExtractPurchaseSequence(p.PurchaseNo))
+                .ThenBy(p => p.PurchaseNo, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(p => p.Id)
+                .ToList();
             return Ok(purchases);
         }
 
@@ -116,6 +161,87 @@ namespace FarmManagementApi.Controllers
             return Ok(purchase);
         }
 
+        // GET: api/purchases/next-number
+        [HttpGet("next-number")]
+        public async Task<IActionResult> GetNextPurchaseNumber()
+        {
+            await EnsurePurchaseSequenceTableAsync();
+            var nextNo = await GenerateNextPurchaseNoAsync(forUpdate: false);
+            return Ok(new { nextPurchaseNo = nextNo, purchaseNo = nextNo });
+        }
+
+        private async Task<string> GenerateNextPurchaseNoAsync(bool forUpdate = false)
+        {
+            string datePrefix = $"PUR-{DateTime.UtcNow:yyyyMMdd}-";
+
+            var purchaseNos = await _context.Purchases
+                .AsNoTracking()
+                .Select(p => p.PurchaseNo)
+                .ToListAsync();
+
+            var ledgerPurchaseNos = await _context.InventoryTransactions
+                .AsNoTracking()
+                .Where(t => t.ReferenceType == "Purchase" && t.ReferenceNumber != null)
+                .Select(t => t.ReferenceNumber!)
+                .ToListAsync();
+
+            int maxExistingSeq = 0;
+            foreach (var no in purchaseNos.Concat(ledgerPurchaseNos))
+            {
+                var seq = ExtractPurchaseSequence(no);
+                if (seq > maxExistingSeq)
+                    maxExistingSeq = seq;
+            }
+
+            int storedSeq = 0;
+            if (_context.Database.IsRelational())
+            {
+                List<int> rows;
+                if (forUpdate)
+                {
+                    rows = await _context.Database
+                        .SqlQuery<int>($"SELECT `last_seq` AS `Value` FROM `purchase_number_sequences` WHERE `id` = 1 FOR UPDATE")
+                        .ToListAsync();
+                }
+                else
+                {
+                    rows = await _context.Database
+                        .SqlQuery<int>($"SELECT `last_seq` AS `Value` FROM `purchase_number_sequences` WHERE `id` = 1")
+                        .ToListAsync();
+                }
+                if (rows.Count > 0)
+                    storedSeq = rows[0];
+            }
+            else
+            {
+                storedSeq = Volatile.Read(ref _nonRelationalLastSeq);
+            }
+
+            int nextSeq = Math.Max(storedSeq, maxExistingSeq) + 1;
+            string candidate = $"{datePrefix}{nextSeq:D4}";
+            while (await _context.Purchases.AsNoTracking().AnyAsync(p => p.PurchaseNo == candidate))
+            {
+                nextSeq++;
+                candidate = $"{datePrefix}{nextSeq:D4}";
+            }
+
+            if (forUpdate)
+            {
+                if (_context.Database.IsRelational())
+                {
+                    await _context.Database.ExecuteSqlRawAsync(
+                        "UPDATE `purchase_number_sequences` SET `last_seq` = {0} WHERE `id` = 1",
+                        nextSeq);
+                }
+                else
+                {
+                    Interlocked.Exchange(ref _nonRelationalLastSeq, nextSeq);
+                }
+            }
+
+            return candidate;
+        }
+
         // POST: api/purchases
         [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff,Farmer")]
         [HttpPost]
@@ -130,13 +256,9 @@ namespace FarmManagementApi.Controllers
             if (supplier == null || !scope.CanAccessRecord(supplier.OwnerUserId, supplier.FarmerId, supplier.TenantId, forWrite: true))
                 return BadRequest(new { message = $"Supplier with ID {dto.SupplierId} does not exist or access is denied." });
 
-            // Generate unique Purchase Number (e.g., PUR-20261029-XXXX)
-            var count = await _context.Purchases.CountAsync();
-            var purchaseNo = $"PUR-{DateTime.UtcNow:yyyyMMdd}-{count + 1:D4}";
-
             var purchase = new Purchase
             {
-                PurchaseNo = purchaseNo,
+                PurchaseNo = string.Empty,
                 PurchaseDate = dto.PurchaseDate ?? DateTime.UtcNow,
                 FarmerId = dto.FarmerId,
                 SupplierId = dto.SupplierId,
@@ -199,12 +321,45 @@ namespace FarmManagementApi.Controllers
             purchase.BalanceAmount = Math.Max(0, purchase.TotalAmount - initialPayment);
             purchase.PaymentStatus = ComputePaymentStatus(dto.PaymentStatus, purchase.TotalAmount, purchase.PaidAmount, purchase.BalanceAmount);
 
+            await EnsurePurchaseSequenceTableAsync();
+
+            if (!_context.Database.IsRelational())
+            {
+                await _nonRelationalSeqLock.WaitAsync();
+                try
+                {
+                    purchase.PurchaseNo = await GenerateNextPurchaseNoAsync(forUpdate: true);
+                    _context.Purchases.Add(purchase);
+                    await _context.SaveChangesAsync();
+
+                    var defaultLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
+                    var txAdded = await ApplyPurchaseStockInAsync(purchase, supplier.Name ?? string.Empty, dto.Items, defaultLoc);
+                    if (txAdded)
+                    {
+                        await _context.SaveChangesAsync();
+                    }
+                }
+                finally
+                {
+                    _nonRelationalSeqLock.Release();
+                }
+
+                var createdInMem = await _context.Purchases
+                    .Include(p => p.Supplier)
+                    .Include(p => p.Items)
+                    .Include(p => p.Payments)
+                    .FirstOrDefaultAsync(p => p.Id == purchase.Id);
+                return CreatedAtAction(nameof(GetPurchase), new { id = purchase.Id }, createdInMem ?? purchase);
+            }
+
             var strategy = _context.Database.CreateExecutionStrategy();
             var stockSyncError = await strategy.ExecuteAsync<string?>(async () =>
             {
                 await using var tx = await _context.Database.BeginTransactionAsync();
                 try
                 {
+                    purchase.PurchaseNo = await GenerateNextPurchaseNoAsync(forUpdate: true);
+
                     _context.Purchases.Add(purchase);
                     await _context.SaveChangesAsync();
 

@@ -12,6 +12,9 @@ public class InventoryService : IInventoryService
     private readonly FarmDbContext _context;
     private readonly IAuditService _auditService;
     private readonly ILogger<InventoryService> _logger;
+    private static readonly SemaphoreSlim _prdSeqLock = new(1, 1);
+    private static int _prdSeqTableReady;
+    private static int _nonRelationalPrdSeq;
 
     public InventoryService(
         FarmDbContext context,
@@ -436,28 +439,83 @@ public class InventoryService : IInventoryService
 
     #region 3. Products
 
+    private async Task EnsureProductSequenceAsync()
+    {
+        if (!_context.Database.IsRelational()) return;
+
+        if (Volatile.Read(ref _prdSeqTableReady) == 0)
+        {
+            await _prdSeqLock.WaitAsync();
+            try
+            {
+                if (Volatile.Read(ref _prdSeqTableReady) == 0)
+                {
+                    await _context.Database.ExecuteSqlRawAsync(@"
+                        CREATE TABLE IF NOT EXISTS `inventory_number_sequences` (
+                            `scope` VARCHAR(32) NOT NULL PRIMARY KEY,
+                            `last_seq` INT NOT NULL DEFAULT 0
+                        );");
+                    Interlocked.Exchange(ref _prdSeqTableReady, 1);
+                }
+            }
+            finally
+            {
+                _prdSeqLock.Release();
+            }
+        }
+
+        await _context.Database.ExecuteSqlRawAsync(
+            "INSERT IGNORE INTO `inventory_number_sequences` (`scope`, `last_seq`) VALUES ('PRD', 0);");
+    }
+
+    private static int ParseProductSequence(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return 0;
+        var upper = code.Trim().ToUpperInvariant();
+        if (!upper.StartsWith("PRD-")) return 0;
+        var suffix = upper.Substring(4);
+        return int.TryParse(suffix, out int n) && n > 0 ? n : 0;
+    }
+
     public async Task<string> GenerateNextProductCodeAsync()
     {
+        await EnsureProductSequenceAsync();
+        return await GenerateNextProductCodeInternalAsync(forUpdate: false);
+    }
+
+    private async Task<string> GenerateNextProductCodeInternalAsync(bool forUpdate)
+    {
         var existingCodes = await _context.Products
+            .AsNoTracking()
             .Select(p => p.Code)
             .ToListAsync();
 
         var maxNumber = 0;
         foreach (var code in existingCodes)
         {
-            if (string.IsNullOrWhiteSpace(code)) continue;
-            var upper = code.Trim().ToUpperInvariant();
-            if (upper.StartsWith("PRD-"))
-            {
-                var suffix = upper.Substring(4);
-                if (int.TryParse(suffix, out int n) && n > maxNumber)
-                {
-                    maxNumber = n;
-                }
-            }
+            var n = ParseProductSequence(code);
+            if (n > maxNumber) maxNumber = n;
         }
 
-        var nextNumber = maxNumber + 1;
+        var storedSeq = 0;
+        if (_context.Database.IsRelational())
+        {
+            List<int> rows = forUpdate
+                ? await _context.Database
+                    .SqlQuery<int>($"SELECT `last_seq` AS `Value` FROM `inventory_number_sequences` WHERE `scope` = 'PRD' FOR UPDATE")
+                    .ToListAsync()
+                : await _context.Database
+                    .SqlQuery<int>($"SELECT `last_seq` AS `Value` FROM `inventory_number_sequences` WHERE `scope` = 'PRD'")
+                    .ToListAsync();
+
+            if (rows.Count > 0) storedSeq = rows[0];
+        }
+        else
+        {
+            storedSeq = Volatile.Read(ref _nonRelationalPrdSeq);
+        }
+
+        var nextNumber = Math.Max(storedSeq, maxNumber) + 1;
         var nextCode = $"PRD-{nextNumber:D3}";
 
         var existingSet = new HashSet<string>(existingCodes, StringComparer.OrdinalIgnoreCase);
@@ -467,7 +525,32 @@ public class InventoryService : IInventoryService
             nextCode = $"PRD-{nextNumber:D3}";
         }
 
+        if (forUpdate)
+        {
+            await PersistProductSequenceAsync(nextNumber);
+        }
+
         return nextCode;
+    }
+
+    private async Task PersistProductSequenceAsync(int seq)
+    {
+        if (seq <= 0) return;
+        if (_context.Database.IsRelational())
+        {
+            await _context.Database.ExecuteSqlRawAsync(
+                "UPDATE `inventory_number_sequences` SET `last_seq` = GREATEST(`last_seq`, {0}) WHERE `scope` = 'PRD'",
+                seq);
+        }
+        else
+        {
+            int current;
+            do
+            {
+                current = Volatile.Read(ref _nonRelationalPrdSeq);
+                if (seq <= current) break;
+            } while (Interlocked.CompareExchange(ref _nonRelationalPrdSeq, seq, current) != current);
+        }
     }
 
     public async Task<ServiceResult<PaginatedProductsResponse>> GetProductsAsync(
@@ -516,7 +599,8 @@ public class InventoryService : IInventoryService
         var totalCount = await query.CountAsync();
 
         var products = await query
-            .OrderByDescending(p => p.Id)
+            .OrderBy(p => p.Code)
+            .ThenBy(p => p.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync();
@@ -647,12 +731,13 @@ public class InventoryService : IInventoryService
         }
 
         // 3. Sequential PRD-NNN generation, duplicate code check, and atomic creation inside execution strategy
+        await EnsureProductSequenceAsync();
         var result = await ExecuteInTransactionAsync(async () =>
         {
             string productCode;
             if (string.IsNullOrWhiteSpace(dto.Code))
             {
-                productCode = await GenerateNextProductCodeAsync();
+                productCode = await GenerateNextProductCodeInternalAsync(forUpdate: true);
             }
             else
             {
@@ -661,6 +746,12 @@ public class InventoryService : IInventoryService
                 if (codeExists)
                 {
                     return ServiceResult<ProductDetailDto>.Fail($"A product with code '{productCode}' already exists.", 400);
+                }
+
+                var parsedSeq = ParseProductSequence(productCode);
+                if (parsedSeq > 0)
+                {
+                    await PersistProductSequenceAsync(parsedSeq);
                 }
             }
 

@@ -18,11 +18,65 @@ public class InventoryController : ControllerBase
 {
     private readonly FarmDbContext _context;
     private readonly IAuditService _auditService;
+    private static readonly SemaphoreSlim _invSeqLock = new(1, 1);
+    private static int _invSeqTableReady;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _nonRelationalInvSeqs = new(StringComparer.OrdinalIgnoreCase);
 
     public InventoryController(FarmDbContext context, IAuditService auditService)
     {
         _context = context;
         _auditService = auditService;
+    }
+
+    private static DateTime GetIstNow()
+    {
+        try
+        {
+            var tz = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
+            return TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz);
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            try
+            {
+                var tz = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+                return TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz);
+            }
+            catch
+            {
+                return DateTime.UtcNow.AddHours(5.5);
+            }
+        }
+    }
+
+    private async Task EnsureInventorySequenceAsync(string scopeKey)
+    {
+        if (!_context.Database.IsRelational()) return;
+
+        if (Volatile.Read(ref _invSeqTableReady) == 0)
+        {
+            await _invSeqLock.WaitAsync();
+            try
+            {
+                if (Volatile.Read(ref _invSeqTableReady) == 0)
+                {
+                    await _context.Database.ExecuteSqlRawAsync(@"
+                        CREATE TABLE IF NOT EXISTS `inventory_number_sequences` (
+                            `scope` VARCHAR(32) NOT NULL PRIMARY KEY,
+                            `last_seq` INT NOT NULL DEFAULT 0
+                        );");
+                    Interlocked.Exchange(ref _invSeqTableReady, 1);
+                }
+            }
+            finally
+            {
+                _invSeqLock.Release();
+            }
+        }
+
+        await _context.Database.ExecuteSqlRawAsync(
+            "INSERT IGNORE INTO `inventory_number_sequences` (`scope`, `last_seq`) VALUES ({0}, 0);",
+            scopeKey);
     }
 
     // =========================================================================
@@ -290,8 +344,9 @@ public class InventoryController : ControllerBase
         var totalCount = await query.CountAsync();
 
         var rawItems = await query
-            .OrderByDescending(t => t.TransactionDate)
-            .ThenByDescending(t => t.Id)
+            .OrderBy(t => t.ReferenceNumber ?? string.Empty)
+            .ThenBy(t => t.TransactionDate)
+            .ThenBy(t => t.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(t => new
@@ -349,6 +404,19 @@ public class InventoryController : ControllerBase
     }
 
     /// <summary>
+    /// Preview next sequential Stock In number (SIN-YYYY-NNN).
+    /// </summary>
+    [HttpGet("stock-in/next-number")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetNextStockInNumber()
+    {
+        await EnsureInventorySequenceAsync("SIN");
+        var prefix = $"SIN-{GetIstNow().Year}-";
+        var nextNo = await GenerateNextReferenceAsync("SIN", "SIN-", prefix, 3, forUpdate: false);
+        return Ok(new { nextNumber = nextNo, transactionNo = nextNo });
+    }
+
+    /// <summary>
     /// Receives goods into inventory, validates ProductId, updates stock balance, and auto-generates SIN-YYYY-NNN.
     /// </summary>
     [HttpPost("stock-in")]
@@ -358,6 +426,17 @@ public class InventoryController : ControllerBase
     public async Task<IActionResult> StockIn([FromBody] StockInDto dto)
     {
         if (dto.Quantity <= 0) return BadRequest(new { error = "INVALID_QUANTITY", message = "Quantity must be greater than zero." });
+        if (dto.UnitPrice.HasValue && dto.UnitPrice.Value < 0)
+        {
+            return BadRequest(new { error = "INVALID_UNIT_PRICE", message = "Unit price cannot be negative." });
+        }
+
+        var istNow = GetIstNow();
+        var txDate = dto.TransactionDate ?? dto.PurchaseDate ?? istNow;
+        if (txDate.Date > istNow.Date)
+        {
+            return BadRequest(new { error = "FUTURE_DATE_NOT_ALLOWED", message = "Stock In date cannot be in the future." });
+        }
 
         var product = await _context.Products.FindAsync(dto.ProductId);
         if (product == null)
@@ -369,16 +448,81 @@ public class InventoryController : ControllerBase
             return BadRequest(new { error = "PRODUCT_INACTIVE", message = $"Product '{product.Name}' is inactive and cannot receive stock." });
         }
 
+        var resolvedSupplierName = dto.SupplierName?.Trim();
+        if (dto.SupplierId.HasValue && dto.SupplierId.Value > 0)
+        {
+            var supplier = await _context.Suppliers
+                .AsNoTracking()
+                .FirstOrDefaultAsync(s => s.Id == dto.SupplierId.Value);
+            if (supplier == null)
+            {
+                return NotFound(new { error = "SUPPLIER_NOT_FOUND", message = $"Supplier with ID {dto.SupplierId.Value} was not found." });
+            }
+            if (string.Equals(supplier.Status, "Inactive", StringComparison.OrdinalIgnoreCase))
+            {
+                return BadRequest(new { error = "SUPPLIER_INACTIVE", message = $"Supplier '{supplier.SupplierName}' is inactive." });
+            }
+            if (string.IsNullOrWhiteSpace(resolvedSupplierName))
+            {
+                resolvedSupplierName = string.IsNullOrWhiteSpace(supplier.SupplierName) ? supplier.Name : supplier.SupplierName;
+            }
+        }
+
+        var trimmedExternalRef = dto.ReferenceNumber?.Trim();
+        if (!string.IsNullOrWhiteSpace(trimmedExternalRef))
+        {
+            var refLower = trimmedExternalRef.ToLower();
+            var matchesPurchaseNo = await _context.Purchases
+                .AsNoTracking()
+                .AnyAsync(p => p.PurchaseNo.ToLower() == refLower);
+            var matchesPurchaseTx = await _context.InventoryTransactions
+                .AsNoTracking()
+                .AnyAsync(t =>
+                    t.TransactionType == "StockIn" &&
+                    t.ReferenceType == "Purchase" &&
+                    t.ReferenceNumber != null &&
+                    t.ReferenceNumber.ToLower() == refLower);
+
+            if (matchesPurchaseNo || matchesPurchaseTx)
+            {
+                return Conflict(new
+                {
+                    error = "DUPLICATE_PURCHASE_STOCK_IN",
+                    message = $"Purchase '{trimmedExternalRef}' has already credited inventory automatically. Duplicate manual Stock In entries are not allowed."
+                });
+            }
+
+            var refTag = $"Ref:{trimmedExternalRef}".ToLower();
+            var duplicateRefForProduct = await _context.InventoryTransactions
+                .AsNoTracking()
+                .AnyAsync(t =>
+                    t.TransactionType == "StockIn" &&
+                    t.ProductId == dto.ProductId &&
+                    t.Notes != null &&
+                    t.Notes.ToLower().Contains(refTag));
+
+            if (duplicateRefForProduct)
+            {
+                return Conflict(new
+                {
+                    error = "DUPLICATE_STOCK_IN_REFERENCE",
+                    message = $"Invoice / reference '{trimmedExternalRef}' is already recorded for product '{product.Name}'."
+                });
+            }
+        }
+
         var normalizedLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
-        var year = DateTime.UtcNow.Year;
+        var year = istNow.Year;
         var prefix = $"SIN-{year}-";
         var unitPrice = dto.UnitPrice ?? product.StandardCost;
         var metadataParts = new List<string>();
         if (!string.IsNullOrWhiteSpace(dto.ReferenceNumber)) metadataParts.Add($"Ref:{dto.ReferenceNumber.Trim()}");
-        if (dto.SupplierId.HasValue) metadataParts.Add($"SupplierId:{dto.SupplierId.Value}");
-        if (!string.IsNullOrWhiteSpace(dto.SupplierName)) metadataParts.Add($"Supplier:{dto.SupplierName}");
-        if (!string.IsNullOrWhiteSpace(dto.Notes)) metadataParts.Add(dto.Notes);
+        if (dto.SupplierId.HasValue && dto.SupplierId.Value > 0) metadataParts.Add($"SupplierId:{dto.SupplierId.Value}");
+        if (!string.IsNullOrWhiteSpace(resolvedSupplierName)) metadataParts.Add($"Supplier:{resolvedSupplierName}");
+        if (!string.IsNullOrWhiteSpace(dto.Notes)) metadataParts.Add(dto.Notes.Trim());
         var notes = metadataParts.Count > 0 ? string.Join(" | ", metadataParts) : "Standard Stock In";
+
+        await EnsureInventorySequenceAsync("SIN");
 
         var outcome = await ExecuteInTransactionAsync(async () =>
         {
@@ -403,12 +547,12 @@ public class InventoryController : ControllerBase
             }
 
             // Auto-generate collision-safe TransactionNo: SIN-YYYY-NNN
-            var transactionNo = await GenerateNextReferenceAsync(prefix, 3);
+            var transactionNo = await GenerateNextReferenceAsync("SIN", "SIN-", prefix, 3, forUpdate: true);
 
             var log = new InventoryTransaction
             {
                 ProductId = dto.ProductId,
-                TransactionDate = dto.TransactionDate ?? dto.PurchaseDate ?? DateTime.UtcNow,
+                TransactionDate = txDate,
                 TransactionType = "StockIn",
                 Quantity = dto.Quantity,
                 UnitPrice = unitPrice,
@@ -614,8 +758,9 @@ public class InventoryController : ControllerBase
         var totalCount = await query.CountAsync();
 
         var rawItems = await query
-            .OrderByDescending(t => t.TransactionDate)
-            .ThenByDescending(t => t.Id)
+            .OrderBy(t => t.ReferenceNumber ?? string.Empty)
+            .ThenBy(t => t.TransactionDate)
+            .ThenBy(t => t.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(t => new
@@ -670,6 +815,19 @@ public class InventoryController : ControllerBase
     }
 
     /// <summary>
+    /// Preview next sequential Stock Out number (SOUT-YYYY-NNN).
+    /// </summary>
+    [HttpGet("stock-out/next-number")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetNextStockOutNumber()
+    {
+        await EnsureInventorySequenceAsync("SOUT");
+        var prefix = $"SOUT-{DateTime.UtcNow.Year}-";
+        var nextNo = await GenerateNextReferenceAsync("SOUT", "SOUT-", prefix, 3, forUpdate: false);
+        return Ok(new { nextNumber = nextNo, transactionNo = nextNo });
+    }
+
+    /// <summary>
     /// Issues goods out of inventory with strict insufficient-stock validation and auto-generates SOUT-YYYY-NNN.
     /// </summary>
     [HttpPost("stock-out")]
@@ -698,6 +856,8 @@ public class InventoryController : ControllerBase
         if (!string.IsNullOrWhiteSpace(dto.Notes)) metadataParts.Add(dto.Notes);
         var notes = metadataParts.Count > 0 ? string.Join(" | ", metadataParts) : "Standard Stock Out";
 
+        await EnsureInventorySequenceAsync("SOUT");
+
         var outcome = await ExecuteInTransactionAsync(async () =>
         {
             var inv = await _context.Inventory
@@ -719,7 +879,7 @@ public class InventoryController : ControllerBase
             inv.LastUpdated = DateTime.UtcNow;
 
             // Auto-generate collision-safe TransactionNo: SOUT-YYYY-NNN
-            var transactionNo = await GenerateNextReferenceAsync(prefix, 3);
+            var transactionNo = await GenerateNextReferenceAsync("SOUT", "SOUT-", prefix, 3, forUpdate: true);
 
             var log = new InventoryTransaction
             {
@@ -924,8 +1084,9 @@ public class InventoryController : ControllerBase
         var totalCount = await query.CountAsync();
 
         var rawItems = await query
-            .OrderByDescending(t => t.TransactionDate)
-            .ThenByDescending(t => t.Id)
+            .OrderBy(t => t.ReferenceNumber ?? string.Empty)
+            .ThenBy(t => t.TransactionDate)
+            .ThenBy(t => t.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(t => new
@@ -983,6 +1144,19 @@ public class InventoryController : ControllerBase
     }
 
     /// <summary>
+    /// Preview next sequential Stock Transfer number (STR-YYYY-NNN).
+    /// </summary>
+    [HttpGet("stock-transfer/next-number")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetNextStockTransferNumber()
+    {
+        await EnsureInventorySequenceAsync("STR");
+        var prefix = $"STR-{DateTime.UtcNow.Year}-";
+        var nextNo = await GenerateNextReferenceAsync("STR", "STR-", prefix, 3, forUpdate: false);
+        return Ok(new { nextNumber = nextNo, transactionNo = nextNo });
+    }
+
+    /// <summary>
     /// Executes an atomic stock transfer between two locations with paired TransferOut and TransferIn ledger entries.
     /// </summary>
     [HttpPost("stock-transfer")]
@@ -1013,6 +1187,8 @@ public class InventoryController : ControllerBase
         var cleanNotes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim();
         var cleanRef = string.IsNullOrWhiteSpace(dto.ReferenceNumber) ? null : dto.ReferenceNumber.Trim();
         var txDate = dto.TransactionDate ?? dto.TransferDate ?? DateTime.UtcNow;
+
+        await EnsureInventorySequenceAsync("STR");
 
         var outcome = await ExecuteInTransactionAsync(async () =>
         {
@@ -1052,7 +1228,7 @@ public class InventoryController : ControllerBase
             fromInv.CurrentStock -= dto.Quantity;
             fromInv.LastUpdated = DateTime.UtcNow;
 
-            var baseSequence = await GenerateNextReferenceAsync(prefix, 3);
+            var baseSequence = await GenerateNextReferenceAsync("STR", "STR-", prefix, 3, forUpdate: true);
             var transferOutNumber = $"{baseSequence}-OUT";
             var transferInNumber = $"{baseSequence}-IN";
 
@@ -1342,7 +1518,8 @@ public class InventoryController : ControllerBase
         var totalCount = await query.CountAsync();
 
         var items = await query
-            .OrderByDescending(sa => sa.AdjustmentDate)
+            .OrderBy(sa => sa.AdjustmentNumber)
+            .ThenBy(sa => sa.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(sa => new StockAdjustmentHistoryDto
@@ -1373,6 +1550,19 @@ public class InventoryController : ControllerBase
             Page = page,
             PageSize = pageSize
         });
+    }
+
+    /// <summary>
+    /// Preview next sequential Stock Adjustment number (ADJ-YYYY-NNNN).
+    /// </summary>
+    [HttpGet("stock-adjustment/next-number")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetNextStockAdjustmentNumber()
+    {
+        await EnsureInventorySequenceAsync("ADJ");
+        var prefix = $"ADJ-{DateTime.UtcNow.Year}-";
+        var nextNo = await GenerateNextAdjustmentNumberAsync("ADJ", "ADJ-", prefix, 4, forUpdate: false);
+        return Ok(new { nextNumber = nextNo, adjustmentNumber = nextNo });
     }
 
     /// <summary>
@@ -1408,6 +1598,8 @@ public class InventoryController : ControllerBase
 
         var year = DateTime.UtcNow.Year;
         var prefix = $"ADJ-{year}-";
+
+        await EnsureInventorySequenceAsync("ADJ");
 
         var outcome = await ExecuteInTransactionAsync(async () =>
         {
@@ -1452,7 +1644,7 @@ public class InventoryController : ControllerBase
             }
 
             // 4. Generate collision-safe unique adjustment number: ADJ-YYYY-NNNN
-            var adjNumber = await GenerateNextAdjustmentNumberAsync(prefix, 4);
+            var adjNumber = await GenerateNextAdjustmentNumberAsync("ADJ", "ADJ-", prefix, 4, forUpdate: true);
             var adjDate = dto.AdjustmentDate ?? DateTime.UtcNow;
 
             var adjustment = new StockAdjustment
@@ -1621,8 +1813,8 @@ public class InventoryController : ControllerBase
         var totalCount = await query.CountAsync();
 
         var rawItems = await query
-            .OrderByDescending(t => t.TransactionDate)
-            .ThenByDescending(t => t.Id)
+            .OrderBy(t => t.TransactionDate)
+            .ThenBy(t => t.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(t => new
@@ -1706,8 +1898,8 @@ public class InventoryController : ControllerBase
         var query = BuildLedgerQuery(productId, categoryId, location, transactionType, search, fromDate, toDate);
 
         var records = await query
-            .OrderByDescending(t => t.TransactionDate)
-            .ThenByDescending(t => t.Id)
+            .OrderBy(t => t.TransactionDate)
+            .ThenBy(t => t.Id)
             .ToListAsync();
 
         var sb = new System.Text.StringBuilder();
@@ -1818,7 +2010,10 @@ public class InventoryController : ControllerBase
             }
         }
 
-        alerts = alerts.OrderByDescending(x => x.EstimatedReorderCost).ToList();
+        alerts = alerts
+            .OrderBy(x => x.ProductCode, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(x => x.StorageLocation, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
         return Ok(alerts);
     }
@@ -2241,42 +2436,136 @@ public class InventoryController : ControllerBase
         });
     }
 
-    private async Task<string> GenerateNextReferenceAsync(string prefix, int padWidth)
+    private static int ExtractTrailingSequence(string value, string familyPrefix)
+    {
+        if (string.IsNullOrWhiteSpace(value) ||
+            !value.StartsWith(familyPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return 0;
+        }
+
+        var rest = value.Substring(familyPrefix.Length).Trim();
+        if (rest.EndsWith("-OUT", StringComparison.OrdinalIgnoreCase))
+        {
+            rest = rest.Substring(0, rest.Length - 4);
+        }
+        else if (rest.EndsWith("-IN", StringComparison.OrdinalIgnoreCase))
+        {
+            rest = rest.Substring(0, rest.Length - 3);
+        }
+
+        var dashIdx = rest.LastIndexOf('-');
+        var seqPart = dashIdx >= 0 ? rest.Substring(dashIdx + 1) : rest;
+        return int.TryParse(seqPart, out var seq) && seq > 0 ? seq : 0;
+    }
+
+    private async Task<string> AllocateSequenceAsync(
+        string scopeKey,
+        string familyPrefix,
+        string currentYearPrefix,
+        int padWidth,
+        bool forUpdate,
+        IReadOnlyCollection<string> existingNumbers,
+        Func<string, Task<bool>> existsPredicate)
+    {
+        var maxExistingSeq = 0;
+        foreach (var existing in existingNumbers)
+        {
+            var seq = ExtractTrailingSequence(existing, familyPrefix);
+            if (seq > maxExistingSeq) maxExistingSeq = seq;
+        }
+
+        var storedSeq = 0;
+        if (_context.Database.IsRelational())
+        {
+            List<int> rows = forUpdate
+                ? await _context.Database
+                    .SqlQuery<int>($"SELECT `last_seq` AS `Value` FROM `inventory_number_sequences` WHERE `scope` = {scopeKey} FOR UPDATE")
+                    .ToListAsync()
+                : await _context.Database
+                    .SqlQuery<int>($"SELECT `last_seq` AS `Value` FROM `inventory_number_sequences` WHERE `scope` = {scopeKey}")
+                    .ToListAsync();
+
+            if (rows.Count > 0) storedSeq = rows[0];
+        }
+        else
+        {
+            storedSeq = _nonRelationalInvSeqs.GetOrAdd(scopeKey, 0);
+        }
+
+        var nextSeq = Math.Max(storedSeq, maxExistingSeq) + 1;
+        var candidate = $"{currentYearPrefix}{nextSeq.ToString($"D{padWidth}")}";
+        while (await existsPredicate(candidate))
+        {
+            nextSeq++;
+            candidate = $"{currentYearPrefix}{nextSeq.ToString($"D{padWidth}")}";
+        }
+
+        if (forUpdate)
+        {
+            if (_context.Database.IsRelational())
+            {
+                await _context.Database.ExecuteSqlRawAsync(
+                    "UPDATE `inventory_number_sequences` SET `last_seq` = {0} WHERE `scope` = {1}",
+                    nextSeq,
+                    scopeKey);
+            }
+            else
+            {
+                _nonRelationalInvSeqs.AddOrUpdate(scopeKey, nextSeq, (_, prev) => Math.Max(prev, nextSeq));
+            }
+        }
+
+        return candidate;
+    }
+
+    private async Task<string> GenerateNextReferenceAsync(
+        string scopeKey,
+        string familyPrefix,
+        string currentYearPrefix,
+        int padWidth,
+        bool forUpdate = false)
     {
         var existingRefs = await _context.InventoryTransactions
             .AsNoTracking()
-            .Where(t => t.ReferenceNumber != null && t.ReferenceNumber.StartsWith(prefix))
+            .Where(t => t.ReferenceNumber != null && t.ReferenceNumber.StartsWith(familyPrefix))
             .Select(t => t.ReferenceNumber!)
             .ToListAsync();
 
-        var maxSeq = 0;
-        foreach (var r in existingRefs)
-        {
-            var suffix = r.Substring(prefix.Length);
-            var dashIdx = suffix.IndexOf('-');
-            if (dashIdx >= 0) suffix = suffix.Substring(0, dashIdx);
-            if (int.TryParse(suffix, out var n) && n > maxSeq) maxSeq = n;
-        }
-
-        return $"{prefix}{(maxSeq + 1).ToString($"D{padWidth}")}";
+        return await AllocateSequenceAsync(
+            scopeKey,
+            familyPrefix,
+            currentYearPrefix,
+            padWidth,
+            forUpdate,
+            existingRefs,
+            candidate => _context.InventoryTransactions.AsNoTracking().AnyAsync(t =>
+                t.ReferenceNumber == candidate ||
+                t.ReferenceNumber == candidate + "-OUT" ||
+                t.ReferenceNumber == candidate + "-IN"));
     }
 
-    private async Task<string> GenerateNextAdjustmentNumberAsync(string prefix, int padWidth)
+    private async Task<string> GenerateNextAdjustmentNumberAsync(
+        string scopeKey,
+        string familyPrefix,
+        string currentYearPrefix,
+        int padWidth,
+        bool forUpdate = false)
     {
         var existingNums = await _context.StockAdjustments
             .AsNoTracking()
-            .Where(sa => sa.AdjustmentNumber.StartsWith(prefix))
+            .Where(sa => sa.AdjustmentNumber.StartsWith(familyPrefix))
             .Select(sa => sa.AdjustmentNumber)
             .ToListAsync();
 
-        var maxSeq = 0;
-        foreach (var num in existingNums)
-        {
-            var suffix = num.Substring(prefix.Length);
-            if (int.TryParse(suffix, out var n) && n > maxSeq) maxSeq = n;
-        }
-
-        return $"{prefix}{(maxSeq + 1).ToString($"D{padWidth}")}";
+        return await AllocateSequenceAsync(
+            scopeKey,
+            familyPrefix,
+            currentYearPrefix,
+            padWidth,
+            forUpdate,
+            existingNums,
+            candidate => _context.StockAdjustments.AsNoTracking().AnyAsync(sa => sa.AdjustmentNumber == candidate));
     }
 
     private static string EscapeCsv(string value)
