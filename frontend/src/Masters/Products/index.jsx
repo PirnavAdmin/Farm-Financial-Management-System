@@ -9,7 +9,7 @@ import {
   Search,
   TriangleAlert
 } from 'lucide-react';
-import productService, { generateProductCode, sortAndSequenceProducts } from '../../services/productService.js';
+import productService, { sortAndSequenceProducts } from '../../services/productService.js';
 import { cropService } from '../../services/cropService.js';
 import {
   buildCropLinkedProducts,
@@ -205,18 +205,6 @@ export default function Products({ onNavigate }) {
   }, [cropTableRows, viewCropName]);
 
   // ─── Form Handlers ─────────────────────────────────────────────────────────
-<<<<<<< HEAD
-  const openAddModal = async (preselectedCrop = null) => {
-    let nextCode = generateProductCode(orderedProducts);
-    try {
-      const apiCode = await productService.generateNextCode(orderedProducts);
-      const alreadyUsed = orderedProducts.some(
-        (p) => p.code?.trim().toLowerCase() === String(apiCode || '').trim().toLowerCase()
-      );
-      if (apiCode && !alreadyUsed) nextCode = apiCode;
-    } catch {
-      // Keep local generated non-colliding code
-=======
   const fetchNextProductCode = async () => {
     setNextCodeLoading(true);
     setNextCodeError('');
@@ -235,21 +223,15 @@ export default function Products({ onNavigate }) {
       setFormData((prev) => ({ ...prev, code: '' }));
     } finally {
       setNextCodeLoading(false);
->>>>>>> ca83a99901709c237519e0fa0a516d088f958f0e
     }
   };
 
-<<<<<<< HEAD
+  const openAddModal = (preselectedCrop = null) => {
     const explicitCrop = typeof preselectedCrop === 'string' ? preselectedCrop : '';
     const defaultCrop = explicitCrop || (selectedCrop !== 'All' ? selectedCrop : (cropOptions[0] || ''));
     setFormData({
-      code: nextCode,
-      primaryCrop: defaultCrop,
-=======
-  const openAddModal = () => {
-    setFormData({
       code: '',
->>>>>>> ca83a99901709c237519e0fa0a516d088f958f0e
+      primaryCrop: defaultCrop,
       name: '',
       categoryId: categories[0]?.id || 1,
       unitId: units[0]?.id || 5,
@@ -433,7 +415,6 @@ export default function Products({ onNavigate }) {
 
     setIsSubmitting(true);
     try {
-<<<<<<< HEAD
       if (modalMode === 'edit' && selectedProduct?.isCropCatalogItem) {
         const catObj = categories.find((c) => String(c.id) === String(formData.categoryId));
         const unitObj = units.find((u) => String(u.id) === String(formData.unitId));
@@ -459,7 +440,7 @@ export default function Products({ onNavigate }) {
         await loadData();
       } else {
         if (modalMode === 'add') {
-          const created = await productService.createProduct(formData);
+          const created = await productService.createProduct({ ...formData, autoAssignCode: true });
           saveProductCropLink(created.code, formData.applicableCrops);
           if (created.id) saveProductCropLink(`ID:${created.id}`, formData.applicableCrops);
           showToast(`Product "${created.name}" created successfully.`);
@@ -472,14 +453,6 @@ export default function Products({ onNavigate }) {
         setModalMode(null);
         setSelectedProduct(null);
         await Promise.all([loadData(), refreshInventoryData()]);
-=======
-      if (modalMode === 'add') {
-        const created = await productService.createProduct({ ...formData, autoAssignCode: true });
-        showToast(`Product "${created.name}" created successfully.`);
-      } else if (modalMode === 'edit' && selectedProduct) {
-        const updated = await productService.updateProduct(selectedProduct.id, formData);
-        showToast(`Product "${updated.name}" updated successfully.`);
->>>>>>> ca83a99901709c237519e0fa0a516d088f958f0e
       }
     } catch (err) {
       setFormErrors((prev) => ({
@@ -912,15 +885,11 @@ export default function Products({ onNavigate }) {
                     ) : formErrors.code ? (
                       <span className="prd-field-error">⚠️ {formErrors.code}</span>
                     ) : (
-<<<<<<< HEAD
-                      <span className="prd-field-hint">{t('Unique product ID for this input.')}</span>
-=======
                       <span className="prd-field-hint">
                         {modalMode === 'add'
                           ? t('Auto-generated sequentially by backend.')
                           : t('Unique identifier for this agricultural inventory input.')}
                       </span>
->>>>>>> ca83a99901709c237519e0fa0a516d088f958f0e
                     )}
                   </div>
 
