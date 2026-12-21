@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using AgriMan.Api.Models;
+using AgriMan.Unified.Api.Models.SuperAdmin;
 
 namespace AgriMan.Api.Data
 {
@@ -20,6 +21,11 @@ namespace AgriMan.Api.Data
         public DbSet<RefreshToken> RefreshTokens { get; set; } = null!;
         public DbSet<AuditLog> AuditLogs { get; set; } = null!;
         public DbSet<CompanySetting> CompanySettings { get; set; } = null!;
+        public DbSet<TenantCompany> TenantCompanies { get; set; } = null!;
+        public DbSet<PlatformModule> PlatformModules { get; set; } = null!;
+        public DbSet<CompanyModule> CompanyModules { get; set; } = null!;
+        public DbSet<PlatformSetting> PlatformSettings { get; set; } = null!;
+        public DbSet<PlatformIntegration> PlatformIntegrations { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -215,6 +221,90 @@ namespace AgriMan.Api.Data
                 entity.Property(e => e.Timezone).IsRequired().HasMaxLength(50).HasDefaultValue("Asia/Kolkata");
                 entity.Property(e => e.Website).HasMaxLength(255);
                 entity.Property(e => e.UpdatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+            });
+
+            // SuperAdmin: TenantCompany Entity
+            modelBuilder.Entity<TenantCompany>(entity =>
+            {
+                entity.ToTable("tenant_companies");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.Code).IsUnique();
+                entity.HasIndex(e => e.TenantId).IsUnique();
+                entity.Property(e => e.Code).IsRequired().HasMaxLength(30);
+                entity.Property(e => e.TenantId).IsRequired().HasMaxLength(64);
+                entity.Property(e => e.Name).IsRequired().HasMaxLength(150);
+                entity.Property(e => e.Type).IsRequired().HasMaxLength(30).HasDefaultValue("Organization");
+                entity.Property(e => e.RegistrationNumber).HasMaxLength(80);
+                entity.Property(e => e.OwnerName).IsRequired().HasMaxLength(120);
+                entity.Property(e => e.Email).IsRequired().HasMaxLength(150);
+                entity.Property(e => e.Phone).IsRequired().HasMaxLength(30);
+                entity.Property(e => e.AltContact).HasMaxLength(30);
+                entity.Property(e => e.Address).IsRequired().HasMaxLength(500);
+                entity.Property(e => e.PhotoName).HasMaxLength(255);
+                entity.Property(e => e.Status).IsRequired().HasMaxLength(30).HasDefaultValue("Pending Approval");
+                entity.Property(e => e.StatusReason).HasMaxLength(500);
+                entity.Property(e => e.IsDeleted).HasDefaultValue(false);
+                entity.Property(e => e.RegistrationDate).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+                entity.HasQueryFilter(e => !e.IsDeleted);
+
+                entity.HasOne(e => e.OwnerUser)
+                    .WithMany()
+                    .HasForeignKey(e => e.OwnerUserId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            // SuperAdmin: PlatformModule Entity
+            modelBuilder.Entity<PlatformModule>(entity =>
+            {
+                entity.ToTable("platform_modules");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.Key).IsUnique();
+                entity.Property(e => e.Key).IsRequired().HasMaxLength(60);
+                entity.Property(e => e.Name).IsRequired().HasMaxLength(120);
+                entity.Property(e => e.Description).HasMaxLength(500);
+                entity.Property(e => e.IsEnabled).HasDefaultValue(true);
+            });
+
+            // SuperAdmin: CompanyModule Entity
+            modelBuilder.Entity<CompanyModule>(entity =>
+            {
+                entity.ToTable("company_modules");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => new { e.CompanyId, e.ModuleKey }).IsUnique();
+                entity.Property(e => e.ModuleKey).IsRequired().HasMaxLength(60);
+                entity.Property(e => e.IsEnabled).HasDefaultValue(true);
+                entity.HasQueryFilter(e => e.Company != null && !e.Company.IsDeleted);
+
+                entity.HasOne(e => e.Company)
+                    .WithMany(c => c.CompanyModules)
+                    .HasForeignKey(e => e.CompanyId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // SuperAdmin: PlatformSetting Entity
+            modelBuilder.Entity<PlatformSetting>(entity =>
+            {
+                entity.ToTable("platform_settings");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.SingletonKey).HasDefaultValue(1);
+                entity.HasIndex(e => e.SingletonKey).IsUnique();
+                entity.Property(e => e.OtpChannel).IsRequired().HasMaxLength(40).HasDefaultValue("sms-email");
+                entity.Property(e => e.DefaultLanguage).IsRequired().HasMaxLength(16).HasDefaultValue("en");
+                entity.Property(e => e.UpdatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+            });
+
+            // SuperAdmin: PlatformIntegration Entity
+            modelBuilder.Entity<PlatformIntegration>(entity =>
+            {
+                entity.ToTable("platform_integrations");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.Key).IsUnique();
+                entity.Property(e => e.Key).IsRequired().HasMaxLength(50);
+                entity.Property(e => e.Name).IsRequired().HasMaxLength(120);
+                entity.Property(e => e.Provider).HasMaxLength(120);
+                entity.Property(e => e.Status).IsRequired().HasMaxLength(40).HasDefaultValue("Not Configured");
+                entity.Property(e => e.Description).HasMaxLength(400);
             });
         }
 

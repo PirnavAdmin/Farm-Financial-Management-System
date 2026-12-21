@@ -13,14 +13,19 @@ import { DEMO_PLATFORM_ACTIVITY } from '../data/superAdminDemoData.js'
 import { useSuperAdminPreview } from '../SuperAdminPreviewContext.jsx'
 
 export default function SuperAdminDashboard({ onSelectScreen }) {
-  const { companies, users } = useSuperAdminPreview()
+  const { isLive, dashboard, companies, users } = useSuperAdminPreview()
 
-  const totalCompanies = companies.length
-  const activeCompanies = companies.filter((c) => c.status === 'Active').length
-  const suspendedCompanies = companies.filter((c) => c.status === 'Suspended').length
-  const pendingApprovals = companies.filter((c) => c.status === 'Pending Approval').length
-  const totalUsers = users.length
-  const activeFarmOwners = users.filter((u) => u.role === 'Farm Owner' && u.status === 'Active').length
+  const totalCompanies = isLive && dashboard ? dashboard.totalCompanies : companies.length
+  const activeCompanies = isLive && dashboard ? dashboard.activeCompanies : companies.filter((c) => c.status === 'Active').length
+  const suspendedCompanies = isLive && dashboard ? dashboard.suspendedCompanies : companies.filter((c) => c.status === 'Suspended').length
+  const pendingApprovals = isLive && dashboard ? dashboard.pendingApprovals : companies.filter((c) => c.status === 'Pending Approval').length
+  const totalUsers = isLive && dashboard ? dashboard.totalUsers : users.length
+  const activeFarmOwners = isLive && dashboard
+    ? dashboard.activeFarmOwners
+    : users.filter((u) => u.role === 'Farm Owner' && u.status === 'Active').length
+  const recentActivity = isLive && dashboard && Array.isArray(dashboard.recentActivity)
+    ? dashboard.recentActivity
+    : DEMO_PLATFORM_ACTIVITY
 
   const pct = (val) => (totalCompanies > 0 ? Math.round((val / totalCompanies) * 100) : 0)
 
@@ -33,9 +38,11 @@ export default function SuperAdminDashboard({ onSelectScreen }) {
     { label: 'Pending Approvals', value: pendingApprovals, meta: 'Waiting for review', icon: Clock },
   ]
 
-  const recentCompanies = [...companies]
-    .sort((a, b) => (b.registrationDate || '').localeCompare(a.registrationDate || ''))
-    .slice(0, 5)
+  const recentCompanies = isLive && dashboard && Array.isArray(dashboard.recentCompanies)
+    ? dashboard.recentCompanies
+    : [...companies]
+      .sort((a, b) => (b.registrationDate || '').localeCompare(a.registrationDate || ''))
+      .slice(0, 5)
 
   return (
     <div>
@@ -43,7 +50,7 @@ export default function SuperAdminDashboard({ onSelectScreen }) {
         <div>
           <h1 className="sa-page-title">
             Dashboard
-            <DemoDataBadge />
+            {!isLive && <DemoDataBadge />}
           </h1>
           <p className="sa-page-desc">
             Summary of registered companies, Farm Owners, users, and pending approvals.
@@ -82,7 +89,7 @@ export default function SuperAdminDashboard({ onSelectScreen }) {
           <div className="sa-card-header">
             <h2 className="sa-card-title">
               Company Status Overview
-              <DemoDataBadge label="Sample" />
+              {!isLive && <DemoDataBadge label="Sample" />}
             </h2>
           </div>
           <div className="sa-card-body">
@@ -124,11 +131,13 @@ export default function SuperAdminDashboard({ onSelectScreen }) {
           <div className="sa-card-header">
             <h2 className="sa-card-title">
               Recent User Activity
-              <DemoDataBadge label="Sample" />
+              {!isLive && <DemoDataBadge label="Sample" />}
             </h2>
           </div>
           <div className="sa-activity-list">
-            {DEMO_PLATFORM_ACTIVITY.map((entry) => (
+            {recentActivity.length === 0 ? (
+              <div className="sa-empty-state">No recent activity yet.</div>
+            ) : recentActivity.map((entry) => (
               <div key={entry.id} className="sa-activity-item">
                 <span className="sa-activity-dot" aria-hidden="true" />
                 <div>
@@ -145,7 +154,7 @@ export default function SuperAdminDashboard({ onSelectScreen }) {
         <div className="sa-card-header">
           <h2 className="sa-card-title">
             Recent Company Registrations
-            <DemoDataBadge label="Sample" />
+            {!isLive && <DemoDataBadge label="Sample" />}
           </h2>
           <button type="button" className="sa-btn-secondary sa-btn-sm" onClick={() => onSelectScreen?.('SA_Companies')}>
             <span>View All</span>

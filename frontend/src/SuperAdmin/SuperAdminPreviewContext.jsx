@@ -1,16 +1,52 @@
-import React, { createContext, useCallback, useContext, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { INITIAL_COMPANIES, INITIAL_USERS } from './data/superAdminDemoData.js'
+import superAdminService, { hasSuperAdminToken } from '../services/superAdminService.js'
 
 const SuperAdminPreviewContext = createContext(null)
 
 export function SuperAdminPreviewProvider({ children }) {
-  const [companies, setCompanies] = useState(INITIAL_COMPANIES)
-  const [users, setUsers] = useState(INITIAL_USERS)
+  const isLive = hasSuperAdminToken()
+  const [companies, setCompanies] = useState(() => (isLive ? [] : INITIAL_COMPANIES))
+  const [users, setUsers] = useState(() => (isLive ? [] : INITIAL_USERS))
+  const [dashboard, setDashboard] = useState(null)
+  const [loading, setLoading] = useState(isLive)
+  const [apiError, setApiError] = useState('')
 
-  const addCompanyWithOwner = useCallback((payload) => {
+  const refreshAll = useCallback(async () => {
+    if (!hasSuperAdminToken()) return
+    setLoading(true)
+    setApiError('')
+    try {
+      const [cmpRes, usrRes, dashRes] = await Promise.all([
+        superAdminService.getCompanies({ pageSize: 200 }),
+        superAdminService.getUsers({ pageSize: 200 }),
+        superAdminService.getDashboard(),
+      ])
+      setCompanies(Array.isArray(cmpRes?.items) ? cmpRes.items : [])
+      setUsers(Array.isArray(usrRes?.items) ? usrRes.items : [])
+      setDashboard(dashRes || null)
+    } catch (err) {
+      setApiError(err?.friendlyMessage || err?.message || 'Failed to load Super Admin data.')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (isLive) {
+      refreshAll()
+    }
+  }, [isLive, refreshAll])
+
+  const addCompanyWithOwner = useCallback(async (payload) => {
+    if (hasSuperAdminToken()) {
+      const res = await superAdminService.createCompany(payload)
+      await refreshAll()
+      return res?.company || res
+    }
+
     const nextId = Date.now()
     const nextNum = String(companies.length + 1).padStart(3, '0')
-
     if (payload.registrationType === 'individual') {
       const { individual } = payload
       const newCompany = {
@@ -73,26 +109,37 @@ export function SuperAdminPreviewProvider({ children }) {
     setCompanies((prev) => [newCompany, ...prev])
     setUsers((prev) => [newOwnerUser, ...prev])
     return newCompany
-  }, [companies.length])
+  }, [companies.length, refreshAll])
 
-  const updateCompany = useCallback((id, updates) => {
-    setCompanies((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, ...updates } : c))
-    )
-    if (updates.name) {
-      setUsers((prev) =>
-        prev.map((u) => (u.companyId === id ? { ...u, companyName: updates.name } : u))
-      )
+  const updateCompany = useCallback(async (id, updates) => {
+    if (hasSuperAdminToken()) {
+      const updated = await superAdminService.updateCompany(id, updates)
+      await refreshAll()
+      return updated
     }
-  }, [])
+    setCompanies((prev) => prev.map((c) => (c.id === id ? { ...c, ...updates } : c)))
+    if (updates.name) {
+      setUsers((prev) => prev.map((u) => (u.companyId === id ? { ...u, companyName: updates.name } : u)))
+    }
+    return updates
+  }, [refreshAll])
 
-  const setCompanyStatus = useCallback((id, status) => {
-    setCompanies((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, status } : c))
-    )
-  }, [])
+  const setCompanyStatus = useCallback(async (id, status, reason = '') => {
+    if (hasSuperAdminToken()) {
+      const updated = await superAdminService.updateCompanyStatus(id, status, reason)
+      await refreshAll()
+      return updated
+    }
+    setCompanies((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)))
+    return { id, status }
+  }, [refreshAll])
 
-  const addUser = useCallback((payload) => {
+  const addUser = useCallback(async (payload) => {
+    if (hasSuperAdminToken()) {
+      const created = await superAdminService.createUser(payload)
+      await refreshAll()
+      return created
+    }
     const nextId = Date.now()
     if (payload.accountType === 'individual') {
       const newUser = {
@@ -112,7 +159,6 @@ export function SuperAdminPreviewProvider({ children }) {
       setUsers((prev) => [newUser, ...prev])
       return newUser
     }
-
     const matchedCompany = companies.find((c) => String(c.id) === String(payload.companyId))
     const newUser = {
       id: nextId,
@@ -129,9 +175,14 @@ export function SuperAdminPreviewProvider({ children }) {
     }
     setUsers((prev) => [newUser, ...prev])
     return newUser
-  }, [companies])
+  }, [companies, refreshAll])
 
-  const updateUser = useCallback((id, updates) => {
+  const updateUser = useCallback(async (id, updates) => {
+    if (hasSuperAdminToken()) {
+      const updated = await superAdminService.updateUser(id, updates)
+      await refreshAll()
+      return updated
+    }
     setUsers((prev) =>
       prev.map((u) => {
         if (u.id !== id) return u
@@ -147,21 +198,36 @@ export function SuperAdminPreviewProvider({ children }) {
         }
       })
     )
-  }, [companies])
+    return updates
+  }, [companies, refreshAll])
 
-  const toggleUserStatus = useCallback((id) => {
+  const toggleUserStatus = useCallback(async (id, currentStatus) => {
+    const nextIsActive = currentStatus ? currentStatus !== 'Active' : undefined
+    if (hasSuperAdminToken()) {
+      const target = users.find((u) => u.id === id)
+      const isActive = nextIsActive !== undefined ? nextIsActive : target?.status !== 'Active'
+      const updated = await superAdminService.updateUserStatus(id, isActive)
+      await refreshAll()
+      return updated
+    }
     setUsers((prev) =>
       prev.map((u) =>
         u.id === id ? { ...u, status: u.status === 'Active' ? 'Inactive' : 'Active' } : u
       )
     )
-  }, [])
+    return { id }
+  }, [refreshAll, users])
 
   return (
     <SuperAdminPreviewContext.Provider
       value={{
+        isLive,
+        loading,
+        apiError,
+        dashboard,
         companies,
         users,
+        refreshAll,
         addCompanyWithOwner,
         updateCompany,
         setCompanyStatus,

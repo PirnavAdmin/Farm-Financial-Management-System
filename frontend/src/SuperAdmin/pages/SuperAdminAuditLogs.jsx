@@ -1,34 +1,72 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Download, Search } from 'lucide-react'
 import DemoDataBadge from '../components/DemoDataBadge.jsx'
+import superAdminService, { hasSuperAdminToken } from '../../services/superAdminService.js'
 import { DEMO_AUDIT_LOGS, DEMO_LOGIN_HISTORY } from '../data/superAdminDemoData.js'
 
 export default function SuperAdminAuditLogs() {
+  const isLive = hasSuperAdminToken()
   const [tab, setTab] = useState('audit')
   const [search, setSearch] = useState('')
+  const [auditLogs, setAuditLogs] = useState(isLive ? [] : DEMO_AUDIT_LOGS)
+  const [loginHistory, setLoginHistory] = useState(isLive ? [] : DEMO_LOGIN_HISTORY)
+  const [loading, setLoading] = useState(isLive)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!isLive) return
+    let active = true
+    ;(async () => {
+      setLoading(true)
+      setError('')
+      try {
+        if (tab === 'audit') {
+          const res = await superAdminService.getAuditLogs({ pageSize: 100 })
+          if (active) setAuditLogs(Array.isArray(res?.items) ? res.items : [])
+        } else {
+          const res = await superAdminService.getLoginHistory({ pageSize: 100 })
+          if (active) setLoginHistory(Array.isArray(res?.items) ? res.items : [])
+        }
+      } catch (err) {
+        if (active) setError(err?.friendlyMessage || err?.message || 'Could not load activity logs.')
+      } finally {
+        if (active) setLoading(false)
+      }
+    })()
+    return () => { active = false }
+  }, [isLive, tab])
 
   const filteredAudit = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return DEMO_AUDIT_LOGS.filter(
+    return auditLogs.filter(
       (r) =>
         !q ||
-        r.actor.toLowerCase().includes(q) ||
-        r.tenant.toLowerCase().includes(q) ||
-        r.action.toLowerCase().includes(q) ||
-        r.target.toLowerCase().includes(q)
+        (r.actor || '').toLowerCase().includes(q) ||
+        (r.tenant || '').toLowerCase().includes(q) ||
+        (r.action || '').toLowerCase().includes(q) ||
+        (r.target || '').toLowerCase().includes(q)
     )
-  }, [search])
+  }, [auditLogs, search])
 
   const filteredLogins = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return DEMO_LOGIN_HISTORY.filter(
+    return loginHistory.filter(
       (r) =>
         !q ||
-        r.user.toLowerCase().includes(q) ||
-        r.tenant.toLowerCase().includes(q) ||
-        r.status.toLowerCase().includes(q)
+        (r.user || '').toLowerCase().includes(q) ||
+        (r.tenant || '').toLowerCase().includes(q) ||
+        (r.status || '').toLowerCase().includes(q)
     )
-  }, [search])
+  }, [loginHistory, search])
+
+  const handleDownloadCsv = async () => {
+    if (!isLive) return
+    try {
+      await superAdminService.downloadAuditCsv(tab, search.trim())
+    } catch (err) {
+      setError(err?.friendlyMessage || err?.message || 'CSV download failed.')
+    }
+  }
 
   return (
     <div>
@@ -36,19 +74,28 @@ export default function SuperAdminAuditLogs() {
         <div>
           <h1 className="sa-page-title">
             Activity History
-            <DemoDataBadge />
+            {!isLive && <DemoDataBadge />}
           </h1>
           <p className="sa-page-desc">
             Review recent changes made by administrators and recent user sign-in attempts.
           </p>
         </div>
         <div className="sa-page-actions">
-          <button type="button" className="sa-btn-secondary" disabled title="Available once live connection is enabled">
+          <button
+            type="button"
+            className="sa-btn-secondary"
+            disabled={!isLive}
+            onClick={handleDownloadCsv}
+            title={isLive ? 'Download filtered CSV' : 'Available once live connection is enabled'}
+          >
             <Download size={14} aria-hidden="true" />
             <span>Download CSV</span>
           </button>
         </div>
       </div>
+
+      {error && <div className="sa-feedback-banner" role="alert"><span>{error}</span></div>}
+      {loading && <div className="sa-notice-inline">Loading activity history from server...</div>}
 
       <div className="sa-card">
         <div className="sa-tabs" role="tablist">
@@ -105,7 +152,7 @@ export default function SuperAdminAuditLogs() {
                     <td><strong>{row.actor}</strong></td>
                     <td>{row.tenant}</td>
                     <td>
-                      <span className={`sa-status ${row.action === 'Suspended' ? 'sa-status-danger' : 'sa-status-info'}`}>
+                      <span className={`sa-status ${row.action === 'Suspended' || row.action === 'SUSPEND' ? 'sa-status-danger' : 'sa-status-info'}`}>
                         {row.action}
                       </span>
                     </td>

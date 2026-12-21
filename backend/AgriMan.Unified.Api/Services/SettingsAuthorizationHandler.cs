@@ -73,6 +73,8 @@ namespace AgriMan.Api.Services
                 .ToList();
 
             var isAdmin = activeRoles.Any(r =>
+                r.Name.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
+                r.Name.Equals("Super Admin", StringComparison.OrdinalIgnoreCase) ||
                 r.Name.Equals("Administrator", StringComparison.OrdinalIgnoreCase) ||
                 r.Name.Equals("Admin", StringComparison.OrdinalIgnoreCase));
 

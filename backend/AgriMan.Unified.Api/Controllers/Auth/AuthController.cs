@@ -88,6 +88,32 @@ namespace AgriMan.Api.Controllers
                 }
             }
 
+            // Always enforce lowest-privilege Viewer role for public registrations.
+            // Never trust request.Role and never fall back to any other (potentially elevated) role.
+            var viewerRole = await _context.Roles
+                .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
+                .FirstOrDefaultAsync(r => r.IsActive && r.Name.ToLower() == "viewer");
+
+            if (viewerRole == null)
+            {
+                _logger.LogError(
+                    "POST /api/auth/register aborted - Required 'Viewer' role is missing or inactive. Refusing to assign any fallback role.");
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, new AuthResponseDto
+                {
+                    Success = false,
+                    Message = "Registration is temporarily unavailable. Please contact your system administrator."
+                });
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.Role) &&
+                !request.Role.Trim().Equals("Viewer", StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning(
+                    "POST /api/auth/register ignored caller-supplied role '{RequestedRole}' for email '{Email}'. Assigned 'Viewer'.",
+                    request.Role.Trim(),
+                    normalizedEmail);
+            }
+
             var userCode = await GenerateUniqueUserCodeAsync();
 
             var user = new User
@@ -105,31 +131,15 @@ namespace AgriMan.Api.Controllers
             _context.Users.Add(user);
             await _context.SaveChangesAsync();
 
-            // Role assignment (default to Viewer/Field Staff/lowest-privilege if requested role doesn't exist, never auto-promote to Administrator unless explicitly matched)
-            var requestedRole = string.IsNullOrWhiteSpace(request.Role) ? "Viewer" : request.Role.Trim();
-            var roleEntity = await _context.Roles
-                                 .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
-                                 .FirstOrDefaultAsync(r => r.Name.ToLower() == requestedRole.ToLower())
-                             ?? await _context.Roles
-                                 .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
-                                 .FirstOrDefaultAsync(r => r.Name == "Viewer")
-                             ?? await _context.Roles
-                                 .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
-                                 .FirstOrDefaultAsync(r => r.Name != "Administrator")
-                             ?? await _context.Roles
-                                 .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
-                                 .FirstOrDefaultAsync();
+            _context.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = viewerRole.Id });
+            await _context.SaveChangesAsync();
 
-            if (roleEntity != null)
-            {
-                _context.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = roleEntity.Id });
-                await _context.SaveChangesAsync();
-            }
-
-            var roles = roleEntity != null ? new List<string> { roleEntity.Name } : new List<string> { "User" };
-            var permissions = roleEntity != null
-                ? roleEntity.RolePermissions.Select(rp => rp.Permission.Name).Distinct().ToList()
-                : new List<string>();
+            var roles = new List<string> { viewerRole.Name };
+            var permissions = viewerRole.RolePermissions
+                .Where(rp => rp.Permission != null && !string.IsNullOrWhiteSpace(rp.Permission.Name))
+                .Select(rp => rp.Permission.Name)
+                .Distinct()
+                .ToList();
 
             var (token, expiresAt) = _tokenService.GenerateAccessToken(user, roles, rememberMe: false);
             var refreshToken = await IssueRefreshTokenAsync(user.Id, rememberMe: false);
@@ -217,10 +227,44 @@ namespace AgriMan.Api.Controllers
                 });
             }
 
+            var roles = user.UserRoles.Select(ur => ur.Role.Name).Distinct().ToList();
+            var isPlatformAdmin = roles.Any(r =>
+                r.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
+                r.Equals("Super Admin", StringComparison.OrdinalIgnoreCase) ||
+                r.Equals("Administrator", StringComparison.OrdinalIgnoreCase) ||
+                r.Equals("Admin", StringComparison.OrdinalIgnoreCase));
+
+            if (!isPlatformAdmin && !string.IsNullOrWhiteSpace(user.TenantId))
+            {
+                var company = await _context.TenantCompanies
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(c => c.TenantId == user.TenantId);
+                if (company != null && company.Status.Equals("Suspended", StringComparison.OrdinalIgnoreCase))
+                {
+                    _context.LoginHistories.Add(new LoginHistory
+                    {
+                        UserId = user.Id,
+                        Email = user.Email,
+                        Identifier = identifier,
+                        LoginAt = DateTime.UtcNow,
+                        Status = "Blocked",
+                        IpAddress = ip,
+                        UserAgent = userAgent.Length > 290 ? userAgent[..290] : userAgent,
+                        RememberMe = request.RememberMe,
+                        FailureReason = $"Company '{company.Name}' ({company.Code}) is suspended."
+                    });
+                    await _context.SaveChangesAsync();
+                    return StatusCode(StatusCodes.Status403Forbidden, new AuthResponseDto
+                    {
+                        Success = false,
+                        Message = "Your company account is currently suspended. Please contact AGRIMAN support."
+                    });
+                }
+            }
+
             user.LastLoginAt = DateTime.UtcNow;
             await RecordLoginHistoryAsync(user.Id, identifier, user.Email, true, ip, userAgent, request.RememberMe, null);
 
-            var roles = user.UserRoles.Select(ur => ur.Role.Name).Distinct().ToList();
             var permissions = GetEffectivePermissions(user);
 
             var (token, expiresAt) = _tokenService.GenerateAccessToken(user, roles, request.RememberMe);

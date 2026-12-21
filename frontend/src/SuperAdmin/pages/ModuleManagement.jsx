@@ -1,17 +1,53 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 import DemoDataBadge from '../components/DemoDataBadge.jsx'
+import superAdminService, { hasSuperAdminToken } from '../../services/superAdminService.js'
 import { DEMO_MODULES } from '../data/superAdminDemoData.js'
 
 export default function ModuleManagement() {
-  const [modules, setModules] = useState(DEMO_MODULES)
+  const isLive = hasSuperAdminToken()
+  const [modules, setModules] = useState(isLive ? [] : DEMO_MODULES)
+  const [loading, setLoading] = useState(isLive)
   const [message, setMessage] = useState('')
 
-  const handleToggle = (key, name, currentEnabled) => {
+  useEffect(() => {
+    if (!isLive) return
+    let active = true
+    ;(async () => {
+      setLoading(true)
+      try {
+        const res = await superAdminService.getModules()
+        if (active) setModules(Array.isArray(res) ? res : [])
+      } catch (err) {
+        if (active) setMessage(err?.friendlyMessage || err?.message || 'Could not load modules.')
+      } finally {
+        if (active) setLoading(false)
+      }
+    })()
+    return () => { active = false }
+  }, [isLive])
+
+  const handleToggle = async (key, name, currentEnabled) => {
+    const nextEnabled = !currentEnabled
     setModules((prev) =>
-      prev.map((m) => (m.key === key ? { ...m, enabled: !m.enabled } : m))
+      prev.map((m) => (m.key === key ? { ...m, enabled: nextEnabled } : m))
     )
-    setMessage(`${name} turned ${currentEnabled ? 'off' : 'on'} (preview only).`)
+
+    if (!isLive) {
+      setMessage(`${name} turned ${currentEnabled ? 'off' : 'on'} (preview only).`)
+      return
+    }
+
+    try {
+      const updated = await superAdminService.toggleModule(key, nextEnabled)
+      setModules((prev) => prev.map((m) => (m.key === key ? { ...m, ...updated } : m)))
+      setMessage(`${name} turned ${nextEnabled ? 'on' : 'off'}.`)
+    } catch (err) {
+      setModules((prev) =>
+        prev.map((m) => (m.key === key ? { ...m, enabled: currentEnabled } : m))
+      )
+      setMessage(err?.friendlyMessage || err?.message || 'Could not update module status.')
+    }
   }
 
   return (
@@ -20,7 +56,7 @@ export default function ModuleManagement() {
         <div>
           <h1 className="sa-page-title">
             Modules
-            <DemoDataBadge />
+            {!isLive && <DemoDataBadge />}
           </h1>
           <p className="sa-page-desc">
             Turn features on or off to control which tools are available in AGRIMAN.
@@ -36,6 +72,7 @@ export default function ModuleManagement() {
           </button>
         </div>
       )}
+      {loading && <div className="sa-notice-inline">Loading modules from server...</div>}
 
       <div className="sa-grid-cards">
         {modules.map((mod) => (

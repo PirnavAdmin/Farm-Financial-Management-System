@@ -9,7 +9,7 @@ import { USER_ROLES } from '../data/superAdminDemoData.js'
 import { useSuperAdminPreview } from '../SuperAdminPreviewContext.jsx'
 
 export default function SuperAdminUsers() {
-  const { companies, users, addUser, updateUser, toggleUserStatus } = useSuperAdminPreview()
+  const { isLive, loading, apiError, companies, users, addUser, updateUser, toggleUserStatus } = useSuperAdminPreview()
   const [search, setSearch] = useState('')
   const [companyFilter, setCompanyFilter] = useState('All')
   const [roleFilter, setRoleFilter] = useState('All')
@@ -35,26 +35,41 @@ export default function SuperAdminUsers() {
     })
   }, [users, search, companyFilter, roleFilter, statusFilter])
 
-  const handleAddUser = (payload) => {
-    const created = addUser(payload)
-    setShowAddModal(false)
-    setMessage(
-      `Preview: Added "${created.name}" as ${created.role} (${created.companyName}). No live account was created.`
-    )
+  const handleAddUser = async (payload) => {
+    try {
+      const created = await addUser(payload)
+      setShowAddModal(false)
+      setMessage(
+        isLive
+          ? `Added "${created.name}" as ${created.role} (${created.companyName}).`
+          : `Preview: Added "${created.name}" as ${created.role} (${created.companyName}). No live account was created.`
+      )
+    } catch (err) {
+      setMessage(err?.friendlyMessage || err?.message || 'Could not add user.')
+    }
   }
 
-  const handleSave = (id, updates) => {
-    updateUser(id, updates)
-    setModal(null)
-    setMessage(`Updated user "${updates.name}" (preview only).`)
+  const handleSave = async (id, updates) => {
+    try {
+      await updateUser(id, updates)
+      setModal(null)
+      setMessage(isLive ? `Updated user "${updates.name}".` : `Updated user "${updates.name}" (preview only).`)
+    } catch (err) {
+      setMessage(err?.friendlyMessage || err?.message || 'Could not update user.')
+    }
   }
 
-  const handleConfirmToggle = () => {
+  const handleConfirmToggle = async () => {
     if (!confirmTarget) return
     const nextStatus = confirmTarget.status === 'Active' ? 'Inactive' : 'Active'
-    toggleUserStatus(confirmTarget.id)
-    setMessage(`"${confirmTarget.name}" is now ${nextStatus} (preview only).`)
-    setConfirmTarget(null)
+    try {
+      await toggleUserStatus(confirmTarget.id, confirmTarget.status)
+      setMessage(isLive ? `"${confirmTarget.name}" is now ${nextStatus}.` : `"${confirmTarget.name}" is now ${nextStatus} (preview only).`)
+    } catch (err) {
+      setMessage(err?.friendlyMessage || err?.message || 'Could not update user status.')
+    } finally {
+      setConfirmTarget(null)
+    }
   }
 
   return (
@@ -63,7 +78,7 @@ export default function SuperAdminUsers() {
         <div>
           <h1 className="sa-page-title">
             Users
-            <DemoDataBadge />
+            {!isLive && <DemoDataBadge />}
           </h1>
           <p className="sa-page-desc">
             People who access company AGRIMAN accounts. A Farm Owner is the primary company administrator (separate from Landowner and Farmer).
@@ -77,14 +92,15 @@ export default function SuperAdminUsers() {
         </div>
       </div>
 
-      {message && (
+      {(message || apiError) && (
         <div className="sa-feedback-banner" role="status">
-          <span>{message}</span>
+          <span>{message || apiError}</span>
           <button type="button" className="sa-feedback-close" onClick={() => setMessage('')} aria-label="Dismiss message">
             <X size={15} aria-hidden="true" />
           </button>
         </div>
       )}
+      {loading && <div className="sa-notice-inline">Loading users from server...</div>}
 
       <div className="sa-card">
         <div className="sa-toolbar">

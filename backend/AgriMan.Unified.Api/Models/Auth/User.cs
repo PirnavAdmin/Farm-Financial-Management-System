@@ -33,6 +33,9 @@ namespace AgriMan.Api.Models
         [MaxLength(25)]
         public string? MobileNumber { get; set; }
 
+        [MaxLength(30)]
+        public string? AltContact { get; set; }
+
         [NotMapped]
         public string? PhoneNumber
         {
