@@ -9,11 +9,13 @@ namespace AgriMan.Api.Services
     {
         private readonly ApplicationDbContext _context;
         private readonly ILogger<AuditService> _logger;
+        private readonly IHttpContextAccessor? _httpContextAccessor;
 
-        public AuditService(ApplicationDbContext context, ILogger<AuditService> logger)
+        public AuditService(ApplicationDbContext context, ILogger<AuditService> logger, IHttpContextAccessor? httpContextAccessor = null)
         {
             _context = context;
             _logger = logger;
+            _httpContextAccessor = httpContextAccessor;
         }
 
         public async Task LogActionAsync(
@@ -27,6 +29,9 @@ namespace AgriMan.Api.Services
         {
             try
             {
+                var principal = _httpContextAccessor?.HttpContext?.User;
+                var tenantId = principal?.FindFirst("TenantId")?.Value
+                    ?? principal?.FindFirst("tenant_id")?.Value;
                 var log = new AuditLog
                 {
                     ActorUserId = actorUserId,
@@ -36,6 +41,7 @@ namespace AgriMan.Api.Services
                     EntityId = entityId,
                     Details = details,
                     IpAddress = ipAddress,
+                    TenantId = string.IsNullOrWhiteSpace(tenantId) ? null : tenantId.Trim(),
                     CreatedAt = DateTime.UtcNow
                 };
 

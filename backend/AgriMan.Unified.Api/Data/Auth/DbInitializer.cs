@@ -5,16 +5,23 @@ namespace AgriMan.Api.Data
 {
     public static class DbInitializer
     {
-        public static async Task InitializeAsync(ApplicationDbContext context)
+        public static Task InitializeAsync(ApplicationDbContext context)
+            => InitializeAsync(context, null);
+
+        public static async Task InitializeAsync(ApplicationDbContext context, IConfiguration? configuration)
         {
             try
             {
                 await EnsureModule1SchemaAsync(context);
+                await ApplicationDbContext.EnsureAuthSettingsSchemaAsync(context);
 
                 // Seed Roles (idempotent)
                 var defaultRoles = new List<(string Name, string Description)>
                 {
+                    ("Super Admin", "Platform-wide super administrator with multi-tenant management access"),
                     ("Administrator", "Full access to all system features and settings"),
+                    ("Farm Owner", "Primary owner of a farm organization with full tenant access"),
+                    ("Farm Manager", "Manages farm operations, crops, labour, and inventory"),
                     ("Manager", "Can manage farm operations, inventory, and users"),
                     ("Accountant", "Access to financial modules, transactions, and reports"),
                     ("Field Supervisor", "Manage assigned farms, crops, and field operations"),
@@ -57,10 +64,27 @@ namespace AgriMan.Api.Data
                     ("Income.Manage", "Finance", "Manage farm income transactions and receipts"),
                     ("Expenses.Manage", "Finance", "Manage farm expense transactions and payments"),
                     ("Purchases.Manage", "Inventory", "Manage suppliers and purchase orders"),
+                    ("Inventory.View", "Inventory", "View inventory stock levels and ledger"),
                     ("Inventory.Manage", "Inventory", "Manage products, stock in/out, and adjustments"),
                     ("Sales.Manage", "Sales", "Manage produce sales and customer receivables"),
-                    ("Reports.View", "Reports", "View and export financial and agriculture reports")
+                    ("Reports.View", "Reports", "View and export financial and agriculture reports"),
+                    ("Notifications.View", "Notifications", "View and manage operational alerts")
                 };
+
+                // Also seed granular Module.{View,Create,Edit,Delete} permissions for the SuperAdmin 9x4 matrix
+                var matrixModules = new[] { "Dashboard", "Masters", "Agriculture", "Finance", "Inventory", "Sales", "Reports", "Notifications", "Settings" };
+                var matrixActions = new[] { "View", "Create", "Edit", "Delete" };
+                foreach (var mod in matrixModules)
+                {
+                    foreach (var act in matrixActions)
+                    {
+                        var permName = $"{mod}.{act}";
+                        if (!defaultPermissions.Any(p => p.Name.Equals(permName, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            defaultPermissions.Add((permName, mod, $"{act} access for {mod} module"));
+                        }
+                    }
+                }
 
                 var existingPermNames = await context.Permissions
                     .Select(p => p.Name.ToLower())
@@ -78,28 +102,36 @@ namespace AgriMan.Api.Data
                     await context.SaveChangesAsync();
                 }
 
-                // Ensure Administrator role has all permissions
-                var adminRole = await context.Roles.FirstOrDefaultAsync(r => r.Name == "Administrator");
-                if (adminRole != null)
+                // Ensure Super Admin and Administrator roles have all permissions
+                var fullAccessRoles = await context.Roles
+                    .Where(r => r.Name == "Super Admin" || r.Name == "Administrator" || r.Name == "Farm Owner")
+                    .ToListAsync();
+                if (fullAccessRoles.Count > 0)
                 {
                     var allPerms = await context.Permissions.Select(p => p.Id).ToListAsync();
-                    var existingAdminPermIds = await context.RolePermissions
-                        .Where(rp => rp.RoleId == adminRole.Id)
-                        .Select(rp => rp.PermissionId)
-                        .ToListAsync();
-                    var existingAdminPermSet = new HashSet<int>(existingAdminPermIds);
-
-                    var missingAdminRolePerms = allPerms
-                        .Where(pid => !existingAdminPermSet.Contains(pid))
-                        .Select(pid => new RolePermission { RoleId = adminRole.Id, PermissionId = pid })
-                        .ToList();
-
-                    if (missingAdminRolePerms.Count > 0)
+                    foreach (var adminRoleItem in fullAccessRoles)
                     {
-                        await context.RolePermissions.AddRangeAsync(missingAdminRolePerms);
-                        await context.SaveChangesAsync();
+                        var existingAdminPermIds = await context.RolePermissions
+                            .Where(rp => rp.RoleId == adminRoleItem.Id)
+                            .Select(rp => rp.PermissionId)
+                            .ToListAsync();
+                        var existingAdminPermSet = new HashSet<int>(existingAdminPermIds);
+
+                        var missingAdminRolePerms = allPerms
+                            .Where(pid => !existingAdminPermSet.Contains(pid))
+                            .Select(pid => new RolePermission { RoleId = adminRoleItem.Id, PermissionId = pid })
+                            .ToList();
+
+                        if (missingAdminRolePerms.Count > 0)
+                        {
+                            await context.RolePermissions.AddRangeAsync(missingAdminRolePerms);
+                            await context.SaveChangesAsync();
+                        }
                     }
                 }
+                var adminRole = fullAccessRoles.FirstOrDefault(r => r.Name == "Administrator")
+                    ?? await context.Roles.FirstOrDefaultAsync(r => r.Name == "Administrator");
+                var superAdminRole = fullAccessRoles.FirstOrDefault(r => r.Name == "Super Admin");
 
                 // Seed default permissions for standard non-admin roles if they currently have none
                 var defaultRolePerms = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
@@ -160,19 +192,99 @@ namespace AgriMan.Api.Data
                     await context.SaveChangesAsync();
                 }
 
-                // Ensure Prathap G exists as primary Administrator
-                var prathapUser = await context.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Email == "gprathap922@gmail.com");
-                if (prathapUser == null)
+                // Seed default Company, Platform Modules, Platform Settings, and Integrations
+                if (!await context.Companies.AnyAsync())
                 {
-                    string prathapHash = BCrypt.Net.BCrypt.HashPassword("Prathap@2026");
+                    context.Companies.Add(new Company
+                    {
+                        Code = "CMP-001",
+                        Name = "AGRIMAN Farms Pvt Ltd",
+                        Type = "Organization",
+                        OwnerName = "Prathap G",
+                        Email = "contact@agriman.in",
+                        Phone = "+91 98765 00000",
+                        Address = "Plot 42, Green Agro Tech Park, Farm City",
+                        Village = "Serilingampally",
+                        District = "Hyderabad",
+                        State = "Telangana",
+                        Country = "India",
+                        PinCode = "500081",
+                        TaxNumber = "GSTIN36AABCA1234F1Z5",
+                        FinancialYear = "2026-2027",
+                        Currency = "INR",
+                        Timezone = "Asia/Kolkata",
+                        Status = "Active",
+                        RegistrationDate = DateTime.UtcNow,
+                        CreatedAt = DateTime.UtcNow
+                    });
+                    await context.SaveChangesAsync();
+                }
+
+                if (!await context.PlatformModules.AnyAsync())
+                {
+                    var defaultModules = new[]
+                    {
+                        new PlatformModule { ModuleKey = "dashboard", Name = "Dashboard", Description = "Executive farm financial overview", Category = "Core", IsGloballyEnabled = true },
+                        new PlatformModule { ModuleKey = "masters", Name = "Masters", Description = "Farmers, farms, crops, products, suppliers", Category = "Core", IsGloballyEnabled = true },
+                        new PlatformModule { ModuleKey = "agriculture", Name = "Agriculture Operations", Description = "Crop seasons, activities, labour, machinery usage", Category = "Operations", IsGloballyEnabled = true },
+                        new PlatformModule { ModuleKey = "finance", Name = "Finance & Treasury", Description = "Income, expenses, payments, receipts, loans, banks", Category = "Finance", IsGloballyEnabled = true },
+                        new PlatformModule { ModuleKey = "inventory", Name = "Inventory & Purchases", Description = "Stock in/out, transfers, adjustments, purchases", Category = "Operations", IsGloballyEnabled = true },
+                        new PlatformModule { ModuleKey = "sales", Name = "Sales & Market Prices", Description = "Produce sales, buyers, receivables, live mandi prices", Category = "Commercial", IsGloballyEnabled = true },
+                        new PlatformModule { ModuleKey = "reports", Name = "Reports & Analytics", Description = "26 financial, agricultural & inventory reports", Category = "Analytics", IsGloballyEnabled = true },
+                        new PlatformModule { ModuleKey = "notifications", Name = "Notifications & Alerts", Description = "Real-time operational & financial alerts", Category = "System", IsGloballyEnabled = true },
+                        new PlatformModule { ModuleKey = "support", Name = "Help & AI Field Support", Description = "Support tickets and field crop health analysis", Category = "System", IsGloballyEnabled = true }
+                    };
+                    await context.PlatformModules.AddRangeAsync(defaultModules);
+                    await context.SaveChangesAsync();
+                }
+
+                if (!await context.PlatformSettings.AnyAsync())
+                {
+                    var defaultPlatformSettings = new[]
+                    {
+                        new PlatformSetting { Key = "OtpDeliveryChannel", Value = "sms-email", Description = "OTP delivery channel (email, sms, sms-email)" },
+                        new PlatformSetting { Key = "OtpExpiryMinutes", Value = "15", Description = "OTP validity duration in minutes" },
+                        new PlatformSetting { Key = "SessionTimeoutHours", Value = "8", Description = "Idle session timeout in hours" },
+                        new PlatformSetting { Key = "DefaultLanguage", Value = "en", Description = "Default UI language code" },
+                        new PlatformSetting { Key = "AllowSelfRegistration", Value = "true", Description = "Allow self-service user registration" }
+                    };
+                    await context.PlatformSettings.AddRangeAsync(defaultPlatformSettings);
+                    await context.SaveChangesAsync();
+                }
+
+                if (!await context.IntegrationConfigs.AnyAsync())
+                {
+                    var defaultIntegrations = new[]
+                    {
+                        new IntegrationConfig { Key = "smtp_email", Name = "Email (SMTP)", Provider = "SMTP", IsEnabled = false, Status = "Not Configured", EndpointUrl = "smtp.gmail.com:587" },
+                        new IntegrationConfig { Key = "sms_otp", Name = "SMS OTP Gateway", Provider = "Webhook / MSG91 / Twilio", IsEnabled = false, Status = "Not Configured" },
+                        new IntegrationConfig { Key = "market_prices", Name = "AGMARKNET Market Prices", Provider = "data.gov.in", IsEnabled = true, Status = "Active", EndpointUrl = "https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070" },
+                        new IntegrationConfig { Key = "ai_field_analysis", Name = "AI Field Diagnostics", Provider = "AGRIMAN Vision", IsEnabled = true, Status = "Active" }
+                    };
+                    await context.IntegrationConfigs.AddRangeAsync(defaultIntegrations);
+                    await context.SaveChangesAsync();
+                }
+
+                // Ensure primary Administrator exists (configurable via SeedAdmin:Email & SeedAdmin:Password)
+                var seedEmail = configuration?["SeedAdmin:Email"]
+                    ?? Environment.GetEnvironmentVariable("AGRIMAN_SEED_ADMIN_EMAIL")
+                    ?? "gprathap922@gmail.com";
+                var seedPassword = configuration?["SeedAdmin:Password"]
+                    ?? Environment.GetEnvironmentVariable("AGRIMAN_SEED_ADMIN_PASSWORD");
+
+                var prathapUser = await context.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Email == seedEmail);
+                if (prathapUser == null && !string.IsNullOrWhiteSpace(seedPassword))
+                {
+                    string prathapHash = BCrypt.Net.BCrypt.HashPassword(seedPassword);
                     prathapUser = new User
                     {
                         UserCode = "USR-001",
                         Name = "Prathap G",
-                        Email = "gprathap922@gmail.com",
+                        Email = seedEmail,
                         MobileNumber = "+91 98491 23456",
                         PasswordHash = prathapHash,
                         IsActive = true,
+                        IsPrimaryOwner = true,
                         CreatedAt = DateTime.UtcNow
                     };
                     context.Users.Add(prathapUser);
@@ -181,23 +293,23 @@ namespace AgriMan.Api.Data
                     if (adminRole != null)
                     {
                         context.UserRoles.Add(new UserRole { UserId = prathapUser.Id, RoleId = adminRole.Id });
-                        await context.SaveChangesAsync();
                     }
-                }
-                else
-                {
-                    // Ensure password hash is properly BCrypt hashed and active
-                    if (string.IsNullOrEmpty(prathapUser.PasswordHash) || prathapUser.PasswordHash == "Prathap@2026" || !prathapUser.PasswordHash.StartsWith("$2"))
+                    if (superAdminRole != null)
                     {
-                        prathapUser.PasswordHash = BCrypt.Net.BCrypt.HashPassword("Prathap@2026");
-                        prathapUser.IsActive = true;
-                        prathapUser.IsDeleted = false;
-                        await context.SaveChangesAsync();
+                        context.UserRoles.Add(new UserRole { UserId = prathapUser.Id, RoleId = superAdminRole.Id });
                     }
-
+                    await context.SaveChangesAsync();
+                }
+                else if (prathapUser != null)
+                {
                     if (adminRole != null && !await context.UserRoles.AnyAsync(ur => ur.UserId == prathapUser.Id && ur.RoleId == adminRole.Id))
                     {
                         context.UserRoles.Add(new UserRole { UserId = prathapUser.Id, RoleId = adminRole.Id });
+                        await context.SaveChangesAsync();
+                    }
+                    if (superAdminRole != null && !await context.UserRoles.AnyAsync(ur => ur.UserId == prathapUser.Id && ur.RoleId == superAdminRole.Id))
+                    {
+                        context.UserRoles.Add(new UserRole { UserId = prathapUser.Id, RoleId = superAdminRole.Id });
                         await context.SaveChangesAsync();
                     }
                 }

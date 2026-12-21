@@ -1,11 +1,13 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using AgriMan.Api.Data;
 using AgriMan.Api.DTOs;
 using AgriMan.Api.Models;
 using AgriMan.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace AgriMan.Api.Controllers
@@ -16,10 +18,12 @@ namespace AgriMan.Api.Controllers
     [Produces("application/json")]
     public class AuthController : ControllerBase
     {
+        private const int MaxOtpAttempts = 5;
         private readonly ApplicationDbContext _context;
         private readonly IPasswordHasher _passwordHasher;
         private readonly ITokenService _tokenService;
         private readonly IEmailService _emailService;
+        private readonly ISmsService? _smsService;
         private readonly IAuditService _auditService;
         private readonly IWebHostEnvironment _environment;
         private readonly IConfiguration _configuration;
@@ -33,7 +37,8 @@ namespace AgriMan.Api.Controllers
             IAuditService auditService,
             IWebHostEnvironment environment,
             IConfiguration configuration,
-            ILogger<AuthController> logger)
+            ILogger<AuthController> logger,
+            ISmsService? smsService = null)
         {
             _context = context;
             _passwordHasher = passwordHasher;
@@ -43,13 +48,15 @@ namespace AgriMan.Api.Controllers
             _environment = environment;
             _configuration = configuration;
             _logger = logger;
+            _smsService = smsService;
         }
 
         /// <summary>
-        /// Register a new user and generate JWT access + refresh tokens
+        /// Register a new user and generate JWT access + refresh tokens (always assigns least-privilege role)
         /// </summary>
         [HttpPost("register")]
         [AllowAnonymous]
+        [EnableRateLimiting("auth")]
         [ProducesResponseType(typeof(AuthResponseDto), StatusCodes.Status201Created)]
         [ProducesResponseType(typeof(AuthResponseDto), StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> Register([FromBody] RegisterRequestDto request)
@@ -105,20 +112,17 @@ namespace AgriMan.Api.Controllers
             _context.Users.Add(user);
             await _context.SaveChangesAsync();
 
-            // Role assignment (default to Viewer/Field Staff/lowest-privilege if requested role doesn't exist, never auto-promote to Administrator unless explicitly matched)
-            var requestedRole = string.IsNullOrWhiteSpace(request.Role) ? "Viewer" : request.Role.Trim();
+            // Security: Public self-registration MUST NEVER allow caller-supplied privileged roles.
+            // Always assign a least-privilege role (Viewer or Field Staff).
             var roleEntity = await _context.Roles
-                                 .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
-                                 .FirstOrDefaultAsync(r => r.Name.ToLower() == requestedRole.ToLower())
-                             ?? await _context.Roles
                                  .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
                                  .FirstOrDefaultAsync(r => r.Name == "Viewer")
                              ?? await _context.Roles
                                  .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
-                                 .FirstOrDefaultAsync(r => r.Name != "Administrator")
+                                 .FirstOrDefaultAsync(r => r.Name == "Field Staff")
                              ?? await _context.Roles
                                  .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
-                                 .FirstOrDefaultAsync();
+                                 .FirstOrDefaultAsync(r => r.Name != "Administrator" && r.Name != "Super Admin" && r.Name != "Admin");
 
             if (roleEntity != null)
             {
@@ -154,6 +158,7 @@ namespace AgriMan.Api.Controllers
         /// </summary>
         [HttpPost("login")]
         [AllowAnonymous]
+        [EnableRateLimiting("auth")]
         [ProducesResponseType(typeof(AuthResponseDto), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(AuthResponseDto), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(typeof(AuthResponseDto), StatusCodes.Status401Unauthorized)]
@@ -198,7 +203,7 @@ namespace AgriMan.Api.Controllers
 
             if (!user.IsActive)
             {
-                await RecordLoginHistoryAsync(user.Id, identifier, user.Email, false, ip, userAgent, request.RememberMe, "User account is inactive.");
+                await RecordLoginHistoryAsync(user.Id, identifier, user.Email, false, ip, userAgent, request.RememberMe, "User account is inactive.", user.TenantId, null);
                 return Unauthorized(new AuthResponseDto
                 {
                     Success = false,
@@ -206,10 +211,31 @@ namespace AgriMan.Api.Controllers
                 });
             }
 
+            // Block login if the user's organization/company is suspended
+            Company? userCompany = null;
+            if (user.CompanyId.HasValue)
+            {
+                userCompany = await _context.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == user.CompanyId.Value);
+            }
+            else if (!string.IsNullOrWhiteSpace(user.TenantId))
+            {
+                userCompany = await _context.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Code == user.TenantId.Trim());
+            }
+
+            if (userCompany != null && userCompany.Status.Equals("Suspended", StringComparison.OrdinalIgnoreCase))
+            {
+                await RecordLoginHistoryAsync(user.Id, identifier, user.Email, false, ip, userAgent, request.RememberMe, "Organization account is suspended.", user.TenantId, userCompany.Name, statusOverride: "Blocked");
+                return StatusCode(StatusCodes.Status403Forbidden, new AuthResponseDto
+                {
+                    Success = false,
+                    Message = "Your organization account is currently suspended. Please contact platform support."
+                });
+            }
+
             bool passwordValid = _passwordHasher.VerifyPassword(request.Password, user.PasswordHash);
             if (!passwordValid)
             {
-                await RecordLoginHistoryAsync(user.Id, identifier, user.Email, false, ip, userAgent, request.RememberMe, "Invalid password provided.");
+                await RecordLoginHistoryAsync(user.Id, identifier, user.Email, false, ip, userAgent, request.RememberMe, "Invalid password provided.", user.TenantId, userCompany?.Name);
                 return Unauthorized(new AuthResponseDto
                 {
                     Success = false,
@@ -218,7 +244,8 @@ namespace AgriMan.Api.Controllers
             }
 
             user.LastLoginAt = DateTime.UtcNow;
-            await RecordLoginHistoryAsync(user.Id, identifier, user.Email, true, ip, userAgent, request.RememberMe, null);
+            await RecordLoginHistoryAsync(user.Id, identifier, user.Email, true, ip, userAgent, request.RememberMe, null, user.TenantId, userCompany?.Name);
+            await _auditService.LogActionAsync(user.Id, user.Name, "LOGIN", "User", user.Id.ToString(), $"User {user.Email} signed in.", ip);
 
             var roles = user.UserRoles.Select(ur => ur.Role.Name).Distinct().ToList();
             var permissions = GetEffectivePermissions(user);
@@ -253,6 +280,7 @@ namespace AgriMan.Api.Controllers
                 return BadRequest(new AuthResponseDto { Success = false, Message = "Refresh token is required." });
             }
 
+            var tokenHash = _tokenService.HashRefreshToken(tokenValue);
             var storedToken = await _context.RefreshTokens
                 .Include(rt => rt.User)
                     .ThenInclude(u => u.UserRoles)
@@ -262,7 +290,21 @@ namespace AgriMan.Api.Controllers
                 .Include(rt => rt.User)
                     .ThenInclude(u => u.UserPermissions)
                         .ThenInclude(up => up.Permission)
-                .FirstOrDefaultAsync(rt => rt.Token == tokenValue);
+                .FirstOrDefaultAsync(rt => rt.Token == tokenHash || rt.Token == tokenValue);
+
+            if (storedToken != null && storedToken.IsRevoked && !string.IsNullOrWhiteSpace(storedToken.TokenFamilyId))
+            {
+                // Replay of a revoked token detected -> revoke entire token family
+                var familyTokens = await _context.RefreshTokens
+                    .Where(rt => rt.TokenFamilyId == storedToken.TokenFamilyId && !rt.IsRevoked)
+                    .ToListAsync();
+                foreach (var ft in familyTokens)
+                {
+                    ft.IsRevoked = true;
+                    ft.RevokedAt = DateTime.UtcNow;
+                }
+                await _context.SaveChangesAsync();
+            }
 
             if (storedToken == null || !storedToken.IsActive || storedToken.User == null || !storedToken.User.IsActive || storedToken.User.IsDeleted)
             {
@@ -273,14 +315,15 @@ namespace AgriMan.Api.Controllers
                 });
             }
 
-            // Rotate refresh token
+            // Rotate refresh token preserving original RememberMe flag and TokenFamilyId
             storedToken.IsRevoked = true;
+            storedToken.RevokedAt = DateTime.UtcNow;
             var user = storedToken.User;
             var roles = user.UserRoles.Select(ur => ur.Role.Name).Distinct().ToList();
             var permissions = GetEffectivePermissions(user);
 
-            var (accessToken, expiresAt) = _tokenService.GenerateAccessToken(user, roles, rememberMe: false);
-            var newRefreshToken = await IssueRefreshTokenAsync(user.Id, rememberMe: true);
+            var (accessToken, expiresAt) = _tokenService.GenerateAccessToken(user, roles, rememberMe: storedToken.RememberMe);
+            var newRefreshToken = await IssueRefreshTokenAsync(user.Id, storedToken.RememberMe, storedToken.TokenFamilyId);
 
             return Ok(new AuthResponseDto
             {
@@ -310,10 +353,15 @@ namespace AgriMan.Api.Controllers
             {
                 if (!string.IsNullOrWhiteSpace(request?.RefreshToken))
                 {
+                    var reqHash = _tokenService.HashRefreshToken(request.RefreshToken.Trim());
                     var matching = await _context.RefreshTokens
-                        .Where(rt => rt.UserId == userId.Value && rt.Token == request.RefreshToken && !rt.IsRevoked)
+                        .Where(rt => rt.UserId == userId.Value && (rt.Token == reqHash || rt.Token == request.RefreshToken.Trim()) && !rt.IsRevoked)
                         .ToListAsync();
-                    foreach (var rt in matching) rt.IsRevoked = true;
+                    foreach (var rt in matching)
+                    {
+                        rt.IsRevoked = true;
+                        rt.RevokedAt = DateTime.UtcNow;
+                    }
                 }
                 else
                 {
@@ -373,20 +421,7 @@ namespace AgriMan.Api.Controllers
                 }
             }
 
-            if (user == null)
-            {
-                user = await _context.Users
-                    .AsNoTracking()
-                    .Include(u => u.UserRoles)
-                        .ThenInclude(ur => ur.Role)
-                            .ThenInclude(r => r.RolePermissions)
-                                .ThenInclude(rp => rp.Permission)
-                    .Include(u => u.UserPermissions)
-                        .ThenInclude(up => up.Permission)
-                    .FirstOrDefaultAsync(u => u.Email == "gprathap922@gmail.com" || u.IsActive);
-            }
-
-            if (user == null || !user.IsActive)
+            if (user == null || !user.IsActive || user.IsDeleted)
             {
                 return Unauthorized(new AuthResponseDto { Success = false, Message = "User account not found or inactive." });
             }
@@ -401,6 +436,118 @@ namespace AgriMan.Api.Controllers
                 Message = "Authenticated user retrieved successfully.",
                 User = userInfo
             });
+        }
+
+        /// <summary>
+        /// Update the currently authenticated user's own profile (self-service)
+        /// </summary>
+        [HttpPut("me")]
+        [Authorize]
+        [ProducesResponseType(typeof(AuthResponseDto), StatusCodes.Status200OK)]
+        public async Task<IActionResult> UpdateCurrentUserProfile([FromBody] UpdateSelfProfileDto request)
+        {
+            var userId = GetCurrentUserId();
+            if (!userId.HasValue) return Unauthorized(new AuthResponseDto { Success = false, Message = "Invalid authentication token." });
+
+            var user = await _context.Users
+                .Include(u => u.UserRoles).ThenInclude(ur => ur.Role).ThenInclude(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
+                .Include(u => u.UserPermissions).ThenInclude(up => up.Permission)
+                .FirstOrDefaultAsync(u => u.Id == userId.Value);
+
+            if (user == null || !user.IsActive || user.IsDeleted)
+                return Unauthorized(new AuthResponseDto { Success = false, Message = "User account not found or inactive." });
+
+            var newName = !string.IsNullOrWhiteSpace(request?.Name) ? request.Name.Trim() : request?.FullName?.Trim();
+            if (!string.IsNullOrWhiteSpace(newName)) user.Name = newName;
+
+            var newMobile = request?.MobileNumber ?? request?.PhoneNumber;
+            if (newMobile != null) user.MobileNumber = string.IsNullOrWhiteSpace(newMobile) ? null : newMobile.Trim();
+            if (request?.AltContact != null) user.AltContact = string.IsNullOrWhiteSpace(request.AltContact) ? null : request.AltContact.Trim();
+
+            user.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+            await _auditService.LogActionAsync(user.Id, user.Name, "UPDATE", "User", user.Id.ToString(), "User updated own profile.", ip);
+
+            var roles = user.UserRoles.Where(ur => ur.Role != null).Select(ur => ur.Role.Name).Distinct().ToList();
+            return Ok(new AuthResponseDto
+            {
+                Success = true,
+                Message = "Profile updated successfully.",
+                User = BuildUserInfo(user, roles, GetEffectivePermissions(user))
+            });
+        }
+
+        /// <summary>
+        /// Upload or update the currently authenticated user's own profile photo
+        /// </summary>
+        [HttpPost("me/photo")]
+        [Authorize]
+        public async Task<IActionResult> UploadSelfPhoto()
+        {
+            const int MaxPhotoBytes = 5 * 1024 * 1024;
+            var userId = GetCurrentUserId();
+            if (!userId.HasValue) return Unauthorized(new AuthResponseDto { Success = false, Message = "Invalid authentication token." });
+
+            var user = await _context.Users.FindAsync(userId.Value);
+            if (user == null || !user.IsActive || user.IsDeleted)
+                return Unauthorized(new AuthResponseDto { Success = false, Message = "User account not found or inactive." });
+
+            string? photoData = null;
+            if (Request.HasFormContentType && Request.Form.Files.Count > 0)
+            {
+                var file = Request.Form.Files[0];
+                if (file.Length == 0 || file.Length > MaxPhotoBytes)
+                    return BadRequest(new { message = "Photo file must be non-empty and under 5 MB." });
+                using var ms = new MemoryStream();
+                await file.CopyToAsync(ms);
+                var bytes = ms.ToArray();
+                var mime = file.ContentType?.ToLowerInvariant() ?? "image/jpeg";
+                if (mime != "image/jpeg" && mime != "image/png" && mime != "image/webp" && mime != "image/gif")
+                    return BadRequest(new { message = "Unsupported image type. Allowed: JPEG, PNG, GIF, WEBP." });
+                photoData = $"data:{mime};base64,{Convert.ToBase64String(bytes)}";
+            }
+            else
+            {
+                var body = await Request.ReadFromJsonAsync<UploadUserPhotoDto>();
+                var raw = !string.IsNullOrWhiteSpace(body?.ProfilePhoto) ? body.ProfilePhoto
+                    : (!string.IsNullOrWhiteSpace(body?.Base64Image) ? body.Base64Image : body?.Photo);
+                if (string.IsNullOrWhiteSpace(raw) || raw.Length > MaxPhotoBytes * 2)
+                    return BadRequest(new { message = "Provide a valid image file or base64 photo under 5 MB." });
+                photoData = raw.Trim();
+            }
+
+            user.ProfilePhoto = photoData;
+            user.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+            await _auditService.LogActionAsync(user.Id, user.Name, "UPDATE_PHOTO", "User", user.Id.ToString(), "User updated own profile photo.", ip);
+            return Ok(new { success = true, profilePhoto = user.ProfilePhoto, message = "Profile photo updated." });
+        }
+
+        /// <summary>
+        /// Remove the currently authenticated user's own profile photo
+        /// </summary>
+        [HttpDelete("me/photo")]
+        [Authorize]
+        public async Task<IActionResult> DeleteSelfPhoto()
+        {
+            var userId = GetCurrentUserId();
+            if (!userId.HasValue) return Unauthorized(new AuthResponseDto { Success = false, Message = "Invalid authentication token." });
+
+            var user = await _context.Users.FindAsync(userId.Value);
+            if (user == null || !user.IsActive || user.IsDeleted)
+                return Unauthorized(new AuthResponseDto { Success = false, Message = "User account not found or inactive." });
+
+            user.ProfilePhoto = null;
+            user.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+            await _auditService.LogActionAsync(user.Id, user.Name, "DELETE_PHOTO", "User", user.Id.ToString(), "User removed own profile photo.", ip);
+            return Ok(new { success = true, message = "Profile photo removed." });
         }
 
         /// <summary>
@@ -455,8 +602,8 @@ namespace AgriMan.Api.Controllers
         /// </summary>
         [HttpPost("forgot-password")]
         [AllowAnonymous]
+        [EnableRateLimiting("auth")]
         [ProducesResponseType(typeof(AuthResponseDto), StatusCodes.Status200OK)]
-        [ProducesResponseType(typeof(AuthResponseDto), StatusCodes.Status404NotFound)]
         public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequestDto request)
         {
             if (string.IsNullOrWhiteSpace(request?.Identifier))
@@ -474,16 +621,33 @@ namespace AgriMan.Api.Controllers
                 (!string.IsNullOrEmpty(u.MobileNumber) && cleanMobile.Length >= 10 && u.MobileNumber.EndsWith(cleanMobile.Substring(cleanMobile.Length - 10)))
             );
 
-            if (user == null)
+            // Uniform response prevents account & email enumeration
+            if (user == null || !user.IsActive)
             {
-                return NotFound(new AuthResponseDto
+                return Ok(new AuthResponseDto
                 {
-                    Success = false,
-                    Message = $"No registered account found with '{identifier}'."
+                    Success = true,
+                    Message = "If an active account matches the provided identifier, a 6-digit verification code has been dispatched."
                 });
             }
 
-            var otp = Random.Shared.Next(100000, 999999).ToString();
+            // Read configurable OTP expiry minutes from PlatformSettings (fallback 15m)
+            var expirySetting = await _context.PlatformSettings.AsNoTracking()
+                .FirstOrDefaultAsync(s => s.Key == "OtpExpiryMinutes");
+            var otpExpiryMinutes = int.TryParse(expirySetting?.Value, out var m) && m >= 1 && m <= 60 ? m : 15;
+
+            // Invalidate any prior unused OTPs for this user
+            var priorOtps = await _context.PasswordResets
+                .Where(r => r.UserId == user.Id && !r.IsUsed)
+                .ToListAsync();
+            foreach (var old in priorOtps)
+            {
+                old.IsUsed = true;
+                old.UsedAt = DateTime.UtcNow;
+            }
+
+            // CSPRNG 6-digit OTP
+            var otp = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
             var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
 
             var passwordReset = new PasswordReset
@@ -492,18 +656,20 @@ namespace AgriMan.Api.Controllers
                 UserId = user.Id,
                 Otp = otp,
                 CreatedAt = DateTime.UtcNow,
-                ExpiresAt = DateTime.UtcNow.AddMinutes(15),
+                ExpiresAt = DateTime.UtcNow.AddMinutes(otpExpiryMinutes),
                 IsVerified = false,
                 IsUsed = false,
+                FailedAttempts = 0,
                 IpAddress = ip
             };
             _context.PasswordResets.Add(passwordReset);
 
             user.PasswordResetToken = otp;
-            user.ResetTokenExpires = DateTime.UtcNow.AddMinutes(15);
+            user.ResetTokenExpires = DateTime.UtcNow.AddMinutes(otpExpiryMinutes);
             await _context.SaveChangesAsync();
 
             bool emailSent = false;
+            bool smsSent = false;
             string targetEmail = !string.IsNullOrWhiteSpace(user.Email) ? user.Email : (identifier.Contains('@') ? identifier : string.Empty);
 
             if (!string.IsNullOrWhiteSpace(targetEmail))
@@ -514,22 +680,32 @@ namespace AgriMan.Api.Controllers
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Error occurred sending password reset email to {Email}", targetEmail);
+                    _logger.LogError(ex, "Error occurred sending password reset email.");
                 }
             }
 
-            bool exposeOtp = _environment.IsDevelopment() || _configuration.GetValue<bool>("Auth:ExposeOtpInResponse");
+            if (_smsService != null && !string.IsNullOrWhiteSpace(user.MobileNumber))
+            {
+                try
+                {
+                    smsSent = await _smsService.SendOtpSmsAsync(user.MobileNumber, user.Name, otp);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error occurred sending password reset SMS.");
+                }
+            }
 
-            string responseMessage = emailSent
-                ? $"A 6-digit OTP verification code has been successfully dispatched to your email inbox ({targetEmail}). Please check your inbox or spam folder."
-                : (exposeOtp
-                    ? $"A 6-digit OTP code has been generated for {targetEmail}. (Dev Code: {otp})"
-                    : $"A 6-digit OTP code has been generated for {targetEmail}. Configure SMTP credentials to enable email delivery.");
+            bool exposeOtp = _environment.IsDevelopment() && _configuration.GetValue<bool>("Auth:ExposeOtpInResponse", true);
 
             return Ok(new AuthResponseDto
             {
                 Success = true,
-                Message = responseMessage,
+                Message = (emailSent || smsSent)
+                    ? "If an active account matches the provided identifier, a 6-digit verification code has been dispatched."
+                    : (exposeOtp
+                        ? $"A 6-digit OTP code has been generated. (Dev Code: {otp})"
+                        : "If an active account matches the provided identifier, a 6-digit verification code has been dispatched."),
                 EmailSent = emailSent,
                 Otp = exposeOtp ? otp : null
             });
@@ -541,6 +717,7 @@ namespace AgriMan.Api.Controllers
         [HttpPost("verify-otp")]
         [HttpPost("verify-reset-otp")]
         [AllowAnonymous]
+        [EnableRateLimiting("auth")]
         [ProducesResponseType(typeof(AuthResponseDto), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(AuthResponseDto), StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> VerifyOtp([FromBody] VerifyOtpRequestDto request)
@@ -556,14 +733,20 @@ namespace AgriMan.Api.Controllers
 
             var identifier = request.Identifier.Trim();
             var normalizedIdentifier = identifier.ToLower();
+            var cleanMobile = new string(identifier.Where(char.IsDigit).ToArray());
             var otp = request.Otp.Trim();
 
-            var resetRecord = await _context.PasswordResets
-                .Where(r => r.Identifier.ToLower() == normalizedIdentifier && r.Otp == otp && !r.IsUsed)
+            var matchedUser = await _context.Users.FirstOrDefaultAsync(u =>
+                u.Email.ToLower() == normalizedIdentifier ||
+                u.MobileNumber == identifier ||
+                (!string.IsNullOrEmpty(u.MobileNumber) && cleanMobile.Length >= 10 && u.MobileNumber.EndsWith(cleanMobile.Substring(cleanMobile.Length - 10))));
+
+            var latestReset = await _context.PasswordResets
+                .Where(r => !r.IsUsed && (r.Identifier.ToLower() == normalizedIdentifier || (matchedUser != null && r.UserId == matchedUser.Id)))
                 .OrderByDescending(r => r.CreatedAt)
                 .FirstOrDefaultAsync();
 
-            if (resetRecord == null || resetRecord.ExpiresAt < DateTime.UtcNow)
+            if (latestReset == null || latestReset.ExpiresAt < DateTime.UtcNow || latestReset.FailedAttempts >= MaxOtpAttempts)
             {
                 return BadRequest(new AuthResponseDto
                 {
@@ -572,13 +755,29 @@ namespace AgriMan.Api.Controllers
                 });
             }
 
-            var resetToken = Guid.NewGuid().ToString("N");
-            resetRecord.IsVerified = true;
-            resetRecord.ResetToken = resetToken;
-
-            if (resetRecord.UserId.HasValue)
+            if (!string.Equals(latestReset.Otp, otp, StringComparison.Ordinal))
             {
-                var user = await _context.Users.FindAsync(resetRecord.UserId.Value);
+                latestReset.FailedAttempts += 1;
+                if (latestReset.FailedAttempts >= MaxOtpAttempts)
+                {
+                    latestReset.IsUsed = true;
+                    latestReset.UsedAt = DateTime.UtcNow;
+                }
+                await _context.SaveChangesAsync();
+                return BadRequest(new AuthResponseDto
+                {
+                    Success = false,
+                    Message = "Invalid or expired OTP code. Please request a new verification code."
+                });
+            }
+
+            var resetToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+            latestReset.IsVerified = true;
+            latestReset.ResetToken = resetToken;
+
+            if (latestReset.UserId.HasValue)
+            {
+                var user = await _context.Users.FindAsync(latestReset.UserId.Value);
                 if (user != null)
                 {
                     user.PasswordResetToken = resetToken;
@@ -596,10 +795,11 @@ namespace AgriMan.Api.Controllers
         }
 
         /// <summary>
-        /// Screen 2 - Forgot Password: Set New Password using OTP or Reset Token
+        /// Screen 2 - Forgot Password: Set New Password using verified Reset Token (or verified OTP with attempt lockout)
         /// </summary>
         [HttpPost("reset-password")]
         [AllowAnonymous]
+        [EnableRateLimiting("auth")]
         [ProducesResponseType(typeof(AuthResponseDto), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(AuthResponseDto), StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequestDto request)
@@ -632,17 +832,15 @@ namespace AgriMan.Api.Controllers
 
             if (user == null)
             {
-                return BadRequest(new AuthResponseDto { Success = false, Message = "Account not found for the provided identifier." });
+                return BadRequest(new AuthResponseDto { Success = false, Message = "Invalid or expired password reset session. Please request a new OTP." });
             }
 
-            var resetRecord = await _context.PasswordResets
+            var latestReset = await _context.PasswordResets
                 .Where(r => (r.Identifier.ToLower() == normalizedEmail || r.UserId == user.Id) && !r.IsUsed)
-                .Where(r => (request.ResetToken != null && r.ResetToken == request.ResetToken) ||
-                            (request.Otp != null && r.Otp == request.Otp))
                 .OrderByDescending(r => r.CreatedAt)
                 .FirstOrDefaultAsync();
 
-            if (resetRecord == null || resetRecord.ExpiresAt < DateTime.UtcNow)
+            if (latestReset == null || latestReset.ExpiresAt < DateTime.UtcNow || latestReset.FailedAttempts >= MaxOtpAttempts)
             {
                 return BadRequest(new AuthResponseDto
                 {
@@ -651,13 +849,36 @@ namespace AgriMan.Api.Controllers
                 });
             }
 
+            var tokenMatches = !string.IsNullOrWhiteSpace(request.ResetToken)
+                && latestReset.IsVerified
+                && string.Equals(latestReset.ResetToken, request.ResetToken.Trim(), StringComparison.Ordinal);
+            var otpMatches = !string.IsNullOrWhiteSpace(request.Otp)
+                && latestReset.IsVerified
+                && string.Equals(latestReset.Otp, request.Otp.Trim(), StringComparison.Ordinal);
+
+            if (!tokenMatches && !otpMatches)
+            {
+                latestReset.FailedAttempts += 1;
+                if (latestReset.FailedAttempts >= MaxOtpAttempts)
+                {
+                    latestReset.IsUsed = true;
+                    latestReset.UsedAt = DateTime.UtcNow;
+                }
+                await _context.SaveChangesAsync();
+                return BadRequest(new AuthResponseDto
+                {
+                    Success = false,
+                    Message = "Invalid, unverified, or expired password reset session. Please verify your OTP first."
+                });
+            }
+
             user.PasswordHash = _passwordHasher.HashPassword(request.NewPassword);
             user.PasswordResetToken = null;
             user.ResetTokenExpires = null;
             user.UpdatedAt = DateTime.UtcNow;
 
-            resetRecord.IsUsed = true;
-            resetRecord.UsedAt = DateTime.UtcNow;
+            latestReset.IsUsed = true;
+            latestReset.UsedAt = DateTime.UtcNow;
 
             await RevokeAllUserRefreshTokensAsync(user.Id);
             await _context.SaveChangesAsync();
@@ -673,7 +894,7 @@ namespace AgriMan.Api.Controllers
         }
 
         /// <summary>
-        /// Audit: View Login History records
+        /// Audit: View Login History records (scoped to current user unless Admin/Auditor)
         /// </summary>
         [HttpGet("login-history")]
         [Authorize]
@@ -681,8 +902,28 @@ namespace AgriMan.Api.Controllers
         public async Task<IActionResult> GetLoginHistory([FromQuery] int limit = 50)
         {
             var safeLimit = Math.Clamp(limit, 1, 500);
-            var history = await _context.LoginHistories
-                .AsNoTracking()
+            var query = _context.LoginHistories.AsNoTracking().AsQueryable();
+
+            var isSuperAdmin = User.IsInRole("Super Admin") || User.IsInRole("SuperAdmin");
+            var isAdmin = isSuperAdmin || User.IsInRole("Administrator") || User.IsInRole("Admin");
+
+            if (!isAdmin)
+            {
+                var currentUserId = GetCurrentUserId();
+                if (!currentUserId.HasValue) return Unauthorized();
+                query = query.Where(l => l.UserId == currentUserId.Value);
+            }
+            else if (!isSuperAdmin)
+            {
+                var tenantId = User.FindFirst("TenantId")?.Value ?? User.FindFirst("tenant_id")?.Value;
+                if (!string.IsNullOrWhiteSpace(tenantId))
+                {
+                    var trimmed = tenantId.Trim();
+                    query = query.Where(l => l.TenantId == trimmed);
+                }
+            }
+
+            var history = await query
                 .OrderByDescending(l => l.LoginAt)
                 .Take(safeLimit)
                 .Select(l => new LoginHistoryResponseDto
@@ -696,7 +937,9 @@ namespace AgriMan.Api.Controllers
                     IpAddress = l.IpAddress,
                     UserAgent = l.UserAgent,
                     RememberMe = l.RememberMe,
-                    FailureReason = l.FailureReason
+                    FailureReason = l.FailureReason,
+                    TenantId = l.TenantId,
+                    CompanyName = l.CompanyName
                 })
                 .ToListAsync();
 
@@ -735,6 +978,9 @@ namespace AgriMan.Api.Controllers
                 Email = user.Email,
                 MobileNumber = user.MobileNumber,
                 ProfilePhoto = user.ProfilePhoto,
+                TenantId = user.TenantId,
+                CompanyId = user.CompanyId,
+                FarmerId = user.FarmerId,
                 IsActive = user.IsActive,
                 LastLoginAt = user.LastLoginAt,
                 Roles = roles,
@@ -742,14 +988,16 @@ namespace AgriMan.Api.Controllers
             };
         }
 
-        private async Task<string> IssueRefreshTokenAsync(int userId, bool rememberMe)
+        private async Task<string> IssueRefreshTokenAsync(int userId, bool rememberMe, string? familyId = null)
         {
             var tokenValue = _tokenService.GenerateRefreshToken();
             var refreshToken = new RefreshToken
             {
                 UserId = userId,
-                Token = tokenValue,
+                Token = _tokenService.HashRefreshToken(tokenValue),
                 ExpiresAt = DateTime.UtcNow.AddDays(rememberMe ? 30 : 7),
+                RememberMe = rememberMe,
+                TokenFamilyId = string.IsNullOrWhiteSpace(familyId) ? Guid.NewGuid().ToString("N") : familyId,
                 IsRevoked = false,
                 CreatedAt = DateTime.UtcNow
             };
@@ -810,7 +1058,10 @@ namespace AgriMan.Api.Controllers
             string ipAddress,
             string userAgent,
             bool rememberMe,
-            string? failureReason)
+            string? failureReason,
+            string? tenantId = null,
+            string? companyName = null,
+            string? statusOverride = null)
         {
             try
             {
@@ -820,11 +1071,13 @@ namespace AgriMan.Api.Controllers
                     Identifier = identifier,
                     Email = email ?? (identifier.Contains('@') ? identifier : null),
                     LoginAt = DateTime.UtcNow,
-                    Status = isSuccess ? "Success" : "Failed",
+                    Status = statusOverride ?? (isSuccess ? "Success" : "Failed"),
                     IpAddress = ipAddress,
                     UserAgent = userAgent.Length > 300 ? userAgent.Substring(0, 300) : userAgent,
                     RememberMe = rememberMe,
-                    FailureReason = failureReason
+                    FailureReason = failureReason,
+                    TenantId = tenantId,
+                    CompanyName = companyName
                 };
                 _context.LoginHistories.Add(entry);
                 await _context.SaveChangesAsync();

@@ -52,10 +52,20 @@ public class ExpenseCategoriesController : ControllerBase
 
     private async Task<string> GenerateNextCategoryCodeAsync()
     {
-        var existingCodes = await _context.ExpenseCategories
-            .AsNoTracking()
-            .Select(c => c.Code)
-            .ToListAsync();
+        List<string> existingCodes;
+        if (_context.Database.IsRelational() && _context.Database.CurrentTransaction != null)
+        {
+            existingCodes = await _context.Database
+                .SqlQuery<string>($"SELECT COALESCE(`Code`, '') AS `Value` FROM `expense_categories` FOR UPDATE")
+                .ToListAsync();
+        }
+        else
+        {
+            existingCodes = await _context.ExpenseCategories
+                .AsNoTracking()
+                .Select(c => c.Code)
+                .ToListAsync();
+        }
 
         int maxNum = 0;
         foreach (var code in existingCodes)
@@ -73,17 +83,17 @@ public class ExpenseCategoriesController : ControllerBase
     }
 
     /// <summary>
-    /// Get all active expense categories with active (non-deleted) usage counts.
+    /// Get expense categories (optionally filtered by activeOnly) with active (non-deleted) usage counts.
     /// </summary>
     [HttpGet]
     [ProducesResponseType(typeof(List<ExpenseCategoryDto>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<List<ExpenseCategoryDto>>> GetAll([FromQuery] bool activeOnly = true)
+    public async Task<ActionResult<List<ExpenseCategoryDto>>> GetAll([FromQuery] bool? activeOnly = null)
     {
         var scope = GetScope();
         var query = ApplyCategoryReadScope(_context.ExpenseCategories.AsNoTracking(), scope);
-        if (activeOnly)
+        if (activeOnly.HasValue)
         {
-            query = query.Where(c => c.IsActive);
+            query = query.Where(c => c.IsActive == activeOnly.Value);
         }
 
         var tenantId = scope.TenantId;
@@ -207,7 +217,7 @@ public class ExpenseCategoriesController : ControllerBase
                     ExpenseCount = 0
                 }));
             },
-            maxAttempts: 1,
+            maxAttempts: autoGenerateCode ? 5 : 1,
             onConflictExhausted: () => Conflict(new { message = $"Category code '{request.Code}' or name '{trimmedName}' already exists." }));
 
         if (createdEntity != null)
@@ -322,6 +332,51 @@ public class ExpenseCategoriesController : ControllerBase
         }
 
         return result;
+    }
+
+    public sealed class ExpenseCategoryStatusRequest
+    {
+        public bool IsActive { get; set; }
+    }
+
+    /// <summary>
+    /// Toggle active/inactive status of an expense category.
+    /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [HttpPatch("{id:int}/status")]
+    [ProducesResponseType(typeof(ExpenseCategoryDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ExpenseCategoryDto>> UpdateStatus(int id, [FromBody] ExpenseCategoryStatusRequest request)
+    {
+        var scope = GetScope();
+        var entity = await _context.ExpenseCategories.FindAsync(id);
+        if (entity == null)
+        {
+            return NotFound(new { message = $"Expense category with ID {id} was not found." });
+        }
+
+        if (!scope.CanAccessRecord(entity.OwnerUserId, null, entity.TenantId, forWrite: true))
+        {
+            return Forbid();
+        }
+
+        entity.IsActive = request.IsActive;
+        await _context.SaveChangesAsync();
+        await WriteAuditAsync("STATUS_CHANGE", entity.Id.ToString(), $"Changed expense category {entity.Code} ({entity.Name}) IsActive={entity.IsActive}");
+
+        var activeCount = await _context.ExpenseTransactions
+            .CountAsync(t => t.CategoryId == id && !t.IsDeleted);
+
+        return Ok(new ExpenseCategoryDto
+        {
+            Id = entity.Id,
+            Code = entity.Code,
+            Name = entity.Name,
+            Description = entity.Description,
+            Group = entity.Group,
+            IsActive = entity.IsActive,
+            ExpenseCount = activeCount
+        });
     }
 
     /// <summary>

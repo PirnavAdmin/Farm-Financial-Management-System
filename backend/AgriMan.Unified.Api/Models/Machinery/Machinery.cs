@@ -10,6 +10,9 @@ public class Machinery
     [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
     public int Id { get; set; }
 
+    [MaxLength(40)]
+    public string? MachineCode { get; set; }
+
     [Required]
     [MaxLength(150)]
     public string MachineName { get; set; } = string.Empty;
@@ -34,11 +37,34 @@ public class Machinery
 
     [Required]
     [MaxLength(50)]
-    public string Status { get; set; } = "Active";
+    public string Status { get; set; } = "Available";
+
+    [MaxLength(100)]
+    public string? ModelNumber { get; set; }
+
+    [MaxLength(100)]
+    public string? Manufacturer { get; set; }
+
+    [MaxLength(500)]
+    public string? Notes { get; set; }
+
+    [Column(TypeName = "decimal(18,2)")]
+    public decimal? RentalRate { get; set; }
+
+    [MaxLength(30)]
+    public string? RentalBasis { get; set; } // Hour | Day | Acre
+
+    public string? PhotosJson { get; set; }
+
+    public int? OwnerUserId { get; set; }
+
+    [MaxLength(64)]
+    public string? TenantId { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public DateTime? UpdatedAt { get; set; }
 
     public ICollection<MachineryExpense> Expenses { get; set; } = new List<MachineryExpense>();
+    public ICollection<MachineryRental> Rentals { get; set; } = new List<MachineryRental>();
 }

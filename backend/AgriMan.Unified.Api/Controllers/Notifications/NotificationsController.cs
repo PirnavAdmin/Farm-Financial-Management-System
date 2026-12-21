@@ -2,14 +2,16 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using AgriMan.Unified.Api.DTOs.Notifications;
 using AgriMan.Unified.Api.Services.Notifications;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AgriMan.Unified.Api.Controllers.Notifications;
 
 /// <summary>
 /// Unified Notifications API aggregating live farm, inventory, finance, sales, and crop alerts
-/// with persistent per-user read/cleared state and notification preferences in MySQL.
+/// with persistent per-user read/cleared/deleted state, preferences, and real-time SignalR pushes.
 /// </summary>
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 [Route("api/v1/[controller]")]
@@ -23,15 +25,15 @@ public class NotificationsController : ControllerBase
         _notificationsService = notificationsService;
     }
 
-    private int ResolveUserId()
+    private int? ResolveUserId()
     {
-        var raw = User.FindFirstValue(ClaimTypes.NameIdentifier)
-                  ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
-        return int.TryParse(raw, out var uid) && uid > 0 ? uid : 0;
+        var raw = User?.FindFirstValue(ClaimTypes.NameIdentifier)
+                  ?? User?.FindFirstValue(JwtRegisteredClaimNames.Sub);
+        return int.TryParse(raw, out var uid) && uid > 0 ? uid : null;
     }
 
     /// <summary>
-    /// Get live project notifications with optional category, status, search, and limit filters.
+    /// Get live project notifications with optional category, status, date range, search, pagination, and limit filters.
     /// </summary>
     [HttpGet]
     [ProducesResponseType(typeof(NotificationFeedResponseDto), StatusCodes.Status200OK)]
@@ -41,16 +43,27 @@ public class NotificationsController : ControllerBase
         [FromQuery] string? search = null,
         [FromQuery] int? limit = null,
         [FromQuery] bool includeCleared = true,
+        [FromQuery] DateTime? fromDate = null,
+        [FromQuery] DateTime? toDate = null,
+        [FromQuery] int? page = null,
+        [FromQuery] int? pageSize = null,
         CancellationToken cancellationToken = default)
     {
+        var userId = ResolveUserId();
+        if (!userId.HasValue) return Unauthorized(new { message = "Valid authenticated user ID is required." });
+
         var result = await _notificationsService.GetNotificationsAsync(
-            ResolveUserId(),
+            userId.Value,
             category,
             status,
             search,
             limit,
             includeCleared,
-            cancellationToken);
+            cancellationToken,
+            fromDate,
+            toDate,
+            page,
+            pageSize);
 
         return Ok(result);
     }
@@ -62,7 +75,10 @@ public class NotificationsController : ControllerBase
     [ProducesResponseType(typeof(NotificationUnreadCountDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<NotificationUnreadCountDto>> GetUnreadCount(CancellationToken cancellationToken = default)
     {
-        var result = await _notificationsService.GetUnreadCountAsync(ResolveUserId(), cancellationToken);
+        var userId = ResolveUserId();
+        if (!userId.HasValue) return Unauthorized(new { message = "Valid authenticated user ID is required." });
+
+        var result = await _notificationsService.GetUnreadCountAsync(userId.Value, cancellationToken);
         return Ok(result);
     }
 
@@ -74,7 +90,10 @@ public class NotificationsController : ControllerBase
     [ProducesResponseType(typeof(NotificationUnreadCountDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<NotificationUnreadCountDto>> MarkRead(string id, CancellationToken cancellationToken = default)
     {
-        var result = await _notificationsService.MarkReadAsync(ResolveUserId(), Uri.UnescapeDataString(id), isRead: true, cancellationToken);
+        var userId = ResolveUserId();
+        if (!userId.HasValue) return Unauthorized(new { message = "Valid authenticated user ID is required." });
+
+        var result = await _notificationsService.MarkReadAsync(userId.Value, Uri.UnescapeDataString(id), isRead: true, cancellationToken);
         return Ok(result);
     }
 
@@ -86,7 +105,10 @@ public class NotificationsController : ControllerBase
     [ProducesResponseType(typeof(NotificationUnreadCountDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<NotificationUnreadCountDto>> MarkUnread(string id, CancellationToken cancellationToken = default)
     {
-        var result = await _notificationsService.MarkReadAsync(ResolveUserId(), Uri.UnescapeDataString(id), isRead: false, cancellationToken);
+        var userId = ResolveUserId();
+        if (!userId.HasValue) return Unauthorized(new { message = "Valid authenticated user ID is required." });
+
+        var result = await _notificationsService.MarkReadAsync(userId.Value, Uri.UnescapeDataString(id), isRead: false, cancellationToken);
         return Ok(result);
     }
 
@@ -99,7 +121,10 @@ public class NotificationsController : ControllerBase
         [FromBody] BulkNotificationIdsRequest? request = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await _notificationsService.MarkAllReadAsync(ResolveUserId(), request?.Ids, cancellationToken);
+        var userId = ResolveUserId();
+        if (!userId.HasValue) return Unauthorized(new { message = "Valid authenticated user ID is required." });
+
+        var result = await _notificationsService.MarkAllReadAsync(userId.Value, request?.Ids, cancellationToken);
         return Ok(result);
     }
 
@@ -112,7 +137,40 @@ public class NotificationsController : ControllerBase
         [FromBody] BulkNotificationIdsRequest? request = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await _notificationsService.ClearAllAsync(ResolveUserId(), request?.Ids, cancellationToken);
+        var userId = ResolveUserId();
+        if (!userId.HasValue) return Unauthorized(new { message = "Valid authenticated user ID is required." });
+
+        var result = await _notificationsService.ClearAllAsync(userId.Value, request?.Ids, cancellationToken);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Permanently dismiss/delete a single notification for the current user.
+    /// </summary>
+    [HttpDelete("{id}")]
+    [ProducesResponseType(typeof(NotificationUnreadCountDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<NotificationUnreadCountDto>> DeleteNotification(string id, CancellationToken cancellationToken = default)
+    {
+        var userId = ResolveUserId();
+        if (!userId.HasValue) return Unauthorized(new { message = "Valid authenticated user ID is required." });
+
+        var result = await _notificationsService.DeleteNotificationAsync(userId.Value, Uri.UnescapeDataString(id), cancellationToken);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Permanently dismiss/delete a batch of notifications for the current user.
+    /// </summary>
+    [HttpPost("delete-batch")]
+    [ProducesResponseType(typeof(NotificationUnreadCountDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<NotificationUnreadCountDto>> DeleteBatch(
+        [FromBody] BulkNotificationIdsRequest? request = null,
+        CancellationToken cancellationToken = default)
+    {
+        var userId = ResolveUserId();
+        if (!userId.HasValue) return Unauthorized(new { message = "Valid authenticated user ID is required." });
+
+        var result = await _notificationsService.DeleteBatchAsync(userId.Value, request?.Ids, cancellationToken);
         return Ok(result);
     }
 
@@ -123,7 +181,10 @@ public class NotificationsController : ControllerBase
     [ProducesResponseType(typeof(NotificationPreferencesDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<NotificationPreferencesDto>> GetPreferences(CancellationToken cancellationToken = default)
     {
-        var prefs = await _notificationsService.GetPreferencesAsync(ResolveUserId(), cancellationToken);
+        var userId = ResolveUserId();
+        if (!userId.HasValue) return Unauthorized(new { message = "Valid authenticated user ID is required." });
+
+        var prefs = await _notificationsService.GetPreferencesAsync(userId.Value, cancellationToken);
         return Ok(prefs);
     }
 
@@ -137,7 +198,10 @@ public class NotificationsController : ControllerBase
         [FromBody] NotificationPreferencesDto request,
         CancellationToken cancellationToken = default)
     {
-        var prefs = await _notificationsService.SavePreferencesAsync(ResolveUserId(), request, cancellationToken);
+        var userId = ResolveUserId();
+        if (!userId.HasValue) return Unauthorized(new { message = "Valid authenticated user ID is required." });
+
+        var prefs = await _notificationsService.SavePreferencesAsync(userId.Value, request, cancellationToken);
         return Ok(prefs);
     }
 }

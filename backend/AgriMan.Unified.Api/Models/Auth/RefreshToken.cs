@@ -21,6 +21,13 @@ namespace AgriMan.Api.Models
 
         public bool IsRevoked { get; set; } = false;
 
+        public bool RememberMe { get; set; } = false;
+
+        [MaxLength(64)]
+        public string? TokenFamilyId { get; set; }
+
+        public DateTime? RevokedAt { get; set; }
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         [NotMapped]

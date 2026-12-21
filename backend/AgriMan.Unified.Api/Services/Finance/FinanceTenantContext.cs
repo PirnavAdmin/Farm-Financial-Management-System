@@ -17,6 +17,7 @@ namespace FarmManagementApi.Services.Finance
         public string? UserName { get; init; }
         public bool IsOrgPrivileged { get; init; }
         public bool IsOrgReadOnly { get; init; }
+        public bool IsPlatformAdmin { get; init; }
 
         /// <summary>
         /// True when the caller is restricted to only their own / farmer-scoped records
@@ -60,8 +61,12 @@ namespace FarmManagementApi.Services.Finance
     {
         private static readonly HashSet<string> OrgPrivilegedRoles = new(StringComparer.OrdinalIgnoreCase)
         {
+            "Super Admin",
+            "SuperAdmin",
             "Administrator",
             "Admin",
+            "Farm Owner",
+            "Farm Manager",
             "Manager",
             "Accountant"
         };
@@ -116,6 +121,10 @@ namespace FarmManagementApi.Services.Finance
 
             var isPrivileged = roles.Any(r => OrgPrivilegedRoles.Contains(r));
             var isOrgReadOnly = !isPrivileged && roles.Any(r => OrgReadOnlyRoles.Contains(r));
+            var isPlatformAdmin = roles.Any(r =>
+                r.Equals("Super Admin", StringComparison.OrdinalIgnoreCase) ||
+                r.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)) ||
+                (isPrivileged && string.IsNullOrWhiteSpace(tenantId));
 
             return new FinanceCallerScope
             {
@@ -125,7 +134,8 @@ namespace FarmManagementApi.Services.Finance
                 TenantId = tenantId?.Trim(),
                 UserName = userName?.Trim(),
                 IsOrgPrivileged = isPrivileged,
-                IsOrgReadOnly = isOrgReadOnly
+                IsOrgReadOnly = isOrgReadOnly,
+                IsPlatformAdmin = isPlatformAdmin
             };
         }
 

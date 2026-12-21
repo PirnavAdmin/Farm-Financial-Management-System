@@ -3,7 +3,7 @@ using AgriMan.Unified.Api.DTOs.Notifications;
 namespace AgriMan.Unified.Api.Services.Notifications;
 
 /// <summary>
-/// Aggregates live project alerts across modules and persists per-user read/cleared states and preferences.
+/// Aggregates live project alerts across modules and persists per-user read/cleared/deleted states and preferences.
 /// </summary>
 public interface INotificationsService
 {
@@ -14,7 +14,11 @@ public interface INotificationsService
         string? search = null,
         int? limit = null,
         bool includeCleared = true,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        DateTime? fromDate = null,
+        DateTime? toDate = null,
+        int? page = null,
+        int? pageSize = null);
 
     Task<NotificationUnreadCountDto> GetUnreadCountAsync(
         int userId,
@@ -32,6 +36,16 @@ public interface INotificationsService
         CancellationToken cancellationToken = default);
 
     Task<NotificationUnreadCountDto> ClearAllAsync(
+        int userId,
+        IEnumerable<string>? ids = null,
+        CancellationToken cancellationToken = default);
+
+    Task<NotificationUnreadCountDto> DeleteNotificationAsync(
+        int userId,
+        string notificationId,
+        CancellationToken cancellationToken = default);
+
+    Task<NotificationUnreadCountDto> DeleteBatchAsync(
         int userId,
         IEnumerable<string>? ids = null,
         CancellationToken cancellationToken = default);

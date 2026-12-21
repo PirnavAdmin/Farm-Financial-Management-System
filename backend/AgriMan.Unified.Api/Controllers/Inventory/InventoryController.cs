@@ -29,6 +29,88 @@ public class InventoryController : ControllerBase
         _auditService = auditService;
     }
 
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+
+    private IQueryable<Products> ScopedProducts()
+    {
+        var scope = GetScope();
+        var q = _context.Products.AsQueryable();
+        if (!scope.IsAuthenticated || scope.IsPlatformAdmin) return q;
+        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            return q.Where(p => p.TenantId == null || p.TenantId == scope.TenantId);
+        if (scope.UserId.HasValue)
+            return q.Where(p => p.OwnerUserId == null || p.OwnerUserId == scope.UserId.Value);
+        return q;
+    }
+
+    private IQueryable<Inventory> ScopedInventory()
+    {
+        var scope = GetScope();
+        var q = _context.Inventory.AsQueryable();
+        if (!scope.IsAuthenticated || scope.IsPlatformAdmin) return q;
+        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            return q.Where(i => i.TenantId == null || i.TenantId == scope.TenantId);
+        if (scope.UserId.HasValue)
+            return q.Where(i => i.OwnerUserId == null || i.OwnerUserId == scope.UserId.Value);
+        return q;
+    }
+
+    private IQueryable<InventoryTransaction> ScopedTransactions()
+    {
+        var scope = GetScope();
+        var q = _context.InventoryTransactions.AsQueryable();
+        if (!scope.IsAuthenticated || scope.IsPlatformAdmin) return q;
+        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            return q.Where(t => t.TenantId == null || t.TenantId == scope.TenantId);
+        if (scope.UserId.HasValue)
+            return q.Where(t => t.OwnerUserId == null || t.OwnerUserId == scope.UserId.Value);
+        return q;
+    }
+
+    private IQueryable<StockAdjustment> ScopedAdjustments()
+    {
+        var scope = GetScope();
+        var q = _context.StockAdjustments.AsQueryable();
+        if (!scope.IsAuthenticated || scope.IsPlatformAdmin) return q;
+        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            return q.Where(a => a.TenantId == null || a.TenantId == scope.TenantId);
+        if (scope.UserId.HasValue)
+            return q.Where(a => a.OwnerUserId == null || a.OwnerUserId == scope.UserId.Value);
+        return q;
+    }
+
+    // =========================================================================
+    // 0. NEXT-NUMBER PREVIEW ENDPOINTS (SIN / SOUT / STR / ADJ)
+    // =========================================================================
+
+    [HttpGet("stock-in/next-number")]
+    public async Task<IActionResult> GetNextStockInNumber()
+    {
+        var next = await GenerateNextReferenceAsync($"SIN-{DateTime.UtcNow.Year}-", 3);
+        return Ok(new { nextNumber = next, transactionNo = next, referenceNumber = next });
+    }
+
+    [HttpGet("stock-out/next-number")]
+    public async Task<IActionResult> GetNextStockOutNumber()
+    {
+        var next = await GenerateNextReferenceAsync($"SOUT-{DateTime.UtcNow.Year}-", 3);
+        return Ok(new { nextNumber = next, transactionNo = next, referenceNumber = next });
+    }
+
+    [HttpGet("stock-transfer/next-number")]
+    public async Task<IActionResult> GetNextStockTransferNumber()
+    {
+        var next = await GenerateNextReferenceAsync($"STR-{DateTime.UtcNow.Year}-", 3);
+        return Ok(new { nextNumber = next, transactionNo = next, referenceNumber = next });
+    }
+
+    [HttpGet("stock-adjustment/next-number")]
+    public async Task<IActionResult> GetNextStockAdjustmentNumber()
+    {
+        var next = await GenerateNextAdjustmentNumberAsync($"ADJ-{DateTime.UtcNow.Year}-", 4);
+        return Ok(new { nextNumber = next, adjustmentNumber = next, referenceNumber = next });
+    }
+
     // =========================================================================
     // 1. LIVE STOCK DIRECTORY (Part 2 - Kalyan kumar vanumu)
     // =========================================================================
@@ -49,7 +131,7 @@ public class InventoryController : ControllerBase
         if (pageSize < 1) pageSize = 20;
         if (pageSize > 100) pageSize = 100;
 
-        var query = _context.Inventory
+        var query = ScopedInventory()
             .Include(i => i.Product)
                 .ThenInclude(p => p!.Category)
             .Include(i => i.Product)
@@ -119,7 +201,7 @@ public class InventoryController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetProductStockBreakdown(int productId)
     {
-        var product = await _context.Products
+        var product = await ScopedProducts()
             .Include(p => p.Category)
             .Include(p => p.Units)
             .AsNoTracking()
@@ -130,7 +212,7 @@ public class InventoryController : ControllerBase
             return NotFound(new { error = "PRODUCT_NOT_FOUND", message = $"Product with ID {productId} does not exist." });
         }
 
-        var locations = await _context.Inventory
+        var locations = await ScopedInventory()
             .Where(i => i.ProductId == productId)
             .OrderBy(i => i.StorageLocation)
             .Select(i => new LocationStockBreakdownDto
@@ -151,6 +233,7 @@ public class InventoryController : ControllerBase
             ProductId = product.Id,
             ProductCode = product.Code,
             ProductName = product.Name,
+            Description = product.Description,
             CategoryName = product.Category?.Name ?? string.Empty,
             Unit = product.Units?.ShortCode ?? string.Empty,
             ReorderLevel = product.ReorderLevel,
@@ -177,12 +260,12 @@ public class InventoryController : ControllerBase
             "Green Valley Farm Store"
         };
 
-        var activeInventories = await _context.Inventory
+        var activeInventories = await ScopedInventory()
             .Include(i => i.Product)
             .AsNoTracking()
             .ToListAsync();
 
-        var txLocations = await _context.InventoryTransactions
+        var txLocations = await ScopedTransactions()
             .AsNoTracking()
             .Where(t => t.StorageLocation != null && t.StorageLocation != "")
             .Select(t => t.StorageLocation)
@@ -258,7 +341,7 @@ public class InventoryController : ControllerBase
         if (pageSize < 1) pageSize = 20;
         if (pageSize > 100) pageSize = 100;
 
-        var query = _context.InventoryTransactions
+        var query = ScopedTransactions()
             .Include(t => t.Product)
                 .ThenInclude(p => p!.Category)
             .Include(t => t.Product)
@@ -368,7 +451,8 @@ public class InventoryController : ControllerBase
     {
         if (dto.Quantity <= 0) return BadRequest(new { error = "INVALID_QUANTITY", message = "Quantity must be greater than zero." });
 
-        var product = await _context.Products.FindAsync(dto.ProductId);
+        var scope = GetScope();
+        var product = await ScopedProducts().FirstOrDefaultAsync(p => p.Id == dto.ProductId);
         if (product == null)
         {
             return NotFound(new { error = "PRODUCT_NOT_FOUND", message = $"Product with ID {dto.ProductId} was not found." });
@@ -388,6 +472,7 @@ public class InventoryController : ControllerBase
         if (!string.IsNullOrWhiteSpace(dto.SupplierName)) metadataParts.Add($"Supplier:{dto.SupplierName}");
         if (!string.IsNullOrWhiteSpace(dto.Notes)) metadataParts.Add(dto.Notes);
         var notes = metadataParts.Count > 0 ? string.Join(" | ", metadataParts) : "Standard Stock In";
+        var txDate = dto.TransactionDate ?? dto.PurchaseDate ?? DateTime.UtcNow;
 
         var outcome = await ExecuteInTransactionAsync(async () =>
         {
@@ -401,7 +486,9 @@ public class InventoryController : ControllerBase
                     StorageLocation = normalizedLoc,
                     CurrentStock = dto.Quantity,
                     RowVersion = 1,
-                    LastUpdated = DateTime.UtcNow
+                    LastUpdated = DateTime.UtcNow,
+                    OwnerUserId = scope.UserId,
+                    TenantId = scope.TenantId
                 };
                 _context.Inventory.Add(inv);
             }
@@ -418,7 +505,7 @@ public class InventoryController : ControllerBase
             var log = new InventoryTransaction
             {
                 ProductId = dto.ProductId,
-                TransactionDate = dto.TransactionDate ?? dto.PurchaseDate ?? DateTime.UtcNow,
+                TransactionDate = txDate,
                 TransactionType = "StockIn",
                 Quantity = dto.Quantity,
                 UnitPrice = unitPrice,
@@ -426,11 +513,14 @@ public class InventoryController : ControllerBase
                 ReferenceType = dto.ReferenceType ?? "Purchase",
                 ReferenceNumber = transactionNo,
                 Notes = notes,
-                BalanceAfterTransaction = inv.CurrentStock
+                BalanceAfterTransaction = inv.CurrentStock,
+                OwnerUserId = scope.UserId,
+                TenantId = scope.TenantId
             };
 
             _context.InventoryTransactions.Add(log);
             await _context.SaveChangesAsync();
+            await RecalculateRunningBalancesIfBackdatedAsync(dto.ProductId, normalizedLoc, txDate);
 
             return (true, (TransactionNo: transactionNo, CurrentStock: inv.CurrentStock), (IActionResult?)null);
         });
@@ -596,7 +686,7 @@ public class InventoryController : ControllerBase
         if (pageSize < 1) pageSize = 20;
         if (pageSize > 100) pageSize = 100;
 
-        var query = _context.InventoryTransactions
+        var query = ScopedTransactions()
             .Include(t => t.Product)
                 .ThenInclude(p => p!.Category)
             .Include(t => t.Product)
@@ -713,7 +803,8 @@ public class InventoryController : ControllerBase
     {
         if (dto.Quantity <= 0) return BadRequest(new { error = "INVALID_QUANTITY", message = "Quantity must be greater than zero." });
 
-        var product = await _context.Products.FindAsync(dto.ProductId);
+        var scope = GetScope();
+        var product = await ScopedProducts().FirstOrDefaultAsync(p => p.Id == dto.ProductId);
         if (product == null)
         {
             return NotFound(new { error = "PRODUCT_NOT_FOUND", message = $"Product with ID {dto.ProductId} was not found." });
@@ -740,6 +831,7 @@ public class InventoryController : ControllerBase
         if (!string.IsNullOrWhiteSpace(dto.Purpose)) metadataParts.Add($"Purpose:{dto.Purpose}");
         if (!string.IsNullOrWhiteSpace(dto.Notes)) metadataParts.Add(dto.Notes);
         var notes = metadataParts.Count > 0 ? string.Join(" | ", metadataParts) : "Standard Stock Out";
+        var txDate = dto.TransactionDate ?? dto.IssueDate ?? DateTime.UtcNow;
 
         var outcome = await ExecuteInTransactionAsync(async () =>
         {
@@ -767,7 +859,7 @@ public class InventoryController : ControllerBase
             var log = new InventoryTransaction
             {
                 ProductId = dto.ProductId,
-                TransactionDate = dto.TransactionDate ?? dto.IssueDate ?? DateTime.UtcNow,
+                TransactionDate = txDate,
                 TransactionType = "StockOut",
                 Quantity = -dto.Quantity,
                 UnitPrice = product.StandardCost,
@@ -777,11 +869,14 @@ public class InventoryController : ControllerBase
                 FarmId = dto.FarmId,
                 CropId = dto.CropId,
                 Notes = notes,
-                BalanceAfterTransaction = inv.CurrentStock
+                BalanceAfterTransaction = inv.CurrentStock,
+                OwnerUserId = scope.UserId,
+                TenantId = scope.TenantId
             };
 
             _context.InventoryTransactions.Add(log);
             await _context.SaveChangesAsync();
+            await RecalculateRunningBalancesIfBackdatedAsync(dto.ProductId, normalizedLoc, txDate);
 
             return (true, (TransactionNo: transactionNo, PreviousStock: previousStock, CurrentStock: inv.CurrentStock), (IActionResult?)null);
         });
@@ -945,7 +1040,7 @@ public class InventoryController : ControllerBase
         if (pageSize < 1) pageSize = 20;
         if (pageSize > 100) pageSize = 100;
 
-        var query = _context.InventoryTransactions
+        var query = ScopedTransactions()
             .Include(t => t.Product)
                 .ThenInclude(p => p!.Category)
             .Include(t => t.Product)
@@ -1075,7 +1170,8 @@ public class InventoryController : ControllerBase
         if (string.Equals(fromLoc, toLoc, StringComparison.OrdinalIgnoreCase))
             return BadRequest(new { error = "INVALID_LOCATIONS", message = "Source and target locations must be different." });
 
-        var product = await _context.Products.FindAsync(dto.ProductId);
+        var scope = GetScope();
+        var product = await ScopedProducts().FirstOrDefaultAsync(p => p.Id == dto.ProductId);
         if (product == null)
         {
             return NotFound(new { error = "PRODUCT_NOT_FOUND", message = $"Product with ID {dto.ProductId} was not found." });
@@ -1089,7 +1185,16 @@ public class InventoryController : ControllerBase
 
         var outcome = await ExecuteInTransactionAsync(async () =>
         {
-            var fromInv = await LockInventoryRowAsync(dto.ProductId, fromLoc);
+            // Deterministic lock ordering by location name to prevent deadlocks between concurrent opposite transfers
+            var orderedLocs = new[] { fromLoc, toLoc }.OrderBy(l => l, StringComparer.OrdinalIgnoreCase).ToList();
+            Inventory? fromInv = null;
+            Inventory? toInv = null;
+            foreach (var loc in orderedLocs)
+            {
+                var locked = await LockInventoryRowAsync(dto.ProductId, loc);
+                if (string.Equals(loc, fromLoc, StringComparison.OrdinalIgnoreCase)) fromInv = locked;
+                else toInv = locked;
+            }
 
             var availableFrom = fromInv != null ? Math.Max(0, fromInv.CurrentStock - fromInv.ReservedStock) : 0;
             if (fromInv == null || availableFrom < dto.Quantity)
@@ -1101,8 +1206,6 @@ public class InventoryController : ControllerBase
                 }));
             }
 
-            var toInv = await LockInventoryRowAsync(dto.ProductId, toLoc);
-
             if (toInv == null)
             {
                 toInv = new Inventory
@@ -1111,7 +1214,9 @@ public class InventoryController : ControllerBase
                     StorageLocation = toLoc,
                     CurrentStock = dto.Quantity,
                     RowVersion = 1,
-                    LastUpdated = DateTime.UtcNow
+                    LastUpdated = DateTime.UtcNow,
+                    OwnerUserId = scope.UserId,
+                    TenantId = scope.TenantId
                 };
                 _context.Inventory.Add(toInv);
             }
@@ -1146,7 +1251,9 @@ public class InventoryController : ControllerBase
                 ReferenceType = "Transfer",
                 ReferenceNumber = transferOutNumber,
                 Notes = string.Join(" | ", outTags),
-                BalanceAfterTransaction = fromInv.CurrentStock
+                BalanceAfterTransaction = fromInv.CurrentStock,
+                OwnerUserId = scope.UserId,
+                TenantId = scope.TenantId
             });
 
             // Paired Ledger Entry 2: TransferIn
@@ -1165,10 +1272,14 @@ public class InventoryController : ControllerBase
                 ReferenceType = "Transfer",
                 ReferenceNumber = transferInNumber,
                 Notes = string.Join(" | ", inTags),
-                BalanceAfterTransaction = toInv.CurrentStock
+                BalanceAfterTransaction = toInv.CurrentStock,
+                OwnerUserId = scope.UserId,
+                TenantId = scope.TenantId
             });
 
             await _context.SaveChangesAsync();
+            await RecalculateRunningBalancesIfBackdatedAsync(dto.ProductId, fromLoc, txDate);
+            await RecalculateRunningBalancesIfBackdatedAsync(dto.ProductId, toLoc, txDate);
 
             return (true, (BaseSequence: baseSequence, TransferOutNumber: transferOutNumber, TransferInNumber: transferInNumber, FromStock: fromInv.CurrentStock, ToStock: toInv.CurrentStock), (IActionResult?)null);
         });
@@ -1254,6 +1365,18 @@ public class InventoryController : ControllerBase
                 (dto.ProductId, fromLoc),
                 (dto.ProductId, toLoc)
             };
+
+            // Pre-lock all affected inventory rows in deterministic sorted order to prevent deadlocks
+            var uniqueSortedLocks = affectedPairs
+                .GroupBy(p => $"{p.ProductId}|{p.Location.ToLowerInvariant()}")
+                .Select(g => g.First())
+                .OrderBy(p => p.ProductId)
+                .ThenBy(p => p.Location, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            foreach (var lockKey in uniqueSortedLocks)
+            {
+                await LockInventoryRowAsync(lockKey.ProductId, lockKey.Location);
+            }
 
             var oldToInv = await LockInventoryRowAsync(inRow.ProductId, inRow.StorageLocation);
             if (oldToInv == null && Math.Abs(inRow.Quantity) > 0)
@@ -1397,7 +1520,7 @@ public class InventoryController : ControllerBase
         if (pageSize < 1) pageSize = 20;
         if (pageSize > 100) pageSize = 100;
 
-        var query = _context.StockAdjustments
+        var query = ScopedAdjustments()
             .Include(sa => sa.Product)
                 .ThenInclude(p => p!.Category)
             .Include(sa => sa.Product)
@@ -1495,8 +1618,9 @@ public class InventoryController : ControllerBase
             return BadRequest(new { error = "INVALID_PHYSICAL_STOCK", message = "Physical stock cannot be negative." });
         }
 
+        var scope = GetScope();
         // 1. Product existence & active validation
-        var product = await _context.Products.FindAsync(dto.ProductId);
+        var product = await ScopedProducts().FirstOrDefaultAsync(p => p.Id == dto.ProductId);
         if (product == null)
         {
             return NotFound(new { error = "PRODUCT_NOT_FOUND", message = $"Product with ID {dto.ProductId} was not found." });
@@ -1560,7 +1684,9 @@ public class InventoryController : ControllerBase
                     CurrentStock = dto.PhysicalStock,
                     ReservedStock = 0,
                     RowVersion = 1,
-                    LastUpdated = DateTime.UtcNow
+                    LastUpdated = DateTime.UtcNow,
+                    OwnerUserId = scope.UserId,
+                    TenantId = scope.TenantId
                 };
                 _context.Inventory.Add(inv);
             }
@@ -1586,7 +1712,9 @@ public class InventoryController : ControllerBase
                 Reason = dto.Reason,
                 Remarks = dto.Remarks,
                 AdjustmentType = adjustmentType,
-                ApprovedBy = approver
+                ApprovedBy = approver,
+                OwnerUserId = scope.UserId,
+                TenantId = scope.TenantId
             };
             _context.StockAdjustments.Add(adjustment);
 
@@ -1602,11 +1730,14 @@ public class InventoryController : ControllerBase
                 ReferenceType = "StockAdjustment",
                 ReferenceNumber = adjNumber,
                 Notes = $"Adjustment ({adjustmentType}): Diff {diff:+0.00;-0.00;0.00} | ApprovedBy:{approver} | Reason:{dto.Reason}" + (string.IsNullOrWhiteSpace(dto.Remarks) ? "" : $" | {dto.Remarks.Trim()}"),
-                BalanceAfterTransaction = dto.PhysicalStock
+                BalanceAfterTransaction = dto.PhysicalStock,
+                OwnerUserId = scope.UserId,
+                TenantId = scope.TenantId
             };
             _context.InventoryTransactions.Add(log);
 
             await _context.SaveChangesAsync();
+            await RecalculateRunningBalancesIfBackdatedAsync(dto.ProductId, normalizedLoc, adjDate);
 
             return (true, (AdjNumber: adjNumber, BookStock: bookStock, Diff: diff, AdjustmentType: adjustmentType), (IActionResult?)null);
         });
@@ -1641,6 +1772,90 @@ public class InventoryController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// Deletes a stock adjustment by its ID, reverses its stock delta, and removes the linked inventory ledger entry.
+    /// </summary>
+    [Authorize(Roles = "Administrator,Admin,Manager")]
+    [HttpDelete("stock-adjustment/{id:int}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteStockAdjustment(int id)
+    {
+        var outcome = await ExecuteInTransactionAsync<(string AdjNumber, string ProductName)>(async () =>
+        {
+            var adj = await ScopedAdjustments().FirstOrDefaultAsync(a => a.Id == id);
+            if (adj == null)
+            {
+                return (false, default,
+                    (IActionResult?)NotFound(new { error = "ADJUSTMENT_NOT_FOUND", message = $"Stock adjustment {id} was not found." }));
+            }
+
+            var prodName = await _context.Products
+                .AsNoTracking()
+                .Where(p => p.Id == adj.ProductId)
+                .Select(p => p.Name)
+                .FirstOrDefaultAsync() ?? $"Product #{adj.ProductId}";
+
+            var diff = adj.PhysicalStock - adj.BookStock;
+            var inv = await LockInventoryRowAsync(adj.ProductId, adj.StorageLocation);
+            if (inv == null && diff > 0)
+            {
+                return (false, default,
+                    (IActionResult?)BadRequest(new { error = "INSUFFICIENT_STOCK", message = $"Inventory record at '{adj.StorageLocation}' was not found." }));
+            }
+
+            if (inv != null)
+            {
+                var nextStock = inv.CurrentStock - diff;
+                if (nextStock < 0 || nextStock < inv.ReservedStock)
+                {
+                    return (false, default,
+                        (IActionResult?)BadRequest(new
+                        {
+                            error = "INSUFFICIENT_STOCK",
+                            message = $"Cannot delete adjustment #{adj.AdjustmentNumber} because reversing {diff} at '{adj.StorageLocation}' would drop stock below zero/reserved."
+                        }));
+                }
+                inv.CurrentStock = nextStock;
+                inv.RowVersion++;
+                inv.LastUpdated = DateTime.UtcNow;
+            }
+
+            var linkedTxs = await _context.InventoryTransactions
+                .Where(t => t.ProductId == adj.ProductId && t.ReferenceNumber == adj.AdjustmentNumber)
+                .ToListAsync();
+            if (linkedTxs.Count > 0)
+            {
+                _context.InventoryTransactions.RemoveRange(linkedTxs);
+            }
+
+            _context.StockAdjustments.Remove(adj);
+            await _context.SaveChangesAsync();
+            await RecalculateRunningBalancesAsync(adj.ProductId, adj.StorageLocation);
+
+            return (true, (AdjNumber: adj.AdjustmentNumber, ProductName: prodName), (IActionResult?)null);
+        });
+
+        if (!outcome.Committed) return outcome.ErrorResult!;
+
+        var actor = _auditService.GetActorFromPrincipal(User);
+        await _auditService.LogActionAsync(
+            actor.ActorUserId,
+            actor.ActorName,
+            "DeleteStockAdjustment",
+            "Inventory",
+            outcome.Value.AdjNumber,
+            $"Deleted stock adjustment #{id} ({outcome.Value.AdjNumber}) for '{outcome.Value.ProductName}' and reversed inventory balance.");
+
+        return Ok(new
+        {
+            message = "Stock adjustment deleted and stock reversed successfully",
+            id,
+            adjustmentNumber = outcome.Value.AdjNumber
+        });
+    }
+
     private IQueryable<InventoryTransaction> BuildLedgerQuery(
         int? productId,
         int? categoryId,
@@ -1650,7 +1865,7 @@ public class InventoryController : ControllerBase
         DateTime? fromDate,
         DateTime? toDate)
     {
-        var query = _context.InventoryTransactions
+        var query = ScopedTransactions()
             .Include(t => t.Product)
                 .ThenInclude(p => p!.Category)
             .Include(t => t.Product)
@@ -1673,6 +1888,7 @@ public class InventoryController : ControllerBase
         if (!string.IsNullOrWhiteSpace(transactionType))
         {
             var tt = transactionType.Trim().ToLower();
+            var ttCompact = tt.Replace(" ", "");
             if (tt == "opening stock" || tt == "opening" || tt == "initialstock")
             {
                 query = query.Where(t => t.TransactionType == "Opening" || t.ReferenceType == "InitialStock");
@@ -1688,7 +1904,7 @@ public class InventoryController : ControllerBase
             else
             {
                 query = query.Where(t => t.TransactionType.ToLower() == tt ||
-                                         t.TransactionType.ToLower().Replace(" ", "") == tt);
+                                         t.TransactionType.ToLower().Replace(" ", "") == ttCompact);
             }
         }
 
@@ -1865,7 +2081,7 @@ public class InventoryController : ControllerBase
         [FromQuery] string? location,
         [FromQuery] int? categoryId)
     {
-        var query = _context.Inventory
+        var query = ScopedInventory()
             .Include(i => i.Product)
                 .ThenInclude(p => p!.Category)
             .Include(i => i.Product)
@@ -1904,12 +2120,12 @@ public class InventoryController : ControllerBase
         // Also include active products with ReorderLevel > 0 that have zero Inventory rows yet
         if (string.IsNullOrWhiteSpace(location) || "main warehouse".Contains(location.Trim().ToLower()))
         {
-            var productsWithInv = await _context.Inventory
+            var productsWithInv = await ScopedInventory()
                 .Select(i => i.ProductId)
                 .Distinct()
                 .ToListAsync();
 
-            var missingQuery = _context.Products
+            var missingQuery = ScopedProducts()
                 .Include(p => p.Category)
                 .Include(p => p.Units)
                 .Where(p => p.IsActive && p.ReorderLevel > 0 && !productsWithInv.Contains(p.Id))
@@ -1952,11 +2168,11 @@ public class InventoryController : ControllerBase
     [ProducesResponseType(typeof(InventoryExecutiveSummaryDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetInventorySummary()
     {
-        var totalActive = await _context.Products
+        var totalActive = await ScopedProducts()
             .AsNoTracking()
             .CountAsync(p => p.IsActive);
 
-        var activeInventories = await _context.Inventory
+        var activeInventories = await ScopedInventory()
             .Include(i => i.Product)
                 .ThenInclude(p => p!.Category)
             .AsNoTracking()
@@ -1977,17 +2193,17 @@ public class InventoryController : ControllerBase
 
         // Match GetLowStock: also count active products with ReorderLevel > 0 that have no Inventory rows yet
         var productIdsWithInv = activeInventories.Select(i => i.ProductId).Distinct().ToList();
-        var uninitializedLowStockCount = await _context.Products
+        var uninitializedLowStockCount = await ScopedProducts()
             .AsNoTracking()
             .CountAsync(p => p.IsActive && p.ReorderLevel > 0 && !productIdsWithInv.Contains(p.Id));
         lowStockCount += uninitializedLowStockCount;
 
-        var stockInTotal = await _context.InventoryTransactions
+        var stockInTotal = await ScopedTransactions()
             .AsNoTracking()
             .Where(t => t.TransactionType == "StockIn" || t.TransactionType == "Stock In")
             .SumAsync(t => (decimal?)(t.Quantity < 0 ? -t.Quantity : t.Quantity)) ?? 0m;
 
-        var stockOutTotal = await _context.InventoryTransactions
+        var stockOutTotal = await ScopedTransactions()
             .AsNoTracking()
             .Where(t => t.TransactionType == "StockOut" || t.TransactionType == "Stock Out")
             .SumAsync(t => (decimal?)(t.Quantity < 0 ? -t.Quantity : t.Quantity)) ?? 0m;
@@ -2036,7 +2252,7 @@ public class InventoryController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetTransactionById(long id)
     {
-        var tx = await _context.InventoryTransactions
+        var tx = await ScopedTransactions()
             .Include(t => t.Product)
                 .ThenInclude(p => p!.Category)
             .Include(t => t.Product)
@@ -2085,7 +2301,7 @@ public class InventoryController : ControllerBase
     {
         var outcome = await ExecuteInTransactionAsync<(string TxType, string RefNo, string ProductName)>(async () =>
         {
-            var txEntry = await _context.InventoryTransactions.FirstOrDefaultAsync(t => t.Id == id);
+            var txEntry = await ScopedTransactions().FirstOrDefaultAsync(t => t.Id == id);
             if (txEntry == null)
             {
                 return (false, default,
@@ -2284,13 +2500,16 @@ public class InventoryController : ControllerBase
 
         if (inv == null)
         {
+            var scope = GetScope();
             inv = new Inventory
             {
                 ProductId = productId,
                 StorageLocation = location,
                 CurrentStock = 0,
                 RowVersion = 1,
-                LastUpdated = DateTime.UtcNow
+                LastUpdated = DateTime.UtcNow,
+                OwnerUserId = scope.UserId,
+                TenantId = scope.TenantId
             };
             _context.Inventory.Add(inv);
         }
@@ -2414,6 +2633,18 @@ public class InventoryController : ControllerBase
         }
 
         return null;
+    }
+
+    private async Task RecalculateRunningBalancesIfBackdatedAsync(int productId, string location, DateTime txDate)
+    {
+        var locLower = location.ToLower();
+        var hasLater = await _context.InventoryTransactions
+            .AsNoTracking()
+            .AnyAsync(t => t.ProductId == productId && t.StorageLocation.ToLower() == locLower && t.TransactionDate > txDate);
+        if (hasLater)
+        {
+            await RecalculateRunningBalancesAsync(productId, location);
+        }
     }
 
     private async Task RecalculateRunningBalancesAsync(int productId, string location)

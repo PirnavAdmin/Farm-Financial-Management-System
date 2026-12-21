@@ -49,10 +49,10 @@ namespace AgriMan.Api.DTOs
         public string? PhoneNumber { get; set; }
 
         /// <summary>
-        /// Password (minimum 6 characters)
+        /// Password (minimum 8 characters)
         /// </summary>
         [Required(ErrorMessage = "Password is required.")]
-        [MinLength(6, ErrorMessage = "Password must be at least 6 characters long.")]
+        [MinLength(8, ErrorMessage = "Password must be at least 8 characters long.")]
         public string Password { get; set; } = string.Empty;
 
         /// <summary>
@@ -214,7 +214,7 @@ namespace AgriMan.Api.DTOs
         public string? ResetToken { get; set; }
 
         [Required(ErrorMessage = "New Password is required.")]
-        [MinLength(6, ErrorMessage = "New Password must be at least 6 characters.")]
+        [MinLength(8, ErrorMessage = "New Password must be at least 8 characters.")]
         public string NewPassword { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Confirm Password is required.")]
@@ -258,7 +258,7 @@ namespace AgriMan.Api.DTOs
         public string CurrentPassword { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "New password is required.")]
-        [MinLength(6, ErrorMessage = "New password must be at least 6 characters.")]
+        [MinLength(8, ErrorMessage = "New password must be at least 8 characters.")]
         public string NewPassword { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Confirm password is required.")]
@@ -293,11 +293,28 @@ namespace AgriMan.Api.DTOs
         public string? MobileNumber { get; set; }
         public string? PhoneNumber => MobileNumber;
         public string? ProfilePhoto { get; set; }
+        public string? TenantId { get; set; }
+        public int? CompanyId { get; set; }
+        public int? FarmerId { get; set; }
         public bool IsActive { get; set; } = true;
         public DateTime? LastLoginAt { get; set; }
         public string Role => Roles.FirstOrDefault() ?? "User";
         public string PrimaryRole => Roles.FirstOrDefault() ?? "User";
         public List<string> Roles { get; set; } = new();
         public List<string> Permissions { get; set; } = new();
+    }
+
+    public class UpdateSelfProfileDto
+    {
+        [MaxLength(100)]
+        public string? Name { get; set; }
+        [MaxLength(100)]
+        public string? FullName { get; set; }
+        [MaxLength(25)]
+        public string? MobileNumber { get; set; }
+        [MaxLength(25)]
+        public string? PhoneNumber { get; set; }
+        [MaxLength(30)]
+        public string? AltContact { get; set; }
     }
 }

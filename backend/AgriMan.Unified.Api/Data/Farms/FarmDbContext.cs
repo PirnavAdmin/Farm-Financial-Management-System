@@ -18,6 +18,7 @@ namespace FarmManagementApi.Data
         public DbSet<FarmDocument> FarmDocuments => Set<FarmDocument>();
         public DbSet<RentalLandRecord> RentalLands => Set<RentalLandRecord>();
         public DbSet<RentalLandDocument> RentalLandDocuments => Set<RentalLandDocument>();
+        public DbSet<RentalLandCropAllocation> RentalLandCropAllocations => Set<RentalLandCropAllocation>();
         public DbSet<IrrigationSource> IrrigationSources => Set<IrrigationSource>();
         public DbSet<SoilType> SoilTypes => Set<SoilType>();
 
@@ -55,6 +56,7 @@ namespace FarmManagementApi.Data
         public DbSet<CropSeason> CropSeasons => Set<CropSeason>();
         public DbSet<CropVariety> CropVarieties => Set<CropVariety>();
         public DbSet<CropActivity> CropActivities => Set<CropActivity>();
+        public DbSet<CropActivityAttachment> CropActivityAttachments => Set<CropActivityAttachment>();
 
         // 7. Loans & Finance DbSets
         public DbSet<Loan> Loans => Set<Loan>();
@@ -73,6 +75,7 @@ namespace FarmManagementApi.Data
         // 8. Notifications & User Preferences DbSets
         public DbSet<NotificationState> NotificationStates => Set<NotificationState>();
         public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
+        public DbSet<NotificationRecord> NotificationRecords => Set<NotificationRecord>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -679,6 +682,19 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.UploadedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
             });
 
+            modelBuilder.Entity<RentalLandCropAllocation>(entity =>
+            {
+                entity.ToTable("rental_land_crop_allocations");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.RentalLandId);
+                entity.Property(e => e.AllocatedArea).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.HasOne(a => a.RentalLand)
+                      .WithMany(r => r.CropAllocations)
+                      .HasForeignKey(a => a.RentalLandId)
+                      .OnDelete(DeleteBehavior.Cascade);
+            });
+
             // ==========================================
             // Loans table
             // ==========================================
@@ -781,6 +797,18 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.MaterialQuantity).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.StorageLocation).HasMaxLength(100);
                 entity.Property(e => e.StockTransactionNo).HasMaxLength(100);
+            });
+
+            modelBuilder.Entity<CropActivityAttachment>(entity =>
+            {
+                entity.ToTable("crop_activity_attachments");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.CropActivityId);
+                entity.Property(e => e.UploadedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.HasOne(a => a.CropActivity)
+                      .WithMany(c => c.Attachments)
+                      .HasForeignKey(a => a.CropActivityId)
+                      .OnDelete(DeleteBehavior.Cascade);
             });
 
             // ==========================================
@@ -916,6 +944,14 @@ namespace FarmManagementApi.Data
                 entity.ToTable("notification_preferences");
                 entity.HasKey(e => e.Id);
                 entity.HasIndex(e => e.UserId).IsUnique();
+            });
+
+            modelBuilder.Entity<NotificationRecord>(entity =>
+            {
+                entity.ToTable("notifications");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.NotificationKey);
+                entity.HasIndex(e => new { e.UserId, e.TenantId, e.IsDeleted });
             });
         }
 
@@ -2110,8 +2146,40 @@ CREATE TABLE IF NOT EXISTS `rental_land_documents` (
     PRIMARY KEY (`Id`),
     KEY `IX_rental_land_documents_RentalLandId` (`RentalLandId`),
     CONSTRAINT `FK_rental_land_documents_rental_lands` FOREIGN KEY (`RentalLandId`) REFERENCES `rental_lands` (`Id`) ON DELETE CASCADE
+CREATE TABLE IF NOT EXISTS `rental_land_crop_allocations` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `RentalLandId` INT NOT NULL,
+    `CropId` INT NULL,
+    `CropName` VARCHAR(150) NOT NULL DEFAULT '',
+    `SeasonName` VARCHAR(100) NOT NULL DEFAULT '',
+    `AllocatedArea` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `AreaUnit` VARCHAR(30) NOT NULL DEFAULT 'Acres',
+    `SowingDate` DATETIME NULL,
+    `ExpectedHarvestDate` DATETIME NULL,
+    `ExpectedYield` DECIMAL(18,2) NULL,
+    `Status` VARCHAR(30) NOT NULL DEFAULT 'Active',
+    `Notes` VARCHAR(500) NULL,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    KEY `IX_rental_land_crop_allocations_RentalLandId` (`RentalLandId`),
+    CONSTRAINT `FK_rental_land_crop_allocations_rental_lands` FOREIGN KEY (`RentalLandId`) REFERENCES `rental_lands` (`Id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `crop_activity_attachments` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `CropActivityId` INT NOT NULL,
+    `FileName` VARCHAR(255) NOT NULL DEFAULT '',
+    `StorageFileName` VARCHAR(255) NOT NULL DEFAULT '',
+    `ContentType` VARCHAR(120) NULL,
+    `FileSize` BIGINT NOT NULL DEFAULT 0,
+    `UploadedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    KEY `IX_crop_activity_attachments_CropActivityId` (`CropActivityId`),
+    CONSTRAINT `FK_crop_activity_attachments_crop_activities` FOREIGN KEY (`CropActivityId`) REFERENCES `crop_activities` (`Id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
                 await context.Database.ExecuteSqlRawAsync(sql);
+                await EnsureColumnExistsAsync(context, "rental_lands", "OwnerUserId", "ALTER TABLE `rental_lands` ADD COLUMN `OwnerUserId` INT NULL");
+                await EnsureColumnExistsAsync(context, "rental_lands", "TenantId", "ALTER TABLE `rental_lands` ADD COLUMN `TenantId` VARCHAR(64) NULL");
             }
             catch (Exception ex)
             {
@@ -2130,8 +2198,10 @@ CREATE TABLE IF NOT EXISTS `notification_states` (
     `NotificationKey` VARCHAR(150) NOT NULL,
     `IsRead` TINYINT(1) NOT NULL DEFAULT 0,
     `IsCleared` TINYINT(1) NOT NULL DEFAULT 0,
+    `IsDeleted` TINYINT(1) NOT NULL DEFAULT 0,
     `ReadAt` DATETIME NULL,
     `ClearedAt` DATETIME NULL,
+    `DeletedAt` DATETIME NULL,
     `FirstSeenAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `UpdatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`Id`),
@@ -2149,8 +2219,32 @@ CREATE TABLE IF NOT EXISTS `notification_preferences` (
     `UpdatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`Id`),
     UNIQUE KEY `UX_notification_preferences_UserId` (`UserId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `notifications` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `NotificationKey` VARCHAR(150) NOT NULL,
+    `UserId` INT NULL,
+    `TenantId` VARCHAR(100) NULL,
+    `Category` VARCHAR(80) NOT NULL DEFAULT 'General',
+    `TypeLabel` VARCHAR(80) NOT NULL DEFAULT 'System Alert',
+    `SourceModule` VARCHAR(80) NOT NULL DEFAULT 'System',
+    `TargetNav` VARCHAR(80) NOT NULL DEFAULT 'Dashboard',
+    `Severity` VARCHAR(30) NOT NULL DEFAULT 'info',
+    `Priority` INT NOT NULL DEFAULT 2,
+    `Icon` VARCHAR(16) NOT NULL DEFAULT '🔔',
+    `Title` VARCHAR(250) NOT NULL,
+    `Message` VARCHAR(1000) NOT NULL,
+    `IsRead` TINYINT(1) NOT NULL DEFAULT 0,
+    `IsDeleted` TINYINT(1) NOT NULL DEFAULT 0,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    KEY `IX_notifications_NotificationKey` (`NotificationKey`),
+    KEY `IX_notifications_User_Tenant_Del` (`UserId`, `TenantId`, `IsDeleted`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
                 await context.Database.ExecuteSqlRawAsync(sql);
+                await EnsureColumnExistsAsync(context, "notification_states", "IsDeleted", "ALTER TABLE `notification_states` ADD COLUMN `IsDeleted` TINYINT(1) NOT NULL DEFAULT 0");
+                await EnsureColumnExistsAsync(context, "notification_states", "DeletedAt", "ALTER TABLE `notification_states` ADD COLUMN `DeletedAt` DATETIME NULL");
             }
             catch (Exception ex)
             {
@@ -2312,7 +2406,14 @@ CREATE TABLE IF NOT EXISTS `bank_reconciliations` (
                 ("labour_work_types", "owner_user_id", "tenant_id"),
                 ("labour_attendance", "owner_user_id", "tenant_id"),
                 ("labour_payments", "owner_user_id", "tenant_id"),
-                ("income_categories", "OwnerUserId", "TenantId")
+                ("income_categories", "OwnerUserId", "TenantId"),
+                ("crop_varieties", "OwnerUserId", "TenantId"),
+                ("crop_activities", "OwnerUserId", "TenantId"),
+                ("products", "OwnerUserId", "TenantId"),
+                ("inventory", "OwnerUserId", "TenantId"),
+                ("inventory_transactions", "OwnerUserId", "TenantId"),
+                ("stock_adjustments", "OwnerUserId", "TenantId"),
+                ("supplier_transactions", "owner_user_id", "tenant_id")
             };
 
             foreach (var (table, ownerCol, tenantCol) in tables)
@@ -2331,6 +2432,32 @@ CREATE TABLE IF NOT EXISTS `bank_reconciliations` (
                 {
                     Console.WriteLine($"[TenantColumns Schema Note ({table})]: {ex.Message}");
                 }
+            }
+
+            // Extra audit-fix columns on existing tables
+            var extraCols = new (string Table, string Col, string Sql)[]
+            {
+                ("farmer_bank_accounts", "BranchName", "ALTER TABLE `farmer_bank_accounts` ADD COLUMN `BranchName` VARCHAR(120) NULL"),
+                ("farmer_bank_accounts", "PhoneNumber", "ALTER TABLE `farmer_bank_accounts` ADD COLUMN `PhoneNumber` VARCHAR(20) NULL"),
+                ("crops", "FarmId", "ALTER TABLE `crops` ADD COLUMN `FarmId` INT NULL"),
+                ("crops", "CultivatedArea", "ALTER TABLE `crops` ADD COLUMN `CultivatedArea` DECIMAL(18,2) NULL"),
+                ("crops", "PlantingDate", "ALTER TABLE `crops` ADD COLUMN `PlantingDate` DATETIME NULL"),
+                ("crops", "ExpectedHarvestDate", "ALTER TABLE `crops` ADD COLUMN `ExpectedHarvestDate` DATETIME NULL"),
+                ("crops", "Description", "ALTER TABLE `crops` ADD COLUMN `Description` VARCHAR(500) NULL"),
+                ("crop_categories", "Status", "ALTER TABLE `crop_categories` ADD COLUMN `Status` VARCHAR(20) NOT NULL DEFAULT 'Active'"),
+                ("crop_seasons", "SeasonCode", "ALTER TABLE `crop_seasons` ADD COLUMN `SeasonCode` VARCHAR(50) NULL"),
+                ("crop_seasons", "VarietyId", "ALTER TABLE `crop_seasons` ADD COLUMN `VarietyId` INT NULL"),
+                ("crop_seasons", "VarietyName", "ALTER TABLE `crop_seasons` ADD COLUMN `VarietyName` VARCHAR(150) NULL"),
+                ("crop_seasons", "YieldUnit", "ALTER TABLE `crop_seasons` ADD COLUMN `YieldUnit` VARCHAR(30) NULL"),
+                ("labour_attendance", "attendance_status", "ALTER TABLE `labour_attendance` ADD COLUMN `attendance_status` VARCHAR(30) NOT NULL DEFAULT 'Present'"),
+                ("labour_payments", "bank_account_id", "ALTER TABLE `labour_payments` ADD COLUMN `bank_account_id` INT NULL"),
+                ("labour_payments", "cash_account_id", "ALTER TABLE `labour_payments` ADD COLUMN `cash_account_id` INT NULL"),
+                ("labour_payments", "finance_payment_id", "ALTER TABLE `labour_payments` ADD COLUMN `finance_payment_id` INT NULL"),
+                ("products", "ApplicableCrops", "ALTER TABLE `products` ADD COLUMN `ApplicableCrops` VARCHAR(500) NULL")
+            };
+            foreach (var (table, col, sql) in extraCols)
+            {
+                await EnsureColumnExistsAsync(context, table, col, sql);
             }
         }
     }

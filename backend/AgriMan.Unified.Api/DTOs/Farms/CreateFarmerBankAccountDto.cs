@@ -18,5 +18,11 @@ namespace FarmManagementApi.DTOs
         [Required(ErrorMessage = "IFSC code is required")]
         [StringLength(20, ErrorMessage = "IFSC code cannot exceed 20 characters")]
         public string IFSC { get; set; } = string.Empty;
+
+        [StringLength(120)]
+        public string? BranchName { get; set; }
+
+        [StringLength(30)]
+        public string? PhoneNumber { get; set; }
     }
 }

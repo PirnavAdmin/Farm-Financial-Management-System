@@ -112,8 +112,26 @@ namespace FarmManagementApi.Models
         [Column("attendance_date")]
         public DateTime AttendanceDate { get; set; }
 
+        [NotMapped]
+        public DateTime? Date
+        {
+            get => AttendanceDate == default ? null : AttendanceDate;
+            set
+            {
+                if (value.HasValue && value.Value != default)
+                    AttendanceDate = value.Value;
+            }
+        }
+
+        [Column("attendance_status")]
+        [MaxLength(30)]
+        public string AttendanceStatus { get; set; } = "Present"; // Present | Absent | Half Day | Not Marked
+
         [Column("labour_id")]
         public ulong LabourId { get; set; }
+
+        [NotMapped]
+        public string? LabourName { get; set; }
 
         [Column("farm_name")]
         [MaxLength(100)]
@@ -174,12 +192,24 @@ namespace FarmManagementApi.Models
         [Column("labour_id")]
         public ulong LabourId { get; set; }
 
+        [NotMapped]
+        public string? LabourName { get; set; }
+
         [Column("amount_paid")]
         public decimal AmountPaid { get; set; }
 
         [Column("payment_mode")]
         [MaxLength(50)]
         public string PaymentMode { get; set; } = "Cash";
+
+        [Column("bank_account_id")]
+        public int? BankAccountId { get; set; }
+
+        [Column("cash_account_id")]
+        public int? CashAccountId { get; set; }
+
+        [Column("finance_payment_id")]
+        public int? FinancePaymentId { get; set; }
 
         [Column("reference_no")]
         [MaxLength(100)]

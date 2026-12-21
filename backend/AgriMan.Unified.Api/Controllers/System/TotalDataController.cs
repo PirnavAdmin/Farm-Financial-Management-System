@@ -2,6 +2,7 @@ using AgriMan.Api.Data;
 using AgriMan.Expenses.Api.Data;
 using Agriman.Machinery.Api.Data;
 using FarmManagementApi.Data;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SalesApi.Data;
@@ -9,6 +10,7 @@ using SalesApi.Data;
 namespace AgriMan.Unified.Api.Controllers.System;
 
 [ApiController]
+[Authorize(Policy = "SuperAdminOnly")]
 [Route("api/total-data")]
 [Produces("application/json")]
 public class TotalDataController : ControllerBase
@@ -42,8 +44,8 @@ public class TotalDataController : ControllerBase
         var summary = await BuildSummaryAsync(cancellationToken);
         return Ok(new
         {
-            database = "Farmersdb",
-            server = "NIRANJAN\\SQLEXPRESS",
+            database = "agriman_db",
+            engine = "MySQL 8",
             generatedAtUtc = DateTime.UtcNow,
             summary
         });
@@ -372,8 +374,8 @@ public class TotalDataController : ControllerBase
 
         return Ok(new
         {
-            database = "Farmersdb",
-            server = "NIRANJAN\\SQLEXPRESS",
+            database = "agriman_db",
+            engine = "MySQL 8",
             generatedAtUtc = DateTime.UtcNow,
             maxRowsPerModule = limit,
             summary,

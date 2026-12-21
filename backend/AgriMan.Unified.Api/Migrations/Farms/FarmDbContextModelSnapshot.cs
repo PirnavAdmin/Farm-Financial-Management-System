@@ -408,16 +408,32 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasMaxLength(50)
                         .HasColumnType("varchar(50)");
 
+                    b.Property<decimal?>("CultivatedArea")
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<string>("DefaultUnit")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)");
 
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
                     b.Property<int?>("DurationDays")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ExpectedHarvestDate")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int?>("FarmId")
                         .HasColumnType("int");
 
                     b.Property<int?>("OwnerUserId")
                         .HasColumnType("int");
+
+                    b.Property<DateTime?>("PlantingDate")
+                        .HasColumnType("datetime(6)");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -490,6 +506,9 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int");
+
                     b.Property<int?>("ProductId")
                         .HasColumnType("int");
 
@@ -516,6 +535,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
                     b.Property<decimal>("TotalCost")
                         .HasColumnType("decimal(65,30)");
 
@@ -530,6 +553,47 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.HasIndex("SeasonId");
 
                     b.ToTable("crop_activities", (string)null);
+                });
+
+            modelBuilder.Entity("FarmManagementApi.Models.CropActivityAttachment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<int>("CropActivityId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<long>("FileSize")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("StorageFileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<DateTime>("UploadedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime(6)")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CropActivityId");
+
+                    b.ToTable("crop_activity_attachments", (string)null);
                 });
 
             modelBuilder.Entity("FarmManagementApi.Models.CropCategory", b =>
@@ -551,6 +615,11 @@ namespace AgriMan.Unified.Api.Migrations.Farms
 
                     b.Property<int?>("OwnerUserId")
                         .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
 
                     b.Property<string>("TenantId")
                         .HasMaxLength(64)
@@ -599,6 +668,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Property<int>("FarmId")
                         .HasColumnType("int");
 
+                    b.Property<string>("SeasonCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("varchar(40)");
+
                     b.Property<string>("SeasonName")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -609,6 +682,17 @@ namespace AgriMan.Unified.Api.Migrations.Farms
 
                     b.Property<string>("Status")
                         .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<int?>("VarietyId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("VarietyName")
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<string>("YieldUnit")
                         .HasMaxLength(30)
                         .HasColumnType("varchar(30)");
 
@@ -650,6 +734,9 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Season")
                         .IsRequired()
                         .HasColumnType("longtext");
@@ -657,6 +744,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("longtext");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
 
                     b.Property<string>("VarietyName")
                         .IsRequired()
@@ -1018,6 +1109,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
 
+                    b.Property<string>("BranchName")
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
                     b.Property<int>("FarmerId")
                         .HasColumnType("int");
 
@@ -1025,6 +1120,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)");
+
+                    b.Property<string>("PhoneNumber")
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
 
                     b.HasKey("Id");
 
@@ -1733,6 +1832,9 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasColumnType("datetime(6)")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int");
+
                     b.Property<int>("ProductId")
                         .HasColumnType("int");
 
@@ -1753,6 +1855,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)")
                         .HasDefaultValue("Main Warehouse");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
 
                     b.HasKey("Id");
 
@@ -1783,6 +1889,9 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasMaxLength(500)
                         .HasColumnType("varchar(500)");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int");
+
                     b.Property<int>("ProductId")
                         .HasColumnType("int");
 
@@ -1801,6 +1910,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
 
                     b.Property<DateTime>("TransactionDate")
                         .ValueGeneratedOnAdd()
@@ -2004,6 +2117,12 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasColumnType("datetime(6)")
                         .HasColumnName("attendance_date");
 
+                    b.Property<string>("AttendanceStatus")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)")
+                        .HasColumnName("attendance_status");
+
                     b.Property<decimal>("CalculatedAmount")
                         .HasColumnType("decimal(65,30)")
                         .HasColumnName("calculated_amount");
@@ -2079,9 +2198,21 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasColumnType("decimal(65,30)")
                         .HasColumnName("amount_paid");
 
+                    b.Property<int?>("BankAccountId")
+                        .HasColumnType("int")
+                        .HasColumnName("bank_account_id");
+
+                    b.Property<int?>("CashAccountId")
+                        .HasColumnType("int")
+                        .HasColumnName("cash_account_id");
+
                     b.Property<DateTime?>("CreatedAt")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
+
+                    b.Property<int?>("FinancePaymentId")
+                        .HasColumnType("int")
+                        .HasColumnName("finance_payment_id");
 
                     b.Property<ulong>("LabourId")
                         .HasColumnType("bigint unsigned")
@@ -2585,6 +2716,87 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.ToTable("notification_preferences", (string)null);
                 });
 
+            modelBuilder.Entity("FarmManagementApi.Models.NotificationRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("varchar(80)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Icon")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("IsRead")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<string>("NotificationKey")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("varchar(150)");
+
+                    b.Property<int>("Priority")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Severity")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<string>("SourceModule")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("varchar(80)");
+
+                    b.Property<string>("TargetNav")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("varchar(80)");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("varchar(250)");
+
+                    b.Property<string>("TypeLabel")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("varchar(80)");
+
+                    b.Property<int?>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NotificationKey");
+
+                    b.HasIndex("UserId", "TenantId", "IsDeleted");
+
+                    b.ToTable("notifications", (string)null);
+                });
+
             modelBuilder.Entity("FarmManagementApi.Models.NotificationState", b =>
                 {
                     b.Property<int>("Id")
@@ -2596,10 +2808,16 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Property<DateTime?>("ClearedAt")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<DateTime>("FirstSeenAt")
                         .HasColumnType("datetime(6)");
 
                     b.Property<bool>("IsCleared")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("IsDeleted")
                         .HasColumnType("tinyint(1)");
 
                     b.Property<bool>("IsRead")
@@ -2747,6 +2965,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("ApplicableCrops")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
                     b.Property<int>("CategoryId")
                         .HasColumnType("int");
 
@@ -2769,6 +2991,9 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasMaxLength(150)
                         .HasColumnType("varchar(150)");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int");
+
                     b.Property<decimal>("ReorderLevel")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("decimal(18,2)")
@@ -2778,6 +3003,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .ValueGeneratedOnAdd()
                         .HasColumnType("decimal(18,2)")
                         .HasDefaultValue(0m);
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
 
                     b.Property<int>("UnitId")
                         .HasColumnType("int");
@@ -2971,6 +3200,53 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.ToTable("purchase_payments", (string)null);
                 });
 
+            modelBuilder.Entity("FarmManagementApi.Models.RentalLandCropAllocation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("AllocatedArea")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("AreaUnit")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime(6)")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<int?>("CropId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CropName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<int>("RentalLandId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SeasonName")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RentalLandId");
+
+                    b.ToTable("rental_land_crop_allocations", (string)null);
+                });
+
             modelBuilder.Entity("FarmManagementApi.Models.RentalLandDocument", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3054,6 +3330,9 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasMaxLength(120)
                         .HasColumnType("varchar(120)");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int");
+
                     b.Property<string>("PinCode")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -3090,6 +3369,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
 
                     b.Property<string>("TenantMobile")
                         .IsRequired()
@@ -3214,6 +3497,9 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Property<decimal>("BookStock")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int");
+
                     b.Property<decimal>("PhysicalStock")
                         .HasColumnType("decimal(18,2)");
 
@@ -3235,6 +3521,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)")
                         .HasDefaultValue("Main Warehouse");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
 
                     b.HasKey("Id");
 
@@ -3515,6 +3805,10 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasColumnType("longtext")
                         .HasColumnName("notes");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int")
+                        .HasColumnName("owner_user_id");
+
                     b.Property<decimal>("PaidAmount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("decimal(12,2)")
@@ -3543,6 +3837,11 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .HasMaxLength(150)
                         .HasColumnType("varchar(150)")
                         .HasColumnName("supplier_name");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("tenant_id");
 
                     b.Property<string>("TransactionCode")
                         .IsRequired()
@@ -3688,6 +3987,17 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Navigation("CropRef");
 
                     b.Navigation("FarmRef");
+                });
+
+            modelBuilder.Entity("FarmManagementApi.Models.CropActivityAttachment", b =>
+                {
+                    b.HasOne("FarmManagementApi.Models.CropActivity", "CropActivity")
+                        .WithMany("Attachments")
+                        .HasForeignKey("CropActivityId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CropActivity");
                 });
 
             modelBuilder.Entity("FarmManagementApi.Models.CropSeason", b =>
@@ -3953,6 +4263,17 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Navigation("Purchase");
                 });
 
+            modelBuilder.Entity("FarmManagementApi.Models.RentalLandCropAllocation", b =>
+                {
+                    b.HasOne("FarmManagementApi.Models.RentalLandRecord", "RentalLand")
+                        .WithMany("CropAllocations")
+                        .HasForeignKey("RentalLandId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("RentalLand");
+                });
+
             modelBuilder.Entity("FarmManagementApi.Models.RentalLandDocument", b =>
                 {
                     b.HasOne("FarmManagementApi.Models.RentalLandRecord", "RentalLand")
@@ -4013,6 +4334,11 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Navigation("Reconciliations");
                 });
 
+            modelBuilder.Entity("FarmManagementApi.Models.CropActivity", b =>
+                {
+                    b.Navigation("Attachments");
+                });
+
             modelBuilder.Entity("FarmManagementApi.Models.Farm", b =>
                 {
                     b.Navigation("Documents");
@@ -4070,6 +4396,8 @@ namespace AgriMan.Unified.Api.Migrations.Farms
 
             modelBuilder.Entity("FarmManagementApi.Models.RentalLandRecord", b =>
                 {
+                    b.Navigation("CropAllocations");
+
                     b.Navigation("Documents");
                 });
 

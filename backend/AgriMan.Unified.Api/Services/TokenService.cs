@@ -11,20 +11,31 @@ namespace AgriMan.Api.Services
     {
         (string Token, DateTime ExpiresAt) GenerateAccessToken(User user, List<string> roles, bool rememberMe);
         string GenerateRefreshToken();
+        string HashRefreshToken(string rawToken);
     }
 
     public class TokenService : ITokenService
     {
         private readonly IConfiguration _configuration;
+        private readonly IHostEnvironment? _environment;
 
-        public TokenService(IConfiguration configuration)
+        public TokenService(IConfiguration configuration, IHostEnvironment? environment = null)
         {
             _configuration = configuration;
+            _environment = environment;
         }
 
         public (string Token, DateTime ExpiresAt) GenerateAccessToken(User user, List<string> roles, bool rememberMe)
         {
-            var jwtKey = _configuration["Jwt:Key"] ?? "AGRIMAN_SUPER_SECURE_JWT_SECRET_KEY_FOR_AUTHENTICATION_2026_!@#$%^";
+            var jwtKey = _configuration["Jwt:Key"] ?? Environment.GetEnvironmentVariable("AGRIMAN_JWT_KEY");
+            if (string.IsNullOrWhiteSpace(jwtKey))
+            {
+                if (_environment != null && !_environment.IsDevelopment())
+                {
+                    throw new InvalidOperationException("Jwt:Key (or AGRIMAN_JWT_KEY) must be configured in non-development environments.");
+                }
+                jwtKey = "AGRIMAN_DEV_ONLY_EPHEMERAL_SIGNING_KEY_DO_NOT_USE_IN_PROD_2026!";
+            }
             var issuer = _configuration["Jwt:Issuer"] ?? "AGRIMAN_API";
             var audience = _configuration["Jwt:Audience"] ?? "AGRIMAN_Frontend";
 
@@ -53,6 +64,11 @@ namespace AgriMan.Api.Services
                 claims.Add(new Claim("tenant_id", trimmedTenant));
             }
 
+            if (user.CompanyId.HasValue && user.CompanyId.Value > 0)
+            {
+                claims.Add(new Claim("CompanyId", user.CompanyId.Value.ToString()));
+            }
+
             if (user.FarmerId.HasValue && user.FarmerId.Value > 0)
             {
                 var farmerIdStr = user.FarmerId.Value.ToString();
@@ -65,10 +81,11 @@ namespace AgriMan.Api.Services
                 claims.Add(new Claim(ClaimTypes.Role, role));
             }
 
-            // Expiry based on RememberMe
-            var expiration = rememberMe
-                ? DateTime.UtcNow.AddDays(Convert.ToDouble(_configuration["Jwt:RememberMeExpirationDays"] ?? "30"))
-                : DateTime.UtcNow.AddMinutes(Convert.ToDouble(_configuration["Jwt:AccessTokenExpirationMinutes"] ?? "120"));
+            // Keep stateless access tokens short-lived regardless of RememberMe; RememberMe extends refresh token TTL.
+            var configuredMinutes = double.TryParse(_configuration["Jwt:AccessTokenExpirationMinutes"], out var mins) && mins > 0
+                ? Math.Clamp(mins, 5, 60)
+                : 30;
+            var expiration = DateTime.UtcNow.AddMinutes(configuredMinutes);
 
             var token = new JwtSecurityToken(
                 issuer: issuer,
@@ -85,6 +102,12 @@ namespace AgriMan.Api.Services
         {
             var randomBytes = RandomNumberGenerator.GetBytes(64);
             return Convert.ToBase64String(randomBytes);
+        }
+
+        public string HashRefreshToken(string rawToken)
+        {
+            var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(rawToken ?? string.Empty));
+            return Convert.ToHexString(bytes).ToLowerInvariant();
         }
     }
 }

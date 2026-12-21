@@ -146,6 +146,8 @@ public class CreateProductDto
     public string StorageLocation { get; set; } = "Main Warehouse";
     [MaxLength(500)]
     public string? Description { get; set; }
+    [MaxLength(500)]
+    public string? ApplicableCrops { get; set; }
     public bool IsActive { get; set; } = true;
 }
 
@@ -209,6 +211,8 @@ public class UpdateProductDto
 
     [MaxLength(500)]
     public string? Description { get; set; }
+    [MaxLength(500)]
+    public string? ApplicableCrops { get; set; }
     public bool IsActive { get; set; } = true;
 }
 
@@ -243,6 +247,7 @@ public class ProductDetailDto
     public decimal CurrentStock { get; set; }
     public decimal ReservedStock { get; set; }
     public string? Description { get; set; }
+    public string? ApplicableCrops { get; set; }
     public bool IsActive { get; set; } = true;
     public string Status => IsActive ? "Active" : "Inactive";
 }

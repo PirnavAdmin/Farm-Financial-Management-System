@@ -12,6 +12,7 @@ public class MachineryDbContext : DbContext
     public DbSet<Models.Machinery> Machineries => Set<Models.Machinery>();
     public DbSet<MachineryExpense> MachineryExpenses => Set<MachineryExpense>();
     public DbSet<MachineryExpenseType> MachineryExpenseTypes => Set<MachineryExpenseType>();
+    public DbSet<MachineryRental> MachineryRentals => Set<MachineryRental>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -34,7 +35,32 @@ public class MachineryDbContext : DbContext
             entity.HasIndex(e => e.MachineName);
             entity.HasIndex(e => e.MachineType);
             entity.HasIndex(e => e.Status);
-            entity.HasIndex(e => e.RegistrationNo);
+            entity.HasIndex(e => new { e.TenantId, e.RegistrationNo });
+            entity.HasIndex(e => e.TenantId);
+        });
+
+        modelBuilder.Entity<MachineryRental>(entity =>
+        {
+            entity.ToTable("machinery_rentals");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.RentalCode).IsRequired().HasMaxLength(40);
+            entity.Property(e => e.MachineName).HasMaxLength(150);
+            entity.Property(e => e.FarmerName).IsRequired().HasMaxLength(150);
+            entity.Property(e => e.UsageBasis).HasMaxLength(30).HasDefaultValue("Hourly");
+            entity.Property(e => e.Status).HasMaxLength(30).HasDefaultValue("Active");
+            entity.Property(e => e.PaymentStatus).HasMaxLength(30).HasDefaultValue("Pending");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+
+            entity.HasIndex(e => new { e.TenantId, e.RentalCode }).IsUnique();
+            entity.HasIndex(e => e.MachineryId);
+            entity.HasIndex(e => e.FarmerId);
+            entity.HasIndex(e => e.StartDateTime);
+            entity.HasIndex(e => e.Status);
+
+            entity.HasOne(e => e.Machinery)
+                .WithMany(m => m.Rentals)
+                .HasForeignKey(e => e.MachineryId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<MachineryExpense>(entity =>
@@ -137,5 +163,92 @@ public class MachineryDbContext : DbContext
                 }
             );
         });
+    }
+
+    public static async Task EnsureMachinerySchemaAsync(MachineryDbContext db)
+    {
+        if (!db.Database.IsRelational()) return;
+
+        static async Task AddColIfMissingAsync(MachineryDbContext ctx, string table, string col, string def)
+        {
+            var conn = ctx.Database.GetDbConnection();
+            if (conn.State != System.Data.ConnectionState.Open) await conn.OpenAsync();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @t AND COLUMN_NAME = @c";
+            var pt = cmd.CreateParameter(); pt.ParameterName = "@t"; pt.Value = table; cmd.Parameters.Add(pt);
+            var pc = cmd.CreateParameter(); pc.ParameterName = "@c"; pc.Value = col; cmd.Parameters.Add(pc);
+            var exists = Convert.ToInt64(await cmd.ExecuteScalarAsync()) > 0;
+            if (!exists)
+            {
+                await using var alterCmd = conn.CreateCommand();
+                alterCmd.CommandText = $"ALTER TABLE `{table}` ADD COLUMN `{col}` {def};";
+                await alterCmd.ExecuteNonQueryAsync();
+            }
+        }
+
+        // machinery new columns
+        await AddColIfMissingAsync(db, "machinery", "MachineCode", "VARCHAR(40) NULL");
+        await AddColIfMissingAsync(db, "machinery", "ModelNumber", "VARCHAR(100) NULL");
+        await AddColIfMissingAsync(db, "machinery", "Manufacturer", "VARCHAR(100) NULL");
+        await AddColIfMissingAsync(db, "machinery", "Notes", "VARCHAR(500) NULL");
+        await AddColIfMissingAsync(db, "machinery", "RentalRate", "DECIMAL(18,2) NULL");
+        await AddColIfMissingAsync(db, "machinery", "RentalBasis", "VARCHAR(30) NULL");
+        await AddColIfMissingAsync(db, "machinery", "PhotosJson", "LONGTEXT NULL");
+        await AddColIfMissingAsync(db, "machinery", "OwnerUserId", "INT NULL");
+        await AddColIfMissingAsync(db, "machinery", "TenantId", "VARCHAR(64) NULL");
+
+        // machinery_expenses new columns
+        await AddColIfMissingAsync(db, "machinery_expenses", "ExpenseCode", "VARCHAR(40) NULL");
+        await AddColIfMissingAsync(db, "machinery_expenses", "Quantity", "DECIMAL(18,2) NULL");
+        await AddColIfMissingAsync(db, "machinery_expenses", "Unit", "VARCHAR(30) NULL");
+        await AddColIfMissingAsync(db, "machinery_expenses", "Supplier", "VARCHAR(150) NULL");
+        await AddColIfMissingAsync(db, "machinery_expenses", "Description", "VARCHAR(500) NULL");
+        await AddColIfMissingAsync(db, "machinery_expenses", "Notes", "VARCHAR(500) NULL");
+        await AddColIfMissingAsync(db, "machinery_expenses", "ReceiptAttachmentUrl", "VARCHAR(300) NULL");
+        await AddColIfMissingAsync(db, "machinery_expenses", "PaymentMode", "VARCHAR(50) NULL");
+        await AddColIfMissingAsync(db, "machinery_expenses", "BankAccountId", "INT NULL");
+        await AddColIfMissingAsync(db, "machinery_expenses", "CashAccountId", "INT NULL");
+        await AddColIfMissingAsync(db, "machinery_expenses", "PaymentStatus", "VARCHAR(30) NULL DEFAULT 'Paid'");
+        await AddColIfMissingAsync(db, "machinery_expenses", "ReferenceNo", "VARCHAR(100) NULL");
+        await AddColIfMissingAsync(db, "machinery_expenses", "OwnerUserId", "INT NULL");
+        await AddColIfMissingAsync(db, "machinery_expenses", "TenantId", "VARCHAR(64) NULL");
+
+        // machinery_rentals table
+        await db.Database.ExecuteSqlRawAsync(@"
+CREATE TABLE IF NOT EXISTS `machinery_rentals` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `RentalCode` VARCHAR(40) NOT NULL,
+    `MachineryId` INT NOT NULL,
+    `MachineName` VARCHAR(150) NOT NULL DEFAULT '',
+    `FarmerId` INT NULL,
+    `FarmerName` VARCHAR(150) NOT NULL,
+    `FarmerContact` VARCHAR(30) NULL,
+    `LandArea` DECIMAL(18,2) NULL,
+    `LandUnit` VARCHAR(30) NULL DEFAULT 'Acres',
+    `StartDateTime` DATETIME(6) NOT NULL,
+    `EndDateTime` DATETIME(6) NOT NULL,
+    `UsageBasis` VARCHAR(30) NOT NULL DEFAULT 'Hourly',
+    `HourlyDuration` DECIMAL(18,2) NOT NULL DEFAULT 0,
+    `Rate` DECIMAL(18,2) NOT NULL DEFAULT 0,
+    `TotalCharge` DECIMAL(18,2) NOT NULL DEFAULT 0,
+    `Purpose` VARCHAR(200) NULL,
+    `PhotosJson` LONGTEXT NULL,
+    `Notes` VARCHAR(500) NULL,
+    `Status` VARCHAR(30) NOT NULL DEFAULT 'Active',
+    `PaymentStatus` VARCHAR(30) NOT NULL DEFAULT 'Pending',
+    `BankAccountId` INT NULL,
+    `CashAccountId` INT NULL,
+    `OwnerUserId` INT NULL,
+    `TenantId` VARCHAR(64) NULL,
+    `CreatedAt` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    `UpdatedAt` DATETIME(6) NULL,
+    PRIMARY KEY (`Id`),
+    UNIQUE KEY `IX_machinery_rentals_TenantId_RentalCode` (`TenantId`, `RentalCode`),
+    KEY `IX_machinery_rentals_MachineryId` (`MachineryId`),
+    KEY `IX_machinery_rentals_FarmerId` (`FarmerId`),
+    KEY `IX_machinery_rentals_StartDateTime` (`StartDateTime`),
+    KEY `IX_machinery_rentals_Status` (`Status`),
+    CONSTRAINT `FK_machinery_rentals_machinery_MachineryId` FOREIGN KEY (`MachineryId`) REFERENCES `machinery` (`Id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;");
     }
 }

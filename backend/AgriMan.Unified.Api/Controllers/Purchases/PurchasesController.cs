@@ -1,6 +1,7 @@
 ﻿using FarmManagementApi.Data;
 using FarmManagementApi.DTOs;
 using FarmManagementApi.Models;
+using FarmManagementApi.Services;
 using FarmManagementApi.Services.Finance;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -14,10 +15,37 @@ namespace FarmManagementApi.Controllers
     public class PurchasesController : ControllerBase
     {
         private readonly FarmDbContext _context;
+        private readonly IBankAccountService? _bankAccountService;
 
-        public PurchasesController(FarmDbContext context)
+        public PurchasesController(FarmDbContext context, IBankAccountService? bankAccountService = null)
         {
             _context = context;
+            _bankAccountService = bankAccountService;
+        }
+
+        private async Task<string> GenerateNextPurchaseNoAsync()
+        {
+            var prefix = $"PUR-{DateTime.UtcNow:yyyyMMdd}-";
+            var existingNos = await _context.Purchases
+                .AsNoTracking()
+                .Where(p => p.PurchaseNo.StartsWith(prefix))
+                .Select(p => p.PurchaseNo)
+                .ToListAsync();
+            var maxSeq = 0;
+            foreach (var no in existingNos)
+            {
+                if (no.Length > prefix.Length && int.TryParse(no.Substring(prefix.Length), out var n) && n > maxSeq)
+                    maxSeq = n;
+            }
+            return $"{prefix}{maxSeq + 1:D4}";
+        }
+
+        // GET: api/purchases/next-number
+        [HttpGet("next-number")]
+        public async Task<IActionResult> GetNextPurchaseNumber()
+        {
+            var next = await GenerateNextPurchaseNoAsync();
+            return Ok(new { nextNumber = next, purchaseNo = next });
         }
 
         private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
@@ -130,9 +158,19 @@ namespace FarmManagementApi.Controllers
             if (supplier == null || !scope.CanAccessRecord(supplier.OwnerUserId, supplier.FarmerId, supplier.TenantId, forWrite: true))
                 return BadRequest(new { message = $"Supplier with ID {dto.SupplierId} does not exist or access is denied." });
 
-            // Generate unique Purchase Number (e.g., PUR-20261029-XXXX)
-            var count = await _context.Purchases.CountAsync();
-            var purchaseNo = $"PUR-{DateTime.UtcNow:yyyyMMdd}-{count + 1:D4}";
+            if (dto.FarmId.HasValue && !await _context.Farms.AsNoTracking().AnyAsync(f => f.Id == dto.FarmId.Value))
+                return BadRequest(new { message = $"Farm with ID {dto.FarmId.Value} does not exist." });
+            if (dto.CropId.HasValue && !await _context.Crops.AsNoTracking().AnyAsync(c => c.Id == dto.CropId.Value))
+                return BadRequest(new { message = $"Crop with ID {dto.CropId.Value} does not exist." });
+
+            foreach (var itemDto in dto.Items)
+            {
+                if (itemDto.Discount < 0 || itemDto.TaxRate < 0)
+                    return BadRequest(new { message = "Item discount and tax cannot be negative." });
+            }
+
+            // Generate unique collision-safe Purchase Number (e.g., PUR-20261029-XXXX)
+            var purchaseNo = await GenerateNextPurchaseNoAsync();
 
             var purchase = new Purchase
             {
@@ -175,13 +213,17 @@ namespace FarmManagementApi.Controllers
             purchase.SubTotal = subTotal;
             purchase.DiscountAmount = totalDiscount;
             purchase.TaxAmount = totalTax;
-            purchase.TotalAmount = subTotal - totalDiscount + totalTax;
+            purchase.TotalAmount = Math.Max(0m, subTotal - totalDiscount + totalTax);
 
             // Handle optional initial payment / payment status
             decimal initialPayment = dto.PaidAmount ?? 0;
             if (!dto.PaidAmount.HasValue && string.Equals(dto.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase))
             {
                 initialPayment = purchase.TotalAmount;
+            }
+            if (initialPayment < 0 || initialPayment > purchase.TotalAmount)
+            {
+                return BadRequest(new { message = $"Paid amount ({initialPayment}) must be between 0 and total amount ({purchase.TotalAmount})." });
             }
             if (initialPayment > 0)
             {
@@ -199,35 +241,72 @@ namespace FarmManagementApi.Controllers
             purchase.BalanceAmount = Math.Max(0, purchase.TotalAmount - initialPayment);
             purchase.PaymentStatus = ComputePaymentStatus(dto.PaymentStatus, purchase.TotalAmount, purchase.PaidAmount, purchase.BalanceAmount);
 
-            var strategy = _context.Database.CreateExecutionStrategy();
-            var stockSyncError = await strategy.ExecuteAsync<string?>(async () =>
+            string? stockSyncError = null;
+            var defaultLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
+            if (_context.Database.IsRelational())
             {
-                await using var tx = await _context.Database.BeginTransactionAsync();
-                try
+                var strategy = _context.Database.CreateExecutionStrategy();
+                stockSyncError = await strategy.ExecuteAsync<string?>(async () =>
                 {
-                    _context.Purchases.Add(purchase);
-                    await _context.SaveChangesAsync();
-
-                    var defaultLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
-                    var txAdded = await ApplyPurchaseStockInAsync(purchase, supplier.Name ?? string.Empty, dto.Items, defaultLoc);
-                    if (txAdded)
+                    await using var tx = await _context.Database.BeginTransactionAsync();
+                    try
                     {
+                        _context.Purchases.Add(purchase);
                         await _context.SaveChangesAsync();
-                    }
 
-                    await tx.CommitAsync();
-                    return null;
-                }
-                catch
+                        var (txAdded, err) = await ApplyPurchaseStockInAsync(purchase, supplier.Name ?? string.Empty, dto.Items, defaultLoc);
+                        if (err != null)
+                        {
+                            await tx.RollbackAsync();
+                            return err;
+                        }
+                        await SyncPurchaseSupplierTransactionAsync(purchase, supplier);
+                        await _context.SaveChangesAsync();
+
+                        await tx.CommitAsync();
+                        return null;
+                    }
+                    catch
+                    {
+                        await tx.RollbackAsync();
+                        throw;
+                    }
+                });
+            }
+            else
+            {
+                _context.Purchases.Add(purchase);
+                await _context.SaveChangesAsync();
+                var (_, err) = await ApplyPurchaseStockInAsync(purchase, supplier.Name ?? string.Empty, dto.Items, defaultLoc);
+                if (err != null)
                 {
-                    await tx.RollbackAsync();
-                    throw;
+                    _context.Purchases.Remove(purchase);
+                    await _context.SaveChangesAsync();
+                    return BadRequest(new { message = err });
                 }
-            });
+                await SyncPurchaseSupplierTransactionAsync(purchase, supplier);
+                await _context.SaveChangesAsync();
+            }
 
             if (stockSyncError != null)
             {
                 return BadRequest(new { message = stockSyncError });
+            }
+
+            if (initialPayment > 0 && _bankAccountService != null && (dto.BankAccountId.HasValue || dto.CashAccountId.HasValue))
+            {
+                var kind = dto.BankAccountId.HasValue ? "bank" : "cash";
+                var accId = dto.BankAccountId ?? dto.CashAccountId!.Value;
+                await _bankAccountService.RecordMovementAsync(kind, accId, isWithdrawal: true, new CreateBankTransactionDto
+                {
+                    TransactionDate = purchase.PurchaseDate,
+                    Amount = initialPayment,
+                    TransactionType = "Withdrawal",
+                    Description = $"Purchase payment for {purchase.PurchaseNo} ({supplier.Name})",
+                    ReferenceNo = dto.ReferenceNumber ?? purchase.PurchaseNo,
+                    Category = "Purchase",
+                    Remarks = purchase.Notes
+                });
             }
 
             var created = await _context.Purchases
@@ -261,6 +340,17 @@ namespace FarmManagementApi.Controllers
             var supplier = await _context.Suppliers.FirstOrDefaultAsync(s => s.Id == dto.SupplierId);
             if (supplier == null || !scope.CanAccessRecord(supplier.OwnerUserId, supplier.FarmerId, supplier.TenantId, forWrite: true))
                 return BadRequest(new { message = $"Supplier with ID {dto.SupplierId} does not exist or access is denied." });
+
+            if (dto.FarmId.HasValue && !await _context.Farms.AsNoTracking().AnyAsync(f => f.Id == dto.FarmId.Value))
+                return BadRequest(new { message = $"Farm with ID {dto.FarmId.Value} does not exist." });
+            if (dto.CropId.HasValue && !await _context.Crops.AsNoTracking().AnyAsync(c => c.Id == dto.CropId.Value))
+                return BadRequest(new { message = $"Crop with ID {dto.CropId.Value} does not exist." });
+
+            foreach (var itemDto in dto.Items)
+            {
+                if (itemDto.Discount < 0 || itemDto.TaxRate < 0)
+                    return BadRequest(new { message = "Item discount and tax cannot be negative." });
+            }
 
             purchase.PurchaseDate = dto.PurchaseDate ?? purchase.PurchaseDate;
             purchase.FarmerId = dto.FarmerId;
@@ -301,11 +391,14 @@ namespace FarmManagementApi.Controllers
             purchase.SubTotal = subTotal;
             purchase.DiscountAmount = totalDiscount;
             purchase.TaxAmount = totalTax;
-            purchase.TotalAmount = subTotal - totalDiscount + totalTax;
+            purchase.TotalAmount = Math.Max(0m, subTotal - totalDiscount + totalTax);
 
+            var previousPaid = purchase.PaidAmount;
             if (dto.PaidAmount.HasValue)
             {
-                purchase.PaidAmount = Math.Max(0, dto.PaidAmount.Value);
+                if (dto.PaidAmount.Value < 0 || dto.PaidAmount.Value > purchase.TotalAmount)
+                    return BadRequest(new { message = $"Paid amount ({dto.PaidAmount.Value}) must be between 0 and total amount ({purchase.TotalAmount})." });
+                purchase.PaidAmount = dto.PaidAmount.Value;
             }
             else if (string.Equals(dto.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase))
             {
@@ -323,36 +416,98 @@ namespace FarmManagementApi.Controllers
                 purchase.PaidAmount = 0;
             }
 
+            // Reconcile PurchasePayments child records with updated PaidAmount
+            var paymentDelta = purchase.PaidAmount - previousPaid;
+            if (paymentDelta > 0)
+            {
+                purchase.Payments.Add(new PurchasePayment
+                {
+                    PurchaseId = purchase.Id,
+                    Amount = paymentDelta,
+                    PaymentMode = dto.PaymentMode ?? "Cash",
+                    BankOrCash = dto.BankOrCash ?? "Cash",
+                    Notes = "Purchase update payment adjustment",
+                    PaymentDate = DateTime.UtcNow
+                });
+            }
+            else if (paymentDelta < 0 && purchase.Payments.Count > 0)
+            {
+                var toReduce = Math.Abs(paymentDelta);
+                foreach (var pay in purchase.Payments.OrderByDescending(p => p.PaymentDate).ThenByDescending(p => p.Id).ToList())
+                {
+                    if (toReduce <= 0) break;
+                    if (pay.Amount <= toReduce)
+                    {
+                        toReduce -= pay.Amount;
+                        _context.PurchasePayments.Remove(pay);
+                        purchase.Payments.Remove(pay);
+                    }
+                    else
+                    {
+                        pay.Amount -= toReduce;
+                        toReduce = 0;
+                    }
+                }
+            }
+
             purchase.BalanceAmount = Math.Max(0, purchase.TotalAmount - purchase.PaidAmount);
             purchase.PaymentStatus = ComputePaymentStatus(dto.PaymentStatus, purchase.TotalAmount, purchase.PaidAmount, purchase.BalanceAmount);
 
-            var strategy = _context.Database.CreateExecutionStrategy();
-            var stockError = await strategy.ExecuteAsync<string?>(async () =>
+            string? stockError = null;
+            var defaultLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
+            if (_context.Database.IsRelational())
             {
-                await using var tx = await _context.Database.BeginTransactionAsync();
-                try
+                var strategy = _context.Database.CreateExecutionStrategy();
+                stockError = await strategy.ExecuteAsync<string?>(async () =>
                 {
-                    var touchedInventories = await ReversePurchaseStockAsync(purchase.PurchaseNo, clampToZero: false);
-                    var defaultLoc = string.IsNullOrWhiteSpace(dto.StorageLocation) ? "Main Warehouse" : dto.StorageLocation.Trim();
-                    await ApplyPurchaseStockInAsync(purchase, supplier.Name ?? string.Empty, dto.Items, defaultLoc, touchedInventories);
+                    await using var tx = await _context.Database.BeginTransactionAsync();
+                    try
+                    {
+                        var touchedInventories = await ReversePurchaseStockAsync(purchase.PurchaseNo, clampToZero: false);
+                        var (_, applyErr) = await ApplyPurchaseStockInAsync(purchase, supplier.Name ?? string.Empty, dto.Items, defaultLoc, touchedInventories);
+                        if (applyErr != null)
+                        {
+                            await tx.RollbackAsync();
+                            return applyErr;
+                        }
 
-                    var negativeInv = touchedInventories.FirstOrDefault(i => i.CurrentStock < 0);
-                    if (negativeInv != null)
+                        var invalidInv = touchedInventories.FirstOrDefault(i => i.CurrentStock < 0 || i.CurrentStock < i.ReservedStock);
+                        if (invalidInv != null)
+                        {
+                            await tx.RollbackAsync();
+                            return $"Cannot reduce purchase quantity below already issued or reserved stock at '{invalidInv.StorageLocation}' (resulting stock: {invalidInv.CurrentStock}, reserved: {invalidInv.ReservedStock}).";
+                        }
+
+                        await SyncPurchaseSupplierTransactionAsync(purchase, supplier);
+                        await _context.SaveChangesAsync();
+                        await tx.CommitAsync();
+                        return null;
+                    }
+                    catch
                     {
                         await tx.RollbackAsync();
-                        return $"Cannot reduce purchase quantity below already issued stock at '{negativeInv.StorageLocation}' (resulting stock: {negativeInv.CurrentStock}).";
+                        throw;
                     }
-
-                    await _context.SaveChangesAsync();
-                    await tx.CommitAsync();
-                    return null;
-                }
-                catch
+                });
+            }
+            else
+            {
+                var touchedInventories = await ReversePurchaseStockAsync(purchase.PurchaseNo, clampToZero: false);
+                var (_, applyErr) = await ApplyPurchaseStockInAsync(purchase, supplier.Name ?? string.Empty, dto.Items, defaultLoc, touchedInventories);
+                if (applyErr != null)
                 {
-                    await tx.RollbackAsync();
-                    throw;
+                    _context.ChangeTracker.Clear();
+                    return BadRequest(new { message = applyErr });
                 }
-            });
+                var invalidInv = touchedInventories.FirstOrDefault(i => i.CurrentStock < 0 || i.CurrentStock < i.ReservedStock);
+                if (invalidInv != null)
+                {
+                    _context.ChangeTracker.Clear();
+                    return BadRequest(new { error = "INSUFFICIENT_STOCK", message = $"Cannot reduce purchase quantity below already issued or reserved stock at '{invalidInv.StorageLocation}'." });
+                }
+                await SyncPurchaseSupplierTransactionAsync(purchase, supplier);
+                await _context.SaveChangesAsync();
+            }
 
             if (stockError != null)
             {
@@ -417,7 +572,30 @@ namespace FarmManagementApi.Controllers
             purchase.BalanceAmount = purchase.TotalAmount - purchase.PaidAmount;
             purchase.PaymentStatus = purchase.BalanceAmount <= 0 ? "Paid" : "Partial";
 
+            var supplier = await _context.Suppliers.AsNoTracking().FirstOrDefaultAsync(s => s.Id == purchase.SupplierId);
+            if (supplier != null)
+            {
+                await SyncPurchaseSupplierTransactionAsync(purchase, supplier);
+            }
+
             await _context.SaveChangesAsync();
+
+            if (_bankAccountService != null && (dto.BankAccountId.HasValue || dto.CashAccountId.HasValue))
+            {
+                var kind = dto.BankAccountId.HasValue ? "bank" : "cash";
+                var accId = dto.BankAccountId ?? dto.CashAccountId!.Value;
+                await _bankAccountService.RecordMovementAsync(kind, accId, isWithdrawal: true, new CreateBankTransactionDto
+                {
+                    TransactionDate = payment.PaymentDate,
+                    Amount = payment.Amount,
+                    TransactionType = "Withdrawal",
+                    Description = $"Purchase payment for {purchase.PurchaseNo}",
+                    ReferenceNo = payment.ReferenceNumber ?? purchase.PurchaseNo,
+                    Category = "Purchase",
+                    Remarks = payment.Notes
+                });
+            }
+
             return Ok(purchase);
         }
 
@@ -447,6 +625,12 @@ namespace FarmManagementApi.Controllers
                             await tx.RollbackAsync();
                             return $"Cannot delete purchase '{purchase.PurchaseNo}' because stock at '{invalidInv.StorageLocation}' has already been issued or reserved (resulting stock: {invalidInv.CurrentStock}, reserved: {invalidInv.ReservedStock}).";
                         }
+
+                        var linkedSupTxs = await _context.SupplierTransactions
+                            .Where(t => t.ReferenceNo == purchase.PurchaseNo && t.SupplierId == purchase.SupplierId)
+                            .ToListAsync();
+                        if (linkedSupTxs.Count > 0)
+                            _context.SupplierTransactions.RemoveRange(linkedSupTxs);
 
                         _context.Purchases.Remove(purchase);
                         await _context.SaveChangesAsync();
@@ -479,11 +663,62 @@ namespace FarmManagementApi.Controllers
                     });
                 }
 
+                var linkedSupTxs = await _context.SupplierTransactions
+                    .Where(t => t.ReferenceNo == purchase.PurchaseNo && t.SupplierId == purchase.SupplierId)
+                    .ToListAsync();
+                if (linkedSupTxs.Count > 0)
+                    _context.SupplierTransactions.RemoveRange(linkedSupTxs);
+
                 _context.Purchases.Remove(purchase);
                 await _context.SaveChangesAsync();
             }
 
             return NoContent();
+        }
+
+        private async Task SyncPurchaseSupplierTransactionAsync(Purchase purchase, Supplier supplier)
+        {
+            var existing = await _context.SupplierTransactions
+                .FirstOrDefaultAsync(t => t.SupplierId == purchase.SupplierId && t.ReferenceNo == purchase.PurchaseNo);
+
+            var status = purchase.BalanceAmount <= 0 && purchase.TotalAmount > 0
+                ? "Paid"
+                : (purchase.PaidAmount > 0 ? "Partially Paid" : "Pending");
+            var itemsSummary = string.Join(", ", purchase.Items.Select(i => $"{i.ProductName} ({i.Quantity})").Take(4));
+
+            if (existing == null)
+            {
+                var maxId = await _context.SupplierTransactions.AsNoTracking().Select(t => (long?)t.Id).MaxAsync() ?? 0;
+                _context.SupplierTransactions.Add(new SupplierTransaction
+                {
+                    TransactionCode = $"STX-{maxId + 1:D3}",
+                    TransactionDate = purchase.PurchaseDate,
+                    SupplierId = purchase.SupplierId,
+                    SupplierName = supplier.SupplierName ?? supplier.Name ?? $"Supplier {purchase.SupplierId}",
+                    TransactionType = "Purchase",
+                    ReferenceNo = purchase.PurchaseNo,
+                    Category = "Purchase Order",
+                    ItemsSummary = itemsSummary,
+                    Amount = purchase.TotalAmount,
+                    PaidAmount = purchase.PaidAmount,
+                    BalanceAmount = purchase.BalanceAmount,
+                    PaymentStatus = status,
+                    Notes = purchase.Notes,
+                    OwnerUserId = purchase.OwnerUserId,
+                    TenantId = purchase.TenantId,
+                    CreatedAt = DateTime.UtcNow
+                });
+            }
+            else
+            {
+                existing.TransactionDate = purchase.PurchaseDate;
+                existing.ItemsSummary = itemsSummary;
+                existing.Amount = purchase.TotalAmount;
+                existing.PaidAmount = purchase.PaidAmount;
+                existing.BalanceAmount = purchase.BalanceAmount;
+                existing.PaymentStatus = status;
+                existing.Notes = purchase.Notes;
+            }
         }
 
         private async Task<List<Inventory>> ReversePurchaseStockAsync(string purchaseNo, bool clampToZero)
@@ -520,7 +755,7 @@ namespace FarmManagementApi.Controllers
             return touched;
         }
 
-        private async Task<bool> ApplyPurchaseStockInAsync(
+        private async Task<(bool TxAdded, string? Error)> ApplyPurchaseStockInAsync(
             Purchase purchase,
             string supplierName,
             IEnumerable<PurchaseItemDto> items,
@@ -545,6 +780,10 @@ namespace FarmManagementApi.Controllers
                 {
                     continue;
                 }
+                if (!matchedProduct.IsActive)
+                {
+                    return (false, $"Product '{matchedProduct.Name}' is inactive and cannot receive stock from purchase.");
+                }
 
                 var loc = string.IsNullOrWhiteSpace(itemDto.StorageLocation) ? defaultLocation : itemDto.StorageLocation.Trim();
                 var inv = _context.Inventory.Local.FirstOrDefault(
@@ -560,7 +799,9 @@ namespace FarmManagementApi.Controllers
                         StorageLocation = loc,
                         CurrentStock = itemDto.Quantity,
                         RowVersion = 1,
-                        LastUpdated = DateTime.UtcNow
+                        LastUpdated = DateTime.UtcNow,
+                        OwnerUserId = purchase.OwnerUserId,
+                        TenantId = purchase.TenantId
                     };
                     _context.Inventory.Add(inv);
                 }
@@ -589,12 +830,14 @@ namespace FarmManagementApi.Controllers
                     FarmId = purchase.FarmId.HasValue ? (int?)purchase.FarmId.Value : null,
                     CropId = purchase.CropId.HasValue ? (int?)purchase.CropId.Value : null,
                     Notes = $"Ref:{purchase.PurchaseNo} | Supplier:{supplierName}" + (string.IsNullOrWhiteSpace(purchase.Notes) ? "" : $" | {purchase.Notes}"),
-                    BalanceAfterTransaction = inv.CurrentStock
+                    BalanceAfterTransaction = inv.CurrentStock,
+                    OwnerUserId = purchase.OwnerUserId,
+                    TenantId = purchase.TenantId
                 });
                 txAdded = true;
             }
 
-            return txAdded;
+            return (txAdded, null);
         }
     }
 }

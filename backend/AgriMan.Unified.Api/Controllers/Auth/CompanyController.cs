@@ -26,12 +26,42 @@ namespace AgriMan.Api.Controllers
         }
 
         /// <summary>
-        /// Get organization profile and company settings
+        /// Get organization profile and company settings (tenant-scoped via Companies table when TenantId is present)
         /// </summary>
         [HttpGet]
         [ProducesResponseType(typeof(CompanySettingResponseDto), StatusCodes.Status200OK)]
         public async Task<IActionResult> GetSettings()
         {
+            var tenantId = User?.FindFirst("TenantId")?.Value ?? User?.FindFirst("tenant_id")?.Value;
+            if (!string.IsNullOrWhiteSpace(tenantId))
+            {
+                var company = await _context.Companies.AsNoTracking()
+                    .FirstOrDefaultAsync(c => c.Code == tenantId.Trim());
+                if (company != null)
+                {
+                    return Ok(new CompanySettingResponseDto
+                    {
+                        Id = company.Id,
+                        CompanyName = company.Name,
+                        BusinessType = company.Type,
+                        Email = company.Email,
+                        Phone = company.Phone,
+                        Address = company.Address,
+                        Village = company.Village,
+                        City = company.District,
+                        State = company.State,
+                        Country = company.Country,
+                        PostalCode = company.PinCode,
+                        TaxNumber = company.TaxNumber,
+                        FinancialYear = company.FinancialYear,
+                        Currency = company.Currency,
+                        Timezone = company.Timezone,
+                        Website = company.LogoUrl,
+                        UpdatedAt = company.UpdatedAt ?? company.CreatedAt
+                    });
+                }
+            }
+
             var settings = await _context.CompanySettings
                 .AsNoTracking()
                 .OrderBy(c => c.Id)
@@ -52,6 +82,56 @@ namespace AgriMan.Api.Controllers
             if (!ModelState.IsValid)
             {
                 return BadRequest(ModelState);
+            }
+
+            var tenantId = User?.FindFirst("TenantId")?.Value ?? User?.FindFirst("tenant_id")?.Value;
+            if (!string.IsNullOrWhiteSpace(tenantId))
+            {
+                var company = await _context.Companies.FirstOrDefaultAsync(c => c.Code == tenantId.Trim());
+                if (company != null)
+                {
+                    company.Name = dto.CompanyName.Trim();
+                    if (dto.BusinessType != null) company.Type = string.IsNullOrWhiteSpace(dto.BusinessType) ? "Organization" : dto.BusinessType.Trim();
+                    if (dto.Email != null) company.Email = string.IsNullOrWhiteSpace(dto.Email) ? null : dto.Email.Trim();
+                    if (dto.Phone != null) company.Phone = string.IsNullOrWhiteSpace(dto.Phone) ? null : dto.Phone.Trim();
+                    if (dto.Address != null) company.Address = string.IsNullOrWhiteSpace(dto.Address) ? null : dto.Address.Trim();
+                    if (dto.Village != null) company.Village = string.IsNullOrWhiteSpace(dto.Village) ? null : dto.Village.Trim();
+                    if (dto.City != null) company.District = string.IsNullOrWhiteSpace(dto.City) ? null : dto.City.Trim();
+                    if (dto.State != null) company.State = string.IsNullOrWhiteSpace(dto.State) ? null : dto.State.Trim();
+                    if (dto.Country != null) company.Country = string.IsNullOrWhiteSpace(dto.Country) ? null : dto.Country.Trim();
+                    if (dto.PostalCode != null) company.PinCode = string.IsNullOrWhiteSpace(dto.PostalCode) ? null : dto.PostalCode.Trim();
+                    if (dto.TaxNumber != null) company.TaxNumber = string.IsNullOrWhiteSpace(dto.TaxNumber) ? null : dto.TaxNumber.Trim();
+                    if (!string.IsNullOrWhiteSpace(dto.FinancialYear)) company.FinancialYear = dto.FinancialYear.Trim();
+                    if (!string.IsNullOrWhiteSpace(dto.Currency)) company.Currency = dto.Currency.Trim();
+                    if (!string.IsNullOrWhiteSpace(dto.Timezone)) company.Timezone = dto.Timezone.Trim();
+                    company.UpdatedAt = DateTime.UtcNow;
+                    await _context.SaveChangesAsync();
+
+                    var tenantIp = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+                    var (tenantActorId, tenantActorName) = _auditService.GetActorFromPrincipal(User);
+                    await _auditService.LogActionAsync(tenantActorId, tenantActorName, "UPDATE", "Company", company.Id.ToString(), $"Updated tenant company settings for '{company.Name}'.", tenantIp);
+
+                    return Ok(new CompanySettingResponseDto
+                    {
+                        Id = company.Id,
+                        CompanyName = company.Name,
+                        BusinessType = company.Type,
+                        Email = company.Email,
+                        Phone = company.Phone,
+                        Address = company.Address,
+                        Village = company.Village,
+                        City = company.District,
+                        State = company.State,
+                        Country = company.Country,
+                        PostalCode = company.PinCode,
+                        TaxNumber = company.TaxNumber,
+                        FinancialYear = company.FinancialYear,
+                        Currency = company.Currency,
+                        Timezone = company.Timezone,
+                        Website = company.LogoUrl,
+                        UpdatedAt = company.UpdatedAt.Value
+                    });
+                }
             }
 
             CompanySetting settings;

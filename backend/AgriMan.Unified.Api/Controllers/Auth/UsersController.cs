@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using AgriMan.Api.Data;
 using AgriMan.Api.DTOs;
 using AgriMan.Api.Models;
@@ -15,6 +16,16 @@ namespace AgriMan.Api.Controllers
     [Produces("application/json")]
     public class UsersController : ControllerBase
     {
+        private static readonly HashSet<string> PrivilegedRoleNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Super Admin", "SuperAdmin", "Administrator", "Admin"
+        };
+
+        private static readonly HashSet<string> PrivilegedPermissionNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Roles.Manage", "Users.Delete", "Settings.Delete"
+        };
+
         private readonly ApplicationDbContext _context;
         private readonly IPasswordHasher _passwordHasher;
         private readonly IAuditService _auditService;
@@ -32,6 +43,56 @@ namespace AgriMan.Api.Controllers
             _logger = logger;
         }
 
+        private bool IsCallerSuperAdmin()
+            => User?.IsInRole("Super Admin") == true || User?.IsInRole("SuperAdmin") == true;
+
+        private bool IsCallerAdmin()
+            => IsCallerSuperAdmin() || User?.IsInRole("Administrator") == true || User?.IsInRole("Admin") == true;
+
+        private int? GetCallerUserId()
+            => int.TryParse(User?.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
+
+        private string? GetCallerTenantId()
+        {
+            if (IsCallerSuperAdmin()) return null;
+            var tenantId = User?.FindFirst("TenantId")?.Value ?? User?.FindFirst("tenant_id")?.Value;
+            return string.IsNullOrWhiteSpace(tenantId) ? null : tenantId.Trim();
+        }
+
+        private IQueryable<User> ScopedUsers()
+        {
+            var tenantId = GetCallerTenantId();
+            var q = _context.Users.AsQueryable();
+            return string.IsNullOrWhiteSpace(tenantId) ? q : q.Where(u => u.TenantId == tenantId);
+        }
+
+        private bool CanAssignPrivileged(IEnumerable<Role>? roles, IEnumerable<Permission>? permissions)
+        {
+            if (roles != null && roles.Any(r => r.Name.Equals("Super Admin", StringComparison.OrdinalIgnoreCase) || r.Name.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)) && !IsCallerSuperAdmin())
+                return false;
+            if (IsCallerAdmin()) return true;
+            if (roles != null && roles.Any(r => PrivilegedRoleNames.Contains(r.Name)))
+                return false;
+            if (permissions != null && permissions.Any(p => PrivilegedPermissionNames.Contains(p.Name)))
+                return false;
+            return true;
+        }
+
+        private async Task<bool> IsLastActiveAdminAsync(int userId)
+        {
+            var targetIsAdmin = await _context.UserRoles
+                .AnyAsync(ur => ur.UserId == userId && ur.Role != null &&
+                    (ur.Role.Name == "Administrator" || ur.Role.Name == "Admin" || ur.Role.Name == "Super Admin"));
+            if (!targetIsAdmin) return false;
+
+            var otherActiveAdmins = await ScopedUsers()
+                .Where(u => u.Id != userId && u.IsActive && !u.IsDeleted &&
+                    u.UserRoles.Any(ur => ur.Role != null &&
+                        (ur.Role.Name == "Administrator" || ur.Role.Name == "Admin" || ur.Role.Name == "Super Admin")))
+                .CountAsync();
+            return otherActiveAdmins == 0;
+        }
+
         /// <summary>
         /// Get user statistics summary (Total, Active, Inactive)
         /// </summary>
@@ -39,9 +100,10 @@ namespace AgriMan.Api.Controllers
         [ProducesResponseType(typeof(UserStatsDto), StatusCodes.Status200OK)]
         public async Task<IActionResult> GetUserStats()
         {
-            var totalUsers = await _context.Users.AsNoTracking().CountAsync();
-            var activeUsers = await _context.Users.AsNoTracking().CountAsync(u => u.IsActive);
-            var inactiveUsers = await _context.Users.AsNoTracking().CountAsync(u => !u.IsActive);
+            var scoped = ScopedUsers().AsNoTracking();
+            var totalUsers = await scoped.CountAsync();
+            var activeUsers = await scoped.CountAsync(u => u.IsActive);
+            var inactiveUsers = await scoped.CountAsync(u => !u.IsActive);
 
             return Ok(new UserStatsDto
             {
@@ -66,12 +128,12 @@ namespace AgriMan.Api.Controllers
             page = Math.Max(1, page);
             pageSize = Math.Clamp(pageSize, 1, 100);
 
-            var allUsersQuery = _context.Users.AsNoTracking();
+            var allUsersQuery = ScopedUsers().AsNoTracking();
             var totalUsers = await allUsersQuery.CountAsync();
             var activeUsers = await allUsersQuery.CountAsync(u => u.IsActive);
             var inactiveUsers = await allUsersQuery.CountAsync(u => !u.IsActive);
 
-            var query = _context.Users
+            var query = ScopedUsers()
                 .AsNoTracking()
                 .Include(u => u.UserRoles)
                     .ThenInclude(ur => ur.Role)
@@ -142,7 +204,7 @@ namespace AgriMan.Api.Controllers
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> GetUserById(int id)
         {
-            var user = await _context.Users
+            var user = await ScopedUsers()
                 .AsNoTracking()
                 .Include(u => u.UserRoles)
                     .ThenInclude(ur => ur.Role)
@@ -212,6 +274,13 @@ namespace AgriMan.Api.Controllers
                 });
             }
 
+            if (!CanAssignPrivileged(resolvedRoles, resolvedPermissions))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = "PRIVILEGE_ESCALATION_BLOCKED", message = "You do not have permission to assign administrative roles or privileged permissions." });
+            }
+
+            var callerTenant = GetCallerTenantId();
+            var effectiveTenant = IsCallerSuperAdmin() ? dto.TenantId?.Trim() : callerTenant;
             var userCode = await GenerateUniqueUserCodeAsync();
 
             var user = await SettingsControllerHelper.ExecuteInTransactionAsync(_context, async () =>
@@ -224,6 +293,12 @@ namespace AgriMan.Api.Controllers
                     MobileNumber = string.IsNullOrWhiteSpace(dto.MobileNumber) ? null : dto.MobileNumber.Trim(),
                     PasswordHash = _passwordHasher.HashPassword(dto.Password),
                     IsActive = dto.IsActive ?? true,
+                    TenantId = string.IsNullOrWhiteSpace(effectiveTenant) ? null : effectiveTenant,
+                    CompanyId = IsCallerSuperAdmin() ? dto.CompanyId : null,
+                    FarmerId = dto.FarmerId,
+                    AccountType = string.IsNullOrWhiteSpace(dto.AccountType) ? "Individual" : dto.AccountType.Trim(),
+                    AltContact = string.IsNullOrWhiteSpace(dto.AltContact) ? null : dto.AltContact.Trim(),
+                    IsPrimaryOwner = IsCallerSuperAdmin() && (dto.IsPrimaryOwner ?? false),
                     CreatedAt = DateTime.UtcNow
                 };
 
@@ -272,7 +347,7 @@ namespace AgriMan.Api.Controllers
         {
             if (dto == null) return BadRequest(new { message = "Update data is required." });
 
-            var exists = await _context.Users.AsNoTracking().AnyAsync(u => u.Id == id);
+            var exists = await ScopedUsers().AsNoTracking().AnyAsync(u => u.Id == id);
             if (!exists) return NotFound(new { message = $"User with ID {id} not found." });
 
             if (!string.IsNullOrWhiteSpace(dto.Email))
@@ -314,9 +389,22 @@ namespace AgriMan.Api.Controllers
                 resolvedPerms = permsMatched;
             }
 
+            if (!CanAssignPrivileged(resolvedRoles, resolvedPerms))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = "PRIVILEGE_ESCALATION_BLOCKED", message = "You do not have permission to assign administrative roles or privileged permissions." });
+            }
+
+            if (dto.IsActive.HasValue && !dto.IsActive.Value)
+            {
+                if (GetCallerUserId() == id)
+                    return BadRequest(new { message = "You cannot deactivate your own account." });
+                if (await IsLastActiveAdminAsync(id))
+                    return BadRequest(new { message = "Cannot deactivate the last active Administrator account." });
+            }
+
             var updatedUser = await SettingsControllerHelper.ExecuteInTransactionAsync(_context, async () =>
             {
-                var user = await _context.Users
+                var user = await ScopedUsers()
                     .Include(u => u.UserRoles)
                     .Include(u => u.UserPermissions)
                     .FirstAsync(u => u.Id == id);
@@ -325,6 +413,15 @@ namespace AgriMan.Api.Controllers
                 if (!string.IsNullOrWhiteSpace(dto.Email)) user.Email = dto.Email.Trim();
                 if (dto.MobileNumber != null) user.MobileNumber = string.IsNullOrWhiteSpace(dto.MobileNumber) ? null : dto.MobileNumber.Trim();
                 if (dto.IsActive.HasValue) user.IsActive = dto.IsActive.Value;
+                if (dto.FarmerId.HasValue) user.FarmerId = dto.FarmerId.Value > 0 ? dto.FarmerId.Value : null;
+                if (dto.AltContact != null) user.AltContact = string.IsNullOrWhiteSpace(dto.AltContact) ? null : dto.AltContact.Trim();
+                if (!string.IsNullOrWhiteSpace(dto.AccountType)) user.AccountType = dto.AccountType.Trim();
+                if (IsCallerSuperAdmin())
+                {
+                    if (dto.TenantId != null) user.TenantId = string.IsNullOrWhiteSpace(dto.TenantId) ? null : dto.TenantId.Trim();
+                    if (dto.CompanyId.HasValue) user.CompanyId = dto.CompanyId.Value > 0 ? dto.CompanyId.Value : null;
+                    if (dto.IsPrimaryOwner.HasValue) user.IsPrimaryOwner = dto.IsPrimaryOwner.Value;
+                }
                 user.UpdatedAt = DateTime.UtcNow;
 
                 if (resolvedRoles != null)
@@ -374,8 +471,16 @@ namespace AgriMan.Api.Controllers
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> UpdateUserStatus(int id, [FromBody] UpdateUserStatusDto dto)
         {
-            var user = await _context.Users.FindAsync(id);
+            var user = await ScopedUsers().FirstOrDefaultAsync(u => u.Id == id);
             if (user == null) return NotFound(new { message = $"User with ID {id} not found." });
+
+            if (!dto.IsActive)
+            {
+                if (GetCallerUserId() == id)
+                    return BadRequest(new { message = "You cannot deactivate your own account." });
+                if (await IsLastActiveAdminAsync(id))
+                    return BadRequest(new { message = "Cannot deactivate the last active Administrator account." });
+            }
 
             user.IsActive = dto.IsActive;
             user.UpdatedAt = DateTime.UtcNow;
@@ -385,7 +490,11 @@ namespace AgriMan.Api.Controllers
                 var activeTokens = await _context.RefreshTokens
                     .Where(rt => rt.UserId == id && !rt.IsRevoked)
                     .ToListAsync();
-                foreach (var rt in activeTokens) rt.IsRevoked = true;
+                foreach (var rt in activeTokens)
+                {
+                    rt.IsRevoked = true;
+                    rt.RevokedAt = DateTime.UtcNow;
+                }
             }
 
             await _context.SaveChangesAsync();
@@ -406,7 +515,7 @@ namespace AgriMan.Api.Controllers
         }
 
         /// <summary>
-        /// Delete user (soft delete)
+        /// Delete user (soft delete with email/code release for safe reuse)
         /// </summary>
         [HttpDelete("{id:int}")]
         [Authorize(Policy = "SettingsUsersDelete")]
@@ -414,23 +523,47 @@ namespace AgriMan.Api.Controllers
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> DeleteUser(int id)
         {
-            var user = await _context.Users.FindAsync(id);
+            var user = await ScopedUsers().FirstOrDefaultAsync(u => u.Id == id);
             if (user == null) return NotFound(new { message = $"User with ID {id} not found." });
 
+            if (GetCallerUserId() == id)
+                return BadRequest(new { message = "You cannot delete your own account." });
+            if (await IsLastActiveAdminAsync(id))
+                return BadRequest(new { message = "Cannot delete the last active Administrator account." });
+
+            var originalEmail = user.Email;
             user.IsDeleted = true;
             user.IsActive = false;
+            // Release unique Email/UserCode slots so soft-deleted emails can be safely re-registered
+            var suffix = $".del{user.Id}";
+            if (!user.Email.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                user.Email = user.Email.Length + suffix.Length <= 150
+                    ? user.Email + suffix
+                    : user.Email[..(150 - suffix.Length)] + suffix;
+            }
+            if (!user.UserCode.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                user.UserCode = user.UserCode.Length + suffix.Length <= 20
+                    ? user.UserCode + suffix
+                    : $"DEL-{user.Id}";
+            }
             user.UpdatedAt = DateTime.UtcNow;
 
             var activeTokens = await _context.RefreshTokens
                 .Where(rt => rt.UserId == id && !rt.IsRevoked)
                 .ToListAsync();
-            foreach (var rt in activeTokens) rt.IsRevoked = true;
+            foreach (var rt in activeTokens)
+            {
+                rt.IsRevoked = true;
+                rt.RevokedAt = DateTime.UtcNow;
+            }
 
             await _context.SaveChangesAsync();
 
             var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
             var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
-            await _auditService.LogActionAsync(actorId, actorName, "DELETE", "User", user.Id.ToString(), $"Soft-deleted user {user.Name} ({user.Email}).", ip);
+            await _auditService.LogActionAsync(actorId, actorName, "DELETE", "User", user.Id.ToString(), $"Soft-deleted user {user.Name} ({originalEmail}).", ip);
 
             return Ok(new { success = true, message = $"User {user.Name} deleted successfully." });
         }
@@ -484,7 +617,7 @@ namespace AgriMan.Api.Controllers
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> UpdateUserPermissions(int id, [FromBody] AssignUserPermissionsDto dto)
         {
-            var user = await _context.Users
+            var user = await ScopedUsers()
                 .Include(u => u.UserPermissions)
                 .FirstOrDefaultAsync(u => u.Id == id);
 
@@ -499,6 +632,11 @@ namespace AgriMan.Api.Controllers
                     error = "UNKNOWN_PERMISSIONS",
                     message = $"Unknown permission(s): {string.Join(", ", unknownPermissions)}. Permissions must exist in the system catalog."
                 });
+            }
+
+            if (!CanAssignPrivileged(null, resolvedPerms))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = "PRIVILEGE_ESCALATION_BLOCKED", message = "You do not have permission to assign privileged permissions." });
             }
 
             _context.UserPermissions.RemoveRange(user.UserPermissions.ToList());
@@ -532,28 +670,49 @@ namespace AgriMan.Api.Controllers
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> AssignUserRoles(int id, [FromBody] AssignUserRolesDto dto)
         {
-            var user = await _context.Users
+            var user = await ScopedUsers()
                 .Include(u => u.UserRoles)
                 .FirstOrDefaultAsync(u => u.Id == id);
 
             if (user == null) return NotFound(new { message = $"User with ID {id} not found." });
 
+            var allRoles = await _context.Roles.AsNoTracking().ToListAsync();
             var roles = new List<Role>();
+            var unknown = new List<string>();
+
             if (dto?.RoleIds != null && dto.RoleIds.Count > 0)
             {
-                roles.AddRange(await _context.Roles.Where(r => dto.RoleIds.Contains(r.Id)).ToListAsync());
+                foreach (var rid in dto.RoleIds.Distinct())
+                {
+                    var found = allRoles.FirstOrDefault(r => r.Id == rid);
+                    if (found != null) roles.Add(found);
+                    else unknown.Add($"Id:{rid}");
+                }
             }
             if (dto?.Roles != null && dto.Roles.Count > 0)
             {
-                var names = dto.Roles.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim().ToLower()).ToList();
-                var byName = await _context.Roles.Where(r => names.Contains(r.Name.ToLower())).ToListAsync();
-                roles.AddRange(byName);
+                foreach (var name in dto.Roles.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    var found = allRoles.FirstOrDefault(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                    if (found != null) roles.Add(found);
+                    else unknown.Add(name);
+                }
+            }
+
+            if (unknown.Count > 0)
+            {
+                return BadRequest(new { error = "INVALID_ROLES", message = $"Invalid role(s): {string.Join(", ", unknown)}." });
             }
 
             roles = roles.GroupBy(r => r.Id).Select(g => g.First()).ToList();
             if (roles.Count == 0)
             {
-                return BadRequest(new { message = "At least one valid role ID or role name is required." });
+                return BadRequest(new { error = "INVALID_ROLES", message = "At least one valid role ID or role name is required." });
+            }
+
+            if (!CanAssignPrivileged(roles, null))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = "PRIVILEGE_ESCALATION_BLOCKED", message = "You do not have permission to assign administrative roles." });
             }
 
             _context.UserRoles.RemoveRange(user.UserRoles.ToList());
@@ -672,7 +831,9 @@ namespace AgriMan.Api.Controllers
                     return BadRequest(new { message = "Invalid JSON photo payload." });
                 }
 
-                var rawPhoto = !string.IsNullOrWhiteSpace(body?.ProfilePhoto) ? body.ProfilePhoto : body?.Base64Image;
+                var rawPhoto = !string.IsNullOrWhiteSpace(body?.ProfilePhoto)
+                    ? body.ProfilePhoto
+                    : (!string.IsNullOrWhiteSpace(body?.Base64Image) ? body.Base64Image : body?.Photo);
                 if (string.IsNullOrWhiteSpace(rawPhoto))
                 {
                     return BadRequest(new { message = "Please upload an image file or provide a base64 profilePhoto value." });
@@ -766,7 +927,13 @@ namespace AgriMan.Api.Controllers
                         ? $"Today, {u.LastLoginAt.Value:hh:mm tt}"
                         : u.LastLoginAt.Value.ToString("MMM dd, yyyy"))
                     : "Never",
-                ProfilePhoto = u.ProfilePhoto
+                ProfilePhoto = u.ProfilePhoto,
+                TenantId = u.TenantId,
+                CompanyId = u.CompanyId,
+                FarmerId = u.FarmerId,
+                AccountType = u.AccountType,
+                AltContact = u.AltContact,
+                IsPrimaryOwner = u.IsPrimaryOwner
             };
         }
 

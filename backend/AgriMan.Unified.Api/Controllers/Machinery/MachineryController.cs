@@ -1,55 +1,68 @@
 using Agriman.Machinery.Api.Data;
 using Agriman.Machinery.Api.DTOs;
 using Agriman.Machinery.Api.Models;
+using FarmManagementApi.DTOs;
+using FarmManagementApi.Services;
+using FarmManagementApi.Services.Finance;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace Agriman.Machinery.Api.Controllers;
 
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 [Tags("13. Machinery & Equipment (Module 13)")]
 public class MachineryController : ControllerBase
 {
     private readonly MachineryDbContext _db;
+    private readonly IBankAccountService? _bankAccountService;
 
     private static readonly List<string> DefaultMachineTypes =
     [
-        "Tractor",
-        "Harvester",
-        "Rotavator",
-        "Cultivator",
-        "Plough",
-        "Seeder",
-        "Sprayer",
-        "Thresher",
-        "Water Pump",
-        "Trailer",
-        "Other"
+        "Tractor", "Harvester", "Rotavator", "Cultivator", "Plough",
+        "Seeder", "Sprayer", "Thresher", "Water Pump", "Trailer", "Other"
     ];
 
     private static readonly List<string> DefaultFuelTypes =
     [
-        "Diesel",
-        "Petrol",
-        "Electric",
-        "CNG",
-        "Hybrid",
-        "None"
+        "Diesel", "Petrol", "Electric", "CNG", "Hybrid", "None"
     ];
 
     private static readonly List<string> DefaultStatuses =
     [
-        "Active",
-        "Under Maintenance",
-        "Idle",
-        "Out of Service",
-        "Sold"
+        "Available", "Active", "Rented/In Use", "Under Maintenance", "Under Repair",
+        "Idle", "Out of Service", "Retired", "Sold"
     ];
 
-    public MachineryController(MachineryDbContext db)
+    public MachineryController(MachineryDbContext db, IBankAccountService? bankAccountService = null)
     {
         _db = db;
+        _bankAccountService = bankAccountService;
+    }
+
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+
+    internal static IQueryable<Models.Machinery> ApplyMachineryScope(IQueryable<Models.Machinery> query, FinanceCallerScope scope)
+    {
+        if (!scope.IsAuthenticated) return query;
+        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+        {
+            var tid = scope.TenantId;
+            query = query.Where(m => m.TenantId == tid);
+        }
+        else
+        {
+            query = query.Where(m => m.TenantId == null);
+        }
+        if (scope.RequiresOwnerFilter)
+        {
+            query = scope.UserId.HasValue
+                ? query.Where(m => m.OwnerUserId == scope.UserId.Value)
+                : query.Where(_ => false);
+        }
+        return query;
     }
 
     [HttpGet]
@@ -60,20 +73,24 @@ public class MachineryController : ControllerBase
         [FromQuery] string? status,
         CancellationToken cancellationToken)
     {
-        var totalMachines = await _db.Machineries.CountAsync(cancellationToken);
+        var scope = GetScope();
+        var baseQuery = ApplyMachineryScope(_db.Machineries.AsNoTracking(), scope);
+        var totalMachines = await baseQuery.CountAsync(cancellationToken);
         var expenseTypesCount = await _db.MachineryExpenseTypes.CountAsync(t => t.IsActive, cancellationToken);
 
-        var query = _db.Machineries.AsNoTracking().AsQueryable();
+        var query = baseQuery;
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var term = search.Trim();
+            var term = search.Trim().ToLower();
             query = query.Where(m =>
-                m.MachineName.Contains(term) ||
-                m.MachineType.Contains(term) ||
-                (m.RegistrationNo != null && m.RegistrationNo.Contains(term)) ||
-                (m.FuelType != null && m.FuelType.Contains(term)) ||
-                m.Status.Contains(term));
+                m.MachineName.ToLower().Contains(term) ||
+                m.MachineType.ToLower().Contains(term) ||
+                (m.MachineCode != null && m.MachineCode.ToLower().Contains(term)) ||
+                (m.RegistrationNo != null && m.RegistrationNo.ToLower().Contains(term)) ||
+                (m.FuelType != null && m.FuelType.ToLower().Contains(term)) ||
+                (m.Manufacturer != null && m.Manufacturer.ToLower().Contains(term)) ||
+                m.Status.ToLower().Contains(term));
         }
 
         if (!string.IsNullOrWhiteSpace(machineType))
@@ -100,6 +117,7 @@ public class MachineryController : ControllerBase
             .Select(m => new MachineryDto
             {
                 Id = m.Id,
+                MachineCode = m.MachineCode ?? $"MCH-{m.Id:D3}",
                 MachineName = m.MachineName,
                 MachineType = m.MachineType,
                 RegistrationNo = m.RegistrationNo,
@@ -108,6 +126,12 @@ public class MachineryController : ControllerBase
                 CurrentValue = m.CurrentValue,
                 FuelType = m.FuelType,
                 Status = m.Status,
+                ModelNumber = m.ModelNumber,
+                Manufacturer = m.Manufacturer,
+                Notes = m.Notes,
+                RentalRate = m.RentalRate,
+                RentalBasis = m.RentalBasis,
+                PhotosJson = m.PhotosJson,
                 CreatedAt = m.CreatedAt,
                 UpdatedAt = m.UpdatedAt,
                 ExpenseCount = m.Expenses.Count,
@@ -127,12 +151,12 @@ public class MachineryController : ControllerBase
     [HttpGet("{id:int}")]
     public async Task<ActionResult<MachineryDto>> GetById(int id, CancellationToken cancellationToken)
     {
-        var machine = await _db.Machineries
-            .AsNoTracking()
+        var machine = await ApplyMachineryScope(_db.Machineries.AsNoTracking(), GetScope())
             .Where(m => m.Id == id)
             .Select(m => new MachineryDto
             {
                 Id = m.Id,
+                MachineCode = m.MachineCode ?? $"MCH-{m.Id:D3}",
                 MachineName = m.MachineName,
                 MachineType = m.MachineType,
                 RegistrationNo = m.RegistrationNo,
@@ -141,6 +165,12 @@ public class MachineryController : ControllerBase
                 CurrentValue = m.CurrentValue,
                 FuelType = m.FuelType,
                 Status = m.Status,
+                ModelNumber = m.ModelNumber,
+                Manufacturer = m.Manufacturer,
+                Notes = m.Notes,
+                RentalRate = m.RentalRate,
+                RentalBasis = m.RentalBasis,
+                PhotosJson = m.PhotosJson,
                 CreatedAt = m.CreatedAt,
                 UpdatedAt = m.UpdatedAt,
                 ExpenseCount = m.Expenses.Count,
@@ -148,35 +178,31 @@ public class MachineryController : ControllerBase
             })
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (machine is null)
-        {
-            return NotFound(new { message = $"Machinery record with ID {id} was not found." });
-        }
-
+        if (machine is null) return NotFound(new { message = $"Machinery record with ID {id} was not found." });
         return Ok(machine);
     }
 
     [HttpPost]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     public async Task<ActionResult<MachineryDto>> Create(
         [FromBody] CreateMachineryRequest request,
         CancellationToken cancellationToken)
     {
-        var registrationNo = string.IsNullOrWhiteSpace(request.RegistrationNo)
-            ? null
-            : request.RegistrationNo.Trim();
+        var scope = GetScope();
+        var registrationNo = string.IsNullOrWhiteSpace(request.RegistrationNo) ? null : request.RegistrationNo.Trim();
 
         if (registrationNo is not null)
         {
-            var exists = await _db.Machineries
+            var exists = await ApplyMachineryScope(_db.Machineries.AsNoTracking(), scope)
                 .AnyAsync(m => m.RegistrationNo == registrationNo, cancellationToken);
             if (exists)
-            {
                 return Conflict(new { message = $"A machine with registration number '{registrationNo}' already exists." });
-            }
         }
 
+        var maxId = (await _db.Machineries.AsNoTracking().MaxAsync(m => (int?)m.Id, cancellationToken)) ?? 0;
         var entity = new Models.Machinery
         {
+            MachineCode = string.IsNullOrWhiteSpace(request.MachineCode) ? $"MCH-{(maxId + 1):D3}" : request.MachineCode.Trim(),
             MachineName = request.MachineName.Trim(),
             MachineType = request.MachineType.Trim(),
             RegistrationNo = registrationNo,
@@ -184,46 +210,48 @@ public class MachineryController : ControllerBase
             PurchaseCost = request.PurchaseCost ?? 0m,
             CurrentValue = request.CurrentValue ?? 0m,
             FuelType = string.IsNullOrWhiteSpace(request.FuelType) ? null : request.FuelType.Trim(),
-            Status = string.IsNullOrWhiteSpace(request.Status) ? "Active" : request.Status.Trim(),
+            Status = string.IsNullOrWhiteSpace(request.Status) ? "Available" : request.Status.Trim(),
+            ModelNumber = request.ModelNumber?.Trim(),
+            Manufacturer = request.Manufacturer?.Trim(),
+            Notes = request.Notes?.Trim(),
+            RentalRate = request.RentalRate,
+            RentalBasis = request.RentalBasis?.Trim(),
+            PhotosJson = request.PhotosJson,
+            OwnerUserId = scope.IsAuthenticated ? scope.UserId : null,
+            TenantId = scope.IsAuthenticated ? scope.TenantId : null,
             CreatedAt = DateTime.UtcNow
         };
 
         _db.Machineries.Add(entity);
         await _db.SaveChangesAsync(cancellationToken);
 
-        var dto = ToDto(entity);
-        return CreatedAtAction(nameof(GetById), new { id = entity.Id }, dto);
+        return CreatedAtAction(nameof(GetById), new { id = entity.Id }, ToDto(entity));
     }
 
     [HttpPut("{id:int}")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     public async Task<ActionResult<MachineryDto>> Update(
         int id,
         [FromBody] UpdateMachineryRequest request,
         CancellationToken cancellationToken)
     {
-        var entity = await _db.Machineries.FirstOrDefaultAsync(m => m.Id == id, cancellationToken);
-        if (entity is null)
-        {
-            return NotFound(new { message = $"Machinery record with ID {id} was not found." });
-        }
+        var scope = GetScope();
+        var entity = await ApplyMachineryScope(_db.Machineries, scope).FirstOrDefaultAsync(m => m.Id == id, cancellationToken);
+        if (entity is null) return NotFound(new { message = $"Machinery record with ID {id} was not found." });
 
-        var registrationNo = string.IsNullOrWhiteSpace(request.RegistrationNo)
-            ? null
-            : request.RegistrationNo.Trim();
-
+        var registrationNo = string.IsNullOrWhiteSpace(request.RegistrationNo) ? null : request.RegistrationNo.Trim();
         if (registrationNo is not null)
         {
-            var duplicate = await _db.Machineries
+            var duplicate = await ApplyMachineryScope(_db.Machineries.AsNoTracking(), scope)
                 .AnyAsync(m => m.Id != id && m.RegistrationNo == registrationNo, cancellationToken);
             if (duplicate)
-            {
                 return Conflict(new { message = $"Another machine with registration number '{registrationNo}' already exists." });
-            }
         }
 
         var previousName = entity.MachineName;
         var newName = request.MachineName.Trim();
 
+        if (!string.IsNullOrWhiteSpace(request.MachineCode)) entity.MachineCode = request.MachineCode.Trim();
         entity.MachineName = newName;
         entity.MachineType = request.MachineType.Trim();
         entity.RegistrationNo = registrationNo;
@@ -231,14 +259,18 @@ public class MachineryController : ControllerBase
         entity.PurchaseCost = request.PurchaseCost ?? 0m;
         entity.CurrentValue = request.CurrentValue ?? 0m;
         entity.FuelType = string.IsNullOrWhiteSpace(request.FuelType) ? null : request.FuelType.Trim();
-        entity.Status = string.IsNullOrWhiteSpace(request.Status) ? "Active" : request.Status.Trim();
+        entity.Status = string.IsNullOrWhiteSpace(request.Status) ? entity.Status : request.Status.Trim();
+        entity.ModelNumber = request.ModelNumber?.Trim();
+        entity.Manufacturer = request.Manufacturer?.Trim();
+        entity.Notes = request.Notes?.Trim();
+        entity.RentalRate = request.RentalRate;
+        entity.RentalBasis = request.RentalBasis?.Trim();
+        if (request.PhotosJson != null) entity.PhotosJson = request.PhotosJson;
         entity.UpdatedAt = DateTime.UtcNow;
 
         if (!string.Equals(previousName, newName, StringComparison.Ordinal))
         {
-            var linkedExpenses = await _db.MachineryExpenses
-                .Where(e => e.MachineryId == id)
-                .ToListAsync(cancellationToken);
+            var linkedExpenses = await _db.MachineryExpenses.Where(e => e.MachineryId == id).ToListAsync(cancellationToken);
             foreach (var expense in linkedExpenses)
             {
                 expense.MachineName = newName;
@@ -254,45 +286,66 @@ public class MachineryController : ControllerBase
             .Select(g => new { Count = g.Count(), Total = g.Sum(x => x.Amount) })
             .FirstOrDefaultAsync(cancellationToken);
 
-        var dto = ToDto(entity, expenseStats?.Count ?? 0, expenseStats?.Total ?? 0m);
-        return Ok(dto);
+        return Ok(ToDto(entity, expenseStats?.Count ?? 0, expenseStats?.Total ?? 0m));
     }
 
     [HttpDelete("{id:int}")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
     public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
     {
-        var entity = await _db.Machineries.FirstOrDefaultAsync(m => m.Id == id, cancellationToken);
-        if (entity is null)
-        {
-            return NotFound(new { message = $"Machinery record with ID {id} was not found." });
-        }
+        var entity = await ApplyMachineryScope(_db.Machineries, GetScope()).FirstOrDefaultAsync(m => m.Id == id, cancellationToken);
+        if (entity is null) return NotFound(new { message = $"Machinery record with ID {id} was not found." });
+
+        var hasActiveRentals = await _db.MachineryRentals.AnyAsync(r => r.MachineryId == id && (r.Status == "Active" || r.Status == "Scheduled"), cancellationToken);
+        if (hasActiveRentals)
+            return BadRequest(new { message = "Cannot delete machinery with active or scheduled rentals." });
 
         _db.Machineries.Remove(entity);
         await _db.SaveChangesAsync(cancellationToken);
-
         return NoContent();
     }
 
     [HttpGet("summary")]
     public async Task<ActionResult<MachinerySummaryDto>> GetSummary(CancellationToken cancellationToken)
     {
-        var machines = await _db.Machineries.AsNoTracking().ToListAsync(cancellationToken);
-        var expenseCount = await _db.MachineryExpenses.CountAsync(cancellationToken);
-        var totalExpenseAmount = await _db.MachineryExpenses.SumAsync(e => (decimal?)e.Amount, cancellationToken) ?? 0m;
+        var scope = GetScope();
+        var machines = await ApplyMachineryScope(_db.Machineries.AsNoTracking(), scope).ToListAsync(cancellationToken);
+        var expensesQuery = MachineryExpensesController.ApplyExpenseScope(_db.MachineryExpenses.AsNoTracking(), scope);
+        var expenseCount = await expensesQuery.CountAsync(cancellationToken);
+        var totalExpenseAmount = await expensesQuery.SumAsync(e => (decimal?)e.Amount, cancellationToken) ?? 0m;
         var expenseTypesCount = await _db.MachineryExpenseTypes.CountAsync(t => t.IsActive, cancellationToken);
+
+        var rentalsQuery = _db.MachineryRentals.AsNoTracking().Where(r => r.Status != "Cancelled");
+        if (scope.IsAuthenticated)
+        {
+            rentalsQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
+                ? rentalsQuery.Where(r => r.TenantId == scope.TenantId)
+                : rentalsQuery.Where(r => r.TenantId == null);
+        }
+        var totalRentalRevenue = await rentalsQuery.SumAsync(r => (decimal?)r.TotalCharge, cancellationToken) ?? 0m;
+
+        static bool IsAvailable(string s) => s.Equals("Available", StringComparison.OrdinalIgnoreCase) || s.Equals("Active", StringComparison.OrdinalIgnoreCase);
+        static bool IsRented(string s) => s.Equals("Rented/In Use", StringComparison.OrdinalIgnoreCase) || s.Equals("Rented", StringComparison.OrdinalIgnoreCase) || s.Equals("In Use", StringComparison.OrdinalIgnoreCase);
+        static bool IsMaintenance(string s) => s.Equals("Under Maintenance", StringComparison.OrdinalIgnoreCase) || s.Equals("Under Repair", StringComparison.OrdinalIgnoreCase);
+
+        var available = machines.Count(m => IsAvailable(m.Status));
+        var rented = machines.Count(m => IsRented(m.Status));
+        var maintenance = machines.Count(m => IsMaintenance(m.Status));
+        var activeCount = available + rented;
 
         return Ok(new MachinerySummaryDto
         {
             TotalMachines = machines.Count,
-            ActiveMachines = machines.Count(m => string.Equals(m.Status, "Active", StringComparison.OrdinalIgnoreCase)),
-            UnderMaintenanceMachines = machines.Count(m => string.Equals(m.Status, "Under Maintenance", StringComparison.OrdinalIgnoreCase)),
-            InactiveMachines = machines.Count(m =>
-                !string.Equals(m.Status, "Active", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(m.Status, "Under Maintenance", StringComparison.OrdinalIgnoreCase)),
+            ActiveMachines = activeCount,
+            AvailableMachines = available,
+            RentedMachines = rented,
+            UnderMaintenanceMachines = maintenance,
+            InactiveMachines = Math.Max(0, machines.Count - activeCount - maintenance),
             TotalPurchaseCost = machines.Sum(m => m.PurchaseCost),
             TotalCurrentValue = machines.Sum(m => m.CurrentValue),
             TotalExpenseRecords = expenseCount,
             TotalExpenseAmount = totalExpenseAmount,
+            TotalRentalRevenue = totalRentalRevenue,
             ExpenseTypesCount = expenseTypesCount
         });
     }
@@ -300,6 +353,14 @@ public class MachineryController : ControllerBase
     [HttpGet("lookups")]
     public async Task<ActionResult<MachineryLookupsDto>> GetLookups(CancellationToken cancellationToken)
     {
+        var scope = GetScope();
+        var customTypes = await ApplyMachineryScope(_db.Machineries.AsNoTracking(), scope)
+            .Select(m => m.MachineType)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        var machineTypes = DefaultMachineTypes.Concat(customTypes).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
         var expenseTypes = await _db.MachineryExpenseTypes
             .AsNoTracking()
             .Where(t => t.IsActive)
@@ -316,7 +377,7 @@ public class MachineryController : ControllerBase
 
         return Ok(new MachineryLookupsDto
         {
-            MachineTypes = DefaultMachineTypes,
+            MachineTypes = machineTypes,
             FuelTypes = DefaultFuelTypes,
             Statuses = DefaultStatuses,
             ExpenseTypes = expenseTypes
@@ -328,27 +389,41 @@ public class MachineryController : ControllerBase
         int machineryId,
         CancellationToken cancellationToken)
     {
-        var machineExists = await _db.Machineries.AnyAsync(m => m.Id == machineryId, cancellationToken);
-        if (!machineExists)
-        {
-            return NotFound(new { message = $"Machinery record with ID {machineryId} was not found." });
-        }
+        var scope = GetScope();
+        var machineExists = await ApplyMachineryScope(_db.Machineries.AsNoTracking(), scope).AnyAsync(m => m.Id == machineryId, cancellationToken);
+        if (!machineExists) return NotFound(new { message = $"Machinery record with ID {machineryId} was not found." });
 
         var expenseTypesCount = await _db.MachineryExpenseTypes.CountAsync(t => t.IsActive, cancellationToken);
-        var items = await _db.MachineryExpenses
-            .AsNoTracking()
+        var items = await MachineryExpensesController.ApplyExpenseScope(_db.MachineryExpenses.AsNoTracking(), scope)
             .Where(e => e.MachineryId == machineryId)
             .OrderByDescending(e => e.Date)
             .ThenByDescending(e => e.Id)
             .Select(e => new MachineryExpenseDto
             {
                 Id = e.Id,
+                ExpenseCode = e.ExpenseCode,
                 MachineryId = e.MachineryId,
                 MachineName = e.MachineName,
                 ExpenseType = e.ExpenseType,
                 Date = e.Date,
                 Amount = e.Amount,
+                Quantity = e.Quantity,
+                Unit = e.Unit,
+                Supplier = e.Supplier,
+                Description = e.Description,
+                Notes = e.Notes,
+                ReceiptAttachmentUrl = e.ReceiptAttachmentUrl,
+                PaymentMode = e.PaymentMode,
+                BankAccountId = e.BankAccountId,
+                CashAccountId = e.CashAccountId,
+                PaymentStatus = e.PaymentStatus,
+                ReferenceNo = e.ReferenceNo,
                 Operator = e.Operator,
+                FarmerId = e.FarmerId,
+                FarmId = e.FarmId,
+                FarmName = e.FarmName,
+                CropId = e.CropId,
+                CropName = e.CropName,
                 Remarks = e.Remarks,
                 CreatedAt = e.CreatedAt,
                 UpdatedAt = e.UpdatedAt
@@ -366,70 +441,99 @@ public class MachineryController : ControllerBase
     }
 
     [HttpPost("{machineryId:int}/expenses")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     public async Task<ActionResult<MachineryExpenseDto>> AddExpenseForMachine(
         int machineryId,
         [FromBody] CreateMachineryExpenseRequest request,
         CancellationToken cancellationToken)
     {
-        var machine = await _db.Machineries
-            .AsNoTracking()
+        var scope = GetScope();
+        var machine = await ApplyMachineryScope(_db.Machineries.AsNoTracking(), scope)
             .FirstOrDefaultAsync(m => m.Id == machineryId, cancellationToken);
 
-        if (machine is null)
-        {
-            return NotFound(new { message = $"Machinery record with ID {machineryId} was not found." });
-        }
+        if (machine is null) return NotFound(new { message = $"Machinery record with ID {machineryId} was not found." });
 
+        var maxId = (await _db.MachineryExpenses.AsNoTracking().MaxAsync(e => (int?)e.Id, cancellationToken)) ?? 0;
         var entity = new MachineryExpense
         {
+            ExpenseCode = string.IsNullOrWhiteSpace(request.ExpenseCode) ? $"MEXP-{(maxId + 1):D4}" : request.ExpenseCode.Trim(),
             MachineryId = machine.Id,
             MachineName = string.IsNullOrWhiteSpace(request.MachineName) ? machine.MachineName : request.MachineName.Trim(),
             ExpenseType = request.ExpenseType.Trim(),
             Date = request.Date!.Value,
             Amount = request.Amount!.Value,
+            Quantity = request.Quantity,
+            Unit = request.Unit?.Trim(),
+            Supplier = request.Supplier?.Trim(),
+            Description = request.Description?.Trim(),
+            Notes = request.Notes?.Trim(),
+            ReceiptAttachmentUrl = request.ReceiptAttachmentUrl?.Trim(),
+            PaymentMode = request.PaymentMode?.Trim(),
+            BankAccountId = request.BankAccountId,
+            CashAccountId = request.CashAccountId,
+            PaymentStatus = string.IsNullOrWhiteSpace(request.PaymentStatus) ? "Paid" : request.PaymentStatus.Trim(),
+            ReferenceNo = request.ReferenceNo?.Trim(),
             Operator = string.IsNullOrWhiteSpace(request.Operator) ? null : request.Operator.Trim(),
+            FarmerId = request.FarmerId,
+            FarmId = request.FarmId,
+            FarmName = string.IsNullOrWhiteSpace(request.FarmName) ? null : request.FarmName.Trim(),
+            CropId = request.CropId,
+            CropName = string.IsNullOrWhiteSpace(request.CropName) ? null : request.CropName.Trim(),
             Remarks = string.IsNullOrWhiteSpace(request.Remarks) ? null : request.Remarks.Trim(),
+            OwnerUserId = scope.IsAuthenticated ? scope.UserId : null,
+            TenantId = scope.IsAuthenticated ? scope.TenantId : null,
             CreatedAt = DateTime.UtcNow
         };
 
         _db.MachineryExpenses.Add(entity);
         await _db.SaveChangesAsync(cancellationToken);
 
-        var dto = new MachineryExpenseDto
+        if (_bankAccountService != null && string.Equals(entity.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase))
         {
-            Id = entity.Id,
-            MachineryId = entity.MachineryId,
-            MachineName = entity.MachineName,
-            ExpenseType = entity.ExpenseType,
-            Date = entity.Date,
-            Amount = entity.Amount,
-            Operator = entity.Operator,
-            Remarks = entity.Remarks,
-            CreatedAt = entity.CreatedAt,
-            UpdatedAt = entity.UpdatedAt
-        };
+            if (entity.BankAccountId.HasValue && entity.BankAccountId.Value > 0)
+            {
+                await _bankAccountService.RecordMovementAsync("bank", entity.BankAccountId.Value, isWithdrawal: true, new CreateBankTransactionDto
+                {
+                    Amount = entity.Amount,
+                    TransactionDate = entity.Date,
+                    TransactionType = "MachineryExpense",
+                    Mode = entity.PaymentMode ?? "Bank Transfer",
+                    ReferenceNo = entity.ExpenseCode,
+                    Remarks = $"{entity.MachineName} - {entity.ExpenseType}"
+                }, cancellationToken);
+            }
+            else if (entity.CashAccountId.HasValue && entity.CashAccountId.Value > 0)
+            {
+                await _bankAccountService.RecordMovementAsync("cash", entity.CashAccountId.Value, isWithdrawal: true, new CreateBankTransactionDto
+                {
+                    Amount = entity.Amount,
+                    TransactionDate = entity.Date,
+                    TransactionType = "MachineryExpense",
+                    Mode = entity.PaymentMode ?? "Cash",
+                    ReferenceNo = entity.ExpenseCode,
+                    Remarks = $"{entity.MachineName} - {entity.ExpenseType}"
+                }, cancellationToken);
+            }
+        }
 
-        return CreatedAtAction(nameof(MachineryExpensesController.GetById), "MachineryExpenses", new { id = entity.Id }, dto);
+        return CreatedAtAction(nameof(MachineryExpensesController.GetById), "MachineryExpenses", new { id = entity.Id }, MachineryExpensesController.ToDto(entity));
     }
 
-    /// <summary>
-    /// Out-of-the-box Analytics: Return Machinery Fleet ROI, Maintenance cost ratio, and operating health
-    /// </summary>
     [HttpGet("roi")]
     public async Task<IActionResult> GetFleetRoi(CancellationToken cancellationToken)
     {
-        var machines = await _db.Machineries
-            .AsNoTracking()
+        var machines = await ApplyMachineryScope(_db.Machineries.AsNoTracking(), GetScope())
             .Select(m => new
             {
                 m.Id,
-                MachineCode = $"MCH-{m.Id:D3}",
+                MachineCode = m.MachineCode ?? $"MCH-{m.Id:D3}",
                 m.MachineName,
                 m.MachineType,
                 m.PurchaseCost,
                 m.CurrentValue,
                 m.Status,
                 TotalMaintenanceCost = m.Expenses.Sum(e => (decimal?)e.Amount) ?? 0m,
+                TotalRentalRevenue = m.Rentals.Where(r => r.Status != "Cancelled").Sum(r => (decimal?)r.TotalCharge) ?? 0m,
                 ExpenseCount = m.Expenses.Count
             })
             .ToListAsync(cancellationToken);
@@ -444,9 +548,10 @@ public class MachineryController : ControllerBase
             m.CurrentValue,
             m.Status,
             m.TotalMaintenanceCost,
+            m.TotalRentalRevenue,
             m.ExpenseCount,
             MaintenanceToCostRatio = m.PurchaseCost > 0 ? Math.Round((m.TotalMaintenanceCost / m.PurchaseCost) * 100, 2) : 0,
-            EstimatedNetValue = Math.Max(0, m.CurrentValue - m.TotalMaintenanceCost)
+            EstimatedNetValue = Math.Max(0, m.CurrentValue + m.TotalRentalRevenue - m.TotalMaintenanceCost)
         });
 
         return Ok(new
@@ -460,6 +565,7 @@ public class MachineryController : ControllerBase
     private static MachineryDto ToDto(Models.Machinery entity, int expenseCount = 0, decimal totalExpenses = 0m) => new()
     {
         Id = entity.Id,
+        MachineCode = entity.MachineCode ?? $"MCH-{entity.Id:D3}",
         MachineName = entity.MachineName,
         MachineType = entity.MachineType,
         RegistrationNo = entity.RegistrationNo,
@@ -468,6 +574,12 @@ public class MachineryController : ControllerBase
         CurrentValue = entity.CurrentValue,
         FuelType = entity.FuelType,
         Status = entity.Status,
+        ModelNumber = entity.ModelNumber,
+        Manufacturer = entity.Manufacturer,
+        Notes = entity.Notes,
+        RentalRate = entity.RentalRate,
+        RentalBasis = entity.RentalBasis,
+        PhotosJson = entity.PhotosJson,
         CreatedAt = entity.CreatedAt,
         UpdatedAt = entity.UpdatedAt,
         ExpenseCount = expenseCount,

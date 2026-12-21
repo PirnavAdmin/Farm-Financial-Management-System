@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace FarmManagementApi.Models
 {
     public class CropVariety
@@ -11,6 +13,9 @@ namespace FarmManagementApi.Models
         public string Season { get; set; } = "Kharif";
         public string ExpectedYield { get; set; } = string.Empty;
         public string Status { get; set; } = "Active";
+        public int? OwnerUserId { get; set; }
+        [MaxLength(64)]
+        public string? TenantId { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         public Crop? Crop { get; set; }

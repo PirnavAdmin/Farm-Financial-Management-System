@@ -28,24 +28,33 @@ namespace FarmManagementApi.Services
         }
 
         /// <summary>
-        /// Calculates EMI using the standard financial formula:
-        /// E = P * r * (1 + r)^n / ((1 + r)^n - 1)
+        /// Calculates EMI using Reducing Balance (standard annuity) or Flat Rate interest formulas.
         /// Avoids floating point inaccuracies and overflow by guarding tenure and factor bounds.
         /// </summary>
-        public static decimal CalculateEmi(decimal principal, decimal annualRatePercent, int tenureMonths, string frequency = "Monthly")
+        public static decimal CalculateEmi(
+            decimal principal,
+            decimal annualRatePercent,
+            int tenureMonths,
+            string frequency = "Monthly",
+            string interestType = "Reducing")
         {
             if (principal <= 0m || tenureMonths <= 0) return 0m;
             int boundedTenure = Math.Min(tenureMonths, MaxTenureMonths);
 
-            if (annualRatePercent <= 0m)
-            {
-                var periods = GetTotalPeriods(boundedTenure, frequency);
-                return Math.Round(principal / Math.Max(1, periods), 2, MidpointRounding.AwayFromZero);
-            }
-
             var periodsPerYear = GetPeriodsPerYear(frequency);
             var totalPeriods = GetTotalPeriods(boundedTenure, frequency);
             if (totalPeriods <= 0) return Math.Round(principal, 2, MidpointRounding.AwayFromZero);
+
+            if (annualRatePercent <= 0m)
+            {
+                return Math.Round(principal / Math.Max(1, totalPeriods), 2, MidpointRounding.AwayFromZero);
+            }
+
+            if (IsFlatInterest(interestType))
+            {
+                decimal totalInterest = principal * (annualRatePercent / 100m) * (boundedTenure / 12m);
+                return Math.Round((principal + totalInterest) / totalPeriods, 2, MidpointRounding.AwayFromZero);
+            }
 
             double p = (double)principal;
             double r = (double)(annualRatePercent / (100m * periodsPerYear));
@@ -70,6 +79,10 @@ namespace FarmManagementApi.Services
 
             return Math.Round((decimal)emi, 2, MidpointRounding.AwayFromZero);
         }
+
+        public static bool IsFlatInterest(string? interestType) =>
+            !string.IsNullOrWhiteSpace(interestType) &&
+            interestType.Trim().Contains("flat", StringComparison.OrdinalIgnoreCase);
 
         public static int GetPeriodsPerYear(string frequency)
         {
@@ -126,7 +139,7 @@ namespace FarmManagementApi.Services
             decimal principal = loan.OutstandingPrincipal;
             int boundedTenure = Math.Clamp(loan.TenureMonths, 1, MaxTenureMonths);
             int totalPeriods = GetTotalPeriods(boundedTenure, loan.RepaymentFrequency);
-            decimal emi = loan.EmiAmount > 0m ? loan.EmiAmount : CalculateEmi(principal, loan.InterestRate, boundedTenure, loan.RepaymentFrequency);
+            decimal emi = loan.EmiAmount > 0m ? loan.EmiAmount : CalculateEmi(principal, loan.InterestRate, boundedTenure, loan.RepaymentFrequency, loan.InterestType);
             return GenerateRemainingSchedule(loan, principal, 1, loan.StartDate, totalPeriods, emi);
         }
 
@@ -150,9 +163,17 @@ namespace FarmManagementApi.Services
             int periodsPerYear = GetPeriodsPerYear(loan.RepaymentFrequency);
             int monthsPerPeriod = Math.Max(1, 12 / periodsPerYear);
             decimal periodicRate = loan.InterestRate / (100m * periodsPerYear);
+            bool isFlat = IsFlatInterest(loan.InterestType);
             decimal emi = emiOverride.HasValue && emiOverride.Value > 0m
                 ? Math.Round(emiOverride.Value, 2, MidpointRounding.AwayFromZero)
-                : CalculateEmi(principal, loan.InterestRate, boundedPeriods * monthsPerPeriod, loan.RepaymentFrequency);
+                : CalculateEmi(principal, loan.InterestRate, boundedPeriods * monthsPerPeriod, loan.RepaymentFrequency, loan.InterestType);
+
+            decimal flatPeriodicInterest = isFlat
+                ? Math.Round(principal * periodicRate, 2, MidpointRounding.AwayFromZero)
+                : 0m;
+            decimal flatPeriodicPrincipal = isFlat
+                ? Math.Round(principal / boundedPeriods, 2, MidpointRounding.AwayFromZero)
+                : 0m;
 
             decimal currentPrincipal = principal;
             var now = DateTime.UtcNow.Date;
@@ -161,15 +182,23 @@ namespace FarmManagementApi.Services
             {
                 var dueDate = GetPeriodDueDate(anchorStartDate, offset, loan.RepaymentFrequency);
                 decimal openingPrincipal = currentPrincipal;
-                decimal interest = Math.Round(openingPrincipal * periodicRate, 2, MidpointRounding.AwayFromZero);
+                decimal interest = isFlat
+                    ? flatPeriodicInterest
+                    : Math.Round(openingPrincipal * periodicRate, 2, MidpointRounding.AwayFromZero);
                 decimal principalPortion;
                 decimal scheduledEmi = emi;
 
-                if (offset == boundedPeriods || openingPrincipal + interest <= emi)
+                if (offset == boundedPeriods || (!isFlat && openingPrincipal + interest <= emi))
                 {
                     principalPortion = openingPrincipal;
                     scheduledEmi = Math.Round(principalPortion + interest, 2, MidpointRounding.AwayFromZero);
                     currentPrincipal = 0m;
+                }
+                else if (isFlat)
+                {
+                    principalPortion = Math.Min(openingPrincipal, flatPeriodicPrincipal);
+                    scheduledEmi = Math.Round(principalPortion + interest, 2, MidpointRounding.AwayFromZero);
+                    currentPrincipal = Math.Round(Math.Max(0m, openingPrincipal - principalPortion), 2, MidpointRounding.AwayFromZero);
                 }
                 else
                 {

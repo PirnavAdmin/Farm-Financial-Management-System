@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using FarmManagementApi.Data;
+using FarmManagementApi.Services.Finance;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using SalesApi.Data;
 using SalesApi.DTOs;
@@ -65,40 +67,65 @@ public class MarketPriceService : IMarketPriceService
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IConfiguration _configuration;
     private readonly ILogger<MarketPriceService> _logger;
+    private readonly IHttpContextAccessor? _httpContextAccessor;
 
     public MarketPriceService(
         SalesDbContext salesDb,
         FarmDbContext farmDb,
         IHttpClientFactory httpClientFactory,
         IConfiguration configuration,
-        ILogger<MarketPriceService> logger)
+        ILogger<MarketPriceService> logger,
+        IHttpContextAccessor? httpContextAccessor = null)
     {
         _salesDb = salesDb;
         _farmDb = farmDb;
         _httpClientFactory = httpClientFactory;
         _configuration = configuration;
         _logger = logger;
+        _httpContextAccessor = httpContextAccessor;
+    }
+
+    private string? GetCurrentTenantId()
+    {
+        var scope = FinanceScopeResolver.FromHttpContext(_httpContextAccessor);
+        return scope.IsAuthenticated ? scope.TenantId : null;
     }
 
     public async Task<TodaysMarketPricesResponseDto> GetTodaysPricesAsync(
         bool forceRefresh = false,
         string? date = null,
         string? cropsCsv = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? state = null,
+        string? district = null)
     {
         var dateKey = ResolveDateKey(date);
         var formattedDate = FormatDateDisplay(dateKey);
         var cropNames = await CollectProjectCropsAsync(cropsCsv, cancellationToken);
+        var tenantId = GetCurrentTenantId();
+        var normState = string.IsNullOrWhiteSpace(state) ? null : state.Trim();
+        var normDistrict = string.IsNullOrWhiteSpace(district) ? null : district.Trim();
 
-        var existingRows = await _salesDb.MarketPrices
-            .Where(m => m.PriceDate == dateKey)
-            .ToListAsync(cancellationToken);
+        var existingQuery = _salesDb.MarketPrices
+            .Where(m => m.PriceDate == dateKey && (m.TenantId == tenantId || (tenantId != null && m.TenantId == null)));
+
+        if (normState != null)
+            existingQuery = existingQuery.Where(m => m.State != null && m.State.ToLower() == normState.ToLower());
+        else
+            existingQuery = existingQuery.Where(m => m.State == null || m.State == "");
+
+        if (normDistrict != null)
+            existingQuery = existingQuery.Where(m => m.District != null && m.District.ToLower() == normDistrict.ToLower());
+        else
+            existingQuery = existingQuery.Where(m => m.District == null || m.District == "");
+
+        var existingRows = await existingQuery.ToListAsync(cancellationToken);
 
         var byKey = existingRows
             .GroupBy(m => m.NormalizedCropKey, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(
                 g => g.Key,
-                g => g.OrderByDescending(x => x.UpdatedAt ?? x.CreatedAt).First(),
+                g => g.OrderByDescending(x => x.TenantId == tenantId ? 1 : 0).ThenByDescending(x => x.UpdatedAt ?? x.CreatedAt).First(),
                 StringComparer.OrdinalIgnoreCase);
         var missingCrops = cropNames.Where(c => !byKey.ContainsKey(NormalizeKey(c))).ToList();
 
@@ -111,7 +138,9 @@ public class MarketPriceService : IMarketPriceService
 
             var (agmarknetRecords, fetchError) = await FetchAgmarknetRecordsAsync(
                 activeKey,
-                hasCustomKey ? 100 : 10,
+                hasCustomKey ? 200 : 50,
+                normState,
+                normDistrict,
                 cancellationToken);
 
             if (!string.IsNullOrWhiteSpace(fetchError))
@@ -167,11 +196,13 @@ public class MarketPriceService : IMarketPriceService
                     var (estPrice, estUnit, estMarket) = GetDailyMarketEstimate(cropName, dateKey, nextSalt);
                     resolvedPrice = estPrice;
                     resolvedUnit = estUnit;
-                    resolvedMarket = estMarket;
+                    resolvedMarket = normDistrict != null
+                        ? $"{normDistrict} Mandi{(normState != null ? $", {normState}" : "")}"
+                        : (normState != null ? $"{normState} Mandi" : estMarket);
                     source = "Daily Market Rate";
                 }
 
-                if (existing == null)
+                if (existing == null || (tenantId != null && existing.TenantId != tenantId))
                 {
                     existing = new MarketPrice
                     {
@@ -182,6 +213,9 @@ public class MarketPriceService : IMarketPriceService
                         Unit = resolvedUnit,
                         MinPrice = minPrice,
                         MaxPrice = maxPrice,
+                        State = normState,
+                        District = normDistrict,
+                        TenantId = tenantId,
                         Market = resolvedMarket,
                         MarketDate = marketDate,
                         Source = source,
@@ -201,6 +235,8 @@ public class MarketPriceService : IMarketPriceService
                     existing.Unit = resolvedUnit;
                     existing.MinPrice = minPrice;
                     existing.MaxPrice = maxPrice;
+                    existing.State = normState;
+                    existing.District = normDistrict;
                     existing.Market = resolvedMarket;
                     existing.MarketDate = marketDate;
                     existing.Source = source;
@@ -243,10 +279,13 @@ public class MarketPriceService : IMarketPriceService
         var dateKey = ResolveDateKey(request.Date);
         var unit = string.IsNullOrWhiteSpace(request.Unit) ? "Quintal" : request.Unit.Trim();
         var market = string.IsNullOrWhiteSpace(request.Market) ? "Today Override" : request.Market.Trim();
+        var normState = string.IsNullOrWhiteSpace(request.State) ? null : request.State.Trim();
+        var normDistrict = string.IsNullOrWhiteSpace(request.District) ? null : request.District.Trim();
+        var tenantId = GetCurrentTenantId();
         var now = DateTime.UtcNow;
 
         var existing = await _salesDb.MarketPrices
-            .Where(m => m.PriceDate == dateKey && m.NormalizedCropKey == key)
+            .Where(m => m.PriceDate == dateKey && m.NormalizedCropKey == key && m.TenantId == tenantId && m.State == normState && m.District == normDistrict)
             .OrderByDescending(m => m.UpdatedAt ?? m.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -259,6 +298,9 @@ public class MarketPriceService : IMarketPriceService
                 NormalizedCropKey = key,
                 Price = Math.Round(request.Price, 2),
                 Unit = unit,
+                State = normState,
+                District = normDistrict,
+                TenantId = tenantId,
                 Market = market,
                 MarketDate = FormatDateDisplay(dateKey),
                 Source = "Updated Today",
@@ -273,6 +315,8 @@ public class MarketPriceService : IMarketPriceService
             existing.CropName = cropName;
             existing.Price = Math.Round(request.Price, 2);
             existing.Unit = unit;
+            existing.State = normState;
+            existing.District = normDistrict;
             existing.Market = market;
             existing.MarketDate = FormatDateDisplay(dateKey);
             existing.Source = "Updated Today";
@@ -287,7 +331,9 @@ public class MarketPriceService : IMarketPriceService
     public async Task<MarketPriceRowDto?> ResetManualOverrideAsync(
         string crop,
         string? date = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? state = null,
+        string? district = null)
     {
         if (string.IsNullOrWhiteSpace(crop))
         {
@@ -297,9 +343,12 @@ public class MarketPriceService : IMarketPriceService
         var cropName = crop.Trim();
         var key = NormalizeKey(cropName);
         var dateKey = ResolveDateKey(date);
+        var tenantId = GetCurrentTenantId();
+        var normState = string.IsNullOrWhiteSpace(state) ? null : state.Trim();
+        var normDistrict = string.IsNullOrWhiteSpace(district) ? null : district.Trim();
 
         var existingRows = await _salesDb.MarketPrices
-            .Where(m => m.PriceDate == dateKey && m.NormalizedCropKey == key)
+            .Where(m => m.PriceDate == dateKey && m.NormalizedCropKey == key && m.TenantId == tenantId && m.State == normState && m.District == normDistrict)
             .ToListAsync(cancellationToken);
 
         if (existingRows.Count > 0)
@@ -308,7 +357,7 @@ public class MarketPriceService : IMarketPriceService
             await _salesDb.SaveChangesAsync(cancellationToken);
         }
 
-        var refreshed = await GetTodaysPricesAsync(forceRefresh: false, date: dateKey, cropsCsv: cropName, cancellationToken);
+        var refreshed = await GetTodaysPricesAsync(forceRefresh: false, date: dateKey, cropsCsv: cropName, cancellationToken, normState, normDistrict);
         return refreshed.Rows.FirstOrDefault(r => string.Equals(NormalizeKey(r.Crop), key, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -316,14 +365,32 @@ public class MarketPriceService : IMarketPriceService
         string? crop = null,
         string? fromDate = null,
         string? toDate = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? state = null,
+        string? district = null)
     {
-        var query = _salesDb.MarketPrices.AsNoTracking().AsQueryable();
+        var tenantId = GetCurrentTenantId();
+        var query = _salesDb.MarketPrices
+            .AsNoTracking()
+            .Where(m => m.TenantId == tenantId || m.TenantId == null)
+            .AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(crop))
         {
             var key = NormalizeKey(crop);
             query = query.Where(m => m.NormalizedCropKey.Contains(key) || m.CropName.ToLower().Contains(key));
+        }
+
+        if (!string.IsNullOrWhiteSpace(state))
+        {
+            var sLower = state.Trim().ToLower();
+            query = query.Where(m => m.State != null && m.State.ToLower() == sLower);
+        }
+
+        if (!string.IsNullOrWhiteSpace(district))
+        {
+            var dLower = district.Trim().ToLower();
+            query = query.Where(m => m.District != null && m.District.ToLower() == dLower);
         }
 
         if (!string.IsNullOrWhiteSpace(fromDate))
@@ -383,6 +450,8 @@ public class MarketPriceService : IMarketPriceService
     private async Task<(List<AgmarknetRecord> Records, string? Error)> FetchAgmarknetRecordsAsync(
         string apiKey,
         int limit,
+        string? state,
+        string? district,
         CancellationToken cancellationToken)
     {
         try
@@ -391,6 +460,10 @@ public class MarketPriceService : IMarketPriceService
             client.Timeout = TimeSpan.FromSeconds(5);
 
             var url = $"{AgmarknetResourceUrl}?api-key={Uri.EscapeDataString(apiKey)}&format=json&limit={limit}";
+            if (!string.IsNullOrWhiteSpace(state))
+                url += $"&filters[state]={Uri.EscapeDataString(state)}";
+            if (!string.IsNullOrWhiteSpace(district))
+                url += $"&filters[district]={Uri.EscapeDataString(district)}";
             using var response = await client.GetAsync(url, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
@@ -545,6 +618,8 @@ public class MarketPriceService : IMarketPriceService
         Unit = entity.Unit,
         MinPrice = entity.MinPrice,
         MaxPrice = entity.MaxPrice,
+        State = entity.State,
+        District = entity.District,
         Market = entity.Market,
         MarketDate = entity.MarketDate ?? string.Empty,
         Source = entity.Source,

@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AgriMan.Api.Controllers
 {
     [ApiController]
-    [Authorize(Policy = "SettingsRolesRead")]
+    [Authorize(Policy = "SettingsLookupsRead")]
     [Route("api/[controller]")]
     [Route("api/v1/[controller]")]
     [Produces("application/json")]
@@ -330,7 +330,7 @@ namespace AgriMan.Api.Controllers
     }
 
     [ApiController]
-    [Authorize(Policy = "SettingsRolesRead")]
+    [Authorize(Policy = "SettingsLookupsRead")]
     [Route("api/[controller]")]
     [Route("api/v1/[controller]")]
     [Produces("application/json")]

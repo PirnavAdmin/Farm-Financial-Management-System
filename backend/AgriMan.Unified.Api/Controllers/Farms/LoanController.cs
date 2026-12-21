@@ -1122,6 +1122,14 @@ namespace FarmManagementApi.Controllers
                         ? Math.Round(dto.DisbursedAmount.Value, 2, MidpointRounding.AwayFromZero)
                         : loan.DisbursedAmount;
 
+                    if (loan.Disbursements.Any() && targetDisbursed != loan.DisbursedAmount)
+                    {
+                        return (false, (IActionResult)BadRequest(new
+                        {
+                            message = "Disbursed amount cannot be edited directly once disbursement records exist. Add or delete disbursements via the disbursements endpoint."
+                        }));
+                    }
+
                     if (dto.SanctionAmount < targetDisbursed)
                         return (false, (IActionResult)BadRequest(new { message = $"Sanction amount (₹{dto.SanctionAmount:N2}) cannot be reduced below disbursed amount (₹{targetDisbursed:N2})." }));
 
@@ -1223,7 +1231,7 @@ namespace FarmManagementApi.Controllers
                 async _ =>
                 {
                     var loan = await LoadLoanForUpdateAsync(id);
-                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId))
+                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId, forWrite: true))
                         return (false, (IActionResult)NotFound(new { message = $"Loan with ID {id} was not found." }));
 
                     // Financial Safety Restriction: Never delete loans with recorded financial payments or disbursements
@@ -1303,7 +1311,7 @@ namespace FarmManagementApi.Controllers
                 async _ =>
                 {
                     var loan = await LoadLoanForUpdateAsync(loanId);
-                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId))
+                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId, forWrite: true))
                         return (false, NotFound(new { message = $"Loan with ID {loanId} was not found." }));
 
                     if (loan.Status == "Closed")
@@ -1412,6 +1420,93 @@ namespace FarmManagementApi.Controllers
             return result;
         }
 
+        // DELETE: api/Loan/{loanId}/disbursements/{disbursementId}
+        [HttpDelete("{loanId}/disbursements/{disbursementId}")]
+        [Authorize(Roles = "Administrator,Admin,Manager")]
+        public async Task<IActionResult> DeleteDisbursement(int loanId, int disbursementId)
+        {
+            var scope = GetScope();
+            string? auditDetail = null;
+
+            var result = await EfTransactionHelper.ExecuteWithRetryAsync(
+                _context,
+                async _ =>
+                {
+                    var loan = await LoadLoanForUpdateAsync(loanId);
+                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId, forWrite: true))
+                        return (false, (IActionResult)NotFound(new { message = $"Loan with ID {loanId} was not found." }));
+
+                    if (loan.Status == "Closed")
+                        return (false, (IActionResult)BadRequest(new { message = "Cannot delete a disbursement on a Closed loan." }));
+
+                    var disbursement = loan.Disbursements.FirstOrDefault(d => d.Id == disbursementId);
+                    if (disbursement == null)
+                        return (false, (IActionResult)NotFound(new { message = $"Disbursement {disbursementId} was not found on loan {loanId}." }));
+
+                    var principalPaid = loan.Payments.Sum(p => p.Principal);
+                    var nextDisbursed = Math.Round(loan.DisbursedAmount - disbursement.DisbursedAmount, 2, MidpointRounding.AwayFromZero);
+                    if (nextDisbursed < principalPaid)
+                    {
+                        return (false, (IActionResult)BadRequest(new
+                        {
+                            message = $"Cannot delete disbursement {disbursement.DisbursementNo} because ₹{principalPaid:N2} of principal has already been repaid."
+                        }));
+                    }
+
+                    // Reverse bank/cash deposit if linked
+                    if (_bankAccountService != null && (disbursement.BankAccountId.HasValue || disbursement.CashAccountId.HasValue))
+                    {
+                        var kind = disbursement.BankAccountId.HasValue ? "bank" : "cash";
+                        var accId = disbursement.BankAccountId ?? disbursement.CashAccountId!.Value;
+                        var (_, _, statusCode, error) = await _bankAccountService.RecordMovementAsync(
+                            kind,
+                            accId,
+                            isWithdrawal: true,
+                            new CreateBankTransactionDto
+                            {
+                                TransactionDate = DateTime.UtcNow,
+                                Amount = disbursement.DisbursedAmount,
+                                TransactionType = "Loan Disbursement Reversal",
+                                Category = "Loan Finance",
+                                Mode = "Bank Transfer",
+                                Description = $"Reversal of loan disbursement {disbursement.DisbursementNo} for {loan.LoanNo}",
+                                LinkedRef = loan.LoanNo,
+                                ReferenceNo = disbursement.DisbursementNo
+                            });
+                        if (error != null)
+                            return (false, StatusCode(statusCode, new { message = error }));
+                    }
+
+                    var dsbNo = disbursement.DisbursementNo;
+                    var amt = disbursement.DisbursedAmount;
+                    loan.Disbursements.Remove(disbursement);
+                    _context.LoanDisbursements.Remove(disbursement);
+
+                    loan.DisbursedAmount = Math.Max(0m, nextDisbursed);
+                    loan.OutstandingPrincipal = Math.Max(0m, Math.Round(loan.DisbursedAmount - principalPaid, 2, MidpointRounding.AwayFromZero));
+                    RebuildRemainingInstallments(loan);
+                    loan.RowVersion++;
+                    loan.UpdatedAt = DateTime.UtcNow;
+
+                    await _context.SaveChangesAsync();
+                    auditDetail = $"Deleted disbursement {dsbNo} (₹{amt:N2}) from Loan {loan.LoanNo}";
+
+                    return (true, (IActionResult)Ok(new
+                    {
+                        message = $"Disbursement {dsbNo} deleted and loan balances recalculated.",
+                        totalDisbursed = loan.DisbursedAmount,
+                        outstandingPrincipal = loan.OutstandingPrincipal,
+                        emiAmount = loan.EmiAmount
+                    }));
+                },
+                maxAttempts: 5);
+
+            if (auditDetail != null)
+                await WriteAuditAsync("DELETE_DISBURSEMENT", "Loan", loanId.ToString(), auditDetail);
+
+            return result;
+        }
+
         // =========================================================================
         // 4. REPAYMENT SCHEDULE & INSTALLMENTS
         // =========================================================================
@@ -1459,7 +1554,7 @@ namespace FarmManagementApi.Controllers
                 async _ =>
                 {
                     var loan = await LoadLoanForUpdateAsync(loanId);
-                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId))
+                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId, forWrite: true))
                         return (false, (IActionResult)NotFound(new { message = $"Loan with ID {loanId} was not found." }));
 
                     RebuildRemainingInstallments(loan);
@@ -1512,7 +1607,7 @@ namespace FarmManagementApi.Controllers
                 async _ =>
                 {
                     var loan = await LoadLoanForUpdateAsync(loanId);
-                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId))
+                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId, forWrite: true))
                         return (false, NotFound(new { message = $"Loan with ID {loanId} was not found." }));
 
                     if (loan.Status == "Closed")
@@ -1868,7 +1963,7 @@ namespace FarmManagementApi.Controllers
                 async _ =>
                 {
                     var loan = await LoadLoanForUpdateAsync(loanId);
-                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId))
+                    if (loan == null || !scope.CanAccessRecord(loan.OwnerUserId, loan.FarmerId, loan.TenantId, forWrite: true))
                         return (false, (IActionResult)NotFound(new { message = $"Loan with ID {loanId} was not found." }));
 
                     if (loan.Status == "Closed")

@@ -1,3 +1,7 @@
+using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
+using System.Text.Json.Serialization;
+
 namespace FarmManagementApi.Models
 {
     public class CropActivity
@@ -23,9 +27,32 @@ namespace FarmManagementApi.Models
         public string Status { get; set; } = "Completed";
         public string Supervisor { get; set; } = string.Empty;
         public string Notes { get; set; } = string.Empty;
+        public int? OwnerUserId { get; set; }
+        [MaxLength(64)]
+        public string? TenantId { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         public Farm? FarmRef { get; set; }
         public Crop? CropRef { get; set; }
+        public List<CropActivityAttachment> Attachments { get; set; } = new();
+    }
+
+    [Table("crop_activity_attachments")]
+    public class CropActivityAttachment
+    {
+        [Key]
+        public int Id { get; set; }
+        public int CropActivityId { get; set; }
+        [JsonIgnore]
+        public CropActivity? CropActivity { get; set; }
+        [MaxLength(255)]
+        public string FileName { get; set; } = string.Empty;
+        [MaxLength(100)]
+        public string ContentType { get; set; } = "application/octet-stream";
+        public long FileSize { get; set; }
+        [JsonIgnore]
+        [MaxLength(255)]
+        public string StorageFileName { get; set; } = string.Empty;
+        public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
     }
 }

@@ -142,7 +142,7 @@ public class FarmsController : ControllerBase
             var term = search.Trim().ToLower();
             query = query.Where(f =>
                 f.FarmName.ToLower().Contains(term) ||
-                (f.Farmer != null && f.Farmer.FullName.ToLower().Contains(term)) ||
+                (f.Farmer != null && f.Farmer.FarmerName.ToLower().Contains(term)) ||
                 f.Village.ToLower().Contains(term) ||
                 f.Mandal.ToLower().Contains(term) ||
                 f.District.ToLower().Contains(term) ||
@@ -361,10 +361,18 @@ public class FarmsController : ControllerBase
             var irrigationSourceId = (request.IrrigationSourceId.HasValue && request.IrrigationSourceId.Value > 0)
                 ? request.IrrigationSourceId
                 : null;
+            if (irrigationSourceId.HasValue && !await _context.IrrigationSources.AnyAsync(s => s.Id == irrigationSourceId.Value))
+            {
+                return BadRequest(new { message = $"Irrigation source with ID {irrigationSourceId} does not exist." });
+            }
 
             var soilTypeId = (request.SoilTypeId.HasValue && request.SoilTypeId.Value > 0)
                 ? request.SoilTypeId
                 : null;
+            if (soilTypeId.HasValue && !await _context.SoilTypes.AnyAsync(s => s.Id == soilTypeId.Value))
+            {
+                return BadRequest(new { message = $"Soil type with ID {soilTypeId} does not exist." });
+            }
 
             var landDetail = new FarmLandDetail
             {
@@ -392,14 +400,14 @@ public class FarmsController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error creating farm with details");
-            return StatusCode(500, new { message = "An error occurred while creating the farm record.", error = ex.Message });
+            return StatusCode(500, new { message = "An error occurred while creating the farm record." });
         }
     }
 
     /// <summary>
     /// Updates an existing Farm and its primary land parcel
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPut("{id:int}")]
     public async Task<ActionResult<FarmDetailDto>> UpdateFarm(int id, [FromBody] UpdateFarmRequest request)
     {
@@ -418,10 +426,21 @@ public class FarmsController : ControllerBase
             return NotFound(new { message = $"Farm with ID {id} not found." });
         }
 
-        var farmerExists = await _context.Farmers.AnyAsync(f => f.Id == request.FarmerId);
-        if (!farmerExists)
+        var targetFarmer = await _context.Farmers.AsNoTracking().FirstOrDefaultAsync(f => f.Id == request.FarmerId);
+        if (targetFarmer == null || !scope.CanAccessRecord(targetFarmer.OwnerUserId, targetFarmer.Id, targetFarmer.TenantId, forWrite: true))
         {
-            return BadRequest(new { message = $"Farmer with ID {request.FarmerId} does not exist." });
+            return BadRequest(new { message = $"Farmer with ID {request.FarmerId} does not exist or is inaccessible." });
+        }
+
+        if (request.IrrigationSourceId.HasValue && request.IrrigationSourceId.Value > 0
+            && !await _context.IrrigationSources.AnyAsync(s => s.Id == request.IrrigationSourceId.Value))
+        {
+            return BadRequest(new { message = $"Irrigation source with ID {request.IrrigationSourceId} does not exist." });
+        }
+        if (request.SoilTypeId.HasValue && request.SoilTypeId.Value > 0
+            && !await _context.SoilTypes.AnyAsync(s => s.Id == request.SoilTypeId.Value))
+        {
+            return BadRequest(new { message = $"Soil type with ID {request.SoilTypeId} does not exist." });
         }
 
         farm.FarmerId = request.FarmerId;

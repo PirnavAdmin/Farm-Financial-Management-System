@@ -319,8 +319,7 @@ namespace FarmManagementApi.Controllers
             var code = dto.SupplierCode?.Trim();
             if (string.IsNullOrWhiteSpace(code))
             {
-                var count = await _context.Suppliers.CountAsync();
-                code = $"SUP-{count + 1:D3}";
+                code = await GenerateNextSupplierCodeAsync();
             }
 
             var scope = GetScope();
@@ -437,7 +436,34 @@ namespace FarmManagementApi.Controllers
             supplier.Notes = dto.Notes ?? supplier.Notes;
 
             await _context.SaveChangesAsync();
-            return NoContent();
+            return Ok(new SupplierResponseDto
+            {
+                Id = supplier.Id,
+                FarmerId = supplier.FarmerId,
+                SupplierCode = supplier.SupplierCode,
+                SupplierName = supplier.SupplierName,
+                Name = supplier.Name ?? supplier.SupplierName,
+                SupplierType = supplier.SupplierType,
+                Mobile = supplier.Mobile,
+                ContactPerson = supplier.ContactPerson,
+                Phone = supplier.Phone ?? supplier.Mobile,
+                Email = supplier.Email,
+                Address = supplier.Address,
+                City = supplier.City,
+                District = supplier.District,
+                State = supplier.State,
+                PinCode = supplier.PinCode,
+                Gstin = supplier.Gstin,
+                GstNumber = supplier.GstNumber,
+                BankName = supplier.BankName,
+                AccountNumber = supplier.AccountNumber,
+                IfscCode = supplier.IfscCode,
+                BranchName = supplier.BranchName,
+                OpeningBalance = supplier.OpeningBalance,
+                Status = supplier.Status,
+                Notes = supplier.Notes,
+                CreatedAt = supplier.CreatedAt
+            });
         }
 
         // DELETE: api/suppliers/5
@@ -454,10 +480,36 @@ namespace FarmManagementApi.Controllers
             if (hasPurchases)
                 return BadRequest(new { message = "Cannot delete supplier with linked purchase orders." });
 
+            var hasTransactions = await _context.SupplierTransactions.AnyAsync(t => t.SupplierId == id);
+            if (hasTransactions)
+                return BadRequest(new { message = "Cannot delete supplier with linked ledger transactions." });
+
+            var hasPayments = await _context.SupplierPayments.AnyAsync(p => p.SupplierId == id);
+            if (hasPayments)
+                return BadRequest(new { message = "Cannot delete supplier with linked payment records." });
+
             _context.Suppliers.Remove(supplier);
             await _context.SaveChangesAsync();
 
             return NoContent();
+        }
+
+        private async Task<string> GenerateNextSupplierCodeAsync()
+        {
+            var existingCodes = await _context.Suppliers
+                .AsNoTracking()
+                .Where(s => s.SupplierCode != null && s.SupplierCode.StartsWith("SUP-"))
+                .Select(s => s.SupplierCode)
+                .ToListAsync();
+
+            var maxSeq = 0;
+            foreach (var c in existingCodes)
+            {
+                if (c.Length > 4 && int.TryParse(c.Substring(4), out var n) && n > maxSeq)
+                    maxSeq = n;
+            }
+            var maxId = await _context.Suppliers.AsNoTracking().Select(s => (long?)s.Id).MaxAsync() ?? 0;
+            return $"SUP-{Math.Max(maxSeq, (int)maxId) + 1:D3}";
         }
     }
 }

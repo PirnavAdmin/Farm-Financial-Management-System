@@ -35,5 +35,11 @@ namespace AgriMan.Api.Models
 
         [MaxLength(250)]
         public string? FailureReason { get; set; }
+
+        [MaxLength(64)]
+        public string? TenantId { get; set; }
+
+        [MaxLength(150)]
+        public string? CompanyName { get; set; }
     }
 }

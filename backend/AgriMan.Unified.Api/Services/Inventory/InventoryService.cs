@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using FarmManagementApi.Data;
@@ -13,15 +14,45 @@ public class InventoryService : IInventoryService
     private readonly FarmDbContext _context;
     private readonly IAuditService _auditService;
     private readonly ILogger<InventoryService> _logger;
+    private readonly IHttpContextAccessor? _httpContextAccessor;
 
     public InventoryService(
         FarmDbContext context,
         IAuditService auditService,
-        ILogger<InventoryService> logger)
+        ILogger<InventoryService> logger,
+        IHttpContextAccessor? httpContextAccessor = null)
     {
         _context = context;
         _auditService = auditService;
         _logger = logger;
+        _httpContextAccessor = httpContextAccessor;
+    }
+
+    private FinanceCallerScope GetScope() =>
+        FinanceScopeResolver.FromPrincipal(_httpContextAccessor?.HttpContext?.User);
+
+    private IQueryable<Products> ScopedProducts()
+    {
+        var scope = GetScope();
+        var q = _context.Products.AsQueryable();
+        if (!scope.IsAuthenticated || scope.IsPlatformAdmin) return q;
+        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            return q.Where(p => p.TenantId == null || p.TenantId == scope.TenantId);
+        if (scope.UserId.HasValue)
+            return q.Where(p => p.OwnerUserId == null || p.OwnerUserId == scope.UserId.Value);
+        return q;
+    }
+
+    private IQueryable<Inventory> ScopedInventory()
+    {
+        var scope = GetScope();
+        var q = _context.Inventory.AsQueryable();
+        if (!scope.IsAuthenticated || scope.IsPlatformAdmin) return q;
+        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            return q.Where(i => i.TenantId == null || i.TenantId == scope.TenantId);
+        if (scope.UserId.HasValue)
+            return q.Where(i => i.OwnerUserId == null || i.OwnerUserId == scope.UserId.Value);
+        return q;
     }
 
     #region 1. Product Categories
@@ -509,7 +540,7 @@ public class InventoryService : IInventoryService
         if (pageSize < 1) pageSize = 20;
         if (pageSize > 100) pageSize = 100;
 
-        var query = _context.Products
+        var query = ScopedProducts()
             .Include(p => p.Category)
             .Include(p => p.Units)
             .AsNoTracking()
@@ -537,6 +568,7 @@ public class InventoryService : IInventoryService
                 p.Name.ToLower().Contains(s) ||
                 p.Code.ToLower().Contains(s) ||
                 (p.Description != null && p.Description.ToLower().Contains(s)) ||
+                (p.ApplicableCrops != null && p.ApplicableCrops.ToLower().Contains(s)) ||
                 (p.Category != null && p.Category.Name.ToLower().Contains(s)));
         }
 
@@ -550,7 +582,7 @@ public class InventoryService : IInventoryService
 
         var productIds = products.Select(p => p.Id).ToList();
 
-        var stocks = await _context.Inventory
+        var stocks = await ScopedInventory()
             .Where(i => productIds.Contains(i.ProductId))
             .GroupBy(i => i.ProductId)
             .Select(g => new
@@ -577,6 +609,7 @@ public class InventoryService : IInventoryService
                 ReorderLevel = p.ReorderLevel,
                 StandardCost = p.StandardCost,
                 Description = p.Description,
+                ApplicableCrops = p.ApplicableCrops,
                 CurrentStock = stock?.CurrentStock ?? 0,
                 ReservedStock = stock?.ReservedStock ?? 0,
                 IsActive = p.IsActive
@@ -596,7 +629,7 @@ public class InventoryService : IInventoryService
 
     public async Task<ServiceResult<ProductDetailDto>> GetProductByIdAsync(int id)
     {
-        var product = await _context.Products
+        var product = await ScopedProducts()
             .Include(p => p.Category)
             .Include(p => p.Units)
             .AsNoTracking()
@@ -607,7 +640,7 @@ public class InventoryService : IInventoryService
             return ServiceResult<ProductDetailDto>.NotFound($"Product with ID {id} was not found.");
         }
 
-        var stock = await _context.Inventory
+        var stock = await ScopedInventory()
             .Where(i => i.ProductId == id)
             .GroupBy(i => i.ProductId)
             .Select(g => new
@@ -630,6 +663,7 @@ public class InventoryService : IInventoryService
             ReorderLevel = product.ReorderLevel,
             StandardCost = product.StandardCost,
             Description = product.Description,
+            ApplicableCrops = product.ApplicableCrops,
             CurrentStock = stock?.CurrentStock ?? 0,
             ReservedStock = stock?.ReservedStock ?? 0,
             IsActive = product.IsActive
@@ -699,6 +733,7 @@ public class InventoryService : IInventoryService
                 }
             }
 
+            var scope = GetScope();
             var product = new Products
             {
                 Code = productCode,
@@ -708,7 +743,10 @@ public class InventoryService : IInventoryService
                 ReorderLevel = dto.ReorderLevel,
                 StandardCost = dto.StandardCost,
                 Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim(),
-                IsActive = dto.IsActive
+                ApplicableCrops = string.IsNullOrWhiteSpace(dto.ApplicableCrops) ? null : dto.ApplicableCrops.Trim(),
+                IsActive = dto.IsActive,
+                OwnerUserId = scope.UserId ?? actorUserId,
+                TenantId = scope.TenantId
             };
 
             _context.Products.Add(product);
@@ -722,7 +760,9 @@ public class InventoryService : IInventoryService
                 StorageLocation = storageLoc,
                 CurrentStock = dto.InitialStock,
                 ReservedStock = 0,
-                LastUpdated = DateTime.UtcNow
+                LastUpdated = DateTime.UtcNow,
+                OwnerUserId = scope.UserId ?? actorUserId,
+                TenantId = scope.TenantId
             };
             _context.Inventory.Add(inv);
 
@@ -739,7 +779,9 @@ public class InventoryService : IInventoryService
                     ReferenceType = "InitialStock",
                     ReferenceNumber = $"INIT-{product.Code}",
                     Notes = "Initial balance recorded on product creation",
-                    BalanceAfterTransaction = dto.InitialStock
+                    BalanceAfterTransaction = dto.InitialStock,
+                    OwnerUserId = scope.UserId ?? actorUserId,
+                    TenantId = scope.TenantId
                 });
             }
 
@@ -758,6 +800,7 @@ public class InventoryService : IInventoryService
                 ReorderLevel = product.ReorderLevel,
                 StandardCost = product.StandardCost,
                 Description = product.Description,
+                ApplicableCrops = product.ApplicableCrops,
                 CurrentStock = dto.InitialStock,
                 ReservedStock = 0,
                 IsActive = product.IsActive
@@ -790,7 +833,7 @@ public class InventoryService : IInventoryService
         string? actorName = null,
         string? ipAddress = null)
     {
-        var product = await _context.Products.FindAsync(id);
+        var product = await ScopedProducts().FirstOrDefaultAsync(p => p.Id == id);
         if (product == null)
         {
             return ServiceResult<ProductDetailDto>.NotFound($"Product with ID {id} was not found.");
@@ -846,11 +889,12 @@ public class InventoryService : IInventoryService
         product.ReorderLevel = dto.ReorderLevel;
         product.StandardCost = dto.StandardCost;
         product.Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim();
+        product.ApplicableCrops = string.IsNullOrWhiteSpace(dto.ApplicableCrops) ? null : dto.ApplicableCrops.Trim();
         product.IsActive = dto.IsActive;
 
         await _context.SaveChangesAsync();
 
-        var stock = await _context.Inventory
+        var stock = await ScopedInventory()
             .Where(i => i.ProductId == id)
             .GroupBy(i => i.ProductId)
             .Select(g => new
@@ -882,6 +926,7 @@ public class InventoryService : IInventoryService
             ReorderLevel = product.ReorderLevel,
             StandardCost = product.StandardCost,
             Description = product.Description,
+            ApplicableCrops = product.ApplicableCrops,
             CurrentStock = stock?.CurrentStock ?? 0,
             ReservedStock = stock?.ReservedStock ?? 0,
             IsActive = product.IsActive
@@ -897,7 +942,7 @@ public class InventoryService : IInventoryService
         string? actorName = null,
         string? ipAddress = null)
     {
-        var product = await _context.Products
+        var product = await ScopedProducts()
             .Include(p => p.Category)
             .Include(p => p.Units)
             .FirstOrDefaultAsync(p => p.Id == id);
@@ -910,7 +955,7 @@ public class InventoryService : IInventoryService
         product.IsActive = isActive;
         await _context.SaveChangesAsync();
 
-        var stock = await _context.Inventory
+        var stock = await ScopedInventory()
             .Where(i => i.ProductId == id)
             .GroupBy(i => i.ProductId)
             .Select(g => new
@@ -942,6 +987,7 @@ public class InventoryService : IInventoryService
             ReorderLevel = product.ReorderLevel,
             StandardCost = product.StandardCost,
             Description = product.Description,
+            ApplicableCrops = product.ApplicableCrops,
             CurrentStock = stock?.CurrentStock ?? 0,
             ReservedStock = stock?.ReservedStock ?? 0,
             IsActive = product.IsActive
@@ -957,7 +1003,7 @@ public class InventoryService : IInventoryService
         string? ipAddress = null,
         bool permanent = false)
     {
-        var product = await _context.Products.FindAsync(id);
+        var product = await ScopedProducts().FirstOrDefaultAsync(p => p.Id == id);
         if (product == null)
         {
             return ServiceResult<bool>.NotFound($"Product with ID {id} was not found.");

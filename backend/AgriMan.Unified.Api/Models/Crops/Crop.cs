@@ -31,6 +31,18 @@ namespace FarmManagementApi.Models
         [MaxLength(20)]
         public string Status { get; set; } = "Active";
 
+        public int? FarmId { get; set; }
+
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal? CultivatedArea { get; set; }
+
+        public DateTime? PlantingDate { get; set; }
+
+        public DateTime? ExpectedHarvestDate { get; set; }
+
+        [MaxLength(500)]
+        public string? Description { get; set; }
+
         public int? OwnerUserId { get; set; }
 
         [MaxLength(64)]
@@ -54,6 +66,9 @@ namespace FarmManagementApi.Models
         [MaxLength(250)]
         public string? Description { get; set; }
 
+        [MaxLength(20)]
+        public string Status { get; set; } = "Active";
+
         public int? OwnerUserId { get; set; }
 
         [MaxLength(64)]
@@ -66,8 +81,16 @@ namespace FarmManagementApi.Models
         [Key]
         public int Id { get; set; }
 
+        [MaxLength(40)]
+        public string? SeasonCode { get; set; }
+
         public int FarmId { get; set; }
         public int CropId { get; set; }
+
+        public int? VarietyId { get; set; }
+
+        [MaxLength(120)]
+        public string? VarietyName { get; set; }
 
         [Required]
         [MaxLength(100)]
@@ -82,6 +105,9 @@ namespace FarmManagementApi.Models
         public decimal? ExpectedRevenue { get; set; }
         public decimal? ActualYield { get; set; }
         public decimal? ActualRevenue { get; set; }
+
+        [MaxLength(30)]
+        public string? YieldUnit { get; set; } = "Quintals";
 
         [MaxLength(30)]
         public string Status { get; set; } = "In Progress";

@@ -24,6 +24,12 @@ namespace FarmManagementApi.Models
         [MaxLength(20)]
         public string IFSC { get; set; } = string.Empty;
 
+        [MaxLength(120)]
+        public string? BranchName { get; set; }
+
+        [MaxLength(30)]
+        public string? PhoneNumber { get; set; }
+
         // Navigation property
         [ForeignKey(nameof(FarmerId))]
         public virtual Farmer? Farmer { get; set; }

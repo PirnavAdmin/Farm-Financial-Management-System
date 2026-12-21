@@ -5,7 +5,12 @@ namespace Agriman.Machinery.Api.DTOs;
 public class MachineryDto
 {
     public int Id { get; set; }
-    public string MachineCode => $"MCH-{Id:D3}";
+    private string? _machineCode;
+    public string MachineCode
+    {
+        get => !string.IsNullOrWhiteSpace(_machineCode) ? _machineCode : $"MCH-{Id:D3}";
+        set => _machineCode = value;
+    }
     public string MachineName { get; set; } = string.Empty;
     public string MachineType { get; set; } = string.Empty;
     public string? RegistrationNo { get; set; }
@@ -13,10 +18,13 @@ public class MachineryDto
     public decimal PurchaseCost { get; set; }
     public decimal CurrentValue { get; set; }
     public string? FuelType { get; set; }
-    public string Status { get; set; } = "Active";
+    public string Status { get; set; } = "Available";
     public string? ModelNumber { get; set; }
     public string? Manufacturer { get; set; }
     public string? Notes { get; set; }
+    public decimal? RentalRate { get; set; }
+    public string? RentalBasis { get; set; }
+    public string? PhotosJson { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
     public int ExpenseCount { get; set; }
@@ -60,6 +68,14 @@ public class CreateMachineryRequest
 
     [MaxLength(500)]
     public string? Notes { get; set; }
+
+    [Range(0, double.MaxValue)]
+    public decimal? RentalRate { get; set; }
+
+    [MaxLength(30)]
+    public string? RentalBasis { get; set; }
+
+    public string? PhotosJson { get; set; }
 }
 
 public class UpdateMachineryRequest : CreateMachineryRequest
@@ -79,12 +95,15 @@ public class MachinerySummaryDto
 {
     public int TotalMachines { get; set; }
     public int ActiveMachines { get; set; }
+    public int AvailableMachines { get; set; }
+    public int RentedMachines { get; set; }
     public int UnderMaintenanceMachines { get; set; }
     public int InactiveMachines { get; set; }
     public decimal TotalPurchaseCost { get; set; }
     public decimal TotalCurrentValue { get; set; }
     public int TotalExpenseRecords { get; set; }
     public decimal TotalExpenseAmount { get; set; }
+    public decimal TotalRentalRevenue { get; set; }
     public int ExpenseTypesCount { get; set; }
 }
 

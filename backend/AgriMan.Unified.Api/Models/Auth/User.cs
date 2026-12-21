@@ -52,6 +52,16 @@ namespace AgriMan.Api.Models
 
         public int? FarmerId { get; set; }
 
+        public int? CompanyId { get; set; }
+
+        [MaxLength(30)]
+        public string AccountType { get; set; } = "Individual"; // Individual | Company
+
+        [MaxLength(30)]
+        public string? AltContact { get; set; }
+
+        public bool IsPrimaryOwner { get; set; } = false;
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         public DateTime? UpdatedAt { get; set; }

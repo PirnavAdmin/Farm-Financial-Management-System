@@ -786,6 +786,7 @@ namespace FarmManagementApi.Services
                         await SyncLinkedSupplierPaymentInTransactionAsync(entity, isCompleted: status == "Completed", isDeleted: false, scope);
                         await SyncLinkedLoanPaymentInTransactionAsync(entity, isCompleted: status == "Completed", isDeleted: false, scope);
                         await SyncLinkedPurchasePaymentInTransactionAsync(entity, isCompleted: status == "Completed", isDeleted: false, scope);
+                        await SyncLinkedLabourPaymentInTransactionAsync(entity, isCompleted: status == "Completed", isDeleted: false, scope);
 
                         committedSnapshot = entity;
                         return FinanceServiceResult<FinancePaymentResponseDto>.Ok(MapPayment(entity), 201);
@@ -1066,6 +1067,7 @@ namespace FarmManagementApi.Services
 
                         await SyncLinkedLoanPaymentInTransactionAsync(entity, isCompleted: newStatus == "Completed", isDeleted: false, scope);
                         await SyncLinkedPurchasePaymentInTransactionAsync(entity, isCompleted: newStatus == "Completed", isDeleted: false, scope);
+                        await SyncLinkedLabourPaymentInTransactionAsync(entity, isCompleted: newStatus == "Completed", isDeleted: false, scope);
 
                         newStatusCaptured = newStatus;
                         committedSnapshot = entity;
@@ -1196,6 +1198,7 @@ namespace FarmManagementApi.Services
                         await SyncLinkedSupplierPaymentInTransactionAsync(entity, isCompleted: newStatus == "Completed", isDeleted: false, scope);
                         await SyncLinkedLoanPaymentInTransactionAsync(entity, isCompleted: newStatus == "Completed", isDeleted: false, scope);
                         await SyncLinkedPurchasePaymentInTransactionAsync(entity, isCompleted: newStatus == "Completed", isDeleted: false, scope);
+                        await SyncLinkedLabourPaymentInTransactionAsync(entity, isCompleted: newStatus == "Completed", isDeleted: false, scope);
 
                         committedSnapshot = entity;
                         return FinanceServiceResult<FinancePaymentResponseDto>.Ok(MapPayment(entity));
@@ -1285,6 +1288,7 @@ namespace FarmManagementApi.Services
                         await SyncLinkedSupplierPaymentInTransactionAsync(entity, isCompleted: false, isDeleted: true, scope);
                         await SyncLinkedLoanPaymentInTransactionAsync(entity, isCompleted: false, isDeleted: true, scope);
                         await SyncLinkedPurchasePaymentInTransactionAsync(entity, isCompleted: false, isDeleted: true, scope);
+                        await SyncLinkedLabourPaymentInTransactionAsync(entity, isCompleted: false, isDeleted: true, scope);
 
                         // Soft-delete financial voucher to preserve immutable audit history
                         entity.IsDeleted = true;
@@ -3172,6 +3176,70 @@ namespace FarmManagementApi.Services
             purchase.PaidAmount = Math.Round(purchase.Payments.Sum(p => p.Amount), 2, MidpointRounding.AwayFromZero);
             purchase.BalanceAmount = Math.Max(0m, Math.Round(purchase.TotalAmount - purchase.PaidAmount, 2, MidpointRounding.AwayFromZero));
             purchase.PaymentStatus = purchase.BalanceAmount <= 0m ? "Paid" : (purchase.PaidAmount > 0m ? "Partial" : "Pending");
+            await _context.SaveChangesAsync();
+        }
+
+        private async Task SyncLinkedLabourPaymentInTransactionAsync(FinancePayment payment, bool isCompleted, bool isDeleted, FinanceCallerScope scope)
+        {
+            if (!payment.LabourId.HasValue || payment.LabourId.Value <= 0)
+            {
+                // Clean up if previously linked to a labour payment via FinancePaymentId
+                var stale = await _context.LabourPayments
+                    .FirstOrDefaultAsync(lp => lp.FinancePaymentId == payment.Id || lp.ReferenceNo == payment.PaymentNo);
+                if (stale != null && (isDeleted || !isCompleted))
+                {
+                    _context.LabourPayments.Remove(stale);
+                    await _context.SaveChangesAsync();
+                }
+                return;
+            }
+
+            var labourId = (ulong)payment.LabourId.Value;
+            var labour = await _context.Labours.AsNoTracking().FirstOrDefaultAsync(l => l.Id == labourId);
+            if (labour == null || !scope.CanAccessRecord(labour.OwnerUserId, null, labour.TenantId))
+                return;
+
+            var existingLp = await _context.LabourPayments
+                .FirstOrDefaultAsync(lp => lp.FinancePaymentId == payment.Id || (lp.LabourId == labourId && lp.ReferenceNo == payment.PaymentNo));
+
+            var amount = GetEffectivePaymentTotal(payment);
+            if (isCompleted && !isDeleted)
+            {
+                if (existingLp == null)
+                {
+                    _context.LabourPayments.Add(new LabourPayment
+                    {
+                        PaymentCode = payment.PaymentNo,
+                        LabourId = labourId,
+                        PaymentDate = payment.Date,
+                        AmountPaid = amount,
+                        PaymentMode = payment.PaymentMode,
+                        ReferenceNo = payment.PaymentNo,
+                        BankAccountId = payment.BankAccountId,
+                        CashAccountId = payment.CashAccountId,
+                        FinancePaymentId = payment.Id,
+                        Notes = string.IsNullOrWhiteSpace(payment.Remarks) ? $"Synced from Finance Payment {payment.PaymentNo}" : payment.Remarks,
+                        OwnerUserId = payment.OwnerUserId,
+                        TenantId = payment.TenantId,
+                        CreatedAt = DateTime.UtcNow
+                    });
+                }
+                else
+                {
+                    existingLp.LabourId = labourId;
+                    existingLp.PaymentDate = payment.Date;
+                    existingLp.AmountPaid = amount;
+                    existingLp.PaymentMode = payment.PaymentMode;
+                    existingLp.BankAccountId = payment.BankAccountId;
+                    existingLp.CashAccountId = payment.CashAccountId;
+                    existingLp.FinancePaymentId = payment.Id;
+                }
+            }
+            else if (existingLp != null)
+            {
+                _context.LabourPayments.Remove(existingLp);
+            }
+
             await _context.SaveChangesAsync();
         }
 

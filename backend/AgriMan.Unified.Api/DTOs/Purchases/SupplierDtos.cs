@@ -46,6 +46,7 @@ namespace FarmManagementApi.DTOs
 
         public string? BranchName { get; set; }
 
+        [Range(0, double.MaxValue, ErrorMessage = "Opening balance cannot be negative.")]
         public decimal OpeningBalance { get; set; } = 0.00m;
 
         public string Status { get; set; } = "Active";

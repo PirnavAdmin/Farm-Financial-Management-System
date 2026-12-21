@@ -66,6 +66,9 @@ namespace AgriMan.Unified.Api.Migrations.Sales
                         .HasColumnType("decimal(18,2)")
                         .HasDefaultValue(0m);
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -73,17 +76,21 @@ namespace AgriMan.Unified.Api.Migrations.Sales
                         .HasColumnType("varchar(20)")
                         .HasDefaultValue("Active");
 
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("datetime(6)");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("BuyerCode")
-                        .IsUnique();
-
                     b.HasIndex("BuyerName");
 
                     b.HasIndex("Status");
+
+                    b.HasIndex("TenantId", "BuyerCode")
+                        .IsUnique();
 
                     b.ToTable("Buyers", (string)null);
                 });
@@ -103,6 +110,10 @@ namespace AgriMan.Unified.Api.Migrations.Sales
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("varchar(150)");
+
+                    b.Property<string>("District")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
 
                     b.Property<bool>("IsManualOverride")
                         .HasColumnType("tinyint(1)");
@@ -148,6 +159,14 @@ namespace AgriMan.Unified.Api.Migrations.Sales
                         .HasColumnType("varchar(60)")
                         .HasDefaultValue("Daily Market Rate");
 
+                    b.Property<string>("State")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
                     b.Property<string>("Unit")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -162,7 +181,7 @@ namespace AgriMan.Unified.Api.Migrations.Sales
 
                     b.HasIndex("PriceDate");
 
-                    b.HasIndex("PriceDate", "NormalizedCropKey")
+                    b.HasIndex("TenantId", "PriceDate", "NormalizedCropKey", "State", "District")
                         .IsUnique();
 
                     b.ToTable("MarketPrices", (string)null);
@@ -271,7 +290,7 @@ namespace AgriMan.Unified.Api.Migrations.Sales
 
                     b.HasIndex("SalesDate");
 
-                    b.HasIndex("SalesNo")
+                    b.HasIndex("TenantId", "SalesNo")
                         .IsUnique();
 
                     b.ToTable("Sales", (string)null);
@@ -348,6 +367,9 @@ namespace AgriMan.Unified.Api.Migrations.Sales
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int");
+
                     b.Property<decimal>("PaymentAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
@@ -383,6 +405,10 @@ namespace AgriMan.Unified.Api.Migrations.Sales
                         .HasMaxLength(50)
                         .HasColumnType("varchar(50)");
 
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("datetime(6)");
 
@@ -392,12 +418,12 @@ namespace AgriMan.Unified.Api.Migrations.Sales
 
                     b.HasIndex("BuyerId");
 
-                    b.HasIndex("PaymentNo")
-                        .IsUnique();
-
                     b.HasIndex("SaleId");
 
                     b.HasIndex("SalesNo");
+
+                    b.HasIndex("TenantId", "PaymentNo")
+                        .IsUnique();
 
                     b.ToTable("SalesPayments", (string)null);
                 });

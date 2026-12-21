@@ -24,5 +24,10 @@ public class Inventory
     [ConcurrencyCheck]
     public int RowVersion { get; set; } = 1;
 
+    public int? OwnerUserId { get; set; }
+
+    [MaxLength(64)]
+    public string? TenantId { get; set; }
+
     public DateTime LastUpdated { get; set; } = DateTime.UtcNow;
 }
