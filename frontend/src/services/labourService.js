@@ -774,40 +774,29 @@ export const labourService = {
       ? localList.filter((item) => item && item.pendingSync)
       : [];
 
-    const normalizeAttendance = (a) => {
-      const units = Number(a?.unitsWorked ?? a?.units ?? 1) || 1;
-      const rate = Number(a?.rate ?? 0) || 0;
-      const calc = Math.round(units * rate * 100) / 100;
-      const amount = a?.amount !== undefined && a?.amount !== null && a?.amount !== ''
-        ? Number(a.amount)
-        : Number(a?.calculatedAmount ?? calc);
-      return {
-        ...a,
-        id: a?.id,
-        attendanceCode: a?.attendanceCode || `ATT-${String(a?.id || 1).padStart(3, '0')}`,
-        date: a?.date ? String(a.date).slice(0, 10) : new Date().toISOString().split('T')[0],
-        labourId: Number(a?.labourId || 0),
-        labourName: a?.labourName || 'Unknown Labourer',
-        farmName: a?.farmName || 'Farm 1 (South Block)',
-        cropName: a?.cropName || 'General Farm Work',
-        workType: a?.workType || 'Field Operations',
-        workBasis: a?.workBasis || 'Days',
-        unitsWorked: units,
-        rate,
-        calculatedAmount: Number(a?.calculatedAmount ?? calc),
-        amount: Number.isFinite(amount) ? amount : calc,
-        notes: a?.notes || ''
-      };
-    };
-
     try {
       const res = await api.get('/api/LabourAttendance');
       const data = Array.isArray(res.data) ? res.data : res.data?.data;
       if (Array.isArray(data) && data.length > 0) {
+<<<<<<< Updated upstream
         const normalized = data.map((item, idx) => normalizeAttendanceRecord(item, idx));
         normalized.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (Number(b.id) || 0) - (Number(a.id) || 0));
         writeStorage(STORAGE_KEYS.ATTENDANCE, normalized);
         return normalized;
+=======
+        const normalizedServer = data.map((item, idx) => normalizeAttendanceRecord(item, idx));
+        const serverKeys = new Set(
+          normalizedServer.map((s) => `${s.date}|${s.labourId}|${s.workType}|${s.unitsWorked}|${s.amount}`)
+        );
+        const unsynced = pendingLocal.filter(
+          (p) => !serverKeys.has(`${p.date}|${p.labourId}|${p.workType}|${p.unitsWorked}|${p.amount}`)
+        );
+        const merged = [...unsynced, ...normalizedServer].sort(
+          (a, b) => (Number(b.id) || 0) - (Number(a.id) || 0)
+        );
+        writeStorage(STORAGE_KEYS.ATTENDANCE, merged);
+        return merged;
+>>>>>>> Stashed changes
       }
     } catch {
       // fallback
