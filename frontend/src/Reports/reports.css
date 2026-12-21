@@ -682,8 +682,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  min-height: 22px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-height: 24px;
 }
 
 .rpt-filter-label {
@@ -694,8 +695,12 @@
   color: #475569;
 }
 
-.rpt-date-all-pill {
-  padding: 2px 8px;
+.rpt-all-dates-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 7px 2px 8px;
+  min-height: 24px;
   border-radius: 999px;
   border: 1px solid #cbd5e1;
   background: #f8fafc;
@@ -704,19 +709,84 @@
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.rpt-date-all-pill:hover {
+.rpt-all-dates-switch:hover {
   border-color: #166534;
   color: #166534;
   background: #f0fdf4;
 }
 
-.rpt-date-all-pill.active {
+.rpt-all-dates-switch:focus-visible {
+  outline: 2px solid #166534;
+  outline-offset: 2px;
+}
+
+.rpt-all-dates-switch.on {
   background: #eaf5ee;
   border-color: #86efac;
   color: #166534;
+}
+
+.rpt-all-dates-switch-text {
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.rpt-all-dates-switch-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 28px;
+  height: 16px;
+  border-radius: 999px;
+  background: #94a3b8;
+  transition: background-color 0.16s ease;
+  flex-shrink: 0;
+}
+
+.rpt-all-dates-switch.on .rpt-all-dates-switch-track {
+  background: #166534;
+}
+
+.rpt-all-dates-switch-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
+  transform: translateX(2px);
+  transition: transform 0.16s ease;
+}
+
+.rpt-all-dates-switch.on .rpt-all-dates-switch-thumb {
+  transform: translateX(14px);
+}
+
+.rpt-all-dates-switch-state {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.35px;
+  min-width: 22px;
+  text-align: center;
+  line-height: 1;
+}
+
+.rpt-all-dates-switch.on .rpt-all-dates-switch-state {
+  color: #166534;
+}
+
+.rpt-all-dates-switch.off .rpt-all-dates-switch-state {
+  color: #64748b;
+}
+
+.rpt-filter-error {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #dc2626;
+  line-height: 1.3;
 }
 
 .rpt-filter-input,
@@ -828,6 +898,46 @@
   margin-top: auto;
   padding-top: 2px;
   overflow-wrap: break-word;
+}
+
+/* ── Applied Filters Pill Bar ────────────────────────────────────────────── */
+.rpt-applied-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 14px;
+  margin-bottom: 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.rpt-applied-filter-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.45px;
+  color: #166534;
+  margin-right: 2px;
+}
+
+.rpt-applied-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  font-size: 12px;
+  color: #334155;
+  font-variant-numeric: tabular-nums;
+}
+
+.rpt-applied-filter-pill strong {
+  font-weight: 600;
+  color: #475569;
 }
 
 /* ── Notice Bar ────────────────────────────────────────────────────────────── */
@@ -1593,8 +1703,8 @@
   .rpt-print-filters-bar {
     display: flex !important;
     align-items: center !important;
-    flex-wrap: nowrap !important;
-    gap: 8px !important;
+    flex-wrap: wrap !important;
+    gap: 6px 8px !important;
     background: #f8fafc !important;
     border: 1px solid #e2e8f0 !important;
     border-radius: 6px !important;
