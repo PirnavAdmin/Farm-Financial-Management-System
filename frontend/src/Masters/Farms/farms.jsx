@@ -59,7 +59,18 @@ export default function Farms() {
   const [query, setQuery] = useState(''), [statusFilter, setStatusFilter] = useState('All statuses'), [ownershipFilter, setOwnershipFilter] = useState('All ownership types')
   const [modal, setModal] = useState(null), [form, setForm] = useState(emptyForm), [errors, setErrors] = useState({}), [formError, setFormError] = useState('')
   const [loading, setLoading] = useState(true), [submitting, setSubmitting] = useState(false), [toast, setToast] = useState('')
+  const [filterOpen, setFilterOpen] = useState(false)
   const submitLock = useRef(false)
+  const filterRef = useRef(null)
+  const activeFilterCount = (statusFilter !== 'All statuses' ? 1 : 0) + (ownershipFilter !== 'All ownership types' ? 1 : 0)
+
+  useEffect(() => {
+    const onDown = (event) => {
+      if (filterRef.current && !filterRef.current.contains(event.target)) setFilterOpen(false)
+    }
+    window.addEventListener('mousedown', onDown)
+    return () => window.removeEventListener('mousedown', onDown)
+  }, [])
 
   async function loadFarms() {
     setLoading(true)
@@ -138,8 +149,60 @@ export default function Farms() {
     <div className="farms-heading"><div><div className="farms-eyebrow">{t('MASTERS / LAND MANAGEMENT')}</div><h1>{t('Farms')}</h1><p>{t('Manage farm parcels, ownership, and land details.')}</p></div><button className="farm-primary-button" type="button" onClick={() => openForm('add')}>＋ {t('Add Farm')}</button></div>
     {toast && <p className="farm-form-error" role="status">{toast}</p>}
     <div className="farms-toolbar"><label className="farm-search"><span aria-hidden="true">⌕</span><input type="search" placeholder={t('Search farms, farm ID, farmers, survey no., location…')} value={query} onChange={(event) => setQuery(event.target.value)} aria-label={t('Search farms')} /></label>
-      <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label={t('Filter by status')}><option value="All statuses">{t('All statuses')}</option>{lookups.statuses.map((item) => <option key={item.value ?? item} value={item.label ?? item}>{t(item.label ?? item)}</option>)}</select>
-      <select value={ownershipFilter} onChange={(event) => setOwnershipFilter(event.target.value)} aria-label={t('Filter by ownership')}><option value="All ownership types">{t('All ownership types')}</option>{lookups.ownershipTypes.map((item) => <option key={item.value ?? item} value={item.label ?? item}>{t(item.label ?? item)}</option>)}</select><span className="farm-record-count">{rows.length} {rows.length === 1 ? t('record') : t('records')}</span></div>
+      <div className="farms-toolbar-right">
+        <div className="farm-filters-wrap" ref={filterRef}>
+          <button
+            type="button"
+            className={`farm-filters-btn${filterOpen ? ' is-open' : ''}${activeFilterCount > 0 ? ' has-active' : ''}`}
+            onClick={() => setFilterOpen((prev) => !prev)}
+            aria-haspopup="true"
+            aria-expanded={filterOpen}
+          >
+            <span>{t('Filters')}</span>
+            {activeFilterCount > 0 && <span className="farm-filters-badge">{activeFilterCount}</span>}
+            <span className={`farm-filters-caret${filterOpen ? ' rotated' : ''}`} aria-hidden="true">▾</span>
+          </button>
+          {filterOpen && (
+            <div className="farm-filters-menu">
+              <div className="farm-filters-head">
+                <strong>{t('Filters')}</strong>
+                {activeFilterCount > 0 && (
+                  <button
+                    type="button"
+                    className="farm-filters-clear"
+                    onClick={() => {
+                      setStatusFilter('All statuses')
+                      setOwnershipFilter('All ownership types')
+                    }}
+                  >
+                    {t('Clear all')}
+                  </button>
+                )}
+              </div>
+              <div className="farm-filters-body">
+                <label className="farm-filter-group">
+                  <span>{t('Status')}</span>
+                  <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label={t('Filter by status')}>
+                    <option value="All statuses">{t('All statuses')}</option>
+                    {lookups.statuses.map((item) => <option key={item.value ?? item} value={item.label ?? item}>{t(item.label ?? item)}</option>)}
+                  </select>
+                </label>
+                <label className="farm-filter-group">
+                  <span>{t('Ownership Type')}</span>
+                  <select value={ownershipFilter} onChange={(event) => setOwnershipFilter(event.target.value)} aria-label={t('Filter by ownership')}>
+                    <option value="All ownership types">{t('All ownership types')}</option>
+                    {lookups.ownershipTypes.map((item) => <option key={item.value ?? item} value={item.label ?? item}>{t(item.label ?? item)}</option>)}
+                  </select>
+                </label>
+              </div>
+              <div className="farm-filters-foot">
+                <button type="button" className="farm-filters-done" onClick={() => setFilterOpen(false)}>{t('Done')}</button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
     <div className="farms-table-wrap"><table className="farms-table"><thead><tr><th>{t('FARM ID')}</th><th>{t('FARM / SURVEY NO.')}</th><th>{t('FARMER')}</th><th>{t('LAND AREA')}</th><th>{t('LOCATION')}</th><th>{t('OWNERSHIP')}</th><th>{t('IRRIGATION')}</th><th>{t('STATUS')}</th><th>{t('ACTIONS')}</th></tr></thead><tbody>
       {loading ? <tr><td className="farms-empty" colSpan="9"><strong>{t('Loading farms…')}</strong></td></tr> : rows.map((farm) => <tr key={farm.id}><td>{farm.displayId}</td><td><strong>{farm.farmName}</strong><small>{farm.surveyNumber} · {farm.cropName || 'Crop not set'} · {farm.landType || t('Land type not set')}</small></td><td>{farm.farmer}</td><td>{farm.landArea} {farm.areaUnit}</td><td>{farm.village || '—'}<small>{[farm.mandal, farm.district].filter(Boolean).join(', ') || '—'}</small></td><td>{farm.ownershipType || '—'}</td><td>{farm.irrigationType || '—'}</td><td><span className={`farm-status ${farm.status === 'Active' ? 'is-active' : 'is-inactive'}`}>{t(farm.status)}</span></td><td><div className="farm-row-actions"><TableActionMenu items={[{ label: t('View Details'), icon: 'view', onClick: () => openForm('view', farm) }, { label: t('Edit Farm'), icon: 'edit', onClick: () => openForm('edit', farm) }, { label: t('Delete Farm'), icon: 'delete', danger: true, onClick: () => deleteFarm(farm) }]} /></div></td></tr>)}
       {!loading && !rows.length && <tr><td className="farms-empty" colSpan="9"><strong>{t('No farms found')}</strong><span>{toast || t('Try another search or filter.')}</span></td></tr>}</tbody></table></div>

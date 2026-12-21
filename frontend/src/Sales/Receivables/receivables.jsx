@@ -43,14 +43,11 @@ export default function Receivables({ onNavigate }) {
   const activeFiltersCount = useMemo(() => {
     let count = 0;
     if (buyerFilter !== 'All') count++;
-    if (activeTab === 'receivables') {
-      if (statusFilter !== 'All') count++;
-    } else {
-      if (modeFilter !== 'All') count++;
-      if (dateFilter) count++;
-    }
+    if (statusFilter !== 'All') count++;
+    if (modeFilter !== 'All') count++;
+    if (dateFilter) count++;
     return count;
-  }, [buyerFilter, statusFilter, modeFilter, dateFilter, activeTab]);
+  }, [buyerFilter, statusFilter, modeFilter, dateFilter]);
 
   // Pagination
   const [page, setPage] = useState(1);
@@ -149,12 +146,17 @@ export default function Receivables({ onNavigate }) {
       }
 
       const paymentSources = related.length > 0 ? related : apiRow?.payments || [];
-      const latestPayment = [...paymentSources].sort(
+      const sortedPayments = [...paymentSources].sort(
         (a, b) =>
           String(b?.paymentDate || '').localeCompare(String(a?.paymentDate || '')) ||
           (Number(b?.id) || 0) - (Number(a?.id) || 0)
-      )[0];
+      );
+      const latestPayment = sortedPayments[0] || null;
       const paymentMode = latestPayment?.paymentMode || sale.paymentMode || '';
+      const referenceNo = latestPayment?.referenceNo || sale.referenceNo || '';
+      const paymentNo = latestPayment?.paymentNo || '';
+      const paymentDate = latestPayment?.paymentDate || '';
+      const remarks = latestPayment?.remarks || sale.remarks || '';
 
       return {
         ...sale,
@@ -163,6 +165,12 @@ export default function Receivables({ onNavigate }) {
         outstandingAmount,
         computedStatus: status,
         paymentMode,
+        referenceNo,
+        paymentNo,
+        paymentDate,
+        remarks,
+        latestPayment,
+        relatedPayments: sortedPayments,
         paymentsCount: apiRow?.paymentsCount ?? related.length
       };
     });
@@ -198,14 +206,73 @@ export default function Receivables({ onNavigate }) {
     return KNOWN_FIRM_TO_BUYER_NAME[lower] || clean;
   };
 
-  // Filtered Receivables
+  // Expand into per-payment ledger rows with running remaining balance after each payment
+  const ledgerRows = useMemo(() => {
+    const rows = [];
+    receivables.forEach((saleRow) => {
+      const list = Array.isArray(saleRow.relatedPayments) ? saleRow.relatedPayments : [];
+      if (list.length > 0) {
+        const chronological = [...list].sort(
+          (a, b) =>
+            String(a?.paymentDate || '').localeCompare(String(b?.paymentDate || '')) ||
+            (Number(a?.id) || 0) - (Number(b?.id) || 0)
+        );
+        let cumulativeReceived = 0;
+        const saleTotal = Number(saleRow.totalSalesAmount) || 0;
+        const saleRows = chronological.map((p, idx) => {
+          const payAmt = Number(p.paymentAmount) || 0;
+          const openingBalance = Math.max(
+            0,
+            Math.round((saleTotal - cumulativeReceived) * 100) / 100
+          );
+          cumulativeReceived = Math.round((cumulativeReceived + payAmt) * 100) / 100;
+          const remainingAfter = Math.max(
+            0,
+            Math.round((saleTotal - cumulativeReceived) * 100) / 100
+          );
+          const rowStatus = remainingAfter <= 0 ? 'Paid' : 'Partially Paid';
+          return {
+            ...saleRow,
+            rowKey: `${saleRow.salesNo}-pay-${p.id || p.paymentNo || idx}`,
+            paymentRecord: p,
+            paymentNo: p.paymentNo || saleRow.paymentNo || '',
+            paymentDate: p.paymentDate || '',
+            rowTotalSales: openingBalance,
+            rowReceived: payAmt,
+            rowOutstanding: remainingAfter,
+            rowStatus,
+            paymentMode: p.paymentMode || '',
+            referenceNo: p.referenceNo || '',
+            remarks: p.remarks || ''
+          };
+        });
+        rows.push(...saleRows.reverse());
+      } else {
+        rows.push({
+          ...saleRow,
+          rowKey: `${saleRow.salesNo}-pending`,
+          paymentRecord: null,
+          rowTotalSales: Number(saleRow.totalSalesAmount) || 0,
+          rowReceived: Number(saleRow.amountReceived) || 0,
+          rowOutstanding: Number(saleRow.outstandingAmount) || 0,
+          rowStatus: saleRow.computedStatus
+        });
+      }
+    });
+    return rows;
+  }, [receivables]);
+
+  // Filtered Receivables (unified view combining Receivables & Payment History, one row per payment)
   const filteredReceivables = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return receivables.filter((r) => {
+    return ledgerRows.filter((r) => {
       const displayBuyer = getDisplayBuyerName(r.buyer);
       const matchSearch =
         !q ||
         (r.salesNo && r.salesNo.toLowerCase().includes(q)) ||
+        (r.paymentNo && r.paymentNo.toLowerCase().includes(q)) ||
+        (r.referenceNo && r.referenceNo.toLowerCase().includes(q)) ||
+        (r.remarks && r.remarks.toLowerCase().includes(q)) ||
         (r.buyer && r.buyer.toLowerCase().includes(q)) ||
         displayBuyer.toLowerCase().includes(q) ||
         (r.crop && r.crop.toLowerCase().includes(q));
@@ -215,10 +282,17 @@ export default function Receivables({ onNavigate }) {
       const matchStatus =
         statusFilter === 'All' ||
         r.computedStatus.toLowerCase() === statusFilter.toLowerCase();
+      const matchMode =
+        modeFilter === 'All' ||
+        (r.paymentMode || '').toLowerCase() === modeFilter.toLowerCase();
+      const matchDate =
+        !dateFilter ||
+        (r.paymentDate || '').slice(0, 10) === dateFilter ||
+        (r.salesDate || '').slice(0, 10) === dateFilter;
 
-      return matchSearch && matchBuyer && matchStatus;
+      return matchSearch && matchBuyer && matchStatus && matchMode && matchDate;
     });
-  }, [receivables, buyers, query, buyerFilter, statusFilter]);
+  }, [ledgerRows, buyers, query, buyerFilter, statusFilter, modeFilter, dateFilter]);
 
   const comparePaymentNo = (a, b) => {
     const parseParts = (val) => {
@@ -266,8 +340,8 @@ export default function Receivables({ onNavigate }) {
       .sort((a, b) => comparePaymentNo(b, a));
   }, [payments, buyers, query, buyerFilter, modeFilter, dateFilter]);
 
-  // Current active page list
-  const currentItems = activeTab === 'receivables' ? filteredReceivables : filteredPayments;
+  // Current active page list (unified)
+  const currentItems = filteredReceivables;
   const totalRecords = currentItems.length;
   const pageCount = Math.max(1, Math.ceil(totalRecords / pageSize));
   const currentPage = Math.min(page, pageCount);
@@ -341,86 +415,46 @@ export default function Receivables({ onNavigate }) {
     [receivables, buyers]
   );
 
-  // Open Record Payment Modal with screen-matching fields for the active tab
+  // Open Record Payment Modal (always creates a new payment entry for multiple payments)
   const openRecordPaymentModal = (preselectedSale = null) => {
     const targetSale = preselectedSale || null;
-    const isPaymentTab = activeTab === 'payments';
+    const defaultPaymentNo = generateNextPaymentNo();
+    const defaultAmount = targetSale
+      ? (Number(targetSale.outstandingAmount) > 0 ? Number(targetSale.outstandingAmount) : '')
+      : '';
 
-    if (isPaymentTab) {
-      const defaultPaymentNo = generateNextPaymentNo();
-      const defaultAmount = targetSale
-        ? (Number(targetSale.outstandingAmount) || Number(targetSale.totalSalesAmount) || '')
-        : '';
-
-      setFormData({
-        paymentNo: defaultPaymentNo,
-        paymentDate: new Date().toISOString().slice(0, 10),
-        buyer: getDisplayBuyerName(targetSale?.buyer),
-        salesNo: targetSale?.salesNo || '',
-        paymentAmount: defaultAmount,
-        paymentMode: 'Bank',
-        referenceNo: '',
-        remarks: targetSale?.salesNo ? `Payment received for sale #${targetSale.salesNo}` : ''
-      });
-    } else {
-      const total = targetSale ? Number(targetSale.totalSalesAmount ?? targetSale.netAmount) || 0 : 0;
-      const received = targetSale ? Number(targetSale.amountReceived) || 0 : 0;
-      const outstanding = targetSale ? targetSale.outstandingAmount : 0;
-      const status = targetSale ? targetSale.computedStatus || 'Pending' : 'Pending';
-
-      setFormData({
-        buyer: getDisplayBuyerName(targetSale?.buyer),
-        salesNo: targetSale?.salesNo || '',
-        salesDate: targetSale?.salesDate ? targetSale.salesDate.slice(0, 10) : new Date().toISOString().slice(0, 10),
-        totalSalesAmount: total || '',
-        amountReceived: received || '',
-        outstandingAmount: outstanding || 0,
-        paymentStatus: status || 'Pending',
-        paymentMode: targetSale?.paymentMode || 'Bank'
-      });
-    }
+    setFormData({
+      paymentNo: defaultPaymentNo,
+      paymentDate: new Date().toISOString().slice(0, 10),
+      buyer: getDisplayBuyerName(targetSale?.buyer),
+      salesNo: targetSale?.salesNo || '',
+      paymentAmount: defaultAmount,
+      paymentMode: targetSale?.paymentMode || 'Bank',
+      referenceNo: '',
+      remarks: targetSale?.salesNo ? `Payment received for sale #${targetSale.salesNo}` : ''
+    });
 
     setFormErrors({});
-    setPaymentModal({ targetSale, tab: activeTab });
+    setPaymentModal({ targetSale, tab: 'payments' });
   };
 
   // When Reference Sales Number changes in modal
   const handleSaleSelect = (e) => {
     const selectedSalesNo = e.target.value;
     const selected = receivables.find((r) => r.salesNo === selectedSalesNo);
-    if (activeTab === 'payments') {
-      if (selected) {
-        const balance = Number(selected.outstandingAmount) || 0;
-        setFormData((prev) => ({
-          ...prev,
-          salesNo: selectedSalesNo,
-          buyer: getDisplayBuyerName(selected.buyer) || prev.buyer,
-          paymentAmount: balance > 0 ? balance : Number(selected.totalSalesAmount) || prev.paymentAmount,
-          remarks: `Payment for sale #${selectedSalesNo}`
-        }));
-      } else {
-        setFormData((prev) => ({ ...prev, salesNo: selectedSalesNo }));
-      }
+    if (selected) {
+      const balance = Number(selected.outstandingAmount) || 0;
+      setFormData((prev) => ({
+        ...prev,
+        salesNo: selectedSalesNo,
+        buyer: getDisplayBuyerName(selected.buyer) || prev.buyer,
+        paymentAmount: balance > 0 ? balance : Number(selected.totalSalesAmount) || prev.paymentAmount,
+        paymentMode: selected.paymentMode || prev.paymentMode || 'Bank',
+        referenceNo: selected.referenceNo || prev.referenceNo || '',
+        remarks: `Payment for sale #${selectedSalesNo}`
+      }));
     } else {
-      if (selected) {
-        const total = Number(selected.totalSalesAmount ?? selected.netAmount) || 0;
-        const received = Number(selected.amountReceived) || 0;
-        const outstanding = Math.max(0, Math.round((total - received) * 100) / 100);
-
-        setFormData((prev) => ({
-          ...prev,
-          salesNo: selectedSalesNo,
-          buyer: getDisplayBuyerName(selected.buyer) || prev.buyer,
-          salesDate: (selected.salesDate || '').slice(0, 10) || prev.salesDate,
-          totalSalesAmount: total,
-          amountReceived: received,
-          outstandingAmount: outstanding,
-          paymentStatus: selected.computedStatus || (outstanding === 0 ? 'Paid' : received > 0 ? 'Partially Paid' : 'Pending'),
-          paymentMode: selected.paymentMode || prev.paymentMode || 'Bank'
-        }));
-      } else {
-        setFormData((prev) => ({ ...prev, salesNo: selectedSalesNo }));
-      }
+      setFormData((prev) => ({ ...prev, salesNo: selectedSalesNo }));
     }
     if (formErrors.salesNo) setFormErrors((prev) => ({ ...prev, salesNo: '' }));
   };
@@ -431,38 +465,19 @@ export default function Receivables({ onNavigate }) {
     const matchingSale = receivables.find(
       (r) => r.buyer === selectedBuyer || getDisplayBuyerName(r.buyer) === selectedBuyer
     );
-    if (activeTab === 'payments') {
-      if (matchingSale) {
-        const balance = Number(matchingSale.outstandingAmount) || 0;
-        setFormData((prev) => ({
-          ...prev,
-          buyer: selectedBuyer,
-          salesNo: matchingSale.salesNo,
-          paymentAmount: balance > 0 ? balance : Number(matchingSale.totalSalesAmount) || prev.paymentAmount,
-          remarks: `Payment for sale #${matchingSale.salesNo}`
-        }));
-      } else {
-        setFormData((prev) => ({ ...prev, buyer: selectedBuyer }));
-      }
+    if (matchingSale) {
+      const balance = Number(matchingSale.outstandingAmount) || 0;
+      setFormData((prev) => ({
+        ...prev,
+        buyer: selectedBuyer,
+        salesNo: matchingSale.salesNo,
+        paymentAmount: balance > 0 ? balance : Number(matchingSale.totalSalesAmount) || prev.paymentAmount,
+        paymentMode: matchingSale.paymentMode || prev.paymentMode || 'Bank',
+        referenceNo: matchingSale.referenceNo || prev.referenceNo || '',
+        remarks: `Payment for sale #${matchingSale.salesNo}`
+      }));
     } else {
-      if (matchingSale) {
-        const total = Number(matchingSale.totalSalesAmount ?? matchingSale.netAmount) || 0;
-        const received = Number(matchingSale.amountReceived) || 0;
-        const outstanding = Math.max(0, Math.round((total - received) * 100) / 100);
-        setFormData((prev) => ({
-          ...prev,
-          buyer: selectedBuyer,
-          salesNo: matchingSale.salesNo,
-          salesDate: (matchingSale.salesDate || '').slice(0, 10),
-          totalSalesAmount: total,
-          amountReceived: received,
-          outstandingAmount: outstanding,
-          paymentStatus: matchingSale.computedStatus,
-          paymentMode: matchingSale.paymentMode || prev.paymentMode || 'Bank'
-        }));
-      } else {
-        setFormData((prev) => ({ ...prev, buyer: selectedBuyer }));
-      }
+      setFormData((prev) => ({ ...prev, buyer: selectedBuyer }));
     }
     if (formErrors.buyer) setFormErrors((prev) => ({ ...prev, buyer: '' }));
   };
@@ -524,24 +539,13 @@ export default function Receivables({ onNavigate }) {
 
   const validateForm = () => {
     const errors = {};
-    if (activeTab === 'payments') {
-      if (!formData.paymentDate) errors.paymentDate = t('Payment Date is required.');
-      if (!formData.buyer?.trim()) errors.buyer = t('Buyer is required.');
-      if (!formData.salesNo?.trim()) errors.salesNo = t('Reference Sales Number is required.');
-      const amt = parseFloat(formData.paymentAmount);
-      if (isNaN(amt) || amt <= 0) errors.paymentAmount = t('Enter a valid payment amount greater than 0.');
-      if (!formData.paymentMode) errors.paymentMode = t('Payment Mode is required.');
-    } else {
-      if (!formData.buyer?.trim()) errors.buyer = t('Buyer is required.');
-      if (!formData.salesNo?.trim()) errors.salesNo = t('Sales Number is required.');
-      if (!formData.salesDate) errors.salesDate = t('Sales Date is required.');
-
-      const total = parseFloat(formData.totalSalesAmount);
-      if (isNaN(total) || total < 0) errors.totalSalesAmount = t('Enter a valid Total Sales Amount.');
-
-      const rec = parseFloat(formData.amountReceived);
-      if (isNaN(rec) || rec < 0) errors.amountReceived = t('Enter a valid Amount Received.');
-    }
+    if (!formData.paymentDate) errors.paymentDate = t('Payment Date is required.');
+    if (!formData.buyer?.trim()) errors.buyer = t('Buyer is required.');
+    if (!formData.salesNo?.trim()) errors.salesNo = t('Reference Sales Number is required.');
+    const amt = parseFloat(formData.paymentAmount);
+    if (isNaN(amt) || amt <= 0) errors.paymentAmount = t('Enter a valid payment amount greater than 0.');
+    if (!formData.paymentMode?.trim()) errors.paymentMode = t('Payment Mode is required.');
+    if (!formData.referenceNo?.trim()) errors.referenceNo = t('Reference Number is required.');
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -552,32 +556,27 @@ export default function Receivables({ onNavigate }) {
 
     setSaving(true);
     try {
-      if (activeTab === 'payments') {
-        const finalPaymentNo = formData.paymentNo?.trim() || generateNextPaymentNo();
-        const matchedSale = sales.find((s) => s.salesNo === formData.salesNo);
-        const buyerNeedle = String(formData.buyer || '').trim().toLowerCase();
-        const matchedBuyer = buyers.find(
-          (b) =>
-            String(b?.buyerName || '').trim().toLowerCase() === buyerNeedle ||
-            String(b?.businessName || '').trim().toLowerCase() === buyerNeedle
-        );
-        await salesService.recordPayment({
-          paymentNo: finalPaymentNo,
-          paymentDate: formData.paymentDate,
-          saleId: matchedSale?.id,
-          buyerId: matchedSale?.buyerId || matchedBuyer?.id,
-          buyer: formData.buyer,
-          salesNo: formData.salesNo,
-          paymentAmount: parseFloat(formData.paymentAmount),
-          paymentMode: formData.paymentMode || 'Bank',
-          referenceNo: formData.referenceNo?.trim() || null,
-          remarks: formData.remarks?.trim() || null
-        });
-        setToast(`Payment voucher #${finalPaymentNo} recorded successfully.`);
-      } else {
-        await salesService.updateReceivable(formData);
-        setToast(`Receivables & payment for ${formData.salesNo} updated.`);
-      }
+      const finalPaymentNo = formData.paymentNo?.trim() || generateNextPaymentNo();
+      const matchedSale = sales.find((s) => s.salesNo === formData.salesNo);
+      const buyerNeedle = String(formData.buyer || '').trim().toLowerCase();
+      const matchedBuyer = buyers.find(
+        (b) =>
+          String(b?.buyerName || '').trim().toLowerCase() === buyerNeedle ||
+          String(b?.businessName || '').trim().toLowerCase() === buyerNeedle
+      );
+      await salesService.recordPayment({
+        paymentNo: finalPaymentNo,
+        paymentDate: formData.paymentDate,
+        saleId: matchedSale?.id,
+        buyerId: matchedSale?.buyerId || matchedBuyer?.id,
+        buyer: formData.buyer,
+        salesNo: formData.salesNo,
+        paymentAmount: parseFloat(formData.paymentAmount),
+        paymentMode: formData.paymentMode,
+        referenceNo: formData.referenceNo.trim(),
+        remarks: formData.remarks?.trim() || null
+      });
+      setToast(`Payment voucher #${finalPaymentNo} recorded successfully.`);
       setPaymentModal(null);
       await loadData();
     } catch (err) {
@@ -697,26 +696,7 @@ export default function Receivables({ onNavigate }) {
       </div>
 
       {/* View Switcher Tabs */}
-      <div className="sales-view-switch">
-        <button
-          type="button"
-          className={activeTab === 'receivables' ? 'selected' : ''}
-          onClick={() => setActiveTab('receivables')}
-        >
-          <span>{t('Receivables & Outstanding Balances')}</span>
-          <span className="tab-count">{receivables.length}</span>
-        </button>
-        <button
-          type="button"
-          className={activeTab === 'payments' ? 'selected' : ''}
-          onClick={() => setActiveTab('payments')}
-        >
-          <span>{t('Payment History Records')}</span>
-          <span className="tab-count">{payments.length}</span>
-        </button>
-      </div>
-
-      {/* Main Table Panel */}
+      {/* Main Table Panel (Unified Receivables & Payment History) */}
       <section className="users-panel">
         {/* Filters Toolbar */}
         <div className="sales-toolbar">
@@ -738,11 +718,7 @@ export default function Receivables({ onNavigate }) {
             </svg>
             <input
               type="text"
-              placeholder={
-                activeTab === 'receivables'
-                  ? t('Search by Buyer, Sales No, Crop...')
-                  : t('Search by Voucher No, Buyer, Sales No, Ref...')
-              }
+              placeholder={t('Search by Buyer, Sales No, Payment No, Ref, Remarks...')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -755,7 +731,7 @@ export default function Receivables({ onNavigate }) {
                 type="button"
                 className={`sales-filters-btn ${isFilterOpen ? 'active' : ''} ${activeFiltersCount > 0 ? 'has-active' : ''}`}
                 onClick={() => setIsFilterOpen((prev) => !prev)}
-                title={activeTab === 'receivables' ? t('Filter by Buyer and Payment Status') : t('Filter by Buyer, Payment Mode and Payment Date')}
+                title={t('Filter by Buyer, Payment Status, Payment Mode and Date')}
                 aria-haspopup="true"
                 aria-expanded={isFilterOpen}
               >
@@ -815,48 +791,44 @@ export default function Receivables({ onNavigate }) {
                       </select>
                     </div>
 
-                    {/* Option 2: Payment Status / Payment Mode & Payment Date */}
-                    {activeTab === 'receivables' ? (
-                      <div className="sales-filter-group">
-                        <label className="sales-filter-group-label">{t('Payment Status')}</label>
-                        <select
-                          value={statusFilter}
-                          onChange={(e) => setStatusFilter(e.target.value)}
-                          title={t('Filter by payment status')}
-                        >
-                          <option value="All">{t('All Payment Statuses')}</option>
-                          <option value="Pending">{t('Pending')}</option>
-                          <option value="Partially Paid">{t('Partially Paid')}</option>
-                          <option value="Paid">{t('Paid')}</option>
-                        </select>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="sales-filter-group">
-                          <label className="sales-filter-group-label">{t('Payment Mode')}</label>
-                          <select
-                            value={modeFilter}
-                            onChange={(e) => setModeFilter(e.target.value)}
-                            title={t('Filter by payment mode')}
-                          >
-                            <option value="All">{t('All Payment Modes')}</option>
-                            <option value="Bank">{t('Bank Transfer')}</option>
-                            <option value="UPI">{t('UPI')}</option>
-                            <option value="Cash">{t('Cash')}</option>
-                          </select>
-                        </div>
+                    {/* Option 2: Payment Status, Payment Mode & Date */}
+                    <div className="sales-filter-group">
+                      <label className="sales-filter-group-label">{t('Payment Status')}</label>
+                      <select
+                        value={statusFilter}
+                        onChange={(e) => setStatusFilter(e.target.value)}
+                        title={t('Filter by payment status')}
+                      >
+                        <option value="All">{t('All Payment Statuses')}</option>
+                        <option value="Pending">{t('Pending')}</option>
+                        <option value="Partially Paid">{t('Partially Paid')}</option>
+                        <option value="Paid">{t('Paid')}</option>
+                      </select>
+                    </div>
 
-                        <div className="sales-filter-group">
-                          <label className="sales-filter-group-label">{t('Payment Date')}</label>
-                          <input
-                            type="date"
-                            value={dateFilter}
-                            onChange={(e) => setDateFilter(e.target.value)}
-                            title={t('Filter by payment date')}
-                          />
-                        </div>
-                      </>
-                    )}
+                    <div className="sales-filter-group">
+                      <label className="sales-filter-group-label">{t('Payment Mode')}</label>
+                      <select
+                        value={modeFilter}
+                        onChange={(e) => setModeFilter(e.target.value)}
+                        title={t('Filter by payment mode')}
+                      >
+                        <option value="All">{t('All Payment Modes')}</option>
+                        <option value="Bank">{t('Bank Transfer')}</option>
+                        <option value="UPI">{t('UPI')}</option>
+                        <option value="Cash">{t('Cash')}</option>
+                      </select>
+                    </div>
+
+                    <div className="sales-filter-group">
+                      <label className="sales-filter-group-label">{t('Payment / Sales Date')}</label>
+                      <input
+                        type="date"
+                        value={dateFilter}
+                        onChange={(e) => setDateFilter(e.target.value)}
+                        title={t('Filter by payment or sales date')}
+                      />
+                    </div>
                   </div>
 
                   <div className="sales-filters-dropdown-footer">
@@ -874,219 +846,153 @@ export default function Receivables({ onNavigate }) {
           </div>
         </div>
 
-        {/* Dynamic Table Content */}
-        {activeTab === 'receivables' ? (
-          /* TAB 1: RECEIVABLES SECTION */
-          <div className="sales-table-wrap receivables-table-wrap">
-            <table className="sales-table receivables-main-table">
-              <thead>
+        {/* Unified Receivables & Payment History Table */}
+        <div className="sales-table-wrap receivables-table-wrap">
+          <table className="sales-table receivables-main-table">
+            <thead>
+              <tr>
+                <th>{t('SALES NO')}</th>
+                <th>{t('BUYER')}</th>
+                <th>{t('DATE')}</th>
+                <th>{t('TOTAL SALES')}</th>
+                <th>{t('RECEIVED')}</th>
+                <th>{t('REMAINING BALANCE')}</th>
+                <th>{t('PAYMENT MODE')}</th>
+                <th>{t('REFERENCE NO')}</th>
+                <th>{t('STATUS')}</th>
+                <th style={{ textAlign: 'center' }}>{t('ACTIONS')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
                 <tr>
-                  <th>{t('BUYER')}</th>
-                  <th>{t('SALES NUMBER')}</th>
-                  <th>{t('SALES DATE')}</th>
-                  <th>{t('TOTAL SALES AMOUNT')}</th>
-                  <th>{t('AMOUNT RECEIVED')}</th>
-                  <th>{t('OUTSTANDING AMOUNT')}</th>
-                  <th>{t('PAYMENT STATUS')}</th>
-                  <th style={{ textAlign: 'center' }}>{t('ACTIONS')}</th>
+                  <td colSpan="10" style={{ textAlign: 'center', padding: '36px' }}>
+                    <div style={{ color: '#64748b', fontSize: '13px' }}>{t('Loading receivables and payment records...')}</div>
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  <tr>
-                    <td colSpan="8" style={{ textAlign: 'center', padding: '36px' }}>
-                      <div style={{ color: '#64748b', fontSize: '13px' }}>{t('Loading receivables...')}</div>
-                    </td>
-                  </tr>
-                ) : pageRows.length === 0 ? (
-                  <tr>
-                    <td colSpan="8">
-                      <div className="users-empty">
-                        <span>⌕</span>
-                        <strong>{t('No receivables records found')}</strong>
-                        <p>{t('No sales match your search or filter criteria.')}</p>
-                        <button type="button" onClick={resetFilters}>
-                          {t('Clear Filters')}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ) : (
-                  pageRows.map((item) => {
-                    const isPaid = (item.computedStatus || '').toLowerCase() === 'paid';
-                    const isPartial = (item.computedStatus || '').toLowerCase().includes('part');
+              ) : pageRows.length === 0 ? (
+                <tr>
+                  <td colSpan="10">
+                    <div className="users-empty">
+                      <span>⌕</span>
+                      <strong>{t('No receivables or payment records found')}</strong>
+                      <p>{t('No records match your search or filter criteria.')}</p>
+                      <button type="button" onClick={resetFilters}>
+                        {t('Clear Filters')}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                pageRows.map((item) => {
+                  const isPaid = (item.computedStatus || '').toLowerCase() === 'paid';
+                  const isPartial = (item.computedStatus || '').toLowerCase().includes('part');
 
-                    return (
-                      <tr key={item.id || item.salesNo}>
-                        <td>
-                          <strong>{getDisplayBuyerName(item.buyer)}</strong>
-                        </td>
-                        <td>
-                          <span className="sales-code-badge">{item.salesNo}</span>
-                        </td>
-                        <td>{formatDate(item.salesDate)}</td>
-                        <td className="sales-bold-amount">{formatCurrency(item.totalSalesAmount)}</td>
-                        <td style={{ color: '#166534', fontWeight: 650 }}>
-                          {formatCurrency(item.amountReceived)}
-                        </td>
-                        <td>
-                          <strong style={{ color: item.outstandingAmount > 0 ? '#b91c1c' : '#166534' }}>
-                            {formatCurrency(item.outstandingAmount)}
-                          </strong>
-                        </td>
-                        <td>
+                  return (
+                    <tr key={item.rowKey || item.id || item.salesNo}>
+                      <td>
+                        <span className="sales-code-badge">{item.salesNo}</span>
+                      </td>
+                      <td>
+                        <strong>{getDisplayBuyerName(item.buyer)}</strong>
+                      </td>
+                      <td>
+                        {formatDate(item.paymentDate || item.salesDate)}
+                      </td>
+                      <td className="sales-bold-amount">{formatCurrency(item.rowTotalSales ?? item.totalSalesAmount)}</td>
+                      <td style={{ color: '#166534', fontWeight: 650 }}>
+                        <div>{formatCurrency(item.rowReceived)}</div>
+                        {item.paymentsCount > 1 && (
+                          <small style={{ color: '#64748b', display: 'block', fontSize: '10.5px', fontWeight: 500 }}>
+                            {t('Total')}: {formatCurrency(item.amountReceived)}
+                          </small>
+                        )}
+                      </td>
+                      <td>
+                        <strong style={{ color: (item.rowOutstanding ?? item.outstandingAmount) > 0 ? '#b91c1c' : '#166534' }}>
+                          {formatCurrency(item.rowOutstanding ?? item.outstandingAmount)}
+                        </strong>
+                      </td>
+                      <td>
+                        {item.paymentMode ? (
                           <span
-                            className={`sales-status-badge ${
-                              isPaid
-                                ? 'sales-status-paid'
-                                : isPartial
-                                ? 'sales-status-partial'
-                                : 'sales-status-pending'
-                            }`}
+                            style={{
+                              padding: '3px 8px',
+                              borderRadius: '12px',
+                              fontSize: '10.5px',
+                              fontWeight: 650,
+                              background:
+                                item.paymentMode === 'UPI'
+                                  ? '#eff6ff'
+                                  : item.paymentMode === 'Cash'
+                                  ? '#fefce8'
+                                  : '#f0fdf4',
+                              color:
+                                item.paymentMode === 'UPI'
+                                  ? '#1d4ed8'
+                                  : item.paymentMode === 'Cash'
+                                  ? '#854d0e'
+                                  : '#15803d',
+                              border: '1px solid currentColor'
+                            }}
                           >
-                            <i /> {t(item.computedStatus)}
+                            {t(item.paymentMode)}
                           </span>
-                        </td>
-                        <td>
-                          <div className="sales-actions-cell" style={{ justifyContent: 'center' }}>
-                            <TableActionMenu
-                              items={[
-                                { label: t('Edit'), icon: 'edit', onClick: () => openRecordPaymentModal(item) },
-                                { label: t('View Sale Details'), icon: 'view', onClick: () => setViewSale(item) },
-                                { label: t('Delete'), icon: 'delete', danger: true, onClick: () => setDeleteSaleConfirm(item) },
-                              ]}
-                            />
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          /* TAB 2: PAYMENTS SECTION */
-          <div className="sales-table-wrap receivables-table-wrap">
-            <table className="sales-table payments-history-table">
-              <thead>
-                <tr>
-                  <th>{t('PAYMENT NUMBER')}</th>
-                  <th>{t('PAYMENT DATE')}</th>
-                  <th>{t('BUYER')}</th>
-                  <th>{t('REFERENCE SALES NO')}</th>
-                  <th>{t('PAYMENT AMOUNT')}</th>
-                  <th>{t('PAYMENT MODE')}</th>
-                  <th>{t('REFERENCE NO')}</th>
-                  <th>{t('REMARKS')}</th>
-                  <th style={{ textAlign: 'center' }}>{t('ACTIONS')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  <tr>
-                    <td colSpan="9" style={{ textAlign: 'center', padding: '36px' }}>
-                      <div style={{ color: '#64748b', fontSize: '13px' }}>{t('Loading payment vouchers...')}</div>
-                    </td>
-                  </tr>
-                ) : pageRows.length === 0 ? (
-                  <tr>
-                    <td colSpan="9">
-                      <div className="users-empty">
-                        <span>⌕</span>
-                        <strong>{t('No payment vouchers found')}</strong>
-                        <p>{t('Record a payment or adjust your search filters.')}</p>
-                        <button type="button" onClick={resetFilters}>
-                          {t('Clear Filters')}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ) : (
-                  pageRows.map((payment) => (
-                    <tr key={payment.id || payment.paymentNo}>
-                      <td>
-                        <span className="sales-code-badge">{payment.paymentNo}</span>
-                      </td>
-                      <td>{formatDate(payment.paymentDate)}</td>
-                      <td>
-                        <strong>{getDisplayBuyerName(payment.buyer)}</strong>
+                        ) : (
+                          <span style={{ color: '#94a3b8' }}>—</span>
+                        )}
                       </td>
                       <td>
-                        <span
-                          className="sales-code-badge"
-                          style={{ cursor: 'pointer', background: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0' }}
-                          title="Click to view related sale"
-                          onClick={() => {
-                            const foundSale = sales.find((s) => s.salesNo === payment.salesNo);
-                            if (foundSale) setViewSale(foundSale);
-                          }}
-                        >
-                          {payment.salesNo}
-                        </span>
-                      </td>
-                      <td className="sales-bold-amount" style={{ color: '#166534' }}>
-                        {formatCurrency(payment.paymentAmount)}
-                      </td>
-                      <td>
-                        <span
-                          style={{
-                            padding: '3px 8px',
-                            borderRadius: '12px',
-                            fontSize: '10.5px',
-                            fontWeight: 650,
-                            background:
-                              payment.paymentMode === 'UPI'
-                                ? '#eff6ff'
-                                : payment.paymentMode === 'Cash'
-                                ? '#fefce8'
-                                : '#f0fdf4',
-                            color:
-                              payment.paymentMode === 'UPI'
-                                ? '#1d4ed8'
-                                : payment.paymentMode === 'Cash'
-                                ? '#854d0e'
-                                : '#15803d',
-                            border: '1px solid currentColor'
-                          }}
-                        >
-                          {t(payment.paymentMode || 'Bank')}
-                        </span>
-                      </td>
-                      <td>
-                        {payment.referenceNo ? (
+                        {item.referenceNo ? (
                           <code style={{ fontSize: '11px', background: '#f8fafc', padding: '2px 5px', borderRadius: '4px' }}>
-                            {payment.referenceNo}
+                            {item.referenceNo}
                           </code>
                         ) : (
                           '—'
                         )}
                       </td>
-                      <td title={payment.remarks}>
-                        {payment.remarks || '—'}
+                      <td>
+                        <span
+                          className={`sales-status-badge ${
+                            isPaid
+                              ? 'sales-status-paid'
+                              : isPartial
+                              ? 'sales-status-partial'
+                              : 'sales-status-pending'
+                          }`}
+                        >
+                          <i /> {t(item.computedStatus)}
+                        </span>
                       </td>
                       <td>
                         <div className="sales-actions-cell" style={{ justifyContent: 'center' }}>
                           <TableActionMenu
                             items={[
-                              { label: t('View Voucher Slip'), icon: 'view', onClick: () => setViewPayment(payment) },
-                              { label: t('Delete Voucher'), icon: 'delete', danger: true, onClick: () => setDeleteConfirm(payment) },
+                              { label: t('Record Payment'), icon: 'edit', onClick: () => openRecordPaymentModal(item) },
+                              { label: t('View Sale Details'), icon: 'view', onClick: () => setViewSale(item) },
+                              ...(item.paymentRecord
+                                ? [
+                                    { label: t('View Payment Voucher'), icon: 'view', onClick: () => setViewPayment(item.paymentRecord) },
+                                    { label: t('Delete Payment'), icon: 'delete', danger: true, onClick: () => setDeleteConfirm(item.paymentRecord) },
+                                  ]
+                                : []),
+                              { label: t('Delete Sale'), icon: 'delete', danger: true, onClick: () => setDeleteSaleConfirm(item) },
                             ]}
                           />
                         </div>
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
 
         {/* Footer & Pagination */}
         <div className="users-table-footer">
           <span>
-            {t('Showing')} <strong>{totalRecords ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, totalRecords)}</strong> {t('of')} <strong>{totalRecords}</strong> {activeTab === 'receivables' ? t('sales balances') : t('payment vouchers')}
+            {t('Showing')} <strong>{totalRecords ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, totalRecords)}</strong> {t('of')} <strong>{totalRecords}</strong> {t('records')}
           </span>
           <div className="pagination">
             <button
@@ -1124,14 +1030,12 @@ export default function Receivables({ onNavigate }) {
           onMouseDown={(e) => e.target === e.currentTarget && setPaymentModal(null)}
         >
           <form className="user-modal sales-modal-large" style={{ maxWidth: '620px' }} onSubmit={handleSavePayment}>
-            {activeTab === 'payments' ? (
-              /* TAB 2: EXACT PAYMENT HISTORY RECORDS SCREEN COLUMNS ONLY */
-              <>
+            <>
                 <header className="modal-header">
                   <div>
                     <span>{t('SALES / RECORD PAYMENT')}</span>
                     <h2>{t('Record Payment')}</h2>
-                    <p>{t('Fields match the screen columns: Payment Number, Payment Date, Buyer, Reference Sales No, Payment Amount, Payment Mode, Reference No, Remarks.')}</p>
+                    <p>{t('Select Sales No, Buyer, Payment Date, Payment Amount, mandatory Payment Mode, and mandatory Reference No.')}</p>
                   </div>
                   <button
                     type="button"
@@ -1144,17 +1048,19 @@ export default function Receivables({ onNavigate }) {
 
                 <div className="modal-body" style={{ padding: 0 }}>
                   <div className="sales-form-section">
-                    {/* 1. Payment Number & 2. Payment Date */}
+                    {/* 1. Reference Sales No & 2. Payment Date */}
                     <div className="sales-form-grid-2">
                       <label>
-                        {t('Payment Number')}
-                        <input
-                          type="text"
-                          name="paymentNo"
-                          value={formData.paymentNo || ''}
-                          onChange={handleFormChange}
-                          placeholder={t('e.g. SPAY-2026-002')}
+                        {t('Sales No')} *
+                        <ComboInput
+                          name="salesNo"
+                          value={formData.salesNo || ''}
+                          onChange={handleSaleSelect}
+                          options={paymentSalesNoOptions}
+                          placeholder={t('Select or enter Sales No')}
+                          required
                         />
+                        {formErrors.salesNo && <small className="field-error">{formErrors.salesNo}</small>}
                       </label>
 
                       <label>
@@ -1170,7 +1076,7 @@ export default function Receivables({ onNavigate }) {
                       </label>
                     </div>
 
-                    {/* 3. Buyer & 4. Reference Sales No */}
+                    {/* 3. Buyer & 4. Payment Amount */}
                     <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
                       <label>
                         {t('Buyer')} *
@@ -1186,22 +1092,6 @@ export default function Receivables({ onNavigate }) {
                       </label>
 
                       <label>
-                        {t('Reference Sales No')} *
-                        <ComboInput
-                          name="salesNo"
-                          value={formData.salesNo || ''}
-                          onChange={handleSaleSelect}
-                          options={paymentSalesNoOptions}
-                          placeholder={t('Select or enter Reference Sales No')}
-                          required
-                        />
-                        {formErrors.salesNo && <small className="field-error">{formErrors.salesNo}</small>}
-                      </label>
-                    </div>
-
-                    {/* 5. Payment Amount & 6. Payment Mode */}
-                    <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
-                      <label>
                         {t('Payment Amount (₹)')} *
                         <input
                           type="number"
@@ -1215,7 +1105,10 @@ export default function Receivables({ onNavigate }) {
                         />
                         {formErrors.paymentAmount && <small className="field-error">{formErrors.paymentAmount}</small>}
                       </label>
+                    </div>
 
+                    {/* 5. Payment Mode & 6. Reference No */}
+                    <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
                       <label>
                         {t('Payment Mode')} *
                         <select
@@ -1230,21 +1123,23 @@ export default function Receivables({ onNavigate }) {
                         </select>
                         {formErrors.paymentMode && <small className="field-error">{formErrors.paymentMode}</small>}
                       </label>
-                    </div>
 
-                    {/* 7. Reference No & 8. Remarks */}
-                    <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
                       <label>
-                        {t('Reference No')}
+                        {t('Reference No')} *
                         <input
                           type="text"
                           name="referenceNo"
                           placeholder={t('UTR / Cheque No')}
                           value={formData.referenceNo || ''}
                           onChange={handleFormChange}
+                          required
                         />
+                        {formErrors.referenceNo && <small className="field-error">{formErrors.referenceNo}</small>}
                       </label>
+                    </div>
 
+                    {/* 7. Remarks */}
+                    <div style={{ marginTop: '10px' }}>
                       <label>
                         {t('Remarks')}
                         <input
@@ -1273,153 +1168,6 @@ export default function Receivables({ onNavigate }) {
                   </div>
                 </footer>
               </>
-            ) : (
-              /* TAB 1: EXACT RECEIVABLES SCREEN COLUMNS ONLY */
-              <>
-                <header className="modal-header">
-                  <div>
-                    <span>{t('SALES / RECORD PAYMENT')}</span>
-                    <h2>{t('Record Payment & Receivable Details')}</h2>
-                    <p>{t('Fields match the screen columns: Buyer, Sales No, Sales Date, Total Sales Amount, Amount Received, Outstanding Amount, and Payment Status.')}</p>
-                  </div>
-                  <button
-                    type="button"
-                    className="modal-close"
-                    onClick={() => setPaymentModal(null)}
-                  >
-                    ×
-                  </button>
-                </header>
-
-                <div className="modal-body" style={{ padding: 0 }}>
-                  <div className="sales-form-section">
-                    {/* 1. Buyer & 2. Sales Number */}
-                    <div className="sales-form-grid-2">
-                      <label>
-                        {t('Buyer')} *
-                        <ComboInput
-                          name="buyer"
-                          value={formData.buyer || ''}
-                          onChange={handleBuyerSelect}
-                          options={buyerOptions}
-                          placeholder={t('Select or enter Buyer')}
-                          required
-                        />
-                        {formErrors.buyer && <small className="field-error">{formErrors.buyer}</small>}
-                      </label>
-
-                      <label>
-                        {t('Sales Number')} *
-                        <ComboInput
-                          name="salesNo"
-                          value={formData.salesNo || ''}
-                          onChange={handleSaleSelect}
-                          options={receivableSalesNoOptions}
-                          placeholder={t('Select or enter Sales Number')}
-                          required
-                        />
-                        {formErrors.salesNo && <small className="field-error">{formErrors.salesNo}</small>}
-                      </label>
-                    </div>
-
-                    {/* 3. Sales Date & 4. Total Sales Amount */}
-                    <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
-                      <label>
-                        {t('Sales Date')} *
-                        <input
-                          type="date"
-                          name="salesDate"
-                          value={formData.salesDate || ''}
-                          onChange={handleFormChange}
-                          required
-                        />
-                        {formErrors.salesDate && <small className="field-error">{formErrors.salesDate}</small>}
-                      </label>
-
-                      <label>
-                        {t('Total Sales Amount (₹)')} *
-                        <input
-                          type="number"
-                          name="totalSalesAmount"
-                          step="any"
-                          min="0"
-                          placeholder={t('e.g. 220000')}
-                          value={formData.totalSalesAmount ?? ''}
-                          onChange={handleTotalSalesAmountChange}
-                          required
-                        />
-                        {formErrors.totalSalesAmount && <small className="field-error">{formErrors.totalSalesAmount}</small>}
-                      </label>
-                    </div>
-
-                    {/* 5. Amount Received & 6. Outstanding Amount */}
-                    <div className="sales-form-grid-2" style={{ marginTop: '10px' }}>
-                      <label>
-                        {t('Amount Received (₹)')} *
-                        <input
-                          type="number"
-                          name="amountReceived"
-                          step="any"
-                          min="0"
-                          placeholder={t('Enter amount received')}
-                          value={formData.amountReceived ?? ''}
-                          onChange={handleAmountReceivedChange}
-                          required
-                        />
-                        {formErrors.amountReceived && <small className="field-error">{formErrors.amountReceived}</small>}
-                      </label>
-
-                      <label>
-                        {t('Outstanding Amount (₹)')}
-                        <input
-                          type="number"
-                          name="outstandingAmount"
-                          value={formData.outstandingAmount ?? ''}
-                          readOnly
-                          style={{
-                            background: '#f8fafc',
-                            fontWeight: 750,
-                            color: Number(formData.outstandingAmount) > 0 ? '#b91c1c' : '#15803d'
-                          }}
-                          title={t('Auto-calculated: Total Sales Amount − Amount Received')}
-                        />
-                      </label>
-                    </div>
-
-                    {/* 7. Payment Status */}
-                    <div style={{ marginTop: '10px' }}>
-                      <label>
-                        {t('Payment Status')} *
-                        <select
-                          name="paymentStatus"
-                          value={formData.paymentStatus || 'Pending'}
-                          onChange={handleFormChange}
-                          required
-                        >
-                          <option value="Paid">{t('Paid')}</option>
-                          <option value="Partially Paid">{t('Partially Paid')}</option>
-                          <option value="Pending">{t('Pending')}</option>
-                        </select>
-                      </label>
-                    </div>
-                  </div>
-                </div>
-
-                <footer className="modal-footer">
-                  <span>
-                    {t('Outstanding Amount')} = {formatCurrency(formData.totalSalesAmount || 0)} − {formatCurrency(formData.amountReceived || 0)} = {formatCurrency(formData.outstandingAmount || 0)}
-                  </span>
-                  <div>
-                    <button type="button" onClick={() => setPaymentModal(null)}>
-                      {t('Cancel')}
-                    </button>
-                    <button className="save-button" type="submit" disabled={saving}>
-                      {saving ? t('Saving...') : t('Record Payment')}
-                    </button>
-                  </div>
-                </footer>
-              </>
-            )}
           </form>
         </div>
       )}
