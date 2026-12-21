@@ -386,6 +386,16 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    const handleExternalAttendanceUpdate = () => {
+      loadData();
+    };
+    window.addEventListener('agriman:labour-attendance-updated', handleExternalAttendanceUpdate);
+    return () => {
+      window.removeEventListener('agriman:labour-attendance-updated', handleExternalAttendanceUpdate);
+    };
+  }, [loadData]);
+
   // Calculate Balances & Metrics
   const labourBalances = useMemo(() => {
     return labourService.calculateLabourBalances(laboursList, attendanceList, paymentsList);

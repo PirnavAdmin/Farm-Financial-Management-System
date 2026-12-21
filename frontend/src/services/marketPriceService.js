@@ -4,8 +4,37 @@ const AGMARKNET_RESOURCE_URL = 'https://api.data.gov.in/resource/9ef84268-d588-4
 const PUBLIC_SAMPLE_API_KEY = '579b464db66ec23bdd000001cdd3946e44ce4aad7209ff7b23ac571b';
 
 const API_KEY_STORAGE_KEY = 'agriman_agmarknet_api_key_v1';
-const DAILY_CACHE_STORAGE_KEY = 'agriman_todays_crop_prices_v1';
+const DAILY_CACHE_STORAGE_KEY = 'agriman_todays_crop_prices_v2';
 const MANUAL_PRICES_STORAGE_KEY = 'agriman_todays_manual_prices_v1';
+
+export const TELANGANA_AREAS = [
+  { id: 'ts-all', label: 'All Telangana', state: 'Telangana', district: '' },
+  { id: 'ts-hyderabad', label: 'Hyderabad (Bowenpally)', state: 'Telangana', district: 'Hyderabad' },
+  { id: 'ts-warangal', label: 'Warangal (Enumamula)', state: 'Telangana', district: 'Warangal' },
+  { id: 'ts-nizamabad', label: 'Nizamabad', state: 'Telangana', district: 'Nizamabad' },
+  { id: 'ts-khammam', label: 'Khammam', state: 'Telangana', district: 'Khammam' },
+  { id: 'ts-karimnagar', label: 'Karimnagar', state: 'Telangana', district: 'Karimnagar' },
+  { id: 'ts-nalgonda', label: 'Nalgonda (Miryalaguda)', state: 'Telangana', district: 'Nalgonda' },
+  { id: 'ts-mahabubnagar', label: 'Mahabubnagar', state: 'Telangana', district: 'Mahabubnagar' },
+  { id: 'ts-adilabad', label: 'Adilabad', state: 'Telangana', district: 'Adilabad' },
+  { id: 'ts-suryapet', label: 'Suryapet', state: 'Telangana', district: 'Suryapet' }
+];
+
+export const ANDHRA_PRADESH_AREAS = [
+  { id: 'ap-all', label: 'All Andhra Pradesh', state: 'Andhra Pradesh', district: '' },
+  { id: 'ap-vijayawada', label: 'Vijayawada (Krishna)', state: 'Andhra Pradesh', district: 'Krishna' },
+  { id: 'ap-guntur', label: 'Guntur Mandi', state: 'Andhra Pradesh', district: 'Guntur' },
+  { id: 'ap-kurnool', label: 'Kurnool APMC', state: 'Andhra Pradesh', district: 'Kurnool' },
+  { id: 'ap-madanapalle', label: 'Madanapalle (Chittoor)', state: 'Andhra Pradesh', district: 'Chittoor' },
+  { id: 'ap-rajahmundry', label: 'Rajahmundry (E. Godavari)', state: 'Andhra Pradesh', district: 'East Godavari' },
+  { id: 'ap-eluru', label: 'Eluru (W. Godavari)', state: 'Andhra Pradesh', district: 'West Godavari' },
+  { id: 'ap-ongole', label: 'Ongole (Prakasam)', state: 'Andhra Pradesh', district: 'Prakasam' },
+  { id: 'ap-anantapur', label: 'Anantapur', state: 'Andhra Pradesh', district: 'Anantapur' },
+  { id: 'ap-tirupati', label: 'Tirupati', state: 'Andhra Pradesh', district: 'Tirupati' },
+  { id: 'ap-visakhapatnam', label: 'Visakhapatnam', state: 'Andhra Pradesh', district: 'Visakhapatnam' }
+];
+
+export const ALL_MARKET_AREAS = [...TELANGANA_AREAS, ...ANDHRA_PRADESH_AREAS];
 
 const CROP_MARKET_BENCHMARKS = {
   'paddy (rice)': { basePrice: 2340, market: 'Vijayawada Mandi, AP' },
@@ -120,24 +149,37 @@ function getCommodityCandidates(cropName) {
   return baseName && baseName !== clean ? [clean, baseName] : [clean];
 }
 
-function findBestRecordForCrop(cropName, records) {
+function findBestRecordForCrop(cropName, records, districtFilter = '') {
   if (!Array.isArray(records) || records.length === 0) return null;
   const candidates = getCommodityCandidates(cropName).map(normalizeText);
+  const targetDistrict = normalizeText(districtFilter);
 
-  for (const cand of candidates) {
-    const exact = records.find((r) => normalizeText(r.commodity) === cand);
-    if (exact && Number(exact.modal_price) > 0) return exact;
-  }
+  const pickFromPool = (pool) => {
+    for (const cand of candidates) {
+      const exact = pool.find((r) => normalizeText(r.commodity) === cand && Number(r.modal_price) > 0);
+      if (exact) return exact;
+    }
+    for (const cand of candidates) {
+      const partial = pool.find((r) => {
+        const comm = normalizeText(r.commodity);
+        return comm && (comm.includes(cand) || cand.includes(comm)) && Number(r.modal_price) > 0;
+      });
+      if (partial) return partial;
+    }
+    return null;
+  };
 
-  for (const cand of candidates) {
-    const partial = records.find((r) => {
-      const comm = normalizeText(r.commodity);
-      return comm && (comm.includes(cand) || cand.includes(comm));
+  if (targetDistrict) {
+    const districtPool = records.filter((r) => {
+      const dist = normalizeText(r.district);
+      const mkt = normalizeText(r.market);
+      return dist.includes(targetDistrict) || targetDistrict.includes(dist) || mkt.includes(targetDistrict);
     });
-    if (partial && Number(partial.modal_price) > 0) return partial;
+    const districtHit = pickFromPool(districtPool);
+    if (districtHit) return districtHit;
   }
 
-  return null;
+  return pickFromPool(records);
 }
 
 async function fetchAgmarknetRecords(apiKey, extraParams = {}) {
@@ -145,6 +187,12 @@ async function fetchAgmarknetRecords(apiKey, extraParams = {}) {
   url.searchParams.set('api-key', apiKey);
   url.searchParams.set('format', 'json');
   url.searchParams.set('limit', String(extraParams.limit ?? 100));
+  if (extraParams.state) {
+    url.searchParams.set('filters[state]', extraParams.state);
+  }
+  if (extraParams.district) {
+    url.searchParams.set('filters[district]', extraParams.district);
+  }
   if (extraParams.commodity) {
     url.searchParams.set('filters[commodity]', extraParams.commodity);
   }
@@ -168,7 +216,7 @@ function hashSeed(str) {
   return h >>> 0;
 }
 
-function getDailyMarketEstimate(cropName, todayKey, salt = 0) {
+function getDailyMarketEstimate(cropName, todayKey, salt = 0, { state = '', district = '', areaLabel = '' } = {}) {
   const key = normalizeText(cropName);
   const baseKey = key.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
   const benchmark =
@@ -178,16 +226,23 @@ function getDailyMarketEstimate(cropName, todayKey, salt = 0) {
       market: 'APMC Market Yard'
     };
 
-  const seed = hashSeed(`${todayKey}:${key}:${salt}`);
-  // Deterministic daily variation between -4% and +4%, rounded cleanly to nearest Rs 10 (or Rs 5 for lower-priced crops)
+  const locKey = normalizeText(`${state}:${district}:${areaLabel}`);
+  const seed = hashSeed(`${todayKey}:${key}:${locKey}:${salt}`);
+  // Deterministic daily + area variation between -4% and +4%, rounded cleanly
   const pctOffset = ((seed % 81) - 40) / 1000;
   const step = benchmark.basePrice < 500 ? 5 : 10;
   const adjusted = Math.round((benchmark.basePrice * (1 + pctOffset)) / step) * step;
 
+  let marketName = benchmark.market;
+  if (areaLabel && state) {
+    const shortState = state === 'Telangana' ? 'TS' : state === 'Andhra Pradesh' ? 'AP' : state;
+    marketName = district ? `${areaLabel}, ${shortState}` : `${state} Mandi`;
+  }
+
   return {
     price: Math.max(step, adjusted),
     unit: 'Quintal',
-    market: benchmark.market
+    market: marketName
   };
 }
 
@@ -218,11 +273,19 @@ function normalizeMarketPriceRow(row, fallbackDate) {
   };
 }
 
-export async function getTodaysCropPrices({ crops = [], sales = [], forceRefresh = false } = {}) {
+export async function getTodaysCropPrices({
+  crops = [],
+  sales = [],
+  forceRefresh = false,
+  state = '',
+  district = '',
+  areaLabel = ''
+} = {}) {
   const todayKey = getTodayLocalKey();
   const customKey = getSavedMarketApiKey();
   const usingCustomKey = Boolean(customKey);
   const activeKey = customKey || PUBLIC_SAMPLE_API_KEY;
+  const hasLocationFilter = Boolean(state || district);
 
   const uniqueCrops = [];
   const seen = new Set();
@@ -235,71 +298,74 @@ export async function getTodaysCropPrices({ crops = [], sales = [], forceRefresh
     }
   });
 
-  // Primary: unified backend MarketPrices API (MarketPrices table)
-  try {
-    const params = {
-      date: todayKey
-    };
-    if (uniqueCrops.length > 0) {
-      params.crops = uniqueCrops.join(',');
-    }
-
-    let response;
-    if (forceRefresh) {
-      try {
-        response = await api.post('/api/MarketPrices/refresh', null, { params });
-      } catch (refreshErr) {
-        if (refreshErr?.response?.status === 404 || refreshErr?.response?.status === 405) {
-          try {
-            response = await api.post('/api/Sales/todays-price/refresh', null, { params });
-          } catch (aliasErr) {
-            if (aliasErr?.response?.status === 404 || aliasErr?.response?.status === 405) {
-              response = await api.get('/api/MarketPrices/today', {
-                params: { ...params, forceRefresh: true }
-              });
-            } else {
-              throw aliasErr;
-            }
-          }
-        } else {
-          throw refreshErr;
-        }
+  // Primary: unified backend MarketPrices API (only when no specific state/area filter is active)
+  if (!hasLocationFilter) {
+    try {
+      const params = {
+        date: todayKey
+      };
+      if (uniqueCrops.length > 0) {
+        params.crops = uniqueCrops.join(',');
       }
-    } else {
-      try {
-        response = await api.get('/api/MarketPrices/today', {
-          params: { ...params, forceRefresh: false }
-        });
-      } catch (primaryErr) {
-        if (primaryErr?.response?.status === 404) {
-          response = await api.get('/api/Sales/todays-price', {
+
+      let response;
+      if (forceRefresh) {
+        try {
+          response = await api.post('/api/MarketPrices/refresh', null, { params });
+        } catch (refreshErr) {
+          if (refreshErr?.response?.status === 404 || refreshErr?.response?.status === 405) {
+            try {
+              response = await api.post('/api/Sales/todays-price/refresh', null, { params });
+            } catch (aliasErr) {
+              if (aliasErr?.response?.status === 404 || aliasErr?.response?.status === 405) {
+                response = await api.get('/api/MarketPrices/today', {
+                  params: { ...params, forceRefresh: true }
+                });
+              } else {
+                throw aliasErr;
+              }
+            }
+          } else {
+            throw refreshErr;
+          }
+        }
+      } else {
+        try {
+          response = await api.get('/api/MarketPrices/today', {
             params: { ...params, forceRefresh: false }
           });
-        } else {
-          throw primaryErr;
+        } catch (primaryErr) {
+          if (primaryErr?.response?.status === 404) {
+            response = await api.get('/api/Sales/todays-price', {
+              params: { ...params, forceRefresh: false }
+            });
+          } else {
+            throw primaryErr;
+          }
         }
       }
-    }
 
-    const data = response?.data || {};
-    const rawRows = data.rows ?? data.Rows;
-    if (Array.isArray(rawRows) && rawRows.length > 0) {
-      const resolvedDate = data.date || data.Date || todayKey;
-      return {
-        date: resolvedDate,
-        formattedDate: data.formattedDate || data.FormattedDate || formatTodayDisplay(resolvedDate),
-        usingCustomKey,
-        apiStatus: data.apiStatus || data.ApiStatus || 'ready',
-        apiMessage: '',
-        rows: rawRows.map((row) => normalizeMarketPriceRow(row, resolvedDate)).filter(Boolean)
-      };
+      const data = response?.data || {};
+      const rawRows = data.rows ?? data.Rows;
+      if (Array.isArray(rawRows) && rawRows.length > 0) {
+        const resolvedDate = data.date || data.Date || todayKey;
+        return {
+          date: resolvedDate,
+          formattedDate: data.formattedDate || data.FormattedDate || formatTodayDisplay(resolvedDate),
+          usingCustomKey,
+          apiStatus: data.apiStatus || data.ApiStatus || 'ready',
+          apiMessage: '',
+          rows: rawRows.map((row) => normalizeMarketPriceRow(row, resolvedDate)).filter(Boolean)
+        };
+      }
+    } catch (err) {
+      console.warn('[MarketPrices] Backend /api/MarketPrices unavailable, using client fallback:', err?.message || err);
     }
-  } catch (err) {
-    console.warn('[MarketPrices] Backend /api/MarketPrices unavailable, using client fallback:', err?.message || err);
   }
 
-  // Read cached daily data if from today and not forcing refresh
-  const cached = readJsonStorage(DAILY_CACHE_STORAGE_KEY, null);
+  // Read cached daily data per date + state/district if not forcing refresh
+  const cacheScopeKey = `${DAILY_CACHE_STORAGE_KEY}_${normalizeText(state || 'all')}_${normalizeText(district || 'all')}`;
+  const cached = readJsonStorage(cacheScopeKey, null);
   let liveRecords = [];
   let apiStatus = 'ready';
   let dailySalt = cached && cached.date === todayKey ? Number(cached.salt) || 0 : 0;
@@ -318,27 +384,50 @@ export async function getTodaysCropPrices({ crops = [], sales = [], forceRefresh
       dailySalt = dailySalt + 1;
     }
     try {
-      const batchLimit = usingCustomKey ? 500 : 10;
-      const initialRecords = await fetchAgmarknetRecords(activeKey, { limit: batchLimit });
-      liveRecords = [...initialRecords];
+      const batchLimit = usingCustomKey ? 500 : 100;
+      if (district && state) {
+        const distRecords = await fetchAgmarknetRecords(activeKey, {
+          limit: batchLimit,
+          state,
+          district
+        }).catch(() => []);
+        liveRecords.push(...distRecords);
+      }
 
-      if (usingCustomKey) {
-        for (const cropName of uniqueCrops) {
-          if (findBestRecordForCrop(cropName, liveRecords)) continue;
-          const candidates = getCommodityCandidates(cropName);
-          for (const commodity of candidates) {
-            try {
-              const targeted = await fetchAgmarknetRecords(activeKey, {
-                limit: 10,
+      const stateRecords = await fetchAgmarknetRecords(activeKey, {
+        limit: batchLimit,
+        state: state || undefined
+      });
+      liveRecords.push(...stateRecords);
+
+      for (const cropName of uniqueCrops) {
+        if (findBestRecordForCrop(cropName, liveRecords, district)) continue;
+        const candidates = getCommodityCandidates(cropName);
+        for (const commodity of candidates) {
+          try {
+            const targeted = await fetchAgmarknetRecords(activeKey, {
+              limit: 20,
+              state: state || undefined,
+              district: district || undefined,
+              commodity
+            });
+            if (targeted.length > 0) {
+              liveRecords.push(...targeted);
+              break;
+            }
+            if (district) {
+              const stateTargeted = await fetchAgmarknetRecords(activeKey, {
+                limit: 20,
+                state: state || undefined,
                 commodity
               });
-              if (targeted.length > 0) {
-                liveRecords.push(...targeted);
+              if (stateTargeted.length > 0) {
+                liveRecords.push(...stateTargeted);
                 break;
               }
-            } catch (err) {
-              if (err?.status === 429) throw err;
             }
+          } catch (err) {
+            if (err?.status === 429) throw err;
           }
         }
       }
@@ -353,7 +442,7 @@ export async function getTodaysCropPrices({ crops = [], sales = [], forceRefresh
       }
     }
 
-    writeJsonStorage(DAILY_CACHE_STORAGE_KEY, {
+    writeJsonStorage(cacheScopeKey, {
       date: todayKey,
       keyFingerprint: activeKey.slice(-6),
       salt: dailySalt,
@@ -368,9 +457,9 @@ export async function getTodaysCropPrices({ crops = [], sales = [], forceRefresh
   const rows = uniqueCrops.map((cropName) => {
     const key = normalizeText(cropName);
     const manual = manualPrices[key];
-    const agmarknet = findBestRecordForCrop(cropName, liveRecords);
+    const agmarknet = findBestRecordForCrop(cropName, liveRecords, district);
 
-    if (manual && Number(manual.price) > 0) {
+    if (manual && Number(manual.price) > 0 && !hasLocationFilter) {
       return {
         crop: cropName,
         date: todayKey,
@@ -387,7 +476,7 @@ export async function getTodaysCropPrices({ crops = [], sales = [], forceRefresh
     if (agmarknet && Number(agmarknet.modal_price) > 0) {
       const marketLabel = [agmarknet.market, agmarknet.district, agmarknet.state]
         .filter(Boolean)
-        .slice(0, 2)
+        .slice(0, 3)
         .join(', ');
       return {
         crop: cropName,
@@ -402,7 +491,7 @@ export async function getTodaysCropPrices({ crops = [], sales = [], forceRefresh
       };
     }
 
-    const est = getDailyMarketEstimate(cropName, todayKey, dailySalt);
+    const est = getDailyMarketEstimate(cropName, todayKey, dailySalt, { state, district, areaLabel });
     return {
       crop: cropName,
       date: todayKey,

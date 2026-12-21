@@ -111,19 +111,30 @@ export function parseImportedDocument(text, fileName = '', knownCrops = []) {
     if (cropMatch) cropName = cropMatch[1].split(/\n|\b(?:date|amount|quantity|acres)\b/i)[0].trim()
   }
 
-  const amount = findLabeledValue(normalized, [
-    'total amount', 'net amount', 'grand total', 'amount paid', 'amount', 'total', 'gross amount'
+  let amount = findLabeledValue(normalized, [
+    'total amount', 'net amount', 'grand total', 'amount paid', 'payable', 'bill amount', 'invoice amount', 'amount', 'total', 'gross amount'
   ])
-  const quantity = findLabeledValue(normalized, ['quantity', 'qty', 'units worked', 'acres'])
-  const rate = findLabeledValue(normalized, ['rate', 'unit price', 'daily rate'])
+  if (!amount) {
+    const currencyMatches = [...normalized.matchAll(/(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d{1,2})?)/gi)]
+      .map(m => parseIndianAmount(m[1]))
+      .filter(n => n > 0)
+    if (currencyMatches.length) {
+      amount = Math.max(...currencyMatches)
+    }
+  }
+  const quantity = findLabeledValue(normalized, ['quantity', 'qty', 'units worked', 'days', 'acres'])
+  const rate = findLabeledValue(normalized, ['rate', 'unit price', 'daily rate', 'wage'])
 
   let recordType = 'review'
-  if (/(expense|purchase|supplier|fertilizer|seed|pesticide|labour|diesel|machinery)/i.test(`${fileName}\n${normalized}`)) {
-    recordType = 'expense'
-  } else if (/(income|sale|sales|harvest|buyer|revenue|received)/i.test(`${fileName}\n${normalized}`)) {
-    recordType = 'income'
-  } else if (/(attendance|work type|units worked|daily labour)/i.test(`${fileName}\n${normalized}`)) {
+  const combinedSource = `${fileName}\n${normalized}`
+  if (/(attendance|work type|units worked|daily labour|labourer|worker|wages|muster)/i.test(combinedSource)) {
     recordType = 'labour'
+  } else if (/(income|sale|sales|harvest|buyer|revenue|received|sold)/i.test(combinedSource)) {
+    recordType = 'income'
+  } else if (/(expense|purchase|supplier|fertilizer|seed|pesticide|diesel|machinery|invoice|bill|receipt|gst|paid)/i.test(combinedSource)) {
+    recordType = 'expense'
+  } else if (amount > 0) {
+    recordType = 'expense'
   }
 
   let labourName = ''

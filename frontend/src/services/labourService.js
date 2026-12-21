@@ -531,18 +531,58 @@ export const labourService = {
 
   // ── 3. Labour Attendance CRUD ────────────────────
   getAttendance: async () => {
+    const localList = readStorage(STORAGE_KEYS.ATTENDANCE, SEED_ATTENDANCE);
+    const pendingLocal = Array.isArray(localList)
+      ? localList.filter((item) => item && item.pendingSync)
+      : [];
+
+    const normalizeAttendance = (a) => {
+      const units = Number(a?.unitsWorked ?? a?.units ?? 1) || 1;
+      const rate = Number(a?.rate ?? 0) || 0;
+      const calc = Math.round(units * rate * 100) / 100;
+      const amount = a?.amount !== undefined && a?.amount !== null && a?.amount !== ''
+        ? Number(a.amount)
+        : Number(a?.calculatedAmount ?? calc);
+      return {
+        ...a,
+        id: a?.id,
+        attendanceCode: a?.attendanceCode || `ATT-${String(a?.id || 1).padStart(3, '0')}`,
+        date: a?.date ? String(a.date).slice(0, 10) : new Date().toISOString().split('T')[0],
+        labourId: Number(a?.labourId || 0),
+        labourName: a?.labourName || 'Unknown Labourer',
+        farmName: a?.farmName || 'Farm 1 (South Block)',
+        cropName: a?.cropName || 'General Farm Work',
+        workType: a?.workType || 'Field Operations',
+        workBasis: a?.workBasis || 'Days',
+        unitsWorked: units,
+        rate,
+        calculatedAmount: Number(a?.calculatedAmount ?? calc),
+        amount: Number.isFinite(amount) ? amount : calc,
+        notes: a?.notes || ''
+      };
+    };
+
     try {
       const res = await api.get('/api/LabourAttendance');
       const data = Array.isArray(res.data) ? res.data : res.data?.data;
       if (Array.isArray(data) && data.length > 0) {
-        const sorted = [...data].sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
-        writeStorage(STORAGE_KEYS.ATTENDANCE, sorted);
-        return sorted;
+        const normalizedServer = data.map(normalizeAttendance);
+        const serverKeys = new Set(
+          normalizedServer.map((s) => `${s.date}|${s.labourId}|${s.workType}|${s.unitsWorked}|${s.amount}`)
+        );
+        const unsynced = pendingLocal.filter(
+          (p) => !serverKeys.has(`${p.date}|${p.labourId}|${p.workType}|${p.unitsWorked}|${p.amount}`)
+        );
+        const merged = [...unsynced, ...normalizedServer].sort(
+          (a, b) => (Number(b.id) || 0) - (Number(a.id) || 0)
+        );
+        writeStorage(STORAGE_KEYS.ATTENDANCE, merged);
+        return merged;
       }
     } catch {
       // fallback
     }
-    return readStorage(STORAGE_KEYS.ATTENDANCE, SEED_ATTENDANCE);
+    return Array.isArray(localList) ? localList.map(normalizeAttendance) : SEED_ATTENDANCE;
   },
 
   createAttendance: async (attendanceData) => {
@@ -557,7 +597,7 @@ export const labourService = {
       ? Math.max(0, Number(attendanceData.amount))
       : calculatedAmount;
 
-    const newRecord = {
+    let newRecord = {
       id: nextId,
       attendanceCode: attendanceData.attendanceCode || nextCode,
       date: attendanceData.date || new Date().toISOString().split('T')[0],
@@ -575,13 +615,21 @@ export const labourService = {
     };
 
     try {
-      await api.post('/api/LabourAttendance', newRecord);
+      const { id: _localId, ...apiPayload } = newRecord;
+      const res = await api.post('/api/LabourAttendance', apiPayload);
+      const created = res?.data?.data || res?.data;
+      if (created && created.id) {
+        newRecord = { ...newRecord, ...created, pendingSync: false };
+      }
     } catch {
-      // Local fallback
+      newRecord = { ...newRecord, pendingSync: true };
     }
 
     const updated = [newRecord, ...list];
     writeStorage(STORAGE_KEYS.ATTENDANCE, updated);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('agriman:labour-attendance-updated', { detail: newRecord }));
+    }
     return newRecord;
   },
 

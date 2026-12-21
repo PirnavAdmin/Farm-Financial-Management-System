@@ -42,11 +42,18 @@ export default function Products({ onNavigate }) {
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 8;
 
-  // State: Modals
+  // State: Modals & Row Expansion
   const [modalMode, setModalMode] = useState(null); // 'add' | 'edit' | null
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [viewCropName, setViewCropName] = useState(null);
+  const [modalItemSearch, setModalItemSearch] = useState('');
   const [deactivateProduct, setDeactivateProduct] = useState(null);
+  const [expandedRows, setExpandedRows] = useState({});
+
+  const toggleRowExpanded = (productId, e) => {
+    e.stopPropagation();
+    setExpandedRows((prev) => ({ ...prev, [productId]: !prev[productId] }));
+  };
 
   // State: Form State & Validation
   const initialFormState = {
@@ -205,23 +212,15 @@ export default function Products({ onNavigate }) {
   }, [cropTableRows, viewCropName]);
 
   // ─── Form Handlers ─────────────────────────────────────────────────────────
-<<<<<<< HEAD
-  const openAddModal = async (preselectedCrop = null) => {
-    let nextCode = generateProductCode(orderedProducts);
+  const fetchNextProductCode = async () => {
+    setNextCodeLoading(true);
+    setNextCodeError('');
     try {
       const apiCode = await productService.generateNextCode(orderedProducts);
       const alreadyUsed = orderedProducts.some(
         (p) => p.code?.trim().toLowerCase() === String(apiCode || '').trim().toLowerCase()
       );
-      if (apiCode && !alreadyUsed) nextCode = apiCode;
-    } catch {
-      // Keep local generated non-colliding code
-=======
-  const fetchNextProductCode = async () => {
-    setNextCodeLoading(true);
-    setNextCodeError('');
-    try {
-      const nextCode = await productService.generateNextCode();
+      const nextCode = apiCode && !alreadyUsed ? apiCode : generateProductCode(orderedProducts);
       setFormData((prev) => ({ ...prev, code: nextCode }));
       setFormErrors((prev) => {
         if (!prev.code) return prev;
@@ -232,24 +231,18 @@ export default function Products({ onNavigate }) {
     } catch (err) {
       const msg = err?.response?.data?.message || err?.message || 'Unable to generate next product code from backend.';
       setNextCodeError(msg);
-      setFormData((prev) => ({ ...prev, code: '' }));
+      setFormData((prev) => ({ ...prev, code: generateProductCode(orderedProducts) }));
     } finally {
       setNextCodeLoading(false);
->>>>>>> ca83a99901709c237519e0fa0a516d088f958f0e
     }
   };
 
-<<<<<<< HEAD
+  const openAddModal = async (preselectedCrop = null) => {
     const explicitCrop = typeof preselectedCrop === 'string' ? preselectedCrop : '';
     const defaultCrop = explicitCrop || (selectedCrop !== 'All' ? selectedCrop : (cropOptions[0] || ''));
     setFormData({
-      code: nextCode,
-      primaryCrop: defaultCrop,
-=======
-  const openAddModal = () => {
-    setFormData({
       code: '',
->>>>>>> ca83a99901709c237519e0fa0a516d088f958f0e
+      primaryCrop: defaultCrop,
       name: '',
       categoryId: categories[0]?.id || 1,
       unitId: units[0]?.id || 5,
@@ -433,7 +426,6 @@ export default function Products({ onNavigate }) {
 
     setIsSubmitting(true);
     try {
-<<<<<<< HEAD
       if (modalMode === 'edit' && selectedProduct?.isCropCatalogItem) {
         const catObj = categories.find((c) => String(c.id) === String(formData.categoryId));
         const unitObj = units.find((u) => String(u.id) === String(formData.unitId));
@@ -459,7 +451,7 @@ export default function Products({ onNavigate }) {
         await loadData();
       } else {
         if (modalMode === 'add') {
-          const created = await productService.createProduct(formData);
+          const created = await productService.createProduct({ ...formData, autoAssignCode: true });
           saveProductCropLink(created.code, formData.applicableCrops);
           if (created.id) saveProductCropLink(`ID:${created.id}`, formData.applicableCrops);
           showToast(`Product "${created.name}" created successfully.`);
@@ -472,14 +464,6 @@ export default function Products({ onNavigate }) {
         setModalMode(null);
         setSelectedProduct(null);
         await Promise.all([loadData(), refreshInventoryData()]);
-=======
-      if (modalMode === 'add') {
-        const created = await productService.createProduct({ ...formData, autoAssignCode: true });
-        showToast(`Product "${created.name}" created successfully.`);
-      } else if (modalMode === 'edit' && selectedProduct) {
-        const updated = await productService.updateProduct(selectedProduct.id, formData);
-        showToast(`Product "${updated.name}" updated successfully.`);
->>>>>>> ca83a99901709c237519e0fa0a516d088f958f0e
       }
     } catch (err) {
       setFormErrors((prev) => ({
@@ -748,6 +732,22 @@ export default function Products({ onNavigate }) {
               ) : (
                 paginatedCropRows.map((row) => {
                   const q = searchQuery.trim().toLowerCase();
+                  const isExpanded = Boolean(expandedRows[row.productId]);
+                  const PREVIEW_LIMIT = 6;
+                  const orderedItems = q
+                    ? [...row.items].sort((a, b) => {
+                        const aMatch =
+                          a.name?.toLowerCase().includes(q) || a.code?.toLowerCase().includes(q);
+                        const bMatch =
+                          b.name?.toLowerCase().includes(q) || b.code?.toLowerCase().includes(q);
+                        return Number(bMatch) - Number(aMatch);
+                      })
+                    : row.items;
+                  const visibleItems = isExpanded
+                    ? orderedItems
+                    : orderedItems.slice(0, PREVIEW_LIMIT);
+                  const hiddenCount = Math.max(0, orderedItems.length - PREVIEW_LIMIT);
+
                   return (
                     <tr
                       key={row.productId}
@@ -764,7 +764,7 @@ export default function Products({ onNavigate }) {
                       <td>
                         <span className="prd-crop-name-main">{row.cropName}</span>
                         <span className="prd-crop-count-sub">
-                          {row.items.length} {t('Products')}
+                          {row.items.length} {t('Products')} · {t('Click to manage')}
                         </span>
                       </td>
 
@@ -772,20 +772,36 @@ export default function Products({ onNavigate }) {
                       <td>
                         <div className="prd-crop-products-list">
                           {row.items.length > 0 ? (
-                            row.items.map((item) => {
-                              const isMatch =
-                                q &&
-                                (item.name?.toLowerCase().includes(q) || item.code?.toLowerCase().includes(q));
-                              return (
-                                <span
-                                  key={item.id || item.code}
-                                  className={`prd-item-pill ${isMatch ? 'match' : ''}`}
-                                  title={item.description || item.name}
+                            <>
+                              {visibleItems.map((item) => {
+                                const isMatch =
+                                  q &&
+                                  (item.name?.toLowerCase().includes(q) || item.code?.toLowerCase().includes(q));
+                                return (
+                                  <span
+                                    key={item.id || item.code}
+                                    className={`prd-item-pill ${isMatch ? 'match' : ''}`}
+                                    title={item.description || item.name}
+                                  >
+                                    {item.name}
+                                  </span>
+                                );
+                              })}
+                              {hiddenCount > 0 && (
+                                <button
+                                  type="button"
+                                  className="prd-item-pill-more"
+                                  onClick={(e) => toggleRowExpanded(row.productId, e)}
+                                  title={
+                                    isExpanded
+                                      ? t('Collapse product list')
+                                      : t(`Show all ${row.items.length} products`)
+                                  }
                                 >
-                                  {item.name}
-                                </span>
-                              );
-                            })
+                                  {isExpanded ? t('Show less') : `+${hiddenCount} ${t('more')}`}
+                                </button>
+                              )}
+                            </>
                           ) : (
                             <span style={{ color: '#94a3b8', fontSize: '12px' }}>
                               {t('No products mapped yet — click to add')}
@@ -912,15 +928,11 @@ export default function Products({ onNavigate }) {
                     ) : formErrors.code ? (
                       <span className="prd-field-error">⚠️ {formErrors.code}</span>
                     ) : (
-<<<<<<< HEAD
-                      <span className="prd-field-hint">{t('Unique product ID for this input.')}</span>
-=======
                       <span className="prd-field-hint">
                         {modalMode === 'add'
                           ? t('Auto-generated sequentially by backend.')
-                          : t('Unique identifier for this agricultural inventory input.')}
+                          : t('Unique product ID for this input.')}
                       </span>
->>>>>>> ca83a99901709c237519e0fa0a516d088f958f0e
                     )}
                   </div>
 
@@ -1143,7 +1155,13 @@ export default function Products({ onNavigate }) {
 
       {/* ── Crop Products Detail Modal ─────────────────────────────────────── */}
       {activeViewCropRow && (
-        <div className="prd-modal-backdrop" onClick={() => setViewCropName(null)}>
+        <div
+          className="prd-modal-backdrop"
+          onClick={() => {
+            setViewCropName(null);
+            setModalItemSearch('');
+          }}
+        >
           <div className="prd-modal" onClick={(e) => e.stopPropagation()}>
             <div className="prd-modal-header">
               <div>
@@ -1154,21 +1172,76 @@ export default function Products({ onNavigate }) {
                   {activeViewCropRow.cropName} — {t('Products')} ({activeViewCropRow.items.length})
                 </span>
               </div>
-              <button type="button" className="prd-modal-close" onClick={() => setViewCropName(null)}>
+              <button
+                type="button"
+                className="prd-modal-close"
+                onClick={() => {
+                  setViewCropName(null);
+                  setModalItemSearch('');
+                }}
+              >
                 ✕
               </button>
             </div>
 
             <div className="prd-modal-body">
+              {activeViewCropRow.items.length > 6 && (
+                <div className="prd-search-box" style={{ marginBottom: '12px', maxWidth: '100%' }}>
+                  <span className="prd-search-icon">
+                    <Search size={14} strokeWidth={2} aria-hidden="true" />
+                  </span>
+                  <input
+                    type="text"
+                    className="prd-search-input"
+                    placeholder={t(`Filter ${activeViewCropRow.cropName} products...`)}
+                    value={modalItemSearch}
+                    onChange={(e) => setModalItemSearch(e.target.value)}
+                  />
+                  {modalItemSearch && (
+                    <button
+                      type="button"
+                      className="prd-search-clear"
+                      onClick={() => setModalItemSearch('')}
+                      title={t('Clear search')}
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="prd-crop-modal-list">
-                {activeViewCropRow.items.length === 0 ? (
-                  <p style={{ color: '#64748b', fontSize: '13px', margin: '8px 0' }}>
-                    {t('No products added for this crop yet.')}
-                  </p>
-                ) : (
-                  activeViewCropRow.items.map((item) => (
+                {(() => {
+                  const mq = modalItemSearch.trim().toLowerCase();
+                  const modalItems = mq
+                    ? activeViewCropRow.items.filter(
+                        (item) =>
+                          item.name?.toLowerCase().includes(mq) ||
+                          item.code?.toLowerCase().includes(mq) ||
+                          item.categoryName?.toLowerCase().includes(mq)
+                      )
+                    : activeViewCropRow.items;
+
+                  if (modalItems.length === 0) {
+                    return (
+                      <p style={{ color: '#64748b', fontSize: '13px', margin: '8px 0' }}>
+                        {mq
+                          ? t('No matching products found for this crop.')
+                          : t('No products added for this crop yet.')}
+                      </p>
+                    );
+                  }
+
+                  return modalItems.map((item) => (
                     <div key={item.id || item.code} className="prd-crop-modal-row">
-                      <div className="prd-crop-modal-row-title">{item.name}</div>
+                      <div>
+                        <div className="prd-crop-modal-row-title">{item.name}</div>
+                        <div className="prd-crop-modal-row-meta">
+                          {item.code ? <span>{item.code}</span> : null}
+                          {item.categoryName ? <span>· {item.categoryName}</span> : null}
+                          {item.unitShortCode ? <span>· {item.unitShortCode}</span> : null}
+                        </div>
+                      </div>
                       <div className="prd-crop-modal-row-actions">
                         <button
                           type="button"
@@ -1186,13 +1259,20 @@ export default function Products({ onNavigate }) {
                         </button>
                       </div>
                     </div>
-                  ))
-                )}
+                  ));
+                })()}
               </div>
             </div>
 
             <div className="prd-modal-footer">
-              <button type="button" className="prd-btn-secondary" onClick={() => setViewCropName(null)}>
+              <button
+                type="button"
+                className="prd-btn-secondary"
+                onClick={() => {
+                  setViewCropName(null);
+                  setModalItemSearch('');
+                }}
+              >
                 {t('Close')}
               </button>
               <button
@@ -1201,6 +1281,7 @@ export default function Products({ onNavigate }) {
                 onClick={() => {
                   const cName = activeViewCropRow.cropName;
                   setViewCropName(null);
+                  setModalItemSearch('');
                   openAddModal(cName);
                 }}
               >

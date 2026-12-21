@@ -916,6 +916,69 @@ const resolveCropType = (crop) => {
   return 'Field Crop';
 };
 
+// Helper: Resolve default Variety / Hybrid Name, Duration (Days), and Season for any crop
+const resolveCropVarietyDefaults = (crop) => {
+  const rawName = String(crop?.cropName || crop?.name || '').trim();
+  const name = rawName.toLowerCase();
+
+  const knownMap = [
+    { match: ['paddy', 'rice'], varietyName: 'BPT 5204 (Samba Mahsuri)', durationDays: 145, season: 'Kharif' },
+    { match: ['cotton'], varietyName: 'BT Cotton-2 (Bollgard II)', durationDays: 160, season: 'Kharif' },
+    { match: ['chilli', 'chili'], varietyName: 'Teja Red (G4 Hybrid)', durationDays: 150, season: 'Kharif-Rabi' },
+    { match: ['groundnut', 'peanut'], varietyName: 'TAG-24 (Semi-Dwarf)', durationDays: 110, season: 'Kharif' },
+    { match: ['maize', 'corn'], varietyName: 'Pioneer 3396 Hybrid', durationDays: 105, season: 'Kharif' },
+    { match: ['tomato'], varietyName: 'US 440 Determinate', durationDays: 90, season: 'Rabi' },
+    { match: ['sugarcane'], varietyName: 'Co 86032 (Nayana)', durationDays: 360, season: 'Perennial' },
+    { match: ['apple'], varietyName: 'Royal Delicious', durationDays: 180, season: 'Perennial' },
+    { match: ['potato'], varietyName: 'Kufri Jyoti', durationDays: 85, season: 'Rabi' },
+    { match: ['onion'], varietyName: 'Agrifound Dark Red', durationDays: 120, season: 'Rabi-Kharif' },
+    { match: ['wheat'], varietyName: 'HD-2967', durationDays: 130, season: 'Rabi' },
+    { match: ['turmeric'], varietyName: 'Salem / Duggirala', durationDays: 240, season: 'Kharif' },
+    { match: ['banana'], varietyName: 'Grand Naine (G9)', durationDays: 365, season: 'Perennial' },
+    { match: ['mango'], varietyName: 'Banganapalli / Alphonso', durationDays: 150, season: 'Perennial' },
+    { match: ['soybean'], varietyName: 'JS 335', durationDays: 100, season: 'Kharif' },
+    { match: ['mustard'], varietyName: 'Pusa Bold', durationDays: 125, season: 'Rabi' },
+    { match: ['sunflower'], varietyName: 'KBSH-44', durationDays: 95, season: 'Kharif-Rabi' },
+    { match: ['ginger'], varietyName: 'Nadia / Varada', durationDays: 240, season: 'Kharif' },
+    { match: ['jowar', 'sorghum'], varietyName: 'CSH-16 Hybrid', durationDays: 110, season: 'Kharif-Rabi' },
+    { match: ['bajra', 'millet'], varietyName: 'HHB 67 Improved', durationDays: 75, season: 'Kharif' },
+    { match: ['ragi'], varietyName: 'GPU-28', durationDays: 115, season: 'Kharif' },
+    { match: ['brinjal', 'eggplant'], varietyName: 'Pusa Purple Long', durationDays: 120, season: 'Kharif-Rabi' },
+    { match: ['okra', 'bhendi'], varietyName: 'Arka Anamika', durationDays: 60, season: 'Kharif-Zaid' },
+    { match: ['cabbage'], varietyName: 'Golden Acre', durationDays: 85, season: 'Rabi' },
+    { match: ['cauliflower'], varietyName: 'Pusa Snowball K-1', durationDays: 105, season: 'Rabi' },
+    { match: ['gram', 'chickpea', 'pulse', 'dal'], varietyName: 'JG-11 (Desi)', durationDays: 105, season: 'Rabi' },
+    { match: ['guava'], varietyName: 'Allahabad Safeda', durationDays: 180, season: 'Perennial' },
+    { match: ['citrus', 'lemon', 'orange'], varietyName: 'Nagpur Mandarin', durationDays: 210, season: 'Perennial' },
+    { match: ['tobacco'], varietyName: 'VFC Special', durationDays: 130, season: 'Rabi' }
+  ];
+
+  const matched = knownMap.find((entry) => entry.match.some((kw) => name.includes(kw)));
+  if (matched) {
+    return {
+      varietyName: matched.varietyName,
+      durationDays: matched.durationDays,
+      season: matched.season
+    };
+  }
+
+  const resolvedType = resolveCropType(crop);
+  const defaultSeason =
+    resolvedType === 'Horticulture'
+      ? 'Perennial'
+      : resolvedType === 'Vegetable' || resolvedType === 'Pulses'
+        ? 'Rabi'
+        : 'Kharif';
+  const defaultDuration =
+    resolvedType === 'Horticulture' ? 180 : resolvedType === 'Vegetable' ? 90 : 120;
+
+  return {
+    varietyName: rawName ? `${rawName} (Improved Local)` : 'Improved Local Variety',
+    durationDays: defaultDuration,
+    season: defaultSeason
+  };
+};
+
   // ── Combined Crop Management Dataset (Merging Crop Master & Crop Varieties) ──
   const combinedCropManagementRows = useMemo(() => {
     const rows = [];
@@ -924,6 +987,7 @@ const resolveCropType = (crop) => {
     safeCrops.forEach((c) => {
       const cName = String(c.cropName || '').trim();
       const cId = c.cropCode || (c.id ? `CRP-${String(c.id).padStart(3, '0')}` : 'CRP-001');
+      const defaults = resolveCropVarietyDefaults(c);
 
       // Find all varieties associated with this crop (by cropId or matching cropName)
       const linkedVarieties = safeVarieties.filter((v) => {
@@ -943,16 +1007,16 @@ const resolveCropType = (crop) => {
             cropId: cId,
             cropName: cName,
             cropType: resolvedType,
-            varietyName: v.varietyName || v.name || '—',
-            durationDays: v.durationDays || v.duration || '',
-            season: v.season || 'Kharif',
+            varietyName: v.varietyName || v.name || defaults.varietyName,
+            durationDays: v.durationDays || v.duration || defaults.durationDays,
+            season: v.season || defaults.season,
             status: v.status || c.status || 'Active',
             rawCrop: c,
             rawVariety: v
           });
         });
       } else {
-        // Crop with no variety registered yet
+        // Crop with no variety registered yet — reflect agronomic defaults
         const resolvedType = resolveCropType(c);
         rows.push({
           uniqueKey: `crop-${c.id}-standalone`,
@@ -960,9 +1024,9 @@ const resolveCropType = (crop) => {
           cropId: cId,
           cropName: cName,
           cropType: resolvedType,
-          varietyName: '—',
-          durationDays: '',
-          season: '—',
+          varietyName: defaults.varietyName,
+          durationDays: defaults.durationDays,
+          season: defaults.season,
           status: c.status || 'Active',
           rawCrop: c,
           rawVariety: null
