@@ -786,7 +786,7 @@ export const labourService = {
           (p) => !serverKeys.has(`${p.date}|${p.labourId}|${p.workType}|${p.unitsWorked}|${p.amount}`)
         );
         const merged = [...unsynced, ...normalizedServer].sort(
-          (a, b) => (Number(b.id) || 0) - (Number(a.id) || 0)
+          (a, b) => (b.date || '').localeCompare(a.date || '') || (Number(b.id) || 0) - (Number(a.id) || 0)
         );
         writeStorage(STORAGE_KEYS.ATTENDANCE, merged);
         return merged;
