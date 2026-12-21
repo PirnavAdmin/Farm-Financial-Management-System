@@ -241,12 +241,12 @@ function RentalLandDetails({ record, records, farmer, onClose, onDownloadDocumen
     ? [
         ...tenantAcres.values(),
         ...(remainingAcres > 0
-          ? [{ name: `${farmer?.name || 'Farmer'} (remaining)`, value: remainingAcres, kind: 'remaining' }]
+          ? [{ name: 'Remaining land', value: remainingAcres, kind: 'remaining' }]
           : []),
       ]
     : []
   const colors = ['#15803d', '#86efac', '#f59e0b', '#0ea5e9', '#8b5cf6', '#f97316']
-  const farmAllocationColors = ['#15803d', '#2563eb', '#f59e0b', '#8b5cf6', '#f97316', '#0ea5e9']
+  const farmAllocationColors = ['#2563eb', '#f59e0b', '#15803d', '#8b5cf6', '#f97316', '#0ea5e9']
   const details = [
     ['Tenant / Receiver', record.tenantName],
     ['Mobile number', record.tenantMobile],
@@ -447,52 +447,60 @@ function RentalLandDetails({ record, records, farmer, onClose, onDownloadDocumen
               <p>Active rental plots compared with the farmer’s registered land.</p>
               {farmAllocation.length ? (
                 <>
-                  <ResponsiveContainer width="100%" height={260}>
-                    <PieChart>
-                      <Pie
-                        data={farmAllocation}
-                        dataKey="value"
-                        nameKey="name"
-                        cx="50%"
-                        cy="48%"
-                        outerRadius={82}
-                        label={labelProps => {
-                          const labelLines = [
-                            `${Number(labelProps.value).toLocaleString('en-IN', { maximumFractionDigits: 2 })} acres`,
-                            labelProps.name,
-                          ]
-                          const isRemaining = labelProps.name === `${farmer?.name || 'Farmer'} (remaining)`
+                  <div className="fm-donut-layout">
+                    <div className="fm-donut-canvas">
+                      <ResponsiveContainer width="100%" height={230}>
+                        <PieChart>
+                          <Pie
+                            data={farmAllocation}
+                            dataKey="value"
+                            nameKey="name"
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={56}
+                            outerRadius={88}
+                            startAngle={90}
+                            endAngle={-270}
+                            paddingAngle={1}
+                            stroke="none"
+                            label={false}
+                            labelLine={false}
+                          >
+                            {farmAllocation.map((item, index) => (
+                              <Cell
+                                key={item.name}
+                                fill={item.kind === 'remaining'
+                                  ? '#cbd5e1'
+                                  : farmAllocationColors[index % farmAllocationColors.length]}
+                              />
+                            ))}
+                          </Pie>
+                          <Tooltip formatter={value => `${Number(value).toLocaleString('en-IN', { maximumFractionDigits: 2 })} acres`} />
+                        </PieChart>
+                      </ResponsiveContainer>
+                      <div className="fm-donut-center" aria-hidden="true">
+                        <strong>{Number(totalFarmAcres).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong>
+                        <span>Total Acres</span>
+                      </div>
+                    </div>
 
-                          return (
-                            <text
-                              x={labelProps.x}
-                              y={labelProps.y}
-                              textAnchor={labelProps.textAnchor}
-                              fill={isRemaining ? '#64748b' : '#15803d'}
-                              fontSize={12}
-                            >
-                              {labelLines.map((line, index) => (
-                                <tspan key={`${line}-${index}`} x={labelProps.x} dy={index === 0 ? 0 : 14}>
-                                  {line}
-                                </tspan>
-                              ))}
-                            </text>
-                          )
-                        }}
-                      >
-                        {farmAllocation.map((item, index) => (
-                          <Cell
-                            key={item.name}
-                            fill={item.kind === 'remaining'
-                              ? '#dbeafe'
-                              : farmAllocationColors[index % farmAllocationColors.length]}
-                          />
-                        ))}
-                      </Pie>
-                      <Tooltip formatter={value => `${Number(value).toLocaleString('en-IN', { maximumFractionDigits: 2 })} acres`} />
-                      <Legend />
-                    </PieChart>
-                  </ResponsiveContainer>
+                    <ul className="fm-donut-legend" aria-label="Farm land allocation legend">
+                      {farmAllocation.map((item, index) => {
+                        const swatchColor = item.kind === 'remaining'
+                          ? '#cbd5e1'
+                          : farmAllocationColors[index % farmAllocationColors.length];
+                        return (
+                          <li key={item.name} className="fm-donut-legend-item">
+                            <span className="fm-donut-dot" style={{ backgroundColor: swatchColor }} />
+                            <span className="fm-donut-name">{item.name}</span>
+                            <span className="fm-donut-val">
+                              {Number(item.value).toLocaleString('en-IN', { maximumFractionDigits: 2 })} ac
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
                   {activelyLeasedAcres > totalFarmAcres && (
                     <p className="fm-tenant-chart-note">Recorded active rental area exceeds the farmer’s registered total land.</p>
                   )}

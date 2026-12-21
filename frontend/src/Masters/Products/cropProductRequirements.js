@@ -81,11 +81,11 @@ const EXISTING_PRODUCT_CROP_RULES = [
   },
   {
     match: (p) => /urea|dap|18-46-0|npk/i.test(p.name),
-    crops: ['Paddy (Rice)', 'Cotton', 'Chilli', 'Groundnut', 'Maize', 'Tomato', 'Sugarcane']
+    crops: ['Paddy (Rice)', 'Cotton', 'Chilli', 'Groundnut', 'Maize', 'Corn', 'Tomato', 'Sugarcane', 'Potato', 'Onions', 'Wheat']
   },
   {
     match: (p) => /chlorpyrifos/i.test(p.name),
-    crops: ['Paddy (Rice)', 'Cotton', 'Groundnut', 'Maize', 'Sugarcane']
+    crops: ['Paddy (Rice)', 'Cotton', 'Groundnut', 'Maize', 'Corn', 'Sugarcane']
   },
   {
     match: (p) => /glyphosate/i.test(p.name),
@@ -754,6 +754,190 @@ export const CROP_REQUIREMENT_TEMPLATES = [
     description: 'UV-stabilized propping twine to prevent lodging and carbon-steel cane harvest knives.',
     cropAliases: ['Sugarcane'],
     matchExisting: /propping.*twine|cane\s*harvest\s*knives/i
+  },
+
+  // ── CORN (Maize / Sweet Corn) ──────────────────────────────────────────────
+  {
+    catalogKey: 'CROP-REQ-CORN-HYBRID-SEED',
+    name: 'Pioneer 3396 / NK 6240 Hybrid Corn Seeds',
+    categoryKey: 'seeds',
+    unitKey: 'bag',
+    standardCost: 1480.0,
+    reorderLevel: 12,
+    description: 'High-yield single-cross yellow corn hybrid seeds for Kharif and Rabi.',
+    cropAliases: ['Corn'],
+    matchExisting: /pioneer\s*3396|nk\s*6240.*corn/i
+  },
+  {
+    catalogKey: 'CROP-REQ-CORN-ATRAZINE',
+    name: 'Atrazine 50% WP Pre-Emergence Herbicide',
+    categoryKey: 'pesticides',
+    unitKey: 'kg',
+    standardCost: 460.0,
+    reorderLevel: 12,
+    description: 'Selective pre-emergence herbicide for broadleaf and grassy weed control in corn.',
+    cropAliases: ['Corn'],
+    matchExisting: /atrazine\s*50/i
+  },
+  {
+    catalogKey: 'CROP-REQ-CORN-ZINC-SULPHATE',
+    name: 'Zinc Sulphate Heptahydrate (21% Zn)',
+    categoryKey: 'fertilizers',
+    unitKey: 'bag',
+    standardCost: 680.0,
+    reorderLevel: 10,
+    description: 'Micronutrient fertilizer to prevent white-bud zinc deficiency in corn.',
+    cropAliases: ['Corn'],
+    matchExisting: /zinc\s*sulphate\s*heptahydrate/i
+  },
+  {
+    catalogKey: 'CROP-REQ-CORN-PLANTER-PLATE',
+    name: 'Tractor Seed-Cum-Fertilizer Planter & Corn Sheller Kit',
+    categoryKey: 'spare',
+    unitKey: 'pkt',
+    standardCost: 1950.0,
+    reorderLevel: 4,
+    description: 'Precision corn metering plates and tractor-mounted planter furrow openers.',
+    cropAliases: ['Corn'],
+    matchExisting: /corn\s*sheller|planter.*plate/i
+  },
+
+  // ── APPLE (Orchard / Horticulture) ─────────────────────────────────────────
+  {
+    catalogKey: 'CROP-REQ-APPLE-SAPLINGS',
+    name: 'Royal Delicious Grafted Apple Saplings (M9/MM106)',
+    categoryKey: 'seeds',
+    unitKey: 'pkt',
+    standardCost: 350.0,
+    reorderLevel: 25,
+    description: 'Certified high-density grafted apple rootstock saplings for orchard planting.',
+    cropAliases: ['Apple'],
+    matchExisting: /royal\s*delicious.*sapling/i
+  },
+  {
+    catalogKey: 'CROP-REQ-APPLE-HORTICULTURE-OIL',
+    name: 'Horticultural Mineral Spray Oil (Dormant Spray)',
+    categoryKey: 'pesticides',
+    unitKey: 'ltr',
+    standardCost: 520.0,
+    reorderLevel: 15,
+    description: 'Winter dormant spray oil for San Jose scale and overwintering mite control in apple.',
+    cropAliases: ['Apple'],
+    matchExisting: /horticultural\s*mineral\s*spray\s*oil/i
+  },
+  {
+    catalogKey: 'CROP-REQ-APPLE-BORON-CALCIUM',
+    name: 'Chelated Calcium + Boron Orchard Foliar Spray',
+    categoryKey: 'fertilizers',
+    unitKey: 'kg',
+    standardCost: 790.0,
+    reorderLevel: 10,
+    description: 'Foliar nutrition for apple fruit set, firmness, and bitter-pit prevention.',
+    cropAliases: ['Apple'],
+    matchExisting: /calcium\s*\+\s*boron.*orchard/i
+  },
+  {
+    catalogKey: 'CROP-REQ-APPLE-PRUNING-KIT',
+    name: 'Orchard Pruning Secateurs, Grafting Knife & Lopper Set',
+    categoryKey: 'spare',
+    unitKey: 'pkt',
+    standardCost: 1150.0,
+    reorderLevel: 6,
+    description: 'Heavy-duty bypass secateurs and canopy pruning tools for apple orchards.',
+    cropAliases: ['Apple'],
+    matchExisting: /pruning\s*secateurs|lopper\s*set/i
+  },
+
+  // ── POTATO ─────────────────────────────────────────────────────────────────
+  {
+    catalogKey: 'CROP-REQ-POTATO-SEED-TUBERS',
+    name: 'Kufri Jyoti Certified Potato Seed Tubers',
+    categoryKey: 'seeds',
+    unitKey: 'bag',
+    standardCost: 1850.0,
+    reorderLevel: 15,
+    description: 'Disease-free graded potato seed tubers with high blight tolerance.',
+    cropAliases: ['Potato'],
+    matchExisting: /kufri\s*jyoti.*tuber/i
+  },
+  {
+    catalogKey: 'CROP-REQ-POTATO-MANCOZEB',
+    name: 'Mancozeb 75% WP + Cymoxanil Late Blight Fungicide',
+    categoryKey: 'pesticides',
+    unitKey: 'kg',
+    standardCost: 690.0,
+    reorderLevel: 12,
+    description: 'Protective and curative fungicide against early and late blight in potato.',
+    cropAliases: ['Potato'],
+    matchExisting: /mancozeb.*cymoxanil/i
+  },
+  {
+    catalogKey: 'CROP-REQ-POTATO-MOP',
+    name: 'Muriate of Potash (MOP 60% K2O) Tuber Grade',
+    categoryKey: 'fertilizers',
+    unitKey: 'bag',
+    standardCost: 1650.0,
+    reorderLevel: 10,
+    description: 'Potassium fertilizer essential for potato tuber bulking and starch quality.',
+    cropAliases: ['Potato'],
+    matchExisting: /muriate\s*of\s*potash.*tuber/i
+  },
+  {
+    catalogKey: 'CROP-REQ-POTATO-RIDGER',
+    name: 'Tractor Potato Ridger & Earthing-Up Tyne Set',
+    categoryKey: 'spare',
+    unitKey: 'pkt',
+    standardCost: 2400.0,
+    reorderLevel: 3,
+    description: 'Tractor-mounted double-row ridger wings for potato ridge formation and earthing-up.',
+    cropAliases: ['Potato'],
+    matchExisting: /potato\s*ridger/i
+  },
+
+  // ── ONION / ONIONS ─────────────────────────────────────────────────────────
+  {
+    catalogKey: 'CROP-REQ-ONION-SEEDS',
+    name: 'Agrifound Dark Red / Bhima Super Onion Seeds',
+    categoryKey: 'seeds',
+    unitKey: 'kg',
+    standardCost: 1900.0,
+    reorderLevel: 10,
+    description: 'High-pungency red bulb onion seeds suitable for Kharif and Rabi.',
+    cropAliases: ['Onion', 'Onions'],
+    matchExisting: /agrifound\s*dark\s*red|bhima\s*super/i
+  },
+  {
+    catalogKey: 'CROP-REQ-ONION-PENDIMETHALIN',
+    name: 'Pendimethalin 30% EC + Oxyfluorfen Weedicide',
+    categoryKey: 'pesticides',
+    unitKey: 'ltr',
+    standardCost: 620.0,
+    reorderLevel: 12,
+    description: 'Pre-emergence herbicide for clean weed-free onion nursery and transplanted beds.',
+    cropAliases: ['Onion', 'Onions'],
+    matchExisting: /pendimethalin.*oxyfluorfen/i
+  },
+  {
+    catalogKey: 'CROP-REQ-ONION-SULPHUR',
+    name: 'Bentoniite Sulphur 90% WDG (Bulb Enhancer)',
+    categoryKey: 'fertilizers',
+    unitKey: 'bag',
+    standardCost: 820.0,
+    reorderLevel: 10,
+    description: 'Sulphur nutrient source for onion bulb size, colour, and storage shelf-life.',
+    cropAliases: ['Onion', 'Onions'],
+    matchExisting: /sulphur\s*90%.*bulb/i
+  },
+  {
+    catalogKey: 'CROP-REQ-ONION-DRIP-TAPE',
+    name: 'Inline Drip Irrigation Lateral Pipe & Micro-Sprinkler Kit',
+    categoryKey: 'spare',
+    unitKey: 'pkt',
+    standardCost: 2250.0,
+    reorderLevel: 5,
+    description: '16mm inline drip tape and micro-sprinkler fittings for uniform onion bulb moisture.',
+    cropAliases: ['Onion', 'Onions'],
+    matchExisting: /drip.*micro-sprinkler/i
   }
 ];
 

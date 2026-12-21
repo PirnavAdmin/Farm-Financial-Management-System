@@ -9,6 +9,7 @@ import {
 } from 'recharts';
 import { labourService } from '../services/labourService';
 import { cropService } from '../services/cropService';
+import api, { BUSINESS_API_BASE_URL } from '../services/api';
 import { extractDocumentText, parseImportedDocument } from '../services/documentImportService';
 import {
   createIncome,
@@ -107,6 +108,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
   const [lowStockItems, setLowStockItems] = useState([]);
   const [profileFarmArea, setProfileFarmArea] = useState(null)
   const [profileFarmAreaError, setProfileFarmAreaError] = useState('')
+  const [masterCultivatedAcres, setMasterCultivatedAcres] = useState(null)
   const [labourOptions, setLabourOptions] = useState([])
   const [workTypeOptions, setWorkTypeOptions] = useState([])
   const [labourSheet, setLabourSheet] = useState({
@@ -117,6 +119,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
     rate: 500,
   })
   const [labourSheetMessage, setLabourSheetMessage] = useState('')
+  const [labourSaving, setLabourSaving] = useState(false)
   const [dashboardDocuments, setDashboardDocuments] = useState([])
   const [documentImportPreview, setDocumentImportPreview] = useState([])
   const [documentImportPreviewOpen, setDocumentImportPreviewOpen] = useState(false)
@@ -141,6 +144,54 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
       setUpcomingPayments(data.upcomingPayments);
       setRecentTransactions(data.recentTransactions);
       setLowStockItems(data.lowStockItems);
+
+      try {
+        const [farmsRes, cropsRes] = await Promise.allSettled([
+          api.get('/api/Farms', { baseURL: BUSINESS_API_BASE_URL }),
+          cropService.getCrops(),
+        ])
+
+        const convertToAcres = (area, unit = 'Acres') => {
+          const val = Number(area) || 0
+          if (val <= 0) return 0
+          const u = String(unit || '').toLowerCase()
+          if (u.includes('hectare') || u === 'ha') return val * 2.47105
+          if (u.includes('cent')) return val / 100
+          if (u.includes('gunta')) return val / 40
+          return val
+        }
+
+        let farmsTotal = 0
+        if (farmsRes.status === 'fulfilled') {
+          const raw = farmsRes.value?.data?.data ?? farmsRes.value?.data
+          const farmList = Array.isArray(raw)
+            ? raw
+            : raw?.items || raw?.results || raw?.records || raw?.farms || raw?.data || []
+          if (Array.isArray(farmList) && farmList.length > 0) {
+            farmsTotal = farmList.reduce((sum, f) => {
+              const status = String(f?.status ?? f?.statusName ?? (f?.isActive === false ? 'Inactive' : 'Active')).toLowerCase()
+              if (status === 'inactive') return sum
+              const land = f?.landDetails || f?.primaryLandParcel || f?.land || f
+              const area = land?.landArea ?? land?.area ?? land?.areaValue ?? f?.landArea ?? 0
+              const unit = land?.areaUnit ?? land?.areaUnitName ?? land?.unit ?? f?.areaUnit ?? 'Acres'
+              return sum + convertToAcres(area, unit)
+            }, 0)
+          }
+        }
+
+        let cropsTotal = 0
+        if (cropsRes.status === 'fulfilled' && Array.isArray(cropsRes.value)) {
+          cropsTotal = cropsRes.value.reduce((sum, c) => {
+            if (String(c?.status || 'Active').toLowerCase() === 'inactive') return sum
+            return sum + (Number(c?.cultivatedArea) || 0)
+          }, 0)
+        }
+
+        const resolvedAcres = farmsTotal > 0 ? farmsTotal : cropsTotal
+        setMasterCultivatedAcres(resolvedAcres > 0 ? Math.round(resolvedAcres * 100) / 100 : null)
+      } catch (masterLandError) {
+        console.warn('[Dashboard] Could not compute cultivated land from Masters:', masterLandError)
+      }
 
       try {
         const farmers = await farmerService.getFarmers()
@@ -232,7 +283,9 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
       return
     }
 
+    setLabourSaving(true)
     try {
+      const totalAmount = Math.round(unitsWorked * rate * 100) / 100
       await labourService.createAttendance({
         date: labourSheet.date,
         labourId: Number(labourSheet.labourId),
@@ -243,12 +296,16 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
         workBasis: 'Days',
         unitsWorked,
         rate,
-        amount: Math.round(unitsWorked * rate * 100) / 100,
+        amount: totalAmount,
         notes: 'Added from Dashboard Daily Labour Update',
       })
-      setLabourSheetMessage(`Saved for ${labourSheet.date}. It is now in Labour Attendance.`)
+      await fetchDashboardData()
+      setLabourSheet(current => ({ ...current, labourId: '', unitsWorked: 1 }))
+      setLabourSheetMessage(`Saved for ${labourSheet.date} (₹ ${totalAmount.toLocaleString('en-IN')}). Added to Labour Attendance.`)
     } catch (saveError) {
       setLabourSheetMessage(saveError.message || 'Could not save the labour update.')
+    } finally {
+      setLabourSaving(false)
     }
   }
 
@@ -489,10 +546,22 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
 
     localStorage.setItem('agriman_document_import_fingerprints', JSON.stringify(savedFingerprints))
     setDocumentImportPreview(current => [...current])
+    if (importedCount > 0) {
+      await fetchDashboardData()
+      setDocumentImportPreviewOpen(false)
+    }
     setDocumentImportLoading(false)
+    const hasNeedsReview = importsToSave.some(
+      item => item.status !== 'Already exists' && (item.recordType === 'review' || item.status !== 'New')
+    )
+    if (importedCount === 0 && hasNeedsReview) {
+      setDocumentImportPreviewOpen(true)
+    }
     const message = importedCount
-      ? `${importedCount} document record${importedCount === 1 ? '' : 's'} imported and duplicated entries skipped.`
-      : 'No new records were imported.'
+      ? `${importedCount} document record${importedCount === 1 ? '' : 's'} imported to ${[...new Set(importsToSave.map(item => item.recordType).filter(type => type !== 'review'))].join(', ') || 'modules'}.`
+      : hasNeedsReview
+        ? 'Review extracted document fields and click Import selected.'
+        : 'All selected documents were already imported.'
     setDocumentImportMessage(message)
     return {
       importedCount,
@@ -500,41 +569,45 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
     }
   }
 
-  const processDashboardFiles = (files) => {
+  const processDashboardFiles = (files, { persistToList = true } = {}) => {
     if (!files.length) return Promise.resolve({ importedCount: 0, recordTypes: [] })
 
     setDocumentImportLoading(true)
     setDocumentImportMessage('')
 
-    const readerTasks = files.map(file => new Promise((resolve, reject) => {
-      if (file.size > 10 * 1024 * 1024) {
-        reject(new Error(`${file.name} is larger than 10 MB.`))
-        return
-      }
-      const reader = new FileReader()
-      reader.onload = () => resolve({
-        id: `${Date.now()}-${file.name}`,
-        name: file.name,
-        type: file.type,
-        size: file.size,
-        dataUrl: reader.result,
-        uploadedAt: new Date().toISOString(),
-      })
-      reader.onerror = () => reject(new Error(`Could not read ${file.name}.`))
-      reader.readAsDataURL(file)
-    }))
+    const readerTasks = persistToList
+      ? files.map(file => new Promise((resolve, reject) => {
+          if (file.size > 10 * 1024 * 1024) {
+            reject(new Error(`${file.name} is larger than 10 MB.`))
+            return
+          }
+          const reader = new FileReader()
+          reader.onload = () => resolve({
+            id: `${Date.now()}-${file.name}`,
+            name: file.name,
+            type: file.type,
+            size: file.size,
+            dataUrl: reader.result,
+            uploadedAt: new Date().toISOString(),
+          })
+          reader.onerror = () => reject(new Error(`Could not read ${file.name}.`))
+          reader.readAsDataURL(file)
+        }))
+      : []
 
     return Promise.allSettled(readerTasks)
       .then(async uploadResults => {
         const nextFiles = uploadResults
           .filter(result => result.status === 'fulfilled')
           .map(result => result.value)
-        const nextDocuments = [...nextFiles, ...dashboardDocuments].slice(0, 5)
-        try {
-          localStorage.setItem('agriman_dashboard_documents', JSON.stringify(nextDocuments))
-          setDashboardDocuments(nextDocuments)
-        } catch {
-          setDocumentImportMessage('Document is too large to save in browser storage.')
+        if (persistToList && nextFiles.length) {
+          const nextDocuments = [...nextFiles, ...dashboardDocuments].slice(0, 5)
+          try {
+            localStorage.setItem('agriman_dashboard_documents', JSON.stringify(nextDocuments))
+            setDashboardDocuments(nextDocuments)
+          } catch {
+            setDocumentImportMessage('Document is too large to save in browser storage.')
+          }
         }
 
         const crops = await cropService.getCrops()
@@ -572,14 +645,29 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
 
         await markDuplicateImports(previews)
         setDocumentImportPreview(previews)
-        setDocumentImportPreviewOpen(false)
         setDocumentImportLoading(false)
-        if (previews.length) {
-          return await saveDocumentImports(previews)
-        } else {
+        if (!previews.length) {
+          setDocumentImportPreviewOpen(false)
           setDocumentImportMessage('No document data could be read.')
           return { importedCount: 0, recordTypes: [] }
         }
+
+        const needsReview = previews.some(item => {
+          if (item.status === 'Already exists') return false
+          if (item.recordType === 'review' || item.error) return true
+          if (item.recordType === 'expense' && !(Number(item.amount) > 0 || (Number(item.quantity) * Number(item.rate)) > 0)) return true
+          if (item.recordType === 'labour' && !item.labourName?.trim()) return true
+          return false
+        })
+
+        if (needsReview) {
+          setDocumentImportPreviewOpen(true)
+          setDocumentImportMessage('Please review extracted fields and click Import selected.')
+          return { importedCount: 0, recordTypes: [] }
+        }
+
+        setDocumentImportPreviewOpen(false)
+        return await saveDocumentImports(previews)
       })
       .catch(uploadError => {
         setDocumentImportLoading(false)
@@ -603,8 +691,8 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
     setDocumentImportMessage('Reading and importing document...')
     try {
       const files = await Promise.all(dashboardDocuments.map(dataUrlToFile))
-      const result = await processDashboardFiles(files)
-      if (result?.recordTypes?.length && onNavigate) {
+      const result = await processDashboardFiles(files, { persistToList: false })
+      if (result?.importedCount > 0 && result?.recordTypes?.length && onNavigate) {
         const moduleName = result.recordTypes.includes('labour')
           ? 'Labour Attendance'
           : result.recordTypes.includes('expense')
@@ -654,7 +742,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
       try {
         localStorage.setItem('agriman_dashboard_documents', JSON.stringify(nextDocuments))
         setDashboardDocuments(nextDocuments)
-        setDocumentImportMessage('')
+        setDocumentImportMessage(`${nextFiles.length} file${nextFiles.length === 1 ? '' : 's'} ready. Click Send to extract & import.`)
       } catch {
         setDocumentImportMessage('Document is too large to save in browser storage.')
       }
@@ -833,7 +921,11 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
                 <LandPlotIcon size={16} strokeWidth={2} />
               </span>
               <div className="net-profit-stat-texts">
-                <strong className="net-profit-stat-val">{farmAreaWidget?.value ?? '50 Acres'}</strong>
+                <strong className="net-profit-stat-val">
+                  {masterCultivatedAcres != null
+                    ? `${masterCultivatedAcres.toLocaleString('en-IN', { maximumFractionDigits: 2 })} ${t('Acres')}`
+                    : (farmAreaWidget?.value ?? `0 ${t('Acres')}`)}
+                </strong>
                 <span className="net-profit-stat-label">{t('Cultivated Land')}</span>
               </div>
             </div>
@@ -903,6 +995,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
                       type="button"
                       className="dashboard-upload-btn"
                       onClick={() => dashboardUploadRef.current?.click()}
+                      disabled={documentImportLoading}
                     >
                       Upload
                     </button>
@@ -910,7 +1003,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
                       type="button"
                       className="dashboard-send-btn"
                       onClick={sendDashboardDocuments}
-                      disabled={documentImportLoading}
+                      disabled={documentImportLoading || dashboardDocuments.length === 0}
                     >
                       {documentImportLoading ? 'Sending...' : 'Send'}
                     </button>
@@ -949,6 +1042,9 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
                   </div>
                 )}
                 {documentImportLoading && <p className="dashboard-document-loading">Reading and importing document...</p>}
+                {!documentImportLoading && documentImportMessage && (
+                  <p className="dashboard-labour-message" role="status">{documentImportMessage}</p>
+                )}
               </section>
               <section className="dashboard-labour-sheet" aria-label="Daily labour update">
                 <div className="dashboard-card-heading"><div><h3>Daily Labour Update</h3><p>Record attendance for Labour Management</p></div></div>
@@ -958,9 +1054,41 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
                   <label>Work Type<select value={labourSheet.workType} onChange={event => handleLabourSheetChange('workType', event.target.value)}>{workTypeOptions.map(workType => <option key={workType.id} value={workType.workTypeName}>{workType.workTypeName}</option>)}</select></label>
                   <label>Units / Days<input type="number" min="0.01" step="0.01" value={labourSheet.unitsWorked} onChange={event => handleLabourSheetChange('unitsWorked', event.target.value)} /></label>
                   <label>Daily Rate<input type="number" min="0" step="1" value={labourSheet.rate} onChange={event => handleLabourSheetChange('rate', event.target.value)} /></label>
-                  <button type="button" className="dashboard-labour-save" onClick={saveLabourSheetEntry}>Save update</button>
+                  <button
+                    type="button"
+                    className="dashboard-labour-save"
+                    onClick={saveLabourSheetEntry}
+                    disabled={labourSaving}
+                  >
+                    {labourSaving ? 'Saving...' : 'Save update'}
+                  </button>
                 </div>
-                {labourSheetMessage && <p className="dashboard-labour-message" role="status">{labourSheetMessage}</p>}
+                {labourSheetMessage && (
+                  <p className="dashboard-labour-message" role="status">
+                    {labourSheetMessage}
+                    {labourSheetMessage.startsWith('Saved') && onNavigate && (
+                      <>
+                        {' '}
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('Labour Attendance')}
+                          style={{
+                            border: 'none',
+                            background: 'transparent',
+                            color: '#15803d',
+                            fontWeight: 700,
+                            textDecoration: 'underline',
+                            cursor: 'pointer',
+                            padding: 0,
+                            font: 'inherit'
+                          }}
+                        >
+                          View in Labour Attendance →
+                        </button>
+                      </>
+                    )}
+                  </p>
+                )}
               </section>
             </aside>
           </div>
@@ -1114,7 +1242,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
             </span>
             <div>
               <h3 className="more-metrics-title">{t('More Farm Metrics')}</h3>
-              <p className="more-metrics-sub">{t('Sales, purchases, receivables and operating costs.')}</p>
+              <p className="more-metrics-sub">{t('Income, expense, sales and total farm area.')}</p>
             </div>
           </div>
         </div>
@@ -1161,84 +1289,10 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
 
           <div
             className="more-metric-card"
-            onClick={() => onNavigate && onNavigate('Loans & Finance')}
+            onClick={() => onNavigate && onNavigate('Farmers')}
             role="button"
             tabIndex={0}
           >
-            <div className="more-metric-icon-box icon-box-loans" aria-hidden="true">
-              <LandmarkIcon size={25} strokeWidth={2.2} />
-            </div>
-            <span className="more-metric-name">{t('Loans & Finance')}</span>
-            <strong className="more-metric-value">{loansFinanceWidget?.value ?? '₹ 0'}</strong>
-          </div>
-        </div>
-
-        <div className="more-metrics-row">
-          {/* 1. Active Crops */}
-          <div className="more-metric-card" onClick={() => onNavigate && onNavigate('Crops')}>
-            <div className="more-metric-icon-box icon-box-crops" aria-hidden="true">
-              <SproutIcon size={25} strokeWidth={2.2} />
-            </div>
-            <span className="more-metric-name">{t('Active Crops')}</span>
-            <strong className="more-metric-value">{activeCropsWidget?.numeric ?? activeCrops.length} {t('Crops')}</strong>
-          </div>
-
-          {/* 2. Total Purchases */}
-          <div className="more-metric-card" onClick={() => onNavigate && onNavigate('Purchases')}>
-            <div className="more-metric-icon-box icon-box-purchases" aria-hidden="true">
-              <ShoppingBagIcon size={25} strokeWidth={2.2} />
-            </div>
-            <span className="more-metric-name">{t('Total Purchases')}</span>
-            <strong className="more-metric-value">{totalPurchasesWidget?.value ?? '₹ 0'}</strong>
-          </div>
-
-          {/* 3. Outstanding Receivables */}
-          <div className="more-metric-card" onClick={() => onNavigate && onNavigate('Receivables')}>
-            <div className="more-metric-icon-box icon-box-receivables" aria-hidden="true">
-              <WalletCardsIcon size={25} strokeWidth={2.2} />
-            </div>
-            <span className="more-metric-name">{t('Outstanding Receivables')}</span>
-            <strong className="more-metric-value text-blue">{outstandingReceivablesWidget?.value ?? '₹ 0'}</strong>
-          </div>
-
-          {/* 4. Outstanding Payables */}
-          <div className="more-metric-card" onClick={() => onNavigate && onNavigate('Payments')}>
-            <div className="more-metric-icon-box icon-box-payables" aria-hidden="true">
-              <ReceiptIcon size={25} strokeWidth={2.2} />
-            </div>
-            <span className="more-metric-name">{t('Outstanding Payables')}</span>
-            <strong className="more-metric-value text-red">{outstandingPayablesWidget?.value ?? '₹ 0'}</strong>
-          </div>
-
-          {/* 5. Labour Cost */}
-          <div className="more-metric-card" onClick={() => onNavigate && onNavigate('Labour Attendance')}>
-            <div className="more-metric-icon-box icon-box-labour" aria-hidden="true">
-              <UsersIcon size={25} strokeWidth={2.2} />
-            </div>
-            <span className="more-metric-name">{t('Labour Cost')}</span>
-            <strong className="more-metric-value">{labourCostWidget?.value ?? '₹ 0'}</strong>
-          </div>
-
-          {/* 6. Input Cost */}
-          <div className="more-metric-card" onClick={() => onNavigate && onNavigate('Inventory')}>
-            <div className="more-metric-icon-box icon-box-input" aria-hidden="true">
-              <PackageIcon size={25} strokeWidth={2.2} />
-            </div>
-            <span className="more-metric-name">{t('Input Cost')}</span>
-            <strong className="more-metric-value">{inputCostWidget?.value ?? '₹ 0'}</strong>
-          </div>
-
-          {/* 7. Machinery Cost */}
-          <div className="more-metric-card" onClick={() => onNavigate && onNavigate('Machinery Usage')}>
-            <div className="more-metric-icon-box icon-box-machinery" aria-hidden="true">
-              <TractorIcon size={25} strokeWidth={2.2} />
-            </div>
-            <span className="more-metric-name">{t('Machinery Cost')}</span>
-            <strong className="more-metric-value">{machineryCostWidget?.value ?? '₹ 0'}</strong>
-          </div>
-
-          {/* 8. Total Farm Area */}
-          <div className="more-metric-card" onClick={() => onNavigate && onNavigate('Farmers')}>
             <div className="more-metric-icon-box icon-box-land" aria-hidden="true">
               <MapIcon size={25} strokeWidth={2.2} />
             </div>

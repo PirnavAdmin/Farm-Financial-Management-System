@@ -1360,21 +1360,21 @@
 .sup-directory-table th:nth-child(1),
 .sup-directory-table td:nth-child(1) { width: 7%; }
 .sup-directory-table th:nth-child(2),
-.sup-directory-table td:nth-child(2) { width: 16%; }
+.sup-directory-table td:nth-child(2) { width: 15%; }
 .sup-directory-table th:nth-child(3),
-.sup-directory-table td:nth-child(3) { width: 10%; }
+.sup-directory-table td:nth-child(3) { width: 12%; white-space: nowrap; }
 .sup-directory-table th:nth-child(4),
 .sup-directory-table td:nth-child(4) { width: 16%; }
 .sup-directory-table th:nth-child(5),
-.sup-directory-table td:nth-child(5) { width: 12%; }
+.sup-directory-table td:nth-child(5) { width: 13%; white-space: nowrap; }
 .sup-directory-table th:nth-child(6),
 .sup-directory-table td:nth-child(6) { width: 14%; }
 .sup-directory-table th:nth-child(7),
-.sup-directory-table td:nth-child(7) { width: 9%; }
+.sup-directory-table td:nth-child(7) { width: 10%; white-space: nowrap; }
 .sup-directory-table th:nth-child(8),
-.sup-directory-table td:nth-child(8) { width: 9%; }
+.sup-directory-table td:nth-child(8) { width: 7%; }
 .sup-directory-table th:nth-child(9),
-.sup-directory-table td:nth-child(9) { width: 7%; }
+.sup-directory-table td:nth-child(9) { width: 6%; }
 
 .sup-directory-table th,
 .sup-directory-table td {
@@ -1421,12 +1421,118 @@
 
 .sup-directory-table .sup-name-cell {
   min-width: 0;
-  justify-content: center;
+  justify-content: flex-start;
 }
 
 .sup-directory-table .sup-name-info {
   min-width: 0;
-  text-align: center;
+  text-align: left;
+  align-items: flex-start;
+}
+
+.sup-directory-table th:nth-child(2),
+.sup-directory-table td:nth-child(2),
+.sup-directory-table th:nth-child(4),
+.sup-directory-table td:nth-child(4),
+.sup-directory-table th:nth-child(6),
+.sup-directory-table td:nth-child(6) {
+  text-align: left;
+}
+
+.sup-directory-table th:nth-child(7),
+.sup-directory-table td:nth-child(7) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sup-row-clickable {
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.sup-row-clickable:hover td {
+  background-color: #f8fafc;
+}
+
+.sup-sortable-th {
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.12s ease;
+}
+
+.sup-sortable-th:hover {
+  color: #14532d;
+}
+
+.sup-stat-card.clickable {
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.sup-stat-card.clickable:hover {
+  border-color: #86efac;
+  transform: translateY(-1px);
+}
+
+.sup-stat-card.selected {
+  border-color: #22c55e;
+  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.12);
+}
+
+.sup-search-clear {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border-radius: 4px;
+}
+
+.sup-search-clear:hover {
+  color: #475569;
+  background: #f1f5f9;
+}
+
+.sup-copy-inline {
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  border-radius: 5px;
+  font: inherit;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sup-copy-inline:hover {
+  background: #f1f5f9;
+  color: #14532d;
+}
+
+.sup-copy-icon {
+  opacity: 0.45;
+}
+
+.sup-copy-inline:hover .sup-copy-icon {
+  opacity: 1;
+}
+
+.sup-gstin-copy {
+  cursor: pointer;
+  border: 1px solid #e2e8f0;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.sup-gstin-copy:hover {
+  background: #f0fdf4;
+  border-color: #86efac;
+  color: #14532d;
 }
 
 .sup-directory-table .sup-name-info strong {
@@ -1612,21 +1718,21 @@
 .sup-directory-table th:nth-child(1),
 .sup-directory-table td:nth-child(1) { width: 7%; }
 .sup-directory-table th:nth-child(2),
-.sup-directory-table td:nth-child(2) { width: 16%; }
+.sup-directory-table td:nth-child(2) { width: 15%; }
 .sup-directory-table th:nth-child(3),
-.sup-directory-table td:nth-child(3) { width: 10%; }
+.sup-directory-table td:nth-child(3) { width: 12%; white-space: nowrap; }
 .sup-directory-table th:nth-child(4),
 .sup-directory-table td:nth-child(4) { width: 16%; }
 .sup-directory-table th:nth-child(5),
-.sup-directory-table td:nth-child(5) { width: 12%; }
+.sup-directory-table td:nth-child(5) { width: 13%; white-space: nowrap; }
 .sup-directory-table th:nth-child(6),
 .sup-directory-table td:nth-child(6) { width: 14%; }
 .sup-directory-table th:nth-child(7),
-.sup-directory-table td:nth-child(7) { width: 9%; }
+.sup-directory-table td:nth-child(7) { width: 10%; white-space: nowrap; }
 .sup-directory-table th:nth-child(8),
-.sup-directory-table td:nth-child(8) { width: 9%; }
+.sup-directory-table td:nth-child(8) { width: 7%; }
 .sup-directory-table th:nth-child(9),
-.sup-directory-table td:nth-child(9) { width: 7%; }
+.sup-directory-table td:nth-child(9) { width: 6%; }
 
 .sup-directory-table th:nth-child(9) {
   white-space: nowrap;

@@ -136,7 +136,6 @@ export default function Farms() {
   const readOnly = modal?.mode === 'view'
   return <section className="farms-page">
     <div className="farms-heading"><div><div className="farms-eyebrow">{t('MASTERS / LAND MANAGEMENT')}</div><h1>{t('Farms')}</h1><p>{t('Manage farm parcels, ownership, and land details.')}</p></div><button className="farm-primary-button" type="button" onClick={() => openForm('add')}>＋ {t('Add Farm')}</button></div>
-    <div className="farm-demo-notice"><strong>{t('Live API data')}</strong><span>{t('Farm records and changes are saved through the AGRIMAN API.')}</span></div>
     {toast && <p className="farm-form-error" role="status">{toast}</p>}
     <div className="farms-toolbar"><label className="farm-search"><span aria-hidden="true">⌕</span><input type="search" placeholder={t('Search farms, farm ID, farmers, survey no., location…')} value={query} onChange={(event) => setQuery(event.target.value)} aria-label={t('Search farms')} /></label>
       <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label={t('Filter by status')}><option value="All statuses">{t('All statuses')}</option>{lookups.statuses.map((item) => <option key={item.value ?? item} value={item.label ?? item}>{t(item.label ?? item)}</option>)}</select>
