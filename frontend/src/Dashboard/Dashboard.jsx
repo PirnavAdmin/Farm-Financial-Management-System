@@ -240,12 +240,17 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
     }
 
     loadLabourOptions()
+    window.addEventListener('agriman:labours-updated', loadLabourOptions)
 
     try {
       const savedDocuments = JSON.parse(localStorage.getItem('agriman_dashboard_documents') || '[]')
       if (Array.isArray(savedDocuments)) setDashboardDocuments(savedDocuments)
     } catch (documentError) {
       console.warn('[Dashboard] Could not load dashboard documents:', documentError)
+    }
+
+    return () => {
+      window.removeEventListener('agriman:labours-updated', loadLabourOptions)
     }
   }, [])
 
