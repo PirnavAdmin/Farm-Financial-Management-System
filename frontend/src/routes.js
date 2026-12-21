@@ -114,6 +114,9 @@ export const SCREEN_ROUTES = [
   // Notifications
   { path: '/notifications', active: 'Notifications', aliases: ['notifications'] },
 
+  // AI Pro (Frontend Preview)
+  { path: '/ai-pro', active: 'AI Pro', aliases: ['ai pro', 'ai assistant'] },
+
   // Settings
   { path: '/settings/users', active: 'Users', aliases: ['users'] },
   { path: '/settings/roles', active: 'Roles', aliases: ['roles'] },

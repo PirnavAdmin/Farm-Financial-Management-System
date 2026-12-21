@@ -56,6 +56,8 @@ import {
 } from './routes.js'
 import SuperAdminLogin from './SuperAdmin/SuperAdminLogin.jsx'
 import SuperAdminPortal from './SuperAdmin/SuperAdminPortal.jsx'
+import FloatingAiAssistant from './AIPro/FloatingAiAssistant.jsx'
+import AiProWorkspace from './AIPro/AiProWorkspace.jsx'
 
 const formatScreenTitle = (name) => {
   if (String(name || '').startsWith('Reports/') || String(name || '').startsWith('Reports:')) {
@@ -862,6 +864,8 @@ function App() {
               : <Machinery onNavigate={selectItem} />
           ) : active === 'Notifications' ? (
               <Notifications onNavigate={selectItem} />
+          ) : active === 'AI Pro' ? (
+              <AiProWorkspace />
           ) : active === 'Dashboard' ? (
               <Dashboard onNavigate={selectItem} userName={userName} profileEmail={accountEmail} />
             ) : (
@@ -893,6 +897,9 @@ function App() {
         )}
         </ModuleErrorBoundary>
       </main>
+      {active !== 'AI Pro' && (
+        <FloatingAiAssistant onOpenWorkspace={() => selectItem('AI Pro')} />
+      )}
     </div>
     </InventoryProvider>
   )
