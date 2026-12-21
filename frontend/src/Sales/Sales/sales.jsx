@@ -150,6 +150,13 @@ export default function Sales({ onNavigate }) {
 
   useEffect(() => {
     loadData();
+    const handleSalesUpdated = () => {
+      loadData();
+    };
+    window.addEventListener('agriman:sales-updated', handleSalesUpdated);
+    return () => {
+      window.removeEventListener('agriman:sales-updated', handleSalesUpdated);
+    };
   }, []);
 
   // Reset page when filters change

@@ -1,0 +1,131 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { Check, Copy, RefreshCw, Sparkles, ThumbsDown, ThumbsUp, Volume2 } from 'lucide-react'
+import { SUGGESTED_PROMPTS } from '../data/aiProDemoData.js'
+import PreviewDataBadge from './PreviewDataBadge.jsx'
+
+export default function ChatPanel({
+  conversation,
+  language,
+  isGenerating,
+  onSelectPrompt,
+  onRegenerate,
+  onFeedback,
+  onSpeakText,
+}) {
+  const [copiedId, setCopiedId] = useState(null)
+  const endRef = useRef(null)
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [conversation?.messages?.length, isGenerating])
+
+  const handleCopy = async (id, text) => {
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      // ignore clipboard errors
+    }
+    setCopiedId(id)
+    setTimeout(() => setCopiedId((curr) => (curr === id ? null : curr)), 1600)
+  }
+
+  const messages = conversation?.messages || []
+  const prompts = SUGGESTED_PROMPTS[language] || SUGGESTED_PROMPTS.en
+
+  return (
+    <div className="ai-chat-scroll">
+      {messages.length === 0 ? (
+        <div className="ai-empty-chat">
+          <span className="ai-empty-icon">
+            <Sparkles size={24} aria-hidden="true" />
+          </span>
+          <h3 style={{ margin: 0, fontSize: 18 }}>AGRIMAN AI Pro Workspace</h3>
+          <p className="ai-pro-desc" style={{ maxWidth: 440 }}>
+            Explore frontend demonstration responses for crops, finances, inventory, and sales. No external AI provider is connected.
+          </p>
+          <div className="ai-fab-chips" style={{ justifyContent: 'center' }}>
+            {prompts.map((prompt) => (
+              <button key={prompt} type="button" className="ai-chip" onClick={() => onSelectPrompt(prompt)}>
+                {prompt}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        messages.map((m) => (
+          <div key={m.id} className={`ai-msg-row ${m.role}`}>
+            <div className={`ai-msg-bubble ${m.role}`}>
+              {m.imageUrl && (
+                <img src={m.imageUrl} alt={m.imageName || 'Attached image'} className="ai-msg-image" />
+              )}
+              {m.text}
+            </div>
+
+            {m.role === 'assistant' && (
+              <div className="ai-msg-actions">
+                <PreviewDataBadge label="Demo Response" />
+                <button
+                  type="button"
+                  className="ai-btn-icon"
+                  title="Copy message"
+                  aria-label="Copy message"
+                  onClick={() => handleCopy(m.id, m.text)}
+                >
+                  {copiedId === m.id ? <Check size={13} color="#16a34a" aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                </button>
+                <button
+                  type="button"
+                  className="ai-btn-icon"
+                  title="Regenerate demo response"
+                  aria-label="Regenerate response"
+                  disabled={isGenerating}
+                  onClick={() => onRegenerate(m.id)}
+                >
+                  <RefreshCw size={13} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="ai-btn-icon"
+                  title="Read aloud"
+                  aria-label="Read message aloud"
+                  onClick={() => onSpeakText(m.text)}
+                >
+                  <Volume2 size={13} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className={`ai-btn-icon${m.feedback === 'up' ? ' active' : ''}`}
+                  title="Helpful"
+                  aria-label="Thumbs up"
+                  onClick={() => onFeedback(m.id, m.feedback === 'up' ? null : 'up')}
+                >
+                  <ThumbsUp size={13} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className={`ai-btn-icon${m.feedback === 'down' ? ' active' : ''}`}
+                  title="Not helpful"
+                  aria-label="Thumbs down"
+                  onClick={() => onFeedback(m.id, m.feedback === 'down' ? null : 'down')}
+                >
+                  <ThumbsDown size={13} aria-hidden="true" />
+                </button>
+              </div>
+            )}
+          </div>
+        ))
+      )}
+
+      {isGenerating && (
+        <div className="ai-msg-row assistant">
+          <div className="ai-msg-bubble assistant">
+            <div className="ai-typing-dots" aria-label="Generating demo response">
+              <span /><span /><span />
+            </div>
+          </div>
+        </div>
+      )}
+      <div ref={endRef} />
+    </div>
+  )
+}

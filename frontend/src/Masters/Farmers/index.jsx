@@ -11,6 +11,7 @@ import { cropService } from '../../services/cropService'
 import api from '../../services/api'
 import { useLocalization } from '../../LocalizationContext.jsx'
 import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
+import { ArrowRight, MapPin, Phone } from 'lucide-react'
 import './farmers.css'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -1195,7 +1196,7 @@ function ViewFarmer({ farmer, onClose, onEdit }) {
             {row('Total Land', farmer.totalLand ? `${farmer.totalLand} acres` : null)}
           </div>
           <div className="fm-section-label">Address Information</div>
-          <div className="fm-view-grid">
+          <div className="fm-view-grid fm-view-grid-5">
             {row('Village', farmer.village)}
             {row('Mandal', farmer.mandal)}
             {row('District', farmer.district)}
@@ -1203,7 +1204,7 @@ function ViewFarmer({ farmer, onClose, onEdit }) {
             {row('PIN Code', farmer.pin)}
           </div>
           <div className="fm-section-label">Bank Information</div>
-          <div className="fm-view-grid">
+          <div className="fm-view-grid fm-view-grid-5">
             {row('Bank Name', farmer.bankName)}
             {row('Branch Name', farmer.branchName)}
             {row('Phone Number', farmer.bankPhone)}
@@ -1875,15 +1876,27 @@ export default function Farmers({ profileEmail, profileName }) {
               <div className="fm-profile-name">
                 <span className="fm-profile-eyebrow">{t('MY FARMER PROFILE')}</span>
                 <h2>{currentFarmer.name}</h2>
+                <div className="fm-profile-badges">
+                  {currentFarmer.code && <span className="fm-profile-code">{currentFarmer.code}</span>}
+                  <span className={`fm-profile-status ${(currentFarmer.status || 'Active').toLowerCase()}`}>
+                    <i /> {t(currentFarmer.status || 'Active')}
+                  </span>
+                </div>
               </div>
             </div>
             <div className="fm-profile-summary-block">
-              <span>{t('CONTACT')}</span>
+              <span className="fm-profile-block-head">
+                <Phone size={12} strokeWidth={2.2} aria-hidden="true" />
+                {t('CONTACT')}
+              </span>
               <strong>{currentFarmer.mobile || t('Mobile not added')}</strong>
               <small>{currentFarmer.email || profileEmail || t('Email not added')}</small>
             </div>
             <div className="fm-profile-summary-block">
-              <span>{t('MY FARM')}</span>
+              <span className="fm-profile-block-head">
+                <MapPin size={12} strokeWidth={2.2} aria-hidden="true" />
+                {t('MY FARM')}
+              </span>
               <strong>
                 {currentFarmer.totalLand
                   ? `${Number(currentFarmer.totalLand).toFixed(1)} acres`
@@ -1898,7 +1911,8 @@ export default function Farmers({ profileEmail, profileName }) {
               </small>
             </div>
             <button type="button" className="fm-profile-view-button" onClick={() => openView(currentFarmer)}>
-              {t('View full profile')} <span aria-hidden="true">→</span>
+              <span>{t('View full profile')}</span>
+              <ArrowRight size={14} strokeWidth={2.4} aria-hidden="true" />
             </button>
           </>
         ) : (
@@ -1929,55 +1943,6 @@ export default function Farmers({ profileEmail, profileName }) {
           {rentalSearch && (
             <button className="fm-clear-search" onClick={() => setRentalSearch('')} type="button" aria-label="Clear search">✕</button>
           )}
-        </div>
-        <div className="fm-filter-group">
-          <details className="fm-filter-dropdown">
-            <summary>{t('Filters')}</summary>
-            <div className="fm-filter-panel">
-              <span className="fm-filter-label">{t('Rental status')}</span>
-              {['All', 'Active', 'Inactive'].map(s => (
-                <button
-                  key={s} type="button"
-                  className={`fm-filter-btn${rentalStatusFilter === s ? ' active' : ''}`}
-                  onClick={event => {
-                    setRentalStatusFilter(s)
-                    event.currentTarget.closest('details').open = false
-                  }}
-                  aria-pressed={rentalStatusFilter === s}
-                >
-                  {t(s)}
-                  <span className="fm-filter-count">{counts[s]}</span>
-                </button>
-              ))}
-              <button
-                type="button"
-                className="fm-filter-reset"
-                onClick={event => {
-                  setRentalSearch('')
-                  setRentalStatusFilter('All')
-                  event.currentTarget.closest('details').open = false
-                }}
-              >
-                ↻ {t('Reset Filters')}
-              </button>
-              <button
-                type="button"
-                className="fm-filter-refresh"
-                onClick={event => {
-                  fetchRentalLands()
-                  event.currentTarget.closest('details').open = false
-                }}
-                title="Refresh rental land records"
-                aria-label="Refresh rental land records"
-                disabled={rentalLoading}
-              >
-                <svg className={rentalLoading ? 'fm-spinning' : ''} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2" />
-                </svg>
-                {t('Refresh')}
-              </button>
-            </div>
-          </details>
         </div>
       </div>
 

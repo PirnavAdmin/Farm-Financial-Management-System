@@ -417,15 +417,18 @@
 }
 
 .fm-profile-card {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(230px, 1.25fr) minmax(180px, 1fr) minmax(200px, 1fr) auto;
+  grid-template-columns: minmax(240px, 1.3fr) minmax(190px, 1fr) minmax(200px, 1fr) auto;
   align-items: center;
   gap: 0;
   margin-bottom: 18px;
-  padding: 18px 22px;
-  border: 1px solid #dce8da;
-  border-radius: 12px;
-  background: linear-gradient(110deg, #f5faf3, #ffffff);
+  padding: 20px 24px;
+  border: 1px solid #cce3d0;
+  border-left: 4px solid #16a34a;
+  border-radius: 14px;
+  background: linear-gradient(120deg, #f0fdf4 0%, #ffffff 55%, #f8fafc 100%);
+  box-shadow: 0 6px 20px rgba(20, 83, 45, 0.06);
 }
 
 .fm-profile-identity {
@@ -436,91 +439,153 @@
 }
 
 .fm-profile-avatar {
-  width: 48px;
-  height: 48px;
-  font-size: 15px;
+  width: 52px;
+  height: 52px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #ffffff;
+  background: linear-gradient(135deg, #16a34a, #15803d);
+  box-shadow: 0 4px 12px rgba(22, 163, 74, 0.25);
+  border: 2px solid #ffffff;
 }
 
 .fm-profile-name {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  gap: 3px;
+  gap: 4px;
 }
 
 .fm-profile-eyebrow {
-  color: #6b8272;
-  font-size: 9px;
+  color: #15803d;
+  font-size: 10px;
   font-weight: 750;
-  letter-spacing: 1px;
+  letter-spacing: 0.9px;
 }
 
 .fm-profile-name h2,
 .fm-profile-message strong {
   margin: 0;
-  color: #24372b;
-  font-size: 16px;
-  font-weight: 700;
+  color: #0f172a;
+  font-size: 17px;
+  font-weight: 750;
+  line-height: 1.2;
+}
+
+.fm-profile-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.fm-profile-code {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 650;
+  color: #166534;
+  background: #dcfce7;
+  border: 1px solid #bbf7d0;
+}
+
+.fm-profile-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 650;
+  color: #15803d;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+}
+
+.fm-profile-status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.fm-profile-status.inactive {
+  color: #b45309;
+  background: #fef3c7;
+  border-color: #fde68a;
 }
 
 .fm-profile-name > span:last-child,
 .fm-profile-message > span:last-child {
-  color: #78857c;
-  font-size: 10.5px;
+  color: #64748b;
+  font-size: 11px;
 }
 
 .fm-profile-summary-block {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
   padding-left: 22px;
-  border-left: 1px solid #e0e9df;
+  border-left: 1px solid #dce8da;
 }
 
-.fm-profile-summary-block > span {
-  color: #849087;
-  font-size: 9px;
+.fm-profile-block-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #15803d;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.45px;
+  letter-spacing: 0.55px;
   text-transform: uppercase;
 }
 
 .fm-profile-summary-block strong {
   overflow: hidden;
-  color: #334239;
-  font-size: 12px;
-  font-weight: 600;
+  color: #0f172a;
+  font-size: 13.5px;
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .fm-profile-summary-block small {
   overflow: hidden;
-  color: #849087;
-  font-size: 10px;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .fm-profile-view-button {
-  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
   margin-left: 22px;
-  padding: 0 14px;
-  border: 1px solid #dce8da;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #527258;
+  padding: 0 16px;
+  border: 1px solid #15803d;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #16a34a, #15803d);
+  color: #ffffff;
   font-family: var(--sans, 'DM Sans', 'Segoe UI', sans-serif);
-  font-size: 10.5px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 650;
   white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(22, 163, 74, 0.22);
   cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
 }
 
 .fm-profile-view-button:hover {
-  border-color: #b8d9ba;
-  background: #f5faf3;
+  transform: translateY(-1px);
+  box-shadow: 0 5px 14px rgba(22, 163, 74, 0.28);
+  filter: brightness(1.04);
 }
 
 .fm-profile-view-button:focus-visible {
@@ -2286,17 +2351,61 @@
 }
 
 /* ── View Farmer grid ────────────────────────────────────────────────────── */
+.fm-modal-view {
+  max-width: 920px;
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.fm-modal-view .fm-modal-head {
+  padding: 10px 22px;
+  flex-shrink: 0;
+}
+
+.fm-modal-view .fm-form-body {
+  max-height: none;
+  overflow-y: visible;
+  padding: 8px 22px 10px;
+  flex: 1 1 auto;
+}
+
+.fm-modal-view .fm-modal-foot {
+  padding: 10px 22px;
+  flex-shrink: 0;
+}
+
+.fm-modal-view .fm-section-label {
+  margin: 8px 0 3px;
+  padding-bottom: 3px;
+  font-size: 10px;
+}
+
+.fm-modal-view .fm-section-label:first-child {
+  margin-top: 0;
+}
+
 .fm-view-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px 24px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px 18px;
+}
+
+.fm-view-grid-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px 14px;
 }
 
 .fm-view-row {
   display: flex;
   flex-direction: column;
-  padding: 7px 0;
+  padding: 3px 0;
   border-bottom: 1px solid #f1f5f9;
+  min-width: 0;
+}
+
+.fm-view-value {
+  overflow-wrap: anywhere;
 }
 
 .fm-view-label {

@@ -866,6 +866,10 @@ export const salesService = {
       writeStorage(STORAGE_KEYS.SALES, sales);
     }
 
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('agriman:sales-updated'));
+    }
+
     return { payment };
   },
 
@@ -953,7 +957,28 @@ export const salesService = {
       console.warn('[salesService] Live /api/SalesPayments DELETE failed, removing from local cache:', err.message || err);
     }
     const current = readStorage(STORAGE_KEYS.PAYMENTS, SEED_SALES_PAYMENTS);
-    writeStorage(STORAGE_KEYS.PAYMENTS, current.filter((p) => String(p.id) !== String(paymentId)));
+    const removed = current.find((p) => String(p.id) === String(paymentId));
+    const remaining = current.filter((p) => String(p.id) !== String(paymentId));
+    writeStorage(STORAGE_KEYS.PAYMENTS, remaining);
+
+    if (removed?.salesNo) {
+      const sales = readStorage(STORAGE_KEYS.SALES, SEED_SALES);
+      const saleIdx = sales.findIndex((s) => s.salesNo === removed.salesNo);
+      if (saleIdx !== -1) {
+        const sale = sales[saleIdx];
+        const newPaid = remaining
+          .filter((p) => p.salesNo === removed.salesNo)
+          .reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0);
+        sale.paidAmount = newPaid;
+        sale.balanceAmount = Math.max(0, (Number(sale.netAmount) || 0) - newPaid);
+        sale.paymentStatus = computePaymentStatus(sale.netAmount, newPaid);
+        writeStorage(STORAGE_KEYS.SALES, sales);
+      }
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('agriman:sales-updated'));
+    }
     return true;
   },
 
