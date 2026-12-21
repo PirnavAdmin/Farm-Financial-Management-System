@@ -778,12 +778,6 @@ export const labourService = {
       const res = await api.get('/api/LabourAttendance');
       const data = Array.isArray(res.data) ? res.data : res.data?.data;
       if (Array.isArray(data) && data.length > 0) {
-<<<<<<< Updated upstream
-        const normalized = data.map((item, idx) => normalizeAttendanceRecord(item, idx));
-        normalized.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (Number(b.id) || 0) - (Number(a.id) || 0));
-        writeStorage(STORAGE_KEYS.ATTENDANCE, normalized);
-        return normalized;
-=======
         const normalizedServer = data.map((item, idx) => normalizeAttendanceRecord(item, idx));
         const serverKeys = new Set(
           normalizedServer.map((s) => `${s.date}|${s.labourId}|${s.workType}|${s.unitsWorked}|${s.amount}`)
@@ -796,7 +790,6 @@ export const labourService = {
         );
         writeStorage(STORAGE_KEYS.ATTENDANCE, merged);
         return merged;
->>>>>>> Stashed changes
       }
     } catch {
       // fallback
