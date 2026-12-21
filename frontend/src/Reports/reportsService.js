@@ -359,6 +359,31 @@ export function generateSampleRows(reportId, filters = {}) {
 
 const isAllOption = (val) => !val || /^all\b/i.test(String(val).trim());
 
+const classifyPaymentMode = (rawMode) => {
+  const m = String(rawMode || '').trim().toLowerCase();
+  if (!m || m === '—' || m === 'pending' || m === 'partially paid' || m === 'paid' || m === 'unpaid' || m === 'cancelled') {
+    return 'other';
+  }
+  if (m === 'cash' || m.includes('cash in hand')) {
+    return 'cash';
+  }
+  if (
+    m.includes('bank') ||
+    m.includes('upi') ||
+    m.includes('neft') ||
+    m.includes('rtgs') ||
+    m.includes('imps') ||
+    m.includes('online') ||
+    m.includes('cheque') ||
+    m.includes('check') ||
+    m.includes('card') ||
+    m.includes('transfer')
+  ) {
+    return 'bank';
+  }
+  return 'other';
+};
+
 const parseMonthNumber = (val) => {
   if (isAllOption(val)) return undefined;
   const num = parseInt(String(val).trim(), 10);
@@ -442,25 +467,45 @@ function computeSummaryCards(reportId, rows = [], backendSummary = null, rowMode
         const otherInc = Number(backendSummary.totalOtherIncome) || 0;
         const txns = Number(backendSummary.totalTransactions) || 0;
         return [
-          { label: 'Total Daily Income', value: formatINR(total), hint: `${txns} transactions recorded` },
+          { label: 'Total Daily Income', value: formatINR(total), hint: txns === 0 ? 'No transactions recorded' : `${txns} transactions recorded` },
           { label: 'Crop Sales Revenue', value: formatINR(cropRev), hint: 'Harvest market realizations' },
           { label: 'Other Farm Income', value: formatINR(otherInc), hint: 'Subsidies, rentals & miscellaneous' },
-          { label: 'Transactions Audited', value: formatNumber(txns), hint: `Peak: ${backendSummary.peakPeriod || '—'}` }
+          {
+            label: 'Transactions Audited',
+            value: formatNumber(txns),
+            hint: txns === 0 ? 'No transactions to audit' : `Peak: ${backendSummary.peakPeriod || '—'}`
+          }
         ];
       }
       const total = backendSummary?.totalNetIncome !== undefined && rowMode !== 'filtered-client'
         ? Number(backendSummary.totalNetIncome)
         : rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
-      const cash = rows.filter((r) => String(r.paymentMode || '').toLowerCase() === 'cash').reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
-      const bank = rows.filter((r) => String(r.paymentMode || '').toLowerCase() !== 'cash').reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+      const cashReceived = rows.reduce((sum, r) => sum + (Number(r.cashReceivedAmount) || 0), 0);
+      const bankReceived = rows.reduce((sum, r) => sum + (Number(r.bankReceivedAmount) || 0), 0);
       const txnCount = backendSummary?.totalTransactions !== undefined && rowMode !== 'filtered-client'
         ? Number(backendSummary.totalTransactions)
         : rows.length;
+      const verifiedRowsCount = rows.filter((r) => typeof r.isVerified === 'boolean' && r.isVerified).length;
+      const hasExplicitAudit = rows.some((r) => typeof r.isVerified === 'boolean') || backendSummary?.verifiedCount !== undefined;
+      let auditHint = 'No transactions to audit';
+      if (txnCount > 0) {
+        if (hasExplicitAudit) {
+          const vCount = backendSummary?.verifiedCount !== undefined ? Number(backendSummary.verifiedCount) : verifiedRowsCount;
+          const pct = Math.round((vCount / txnCount) * 100);
+          auditHint = `${pct}% verified entries`;
+        } else {
+          auditHint = `${txnCount} recorded ${txnCount === 1 ? 'entry' : 'entries'}`;
+        }
+      }
       return [
-        { label: 'Total Daily Income', value: formatINR(total), hint: `${txnCount} vouchers recorded` },
-        { label: 'Cash Realized', value: formatINR(cash), hint: 'In-hand counter collection' },
-        { label: 'Bank / Online Transfers', value: formatINR(bank), hint: 'RTGS / NEFT / UPI settlement' },
-        { label: 'Transactions Audited', value: formatNumber(txnCount), hint: '100% verified entries' }
+        {
+          label: 'Total Daily Income',
+          value: formatINR(total),
+          hint: txnCount === 0 ? 'No transactions recorded' : `${txnCount} ${txnCount === 1 ? 'voucher' : 'vouchers'} recorded`
+        },
+        { label: 'Cash Received', value: formatINR(cashReceived), hint: 'Confirmed cash receipts' },
+        { label: 'Bank / Online Received', value: formatINR(bankReceived), hint: 'Confirmed bank, UPI & cheque receipts' },
+        { label: 'Transactions Audited', value: formatNumber(txnCount), hint: auditHint }
       ];
     }
 
@@ -500,10 +545,18 @@ function computeSummaryCards(reportId, rows = [], backendSummary = null, rowMode
         ? Number(backendSummary.totalTransactions)
         : rows.reduce((sum, r) => sum + (Number(r.transactionCount) || 1), 0);
       return [
-        { label: 'Total Daily Expense', value: formatINR(total), hint: `${txns} transaction(s) across ${rows.length} daily ${rows.length === 1 ? 'summary' : 'summaries'}` },
+        {
+          label: 'Total Daily Expense',
+          value: formatINR(total),
+          hint: txns === 0 ? 'No transactions recorded' : `${txns} transaction(s) across ${rows.length} daily ${rows.length === 1 ? 'summary' : 'summaries'}`
+        },
         { label: 'Labour Wages', value: formatINR(labour), hint: 'Payroll & muster wages' },
         { label: 'Operating / Inputs / Interest', value: formatINR(other), hint: 'Expenses, purchases, fleet & loan interest' },
-        { label: 'Transactions Audited', value: formatNumber(txns), hint: `${rows.length} daily summary ${rows.length === 1 ? 'row' : 'rows'} in table` }
+        {
+          label: 'Transactions Audited',
+          value: formatNumber(txns),
+          hint: txns === 0 ? 'No transactions to audit' : `${rows.length} daily summary ${rows.length === 1 ? 'row' : 'rows'} in table`
+        }
       ];
     }
 
@@ -989,7 +1042,37 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
           if (salesRes.status === 'fulfilled' && salesRes.value?.data) {
             const sList = salesRes.value.data.items || (Array.isArray(salesRes.value.data) ? salesRes.value.data : []);
             sList.forEach((s, idx) => {
-              const mode = s.paymentMode || s.payments?.[0]?.paymentMode || (s.paymentStatus === 'Paid' ? 'Bank Transfer' : s.paymentStatus) || '—';
+              const payments = Array.isArray(s.payments) ? s.payments : [];
+              let cashReceivedAmount = 0;
+              let bankReceivedAmount = 0;
+              let receivedAmount = 0;
+              const recordedModes = [];
+
+              if (payments.length > 0) {
+                payments.forEach((p) => {
+                  const pAmt = Number(p.paymentAmount) || 0;
+                  const pMode = String(p.paymentMode || '').trim();
+                  if (pMode && !recordedModes.includes(pMode)) recordedModes.push(pMode);
+                  const bucket = classifyPaymentMode(pMode);
+                  if (bucket === 'cash') cashReceivedAmount += pAmt;
+                  else if (bucket === 'bank') bankReceivedAmount += pAmt;
+                  receivedAmount += pAmt;
+                });
+              } else {
+                const paidAmt = s.paidAmount !== undefined && s.paidAmount !== null ? Number(s.paidAmount) || 0 : 0;
+                const explicitMode = String(s.paymentMode || '').trim();
+                receivedAmount = paidAmt;
+                if (explicitMode && paidAmt > 0) {
+                  recordedModes.push(explicitMode);
+                  const bucket = classifyPaymentMode(explicitMode);
+                  if (bucket === 'cash') cashReceivedAmount += paidAmt;
+                  else if (bucket === 'bank') bankReceivedAmount += paidAmt;
+                } else if (explicitMode) {
+                  recordedModes.push(explicitMode);
+                }
+              }
+
+              const modeDisplay = recordedModes.length > 0 ? recordedModes.join(', ') : (String(s.paymentMode || '').trim() || '—');
               itemizedRows.push({
                 id: `sale-${s.id || idx + 1}`,
                 rawDate: (s.salesDate || s.date || '').slice(0, 10),
@@ -1001,14 +1084,25 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
                 incomeType: 'Crop Harvest Sale',
                 buyer: s.buyer || s.buyerName || 'Direct Buyer',
                 amount: Number(s.netAmount ?? s.amount ?? 0),
-                paymentMode: mode,
-                status: s.paymentStatus || s.status || 'Received'
+                receivedAmount,
+                cashReceivedAmount,
+                bankReceivedAmount,
+                paymentMode: modeDisplay,
+                status: s.paymentStatus || s.status || 'Pending'
               });
             });
           }
           if (incRes.status === 'fulfilled' && incRes.value?.data) {
             const incList = Array.isArray(incRes.value.data) ? incRes.value.data : (incRes.value.data.items || []);
             incList.forEach((inc, idx) => {
+              const rawMode = String(inc.paymentMode || '').trim();
+              const confirmedReceived = inc.amountReceived !== undefined && inc.amountReceived !== null
+                ? Number(inc.amountReceived) || 0
+                : 0;
+              const bucket = classifyPaymentMode(rawMode);
+              const cashReceivedAmount = bucket === 'cash' ? confirmedReceived : 0;
+              const bankReceivedAmount = bucket === 'bank' ? confirmedReceived : 0;
+
               itemizedRows.push({
                 id: `inc-${inc.id || idx + 1}`,
                 rawDate: (inc.date || inc.incomeDate || '').slice(0, 10),
@@ -1020,8 +1114,11 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
                 incomeType: inc.incomeType || inc.category || 'Farm Income',
                 buyer: inc.buyer || inc.buyerName || 'Mandi Yard',
                 amount: Number(inc.netAmount ?? inc.amount ?? 0),
-                paymentMode: inc.paymentMode || 'Cash',
-                status: inc.status || 'Received'
+                receivedAmount: confirmedReceived,
+                cashReceivedAmount,
+                bankReceivedAmount,
+                paymentMode: rawMode || '—',
+                status: inc.status || 'Pending'
               });
             });
           }
@@ -2107,9 +2204,12 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
     );
   }
   if (applyClientFilters.paymentMode && !isAllOption(filters.paymentMode)) {
-    filteredRows = filteredRows.filter((r) =>
-      String(r.paymentMode || '').toLowerCase().includes(filters.paymentMode.toLowerCase())
-    );
+    const modeQuery = filters.paymentMode.toLowerCase();
+    filteredRows = filteredRows.filter((r) => {
+      const modeMatches = String(r.paymentMode || '').toLowerCase().includes(modeQuery);
+      const statusMatches = String(r.status || '').toLowerCase() === modeQuery;
+      return modeMatches || statusMatches;
+    });
   }
   if (applyClientFilters.category && !isAllOption(filters.category)) {
     filteredRows = filteredRows.filter((r) =>

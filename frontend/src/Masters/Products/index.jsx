@@ -216,11 +216,7 @@ export default function Products({ onNavigate }) {
     setNextCodeLoading(true);
     setNextCodeError('');
     try {
-      const apiCode = await productService.generateNextCode(orderedProducts);
-      const alreadyUsed = orderedProducts.some(
-        (p) => p.code?.trim().toLowerCase() === String(apiCode || '').trim().toLowerCase()
-      );
-      const nextCode = apiCode && !alreadyUsed ? apiCode : generateProductCode(orderedProducts);
+      const nextCode = await productService.generateNextCode();
       setFormData((prev) => ({ ...prev, code: nextCode }));
       setFormErrors((prev) => {
         if (!prev.code) return prev;
@@ -231,13 +227,13 @@ export default function Products({ onNavigate }) {
     } catch (err) {
       const msg = err?.response?.data?.message || err?.message || 'Unable to generate next product code from backend.';
       setNextCodeError(msg);
-      setFormData((prev) => ({ ...prev, code: generateProductCode(orderedProducts) }));
+      setFormData((prev) => ({ ...prev, code: '' }));
     } finally {
       setNextCodeLoading(false);
     }
   };
 
-  const openAddModal = async (preselectedCrop = null) => {
+  const openAddModal = (preselectedCrop = null) => {
     const explicitCrop = typeof preselectedCrop === 'string' ? preselectedCrop : '';
     const defaultCrop = explicitCrop || (selectedCrop !== 'All' ? selectedCrop : (cropOptions[0] || ''));
     setFormData({

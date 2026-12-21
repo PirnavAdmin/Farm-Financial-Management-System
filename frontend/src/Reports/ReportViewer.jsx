@@ -253,7 +253,49 @@ export default function ReportViewer({
     }
   };
 
+  const getEmptyStateCopy = (meta) => {
+    if (!meta) {
+      return {
+        title: 'No Records Found',
+        message: 'No matching entries were found for the selected filters.'
+      };
+    }
+    switch (meta.id) {
+      case 'daily-income':
+        return {
+          title: 'No Daily Income Records Found',
+          message: 'No crop sales or farm income receipts matched your selected date, farm, crop, or payment mode filters.'
+        };
+      case 'daily-expense':
+        return {
+          title: 'No Daily Expense Records Found',
+          message: 'No expense vouchers, wages, or input purchases matched your selected date, farm, category, or payment mode.'
+        };
+      case 'receivables':
+        return {
+          title: 'No Outstanding Receivables Found',
+          message: 'No pending, partially paid, or overdue buyer invoices matched your selected filters.'
+        };
+      case 'payables':
+        return {
+          title: 'No Outstanding Payables Found',
+          message: 'No supplier bills, wages, or pending payables matched your selected filters.'
+        };
+      case 'low-stock':
+        return {
+          title: 'No Low Stock Alerts',
+          message: 'All products matching these filters are currently above their configured minimum reorder level.'
+        };
+      default:
+        return {
+          title: `No ${meta.name} Records Found`,
+          message: `No matching ${meta.name.toLowerCase()} entries were found for the selected filters. Adjust filters or reset to defaults.`
+        };
+    }
+  };
+
   const handlePrint = () => {
+    if (loading || error || !reportData) return;
     const showPrintClosedToast = () => {
       setSaveToast({
         id: Date.now(),
@@ -265,12 +307,8 @@ export default function ReportViewer({
     try {
       const rowsToPrint = reportData?.allFilteredRows || reportData?.rows || [];
       const totalAmount = rowsToPrint.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
-      const cashAmount = rowsToPrint
-        .filter((r) => String(r.paymentMode || '').toLowerCase() === 'cash')
-        .reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
-      const bankAmount = rowsToPrint
-        .filter((r) => String(r.paymentMode || '').toLowerCase() !== 'cash')
-        .reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+      const cashAmount = rowsToPrint.reduce((sum, r) => sum + (Number(r.cashReceivedAmount) || 0), 0);
+      const bankAmount = rowsToPrint.reduce((sum, r) => sum + (Number(r.bankReceivedAmount) || 0), 0);
       const txnCount = rowsToPrint.length;
 
       printDailyIncomeReport({
@@ -327,13 +365,10 @@ export default function ReportViewer({
   const printRows = reportData?.allFilteredRows || reportData?.rows || [];
   const isDailyIncome = reportMeta?.id === 'daily-income' && reportData?.rowMode !== 'aggregate';
   const printTotalAmount = printRows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
-  const printCashAmount = printRows
-    .filter((r) => String(r.paymentMode || '').toLowerCase() === 'cash')
-    .reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
-  const printBankAmount = printRows
-    .filter((r) => String(r.paymentMode || '').toLowerCase() !== 'cash')
-    .reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+  const printCashAmount = printRows.reduce((sum, r) => sum + (Number(r.cashReceivedAmount) || 0), 0);
+  const printBankAmount = printRows.reduce((sum, r) => sum + (Number(r.bankReceivedAmount) || 0), 0);
   const printTxnCount = printRows.length;
+  const emptyStateCopy = getEmptyStateCopy(reportMeta);
 
   return (
     <div className="rpt-container">
@@ -393,7 +428,7 @@ export default function ReportViewer({
             type="button"
             className="rpt-btn-export"
             onClick={handleExport}
-            disabled={loading || isExporting}
+            disabled={loading || isExporting || Boolean(error) || !reportData}
             title={t('Download CSV report for applied filters')}
           >
             <Download size={16} strokeWidth={2} aria-hidden="true" />
@@ -403,7 +438,7 @@ export default function ReportViewer({
             type="button"
             className="rpt-btn-print"
             onClick={handlePrint}
-            disabled={loading}
+            disabled={loading || Boolean(error) || !reportData}
             title={t('Print report document')}
           >
             <Printer size={16} strokeWidth={2} aria-hidden="true" />
@@ -662,21 +697,22 @@ export default function ReportViewer({
         {loading ? (
           <div className="rpt-loading-state">
             <div className="rpt-spinner" aria-hidden="true" />
-            <p>{t('Loading')} {t(reportMeta.name)} {t('records from database...')}</p>
+            <p>{t('Loading')} {t(reportMeta.name)} {t('records...')}</p>
           </div>
         ) : error ? (
-          <div className="rpt-error-state">
+          <div className="rpt-error-state" role="alert">
             <AlertCircle size={32} className="rpt-error-icon" />
-            <h3>{t('Unable to load report records')}</h3>
+            <h3>{t('Unable to load')} {t(reportMeta.name)}</h3>
             <p>{error}</p>
             <button type="button" className="rpt-btn-primary" onClick={loadData}>
-              {t('Retry Query')}
+              <RotateCcw size={15} strokeWidth={2} aria-hidden="true" />
+              <span>{t('Retry')}</span>
             </button>
           </div>
         ) : rows.length === 0 ? (
           <div className="rpt-empty-state">
-            <h3>{t('No Records Found')}</h3>
-            <p>{t('No transactions matched the selected filters. Try broadening your criteria or reset filters.')}</p>
+            <h3>{t(emptyStateCopy.title)}</h3>
+            <p>{t(emptyStateCopy.message)}</p>
             <button type="button" className="rpt-btn-reset" onClick={handleResetFilters}>
               <RotateCcw size={16} strokeWidth={2} aria-hidden="true" />
               <span>{t('Reset Filters')}</span>
@@ -901,11 +937,11 @@ export default function ReportViewer({
               <div className="rpt-print-kpi-val">{formatINR(printTotalAmount)}</div>
             </div>
             <div className="rpt-print-kpi-card accent-blue">
-              <span className="rpt-print-kpi-label">CASH REALIZED</span>
+              <span className="rpt-print-kpi-label">CASH RECEIVED</span>
               <div className="rpt-print-kpi-val">{formatINR(printCashAmount)}</div>
             </div>
             <div className="rpt-print-kpi-card accent-amber">
-              <span className="rpt-print-kpi-label">BANK / ONLINE TRANSFERS</span>
+              <span className="rpt-print-kpi-label">BANK / ONLINE RECEIVED</span>
               <div className="rpt-print-kpi-val">{formatINR(printBankAmount)}</div>
             </div>
             <div className="rpt-print-kpi-card accent-purple">

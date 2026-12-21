@@ -238,7 +238,7 @@ test('Reports/index.jsx routes crop-wise-profit directly to CropProfit with onBa
   const reportsIndex = fs.readFileSync(path.resolve('frontend/src/Reports/index.jsx'), 'utf8')
   assert.match(reportsIndex, /import\s+CropProfit\s+from\s+'\.\/Crop Profit\/crop profit\.jsx'/)
   assert.match(reportsIndex, /selectedReportId\s*===\s*'crop-wise-profit'/)
-  assert.match(reportsIndex, /<CropProfit\s+onBackToReports=\{handleBackToReports\}\s*\/>/)
+  assert.match(reportsIndex, /<CropProfit\s+onBackToReports=\{handleBackToReports\}\s+onNavigateHome=\{handleNavigateHome\}\s*\/>/)
 })
 
 test('buildCropProfitabilityParams forwards farmerId and all 5 cost-source flags', () => {

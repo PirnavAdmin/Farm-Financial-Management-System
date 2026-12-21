@@ -63,11 +63,11 @@ export function generateReportHtml({
           <div class="kpi-val">${escapeHtml(formatINR(totalAmount))}</div>
         </div>
         <div class="kpi-card accent-blue">
-          <span class="kpi-label">CASH REALIZED</span>
+          <span class="kpi-label">CASH RECEIVED</span>
           <div class="kpi-val">${escapeHtml(formatINR(cashAmount))}</div>
         </div>
         <div class="kpi-card accent-amber">
-          <span class="kpi-label">BANK / ONLINE TRANSFERS</span>
+          <span class="kpi-label">BANK / ONLINE RECEIVED</span>
           <div class="kpi-val">${escapeHtml(formatINR(bankAmount))}</div>
         </div>
         <div class="kpi-card accent-purple">
@@ -560,38 +560,57 @@ export function printDailyIncomeReport(options) {
 
   document.body.appendChild(iframe);
 
-  const doc = iframe.contentWindow.document;
+  const doc = iframe.contentWindow?.document;
+  if (!doc) {
+    try {
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    } catch {}
+    window.print();
+    return;
+  }
   doc.open();
   doc.write(html);
   doc.close();
 
+  let printStarted = false;
+  let afterPrintHandled = false;
+  const cleanupIframe = () => {
+    try {
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    } catch {}
+  };
+  const handleAfterPrint = () => {
+    if (afterPrintHandled) return;
+    afterPrintHandled = true;
+    cleanupIframe();
+    if (typeof options?.onAfterPrint === 'function') {
+      options.onAfterPrint();
+    }
+  };
+
   const doPrint = () => {
-    let afterPrintHandled = false;
-    const handleAfterPrint = () => {
-      if (afterPrintHandled) return;
-      afterPrintHandled = true;
+    if (printStarted) return;
+    printStarted = true;
+    const win = iframe.contentWindow;
+    if (!win) {
+      cleanupIframe();
       try {
-        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-      } catch {}
-      if (typeof options?.onAfterPrint === 'function') {
-        options.onAfterPrint();
+        window.addEventListener('afterprint', handleAfterPrint, { once: true });
+        window.print();
+      } catch {
+        window.removeEventListener('afterprint', handleAfterPrint);
       }
-    };
+      return;
+    }
 
     try {
-      if (iframe.contentWindow) {
-        iframe.contentWindow.onafterprint = handleAfterPrint;
-      }
-      iframe.contentWindow.focus();
-      iframe.contentWindow.print();
+      win.onafterprint = handleAfterPrint;
+      win.focus();
+      win.print();
     } catch (err) {
       console.error('Print iframe error:', err);
     } finally {
-      setTimeout(() => {
-        try {
-          if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-        } catch {}
-      }, 60000);
+      setTimeout(cleanupIframe, 60000);
     }
   };
 

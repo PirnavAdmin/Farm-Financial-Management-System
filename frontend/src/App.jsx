@@ -50,7 +50,16 @@ import {
   findSidebarGroupForScreen,
   getPathForScreen,
   resolveLocationState,
+  resolveReportFromParam,
 } from './routes.js'
+
+const formatScreenTitle = (name) => {
+  if (String(name || '').startsWith('Reports/') || String(name || '').startsWith('Reports:')) {
+    const report = resolveReportFromParam(name)
+    return report ? `Reports › ${report.name}` : 'Reports'
+  }
+  return name
+}
 
 
 const isReportScreen = (name) => {
@@ -115,7 +124,7 @@ class ModuleErrorBoundary extends Component {
         <section className="page-content">
           <div style={{ padding: '40px 24px', textAlign: 'center', background: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', margin: '24px auto', maxWidth: '600px', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }}>
             <div style={{ fontSize: '36px', marginBottom: '12px' }}>⚠️</div>
-            <h2 style={{ color: '#1e3325', margin: '0 0 8px', fontSize: '20px' }}>Unable to display {this.props.active}</h2>
+            <h2 style={{ color: '#1e3325', margin: '0 0 8px', fontSize: '20px' }}>Unable to display {formatScreenTitle(this.props.active)}</h2>
             <p style={{ color: '#64748b', fontSize: '13px', margin: '0 0 20px', lineHeight: 1.5 }}>
               {this.state.error?.message || 'An unexpected error occurred while loading this view.'}
             </p>

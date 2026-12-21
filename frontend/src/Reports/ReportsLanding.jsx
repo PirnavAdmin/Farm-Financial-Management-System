@@ -53,7 +53,7 @@ const ICON_MAP = {
   TriangleAlert
 };
 
-export default function ReportsLanding({ onSelectReport, onNavigateHome }) {
+export default function ReportsLanding({ onSelectReport }) {
   const { t } = useLocalization();
   const [activeCategory, setActiveCategory] = useState('financial');
   const [searchQuery, setSearchQuery] = useState('');
@@ -77,27 +77,12 @@ export default function ReportsLanding({ onSelectReport, onNavigateHome }) {
 
   return (
     <div className="rpt-container">
-      {/* ── 1. Top Breadcrumb ─────────────────────────────────────────────── */}
-      <nav className="rpt-breadcrumb" aria-label={t('Breadcrumb')}>
-        <button
-          type="button"
-          className="rpt-breadcrumb-link"
-          onClick={onNavigateHome}
-        >
-          {t('Home')}
-        </button>
-        <span className="rpt-breadcrumb-sep">/</span>
-        <span className="rpt-breadcrumb-current" aria-current="page">
-          {t('Reports')}
-        </span>
-      </nav>
-
-      {/* ── 2. Page Heading & Search ──────────────────────────────────────── */}
+      {/* ── 1. Page Heading & Search ──────────────────────────────────────── */}
       <div className="rpt-header">
         <div className="rpt-header-text">
           <h1 className="rpt-title">{t('Reports')}</h1>
           <p className="rpt-subtitle">
-            {t('Consolidated operational, agricultural, and financial intelligence for farm decision-making.')}
+            {t('View financial, agriculture, and inventory reports.')}
           </p>
         </div>
         <div className="rpt-search-box">
@@ -161,14 +146,12 @@ export default function ReportsLanding({ onSelectReport, onNavigateHome }) {
         className="rpt-cards-panel"
       >
         <div className="rpt-panel-header">
-          <div className="rpt-panel-info">
-            <span className="rpt-category-title">
-              {t(REPORT_CATEGORIES.find((c) => c.id === activeCategory)?.label)} {t('Catalog')}
-            </span>
-            <span className="rpt-count-indicator">
-              {t('Showing')} {displayedReports.length} {t('of')} {categoryReports.length} {t('reports')}
-            </span>
-          </div>
+          <h2 className="rpt-category-title">
+            {t(REPORT_CATEGORIES.find((c) => c.id === activeCategory)?.label)}
+          </h2>
+          <span className="rpt-count-indicator">
+            {t('Showing')} {displayedReports.length} {t('of')} {categoryReports.length} {t('reports')}
+          </span>
         </div>
 
         {displayedReports.length === 0 ? (
@@ -184,7 +167,7 @@ export default function ReportsLanding({ onSelectReport, onNavigateHome }) {
           </div>
         ) : (
           <div className="rpt-grid" role="list">
-            {displayedReports.map((report, index) => {
+            {displayedReports.map((report) => {
               const ReportIcon = ICON_MAP[report.iconName] || TrendingUp;
 
               return (
@@ -201,11 +184,10 @@ export default function ReportsLanding({ onSelectReport, onNavigateHome }) {
                     <div className={`rpt-card-icon-wrap ${report.category}`}>
                       <ReportIcon size={20} strokeWidth={1.8} aria-hidden="true" />
                     </div>
-                    <span className="rpt-card-index">#{String(index + 1).padStart(2, '0')}</span>
+                    <h3 className="rpt-card-title">{t(report.name)}</h3>
                   </div>
 
                   <div className="rpt-card-body">
-                    <h3 className="rpt-card-title">{t(report.name)}</h3>
                     <p className="rpt-card-desc">{t(report.description)}</p>
                   </div>
 
