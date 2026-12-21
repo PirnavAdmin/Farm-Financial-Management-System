@@ -58,6 +58,12 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [labourFilter, setLabourFilter] = useState('All');
+  const [attendanceDateFilter, setAttendanceDateFilter] = useState('');
+  const [attendanceStatusFilter, setAttendanceStatusFilter] = useState('All');
+  const [calendarMonth, setCalendarMonth] = useState(() => getTodayDate().slice(0, 7));
+  const [hoveredCalendarDate, setHoveredCalendarDate] = useState(null);
+  const [hoveredCalendarPosition, setHoveredCalendarPosition] = useState({ x: 0, y: 0 });
+  const [dateDetails, setDateDetails] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
 
   // Modals
@@ -93,6 +99,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     cropName: 'Paddy (Rice)',
     workType: 'Land Preparation',
     workBasis: 'Days',
+    attendanceStatus: 'Present',
     unitsWorked: 1,
     rate: 450,
     amount: 450,
@@ -371,7 +378,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       ]);
       setLaboursList(labours || []);
       setWorkTypesList(workTypes || []);
-      setAttendanceList(attendance || []);
+      const repairedAttendance = await labourService.reconcileAttendanceLabourNames(labours || []);
+      setAttendanceList(repairedAttendance?.length ? repairedAttendance : (attendance || []));
       setPaymentsList(payments || []);
       setCropsList(Array.isArray(crops) ? crops : []);
     } catch (err) {
@@ -433,6 +441,28 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     return laboursList.filter((l) => l.status === 'Active');
   }, [laboursList]);
 
+  const resolveAttendanceLabour = useCallback((attendance) => {
+    if (!attendance) return null;
+    let worker = laboursList.find((l) => String(l.id) === String(attendance.labourId));
+    if (!worker && attendance.labourName && attendance.labourName !== 'Unknown Labourer') {
+      worker = laboursList.find((l) =>
+        String(l.labourName).trim().toLowerCase() === String(attendance.labourName).trim().toLowerCase()
+      );
+    }
+    if (!worker && attendance.labourCode) {
+      worker = laboursList.find((l) =>
+        String(l.labourCode).trim().toLowerCase() === String(attendance.labourCode).trim().toLowerCase()
+      );
+    }
+    return worker || null;
+  }, [laboursList]);
+
+  const getAttendanceLabourName = useCallback((attendance) => {
+    const worker = resolveAttendanceLabour(attendance);
+    const name = worker?.labourName || attendance?.labourName;
+    return name && name !== 'Unknown Labourer' ? name : '';
+  }, [resolveAttendanceLabour]);
+
   // Active work types list for dropdowns
   const activeWorkTypes = useMemo(() => {
     return workTypesList.filter((w) => w.status === 'Active');
@@ -440,6 +470,16 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
   // Handle Attendance Form Auto-Calculation
   const handleAttendanceChange = (field, value) => {
+    if (field === 'date' || field === 'labourId') {
+      const nextDate = field === 'date' ? value : attendanceForm.date;
+      const nextLabourId = field === 'labourId' ? value : attendanceForm.labourId;
+      const existing = attendanceList.find((a) =>
+        String(a.date) === String(formatDateInputYYYYMMDD(nextDate)) &&
+        String(a.labourId) === String(nextLabourId)
+      );
+      if (existing) setEditingItem(existing);
+    }
+
     setAttendanceForm((prev) => {
       const updated = { ...prev, [field]: value };
 
@@ -448,6 +488,40 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
         const found = laboursList.find((l) => String(l.id) === String(value));
         if (found && found.dailyRate) {
           updated.rate = found.dailyRate;
+        }
+      }
+
+      // Loading one date/labour combination must restore the saved record instead of
+      // silently allowing it to become a duplicate or be overwritten.
+      if (field === 'date' || field === 'labourId') {
+        const existing = attendanceList.find((a) =>
+          a.date === formatDateInputYYYYMMDD(updated.date) &&
+          String(a.labourId) === String(updated.labourId)
+        );
+        if (existing) {
+          updated.attendanceCode = existing.attendanceCode;
+          updated.farmName = existing.farmName;
+          updated.cropName = existing.cropName;
+          updated.workType = existing.workType;
+          updated.workBasis = existing.workBasis || 'Days';
+          updated.attendanceStatus = existing.attendanceStatus || 'Present';
+          updated.unitsWorked = existing.unitsWorked;
+          updated.rate = existing.rate;
+          updated.amount = existing.amount;
+          updated.notes = existing.notes || '';
+        }
+      }
+
+      if (field === 'attendanceStatus') {
+        if (value === 'Absent') {
+          updated.unitsWorked = 0;
+          updated.amount = 0;
+        } else if (value === 'Half Day') {
+          updated.unitsWorked = 0.5;
+          updated.amount = Math.round((Number(updated.rate) || 0) * 0.5 * 100) / 100;
+        } else if (value === 'Present') {
+          updated.unitsWorked = 1;
+          updated.amount = Math.round((Number(updated.rate) || 0) * 100) / 100;
         }
       }
 
@@ -514,6 +588,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       cropName: 'Paddy (Rice)',
       workType: activeWorkTypes[0]?.workTypeName || 'Land Preparation',
       workBasis: 'Days',
+      attendanceStatus: 'Present',
       unitsWorked: 1,
       rate: defaultRate,
       amount: defaultRate,
@@ -611,6 +686,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
         cropName: item.cropName,
         workType: item.workType,
         workBasis: item.workBasis || 'Days',
+        attendanceStatus: item.attendanceStatus || 'Present',
         unitsWorked: item.unitsWorked,
         rate: item.rate,
         amount: item.amount,
@@ -697,17 +773,19 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     if (!attendanceForm.workType) {
       errors.workType = 'Please select a work type.';
     }
-    const unitsNum = Number(attendanceForm.unitsWorked);
-    if (attendanceForm.unitsWorked === '' || !Number.isFinite(unitsNum) || unitsNum <= 0) {
-      errors.unitsWorked = `${attendanceForm.workBasis === 'Days' ? 'Days' : 'Hours'} worked must be greater than zero.`;
-    }
-    const rateNum = Number(attendanceForm.rate);
-    if (attendanceForm.rate === '' || !Number.isFinite(rateNum) || rateNum <= 0) {
-      errors.rate = 'Applicable rate must be greater than zero.';
-    }
-    const amtNum = Number(attendanceForm.amount);
-    if (attendanceForm.amount === '' || !Number.isFinite(amtNum) || amtNum < 0) {
-      errors.amount = 'Payable amount cannot be negative.';
+    if (attendanceForm.attendanceStatus !== 'Absent') {
+      const unitsNum = Number(attendanceForm.unitsWorked);
+      if (attendanceForm.unitsWorked === '' || !Number.isFinite(unitsNum) || unitsNum <= 0) {
+        errors.unitsWorked = `${attendanceForm.workBasis === 'Days' ? 'Days' : 'Hours'} worked must be greater than zero.`;
+      }
+      const rateNum = Number(attendanceForm.rate);
+      if (attendanceForm.rate === '' || !Number.isFinite(rateNum) || rateNum <= 0) {
+        errors.rate = 'Applicable rate must be greater than zero.';
+      }
+      const amtNum = Number(attendanceForm.amount);
+      if (attendanceForm.amount === '' || !Number.isFinite(amtNum) || amtNum < 0) {
+        errors.amount = 'Payable amount cannot be negative.';
+      }
     }
 
     if (Object.keys(errors).length > 0) {
@@ -892,17 +970,75 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
   const filteredAttendance = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
     return attendanceList.filter((a) => {
+      const worker = laboursList.find((l) => String(l.id) === String(a.labourId));
+      const resolvedName = worker?.labourName ||
+        (a.labourName && a.labourName !== 'Unknown Labourer' ? a.labourName : '');
       const matchSearch =
         !q ||
         a.attendanceCode.toLowerCase().includes(q) ||
-        a.labourName.toLowerCase().includes(q) ||
+        resolvedName.toLowerCase().includes(q) ||
         a.farmName.toLowerCase().includes(q) ||
         a.cropName.toLowerCase().includes(q) ||
         a.workType.toLowerCase().includes(q);
       const matchWorker = labourFilter === 'All' || String(a.labourId) === labourFilter;
-      return matchSearch && matchWorker;
+      const matchDate = !attendanceDateFilter || a.date === attendanceDateFilter;
+      const matchStatus = attendanceStatusFilter === 'All' ||
+        (a.attendanceStatus || 'Present') === attendanceStatusFilter;
+      return matchSearch && matchWorker && matchDate && matchStatus;
     });
-  }, [attendanceList, searchQuery, labourFilter]);
+  }, [attendanceList, searchQuery, labourFilter, attendanceDateFilter, attendanceStatusFilter, laboursList]);
+
+  const attendanceSummary = useMemo(() => {
+    const monthPrefix = calendarMonth || getTodayDate().slice(0, 7);
+    const records = attendanceList.filter((a) =>
+      String(a.date).startsWith(monthPrefix) &&
+      (labourFilter === 'All' || String(a.labourId) === labourFilter)
+    );
+    return labourService.summarizeAttendanceRecords(records);
+  }, [attendanceList, calendarMonth, labourFilter]);
+
+  const missingAttendanceDates = useMemo(
+    () => attendanceList.filter((a) => !a.date).length,
+    [attendanceList]
+  );
+
+  const calendarDays = useMemo(() => {
+    const monthPrefix = calendarMonth || getTodayDate().slice(0, 7);
+    const [year, month] = monthPrefix.split('-').map(Number);
+    if (!year || !month) return [];
+    const first = new Date(year, month - 1, 1);
+    const daysInMonth = new Date(year, month, 0).getDate();
+    const startOffset = first.getDay();
+    const cells = [];
+    for (let i = 0; i < startOffset; i += 1) cells.push(null);
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const date = `${monthPrefix}-${String(day).padStart(2, '0')}`;
+      const matchingRecords = attendanceList.filter((a) =>
+        a.date === date &&
+        (labourFilter === 'All' || String(a.labourId) === labourFilter)
+      );
+      const resolvedRecords = matchingRecords.map((record) => {
+        const worker = resolveAttendanceLabour(record);
+        return {
+          ...record,
+          labourId: worker ? Number(worker.id) : record.labourId,
+          labourName: worker?.labourName || record.labourName
+        };
+      });
+      const priority = { Present: 3, 'Half Day': 2, Absent: 1 };
+      const dominant = resolvedRecords
+        .map((record) => record.attendanceStatus || 'Present')
+        .sort((a, b) => (priority[b] || 0) - (priority[a] || 0))[0] || 'Not Marked';
+      cells.push({
+        date,
+        status: labourFilter === 'All' && resolvedRecords.length > 0 ? dominant : (resolvedRecords[0]?.attendanceStatus || 'Not Marked'),
+        records: resolvedRecords,
+        record: resolvedRecords[0] || null,
+        count: resolvedRecords.length
+      });
+    }
+    return cells;
+  }, [attendanceList, calendarMonth, labourFilter, resolveAttendanceLabour]);
 
   const filteredWorkTypes = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
@@ -1104,7 +1240,13 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
         <button
           type="button"
           className={`lb-tab-btn ${activeTab === 'attendance' ? 'active' : ''}`}
-          onClick={() => { setActiveTab('attendance'); setSearchQuery(''); setLabourFilter('All'); }}
+          onClick={() => {
+            setActiveTab('attendance');
+            setSearchQuery('');
+            setLabourFilter('All');
+            setAttendanceDateFilter('');
+            setAttendanceStatusFilter('All');
+          }}
         >
           <span>📋</span> {t('Labour Attendance')}
           <span className="lb-tab-badge">{attendanceList.length}</span>
@@ -1191,6 +1333,33 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 </option>
               ))}
             </select>
+          )}
+
+          {activeTab === 'attendance' && (
+            <>
+              <input
+                type="date"
+                className="lb-search"
+                style={{ width: 'auto', padding: '7px 12px' }}
+                value={attendanceDateFilter}
+                onChange={(e) => setAttendanceDateFilter(e.target.value)}
+                title="Filter by attendance date (DD-MM-YYYY)"
+              />
+              {attendanceDateFilter && (
+                <span className="lb-date-filter-label">{formatDateDDMMYYYY(attendanceDateFilter)}</span>
+              )}
+              <select
+                className="lb-search"
+                style={{ width: 'auto', padding: '7px 12px' }}
+                value={attendanceStatusFilter}
+                onChange={(e) => setAttendanceStatusFilter(e.target.value)}
+              >
+                <option value="All">All Statuses</option>
+                <option value="Present">Present</option>
+                <option value="Absent">Absent</option>
+                <option value="Half Day">Half Day</option>
+              </select>
+            </>
           )}
 
           <button className="lb-refresh-btn" type="button" onClick={loadData} title={t('Refresh records')}>
@@ -1309,6 +1478,125 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
       {/* ── Tab Content: 2. Labour Attendance ────────────────────────────────── */}
       {activeTab === 'attendance' && (
+        <>
+          {missingAttendanceDates > 0 && (
+            <div className="lb-attendance-warning">
+              <strong>{missingAttendanceDates} attendance record(s) have missing or invalid dates.</strong>
+              {' '}Open and edit those records to assign a valid date. They are excluded from monthly totals and the calendar.
+            </div>
+          )}
+          <div className="lb-attendance-overview">
+            <div className="lb-month-summary">
+              <div className="lb-summary-title">
+                <strong>Monthly Attendance Summary</strong>
+                <span>{calendarMonth ? formatDateDDMMYYYY(`${calendarMonth}-01`).slice(3) : ''}</span>
+              </div>
+              <div className="lb-summary-grid">
+                <div><span className="lb-summary-dot present"></span><span>Present days</span><strong>{attendanceSummary.presentDays}</strong></div>
+                <div><span className="lb-summary-dot absent"></span><span>Absent days</span><strong>{attendanceSummary.absentDays}</strong></div>
+                <div><span className="lb-summary-dot half"></span><span>Half days</span><strong>{attendanceSummary.halfDays}</strong></div>
+                <div><span className="lb-summary-earned">₹</span><span>Total earned wages</span><strong>{formatCurrency(attendanceSummary.totalEarned)}</strong></div>
+              </div>
+            </div>
+
+            <div className="lb-calendar">
+              <div className="lb-calendar-head">
+                <select
+                  className="lb-search"
+                  value={labourFilter}
+                  onChange={(e) => setLabourFilter(e.target.value)}
+                  title="Calendar labourer"
+                >
+                  <option value="All">All labourers</option>
+                  {laboursList.map((l) => (
+                    <option key={l.id} value={String(l.id)}>{l.labourName}</option>
+                  ))}
+                </select>
+                <input
+                  type="month"
+                  className="lb-search"
+                  value={calendarMonth}
+                  onChange={(e) => setCalendarMonth(e.target.value)}
+                  title="Calendar month"
+                />
+              </div>
+              <div className="lb-calendar-grid">
+                {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
+                  <div key={day} className="lb-calendar-weekday">{day}</div>
+                ))}
+                {calendarDays.map((cell, index) => cell ? (
+                  <button
+                    type="button"
+                    key={cell.date}
+                    className={`lb-calendar-day lb-calendar-${cell.status.toLowerCase().replace(' ', '-')}`}
+                    title={`${formatDateDDMMYYYY(cell.date)} - ${cell.status}`}
+                    onMouseEnter={(event) => {
+                      setHoveredCalendarDate(cell);
+                      setHoveredCalendarPosition({ x: event.clientX, y: event.clientY });
+                    }}
+                    onMouseMove={(event) => {
+                      setHoveredCalendarPosition({ x: event.clientX, y: event.clientY });
+                    }}
+                    onMouseLeave={() => setHoveredCalendarDate(null)}
+                    onClick={() => {
+                      setHoveredCalendarDate(null);
+                      setDateDetails(cell);
+                      setModalType('dateDetails');
+                    }}
+                  >
+                    <span>{Number(cell.date.slice(-2))}</span>
+                    <small>
+                      {labourFilter === 'All' && cell.count > 0
+                        ? `${cell.count} recorded`
+                        : (cell.status === 'Not Marked' ? '' : cell.status)}
+                    </small>
+                  </button>
+                ) : <div key={`empty-${index}`} className="lb-calendar-day empty"></div>)}
+              </div>
+              {hoveredCalendarDate && (
+                <div
+                  className="lb-calendar-tooltip"
+                  style={{
+                    left: `${Math.min(hoveredCalendarPosition.x + 12, window.innerWidth - 320)}px`,
+                    top: `${Math.min(hoveredCalendarPosition.y + 12, window.innerHeight - 260)}px`
+                  }}
+                >
+                  <div className="lb-calendar-tooltip-head">
+                    <strong>{formatDateDDMMYYYY(hoveredCalendarDate.date)}</strong>
+                    <span>Labour Attendance</span>
+                  </div>
+                  {hoveredCalendarDate.records.length === 0 ? (
+                    <div className="lb-calendar-tooltip-empty">No attendance recorded.</div>
+                  ) : (
+                    <>
+                      <div className="lb-calendar-tooltip-table">
+                        <div className="lb-calendar-tooltip-row lb-calendar-tooltip-labels">
+                          <span>Labourer</span><span>Status</span><span>Earned</span>
+                        </div>
+                        {hoveredCalendarDate.records.map((record) => (
+                          <div key={record.id} className="lb-calendar-tooltip-row">
+                            <span>{record.labourName || 'Select Labourer'}</span>
+                            <span>
+                              {record.attendanceStatus === 'Present' ? '🟢' :
+                                record.attendanceStatus === 'Absent' ? '🔴' :
+                                record.attendanceStatus === 'Half Day' ? '🟠' : '⚪'} {record.attendanceStatus}
+                            </span>
+                            <strong>{formatCurrency(record.amount)}</strong>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="lb-calendar-tooltip-summary">
+                        Present: {hoveredCalendarDate.records.filter((r) => r.attendanceStatus === 'Present').length}
+                        {' · '}Absent: {hoveredCalendarDate.records.filter((r) => r.attendanceStatus === 'Absent').length}
+                        {' · '}Half Day: {hoveredCalendarDate.records.filter((r) => r.attendanceStatus === 'Half Day').length}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
         <div className="lb-table-wrap">
           <div className="lb-table-scroll">
           <table className="lb-table lb-table-attendance">
@@ -1320,6 +1608,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 <th>{t('Work Type')}</th>
                 <th>{t('Units')}</th>
                 <th>{t('Rate')}</th>
+                <th>{t('Status')}</th>
                 <th>{t('Payable Amount')}</th>
                 <th style={{ textAlign: 'center' }}>{t('Actions')}</th>
               </tr>
@@ -1327,7 +1616,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="lb-state-cell">
+                  <td colSpan={9} className="lb-state-cell">
                     <div className="lb-loading-state">
                       <div className="lb-spinner"></div>
                       <span>{t('Loading attendance records...')}</span>
@@ -1336,7 +1625,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 </tr>
               ) : filteredAttendance.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="lb-state-cell">
+                  <td colSpan={9} className="lb-state-cell">
                     <div className="lb-empty-state">
                       <div className="lb-empty-icon">📋</div>
                       <p>{t('No attendance entries found')}</p>
@@ -1346,8 +1635,9 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 </tr>
               ) : (
                 pagedAttendance.map((a) => {
-                  const worker = laboursList.find((l) => String(l.id) === String(a.labourId));
-                  const displayLabourName = a.labourName || worker?.labourName || worker?.name || 'Unknown Labourer';
+                  const worker = resolveAttendanceLabour(a);
+                  const displayLabourName = worker?.labourName
+                    || (a.labourName && a.labourName !== 'Unknown Labourer' ? a.labourName : 'Select Labourer');
                   return (
                   <tr key={a.id}>
                     <td data-label={t('Code & Date')}>
@@ -1383,6 +1673,11 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     </td>
                     <td data-label={t('Units')}>{a.unitsWorked} {a.workBasis?.toLowerCase()}</td>
                     <td data-label={t('Rate')}>{formatCurrency(a.rate)}</td>
+                    <td data-label={t('Status')}>
+                      <span className={`lb-status-pill lb-attendance-status-${String(a.attendanceStatus || 'Present').toLowerCase().replace(' ', '-')}`}>
+                        {a.attendanceStatus || 'Present'}
+                      </span>
+                    </td>
                     <td data-label={t('Payable Amount')}>
                       <strong className="lb-amount-earned">{formatCurrency(a.amount)}</strong>
                       {a.amount !== a.calculatedAmount && (
@@ -1416,6 +1711,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
             {renderPagination(filteredAttendance.length)}
           </div>
         </div>
+        </>
       )}
 
       {/* ── Tab Content: 3. Work Types ───────────────────────────────────────── */}
@@ -1897,6 +2193,71 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
         </div>
       )}
 
+      {/* Modal: Calendar Date Details */}
+      {modalType === 'dateDetails' && dateDetails && (
+        <div className="lb-overlay" onClick={() => setModalType(null)}>
+          <div className="lb-modal lb-date-details-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="lb-modal-head">
+              <div>
+                <h2>{formatDateDDMMYYYY(dateDetails.date)} — Attendance Details</h2>
+                <p>Review or edit attendance recorded for this date</p>
+              </div>
+              <button className="lb-close" type="button" onClick={() => setModalType(null)}>✕</button>
+            </div>
+            <div className="lb-form-body">
+              {dateDetails.records.length === 0 ? (
+                <div className="lb-empty-state">
+                  <div className="lb-empty-icon">📋</div>
+                  <p>No attendance recorded.</p>
+                </div>
+              ) : (
+                <div className="lb-date-details-list">
+                  {dateDetails.records.map((record) => (
+                    <div key={record.id} className="lb-date-details-card">
+                      <div>
+                        <strong>{record.labourName || 'Select Labourer'}</strong>
+                        <span>{record.attendanceStatus}</span>
+                      </div>
+                      <div>
+                        <span>{record.farmName}</span>
+                        <span>{record.workType}</span>
+                      </div>
+                      <div>
+                        <span>Rate: {formatCurrency(record.rate)}</span>
+                        <strong>Earned: {formatCurrency(record.amount)}</strong>
+                      </div>
+                      <button
+                        type="button"
+                        className="lb-btn-secondary"
+                        onClick={() => openEdit('attendance', record)}
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="lb-modal-foot">
+              <button className="lb-btn-secondary" type="button" onClick={() => setModalType(null)}>Close</button>
+              <button
+                type="button"
+                className="lb-btn-primary"
+                onClick={() => {
+                  const worker = labourFilter !== 'All'
+                    ? laboursList.find((l) => String(l.id) === labourFilter)
+                    : activeLabourers[0] || laboursList[0];
+                  openAttendanceModal(worker || null);
+                  setAttendanceForm((prev) => ({ ...prev, date: dateDetails.date }));
+                }}
+              >
+                Add Attendance
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modal 2: Record / Edit Attendance */}
       {modalType === 'attendance' && (
         <div className="lb-overlay" onClick={() => setModalType(null)}>
@@ -1923,6 +2284,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                       value={attendanceForm.date}
                       onChange={(e) => handleAttendanceChange('date', e.target.value)}
                     />
+                    <span className="lb-field-hint">Selected date: {formatDateDDMMYYYY(attendanceForm.date)}</span>
                     {attendanceFormErrors.date && <span className="lb-field-error">{attendanceFormErrors.date}</span>}
                   </div>
                 </div>
@@ -1944,6 +2306,22 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                       ))}
                   </select>
                   {attendanceFormErrors.labourId && <span className="lb-field-error">{attendanceFormErrors.labourId}</span>}
+                </div>
+
+                <div className="lb-field">
+                  <label>{t('Attendance Status')} <span className="lb-req">*</span></label>
+                  <div className="lb-status-options">
+                    {['Present', 'Absent', 'Half Day'].map((status) => (
+                      <button
+                        key={status}
+                        type="button"
+                        className={`lb-status-option lb-status-option-${status.toLowerCase().replace(' ', '-')} ${attendanceForm.attendanceStatus === status ? 'active' : ''}`}
+                        onClick={() => handleAttendanceChange('attendanceStatus', status)}
+                      >
+                        {status}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="lb-row">

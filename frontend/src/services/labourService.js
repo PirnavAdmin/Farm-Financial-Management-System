@@ -139,6 +139,18 @@ const SEED_LABOURS = [
     status: 'Inactive',
     photo: '',
     notes: 'Currently on seasonal family leave'
+  },
+  {
+    id: 7,
+    labourCode: 'LBR-007',
+    labourName: 'Ramesh',
+    mobile: '9849123407',
+    gender: 'Male',
+    village: 'Kankipadu',
+    dailyRate: 450,
+    status: 'Active',
+    photo: '',
+    notes: 'Daily wage labourer'
   }
 ];
 
@@ -254,6 +266,57 @@ const SEED_ATTENDANCE = [
     calculatedAmount: 400,
     amount: 400,
     notes: 'Second weeding cycle'
+  },
+  {
+    id: 8,
+    attendanceCode: 'ATT-008',
+    date: '2026-12-21',
+    labourId: 7,
+    labourName: 'Ramesh',
+    farmName: 'Farm 1 (South Block)',
+    cropName: 'Paddy (Rice)',
+    workType: 'Land Preparation',
+    workBasis: 'Days',
+    attendanceStatus: 'Present',
+    unitsWorked: 1,
+    rate: 450,
+    calculatedAmount: 450,
+    amount: 450,
+    notes: 'Present'
+  },
+  {
+    id: 9,
+    attendanceCode: 'ATT-009',
+    date: '2026-12-24',
+    labourId: 7,
+    labourName: 'Ramesh',
+    farmName: 'Farm 1 (South Block)',
+    cropName: 'Paddy (Rice)',
+    workType: 'Land Preparation',
+    workBasis: 'Days',
+    attendanceStatus: 'Absent',
+    unitsWorked: 0,
+    rate: 450,
+    calculatedAmount: 0,
+    amount: 0,
+    notes: 'Absent'
+  },
+  {
+    id: 10,
+    attendanceCode: 'ATT-010',
+    date: '2026-12-27',
+    labourId: 7,
+    labourName: 'Ramesh',
+    farmName: 'Farm 1 (South Block)',
+    cropName: 'Paddy (Rice)',
+    workType: 'Land Preparation',
+    workBasis: 'Days',
+    attendanceStatus: 'Present',
+    unitsWorked: 1,
+    rate: 450,
+    calculatedAmount: 450,
+    amount: 450,
+    notes: 'Present'
   }
 ];
 
@@ -343,6 +406,180 @@ function writeStorage(key, data) {
   }
 }
 
+export function normalizeLabourRecord(raw, index = 0) {
+  if (!raw || typeof raw !== 'object') return raw;
+  const id = raw.id ?? raw.Id ?? raw.labourId ?? raw.labour_id ?? raw.LabourId ?? index + 1;
+  return {
+    ...raw,
+    id: Number(id) || id,
+    labourCode: raw.labourCode || raw.labour_code || raw.LabourCode || `LBR-${String(index + 1).padStart(3, '0')}`,
+    labourName: raw.labourName || raw.labour_name || raw.LabourName || raw.name || raw.Name || '',
+    mobile: raw.mobile || raw.Mobile || raw.phone || '',
+    gender: raw.gender || raw.Gender || 'Male',
+    village: raw.village || raw.Village || '',
+    dailyRate: Math.max(0, Number(raw.dailyRate ?? raw.daily_rate ?? raw.DailyRate ?? 400) || 400),
+    status: raw.status || raw.Status || 'Active',
+    photo: raw.photo || raw.Photo || '',
+    notes: raw.notes || raw.Notes || ''
+  };
+}
+
+export const ATTENDANCE_STATUSES = ['Present', 'Absent', 'Half Day', 'Not Marked'];
+
+export function normalizeAttendanceDate(value) {
+  if (!value) return '';
+  const raw = String(value).trim();
+  if (!raw) return '';
+  const isoMatch = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/);
+  if (isoMatch) {
+    return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+  }
+  const dmyMatch = raw.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:[T\s].*)?$/);
+  if (dmyMatch) {
+    return `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
+  }
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return '';
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, '0');
+  const d = String(parsed.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function calculateAttendancePay({ attendanceStatus = 'Present', workBasis = 'Days', unitsWorked, rate }) {
+  const safeRate = Math.max(0, Number(rate) || 0);
+  if (attendanceStatus === 'Absent' || attendanceStatus === 'Not Marked') {
+    return { unitsWorked: 0, calculatedAmount: 0, amount: 0 };
+  }
+
+  let units = Number(unitsWorked);
+  if (workBasis === 'Hours') {
+    units = Number.isFinite(units) && units > 0 ? units : (attendanceStatus === 'Half Day' ? 4 : 8);
+  } else if (attendanceStatus === 'Half Day') {
+    units = 0.5;
+  } else {
+    units = 1;
+  }
+
+  const calculatedAmount = Math.round(units * safeRate * 100) / 100;
+  return {
+    unitsWorked: units,
+    calculatedAmount,
+    amount: calculatedAmount
+  };
+}
+
+export function normalizeAttendanceRecord(raw, index = 0) {
+  if (!raw || typeof raw !== 'object') return raw;
+  const id = raw.id ?? raw.Id ?? index + 1;
+  const attendanceCode = raw.attendanceCode || raw.attendance_code || raw.AttendanceCode || `ATT-${String(id).padStart(3, '0')}`;
+  const date = normalizeAttendanceDate(
+    raw.date || raw.attendanceDate || raw.attendance_date || raw.workDate || raw.work_date || ''
+  );
+  const labourId = Number(raw.labourId ?? raw.labour_id ?? raw.LabourId ?? raw.LabourID ?? raw.labourID ?? raw.workerId ?? raw.worker_id ?? 0);
+  const labourName = raw.labourName || raw.labour_name || raw.LabourName || 'Unknown Labourer';
+  const farmName = raw.farmName || raw.farm_name || raw.FarmName || 'Farm 1 (South Block)';
+  const cropName = raw.cropName || raw.crop_name || raw.CropName || 'General Farm Work';
+  const workType = raw.workType || raw.work_type || raw.WorkType || 'Field Operations';
+  const workBasis = raw.workBasis || raw.work_basis || raw.WorkBasis || 'Days';
+  const rawUnits = Number(raw.unitsWorked ?? raw.units_worked ?? raw.UnitsWorked ?? 1);
+  const unitsWorked = Number.isFinite(rawUnits) ? Math.max(0, rawUnits) : 1;
+  const rate = Math.max(0, Number(raw.rate ?? raw.Rate ?? 0) || 0);
+
+  let attendanceStatus = raw.attendanceStatus || raw.attendance_status || raw.AttendanceStatus || raw.status || raw.Status;
+  if (typeof attendanceStatus === 'string') {
+    const normalizedStatus = attendanceStatus.trim().toLowerCase().replace(/[_-]+/g, ' ');
+    if (normalizedStatus === 'present') attendanceStatus = 'Present';
+    else if (normalizedStatus === 'absent') attendanceStatus = 'Absent';
+    else if (normalizedStatus === 'half day' || normalizedStatus === 'halfday') attendanceStatus = 'Half Day';
+    else if (normalizedStatus === 'not marked' || normalizedStatus === 'notmarked') attendanceStatus = 'Not Marked';
+  }
+  if (!ATTENDANCE_STATUSES.includes(attendanceStatus)) {
+    if (unitsWorked === 0) attendanceStatus = 'Absent';
+    else if (workBasis === 'Days' && unitsWorked === 0.5) attendanceStatus = 'Half Day';
+    else attendanceStatus = 'Present';
+  }
+
+  const calculatedAmount = raw.calculatedAmount !== undefined || raw.calculated_amount !== undefined
+    ? Math.max(0, Number(raw.calculatedAmount ?? raw.calculated_amount) || 0)
+    : Math.round(unitsWorked * rate * 100) / 100;
+  const amount = raw.amount !== undefined && raw.amount !== ''
+    ? Math.max(0, Number(raw.amount) || 0)
+    : calculatedAmount;
+
+  return {
+    ...raw,
+    id,
+    attendanceCode,
+    date,
+    labourId,
+    labourName,
+    farmName,
+    cropName,
+    workType,
+    workBasis,
+    attendanceStatus,
+    unitsWorked,
+    rate,
+    calculatedAmount,
+    amount,
+    notes: String(raw.notes || raw.Notes || '')
+  };
+}
+
+export function summarizeAttendanceRecords(records = []) {
+  const byDayWorker = new Map();
+  let earnedPaise = 0n;
+
+  for (const raw of records) {
+    const rec = normalizeAttendanceRecord(raw);
+    if (!rec || !rec.date) continue;
+    if (rec.attendanceStatus === 'Not Marked') continue;
+
+    const key = `${rec.date || 'no-date'}::${rec.labourId}`;
+    const existing = byDayWorker.get(key);
+    // Priority if multiple work entries exist on same day: Present > Half Day > Absent
+    const rank = { Present: 3, 'Half Day': 2, Absent: 1 };
+    if (!existing || (rank[rec.attendanceStatus] || 0) > (rank[existing] || 0)) {
+      byDayWorker.set(key, rec.attendanceStatus);
+    }
+  }
+
+  let presentDays = 0;
+  let halfDays = 0;
+  let absentDays = 0;
+  const winners = new Map();
+  for (const raw of records) {
+    const rec = normalizeAttendanceRecord(raw);
+    if (!rec || !rec.date || rec.attendanceStatus === 'Not Marked') continue;
+    const key = `${rec.date}::${rec.labourId}`;
+    const rank = { Present: 3, 'Half Day': 2, Absent: 1 };
+    const existing = winners.get(key);
+    if (!existing || (rank[rec.attendanceStatus] || 0) > (rank[existing.attendanceStatus] || 0)) {
+      winners.set(key, rec);
+    }
+  }
+
+  for (const [key, rec] of winners.entries()) {
+    const status = rec.attendanceStatus;
+    if (status === 'Present') presentDays += 1;
+    else if (status === 'Half Day') halfDays += 1;
+    else if (status === 'Absent') absentDays += 1;
+    if (status !== 'Absent') {
+      earnedPaise += currencyToPaise(rec.amount);
+    }
+    void key;
+  }
+
+  return {
+    presentDays,
+    halfDays,
+    absentDays,
+    totalEarned: paiseToCurrency(earnedPaise),
+    uniqueDaysCount: winners.size
+  };
+}
+
 // ─── Service Definition ───────────────────────────────────────────────────────
 export const labourService = {
   // ── 1. Labour Master CRUD ────────────────────────
@@ -351,13 +588,14 @@ export const labourService = {
       const res = await api.get('/api/Labours');
       const data = Array.isArray(res.data) ? res.data : res.data?.data;
       if (Array.isArray(data) && data.length > 0) {
-        writeStorage(STORAGE_KEYS.LABOURS, data);
-        return data;
+        const normalized = data.map((item, idx) => normalizeLabourRecord(item, idx));
+        writeStorage(STORAGE_KEYS.LABOURS, normalized);
+        return normalized;
       }
     } catch {
       // Backend not yet hosting /api/Labours or offline, use persistent store
     }
-    return readStorage(STORAGE_KEYS.LABOURS, SEED_LABOURS);
+    return readStorage(STORAGE_KEYS.LABOURS, SEED_LABOURS).map((item, idx) => normalizeLabourRecord(item, idx));
   },
 
   getLabourById: async (id) => {
@@ -566,6 +804,7 @@ export const labourService = {
       const res = await api.get('/api/LabourAttendance');
       const data = Array.isArray(res.data) ? res.data : res.data?.data;
       if (Array.isArray(data) && data.length > 0) {
+<<<<<<< Updated upstream
         const normalizedServer = data.map(normalizeAttendance);
         const serverKeys = new Set(
           normalizedServer.map((s) => `${s.date}|${s.labourId}|${s.workType}|${s.unitsWorked}|${s.amount}`)
@@ -578,41 +817,74 @@ export const labourService = {
         );
         writeStorage(STORAGE_KEYS.ATTENDANCE, merged);
         return merged;
+=======
+        const normalized = data.map((item, idx) => normalizeAttendanceRecord(item, idx));
+        normalized.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (Number(b.id) || 0) - (Number(a.id) || 0));
+        writeStorage(STORAGE_KEYS.ATTENDANCE, normalized);
+        return normalized;
+>>>>>>> Stashed changes
       }
     } catch {
       // fallback
     }
+<<<<<<< Updated upstream
     return Array.isArray(localList) ? localList.map(normalizeAttendance) : SEED_ATTENDANCE;
+=======
+    return readStorage(STORAGE_KEYS.ATTENDANCE, SEED_ATTENDANCE).map((item, idx) => normalizeAttendanceRecord(item, idx));
+>>>>>>> Stashed changes
   },
 
   createAttendance: async (attendanceData) => {
-    const list = readStorage(STORAGE_KEYS.ATTENDANCE, SEED_ATTENDANCE);
+    const list = readStorage(STORAGE_KEYS.ATTENDANCE, SEED_ATTENDANCE).map((item, idx) => normalizeAttendanceRecord(item, idx));
+    const date = normalizeAttendanceDate(attendanceData.date) || normalizeAttendanceDate(new Date());
+    const labourId = Number(attendanceData.labourId);
+
+    const duplicate = list.find((a) => a.date === date && Number(a.labourId) === labourId);
+    if (duplicate && !attendanceData.allowDuplicate) {
+      throw new Error(`Attendance for ${duplicate.labourName} on ${date} is already recorded (${duplicate.attendanceCode}). Please edit the existing record.`);
+    }
+
     const nextId = list.reduce((max, a) => Math.max(max, Number(a.id) || 0), 0) + 1;
     const nextCode = `ATT-${String(nextId).padStart(3, '0')}`;
 
-    const units = Math.max(0, Number(attendanceData.unitsWorked) || 1);
+    const attendanceStatus = ATTENDANCE_STATUSES.includes(attendanceData.attendanceStatus)
+      ? attendanceData.attendanceStatus
+      : 'Present';
+    const workBasis = attendanceData.workBasis || 'Days';
     const rate = Math.max(0, Number(attendanceData.rate) || 0);
-    const calculatedAmount = Math.round(units * rate * 100) / 100;
-    const amount = attendanceData.amount !== undefined && attendanceData.amount !== ''
-      ? Math.max(0, Number(attendanceData.amount))
-      : calculatedAmount;
+    const pay = calculateAttendancePay({
+      attendanceStatus,
+      workBasis,
+      unitsWorked: attendanceData.unitsWorked,
+      rate
+    });
+    const amount = attendanceStatus === 'Absent' || attendanceStatus === 'Not Marked'
+      ? 0
+      : (attendanceData.amount !== undefined && attendanceData.amount !== ''
+          ? Math.max(0, Number(attendanceData.amount))
+          : pay.amount);
 
+<<<<<<< Updated upstream
     let newRecord = {
+=======
+    const newRecord = normalizeAttendanceRecord({
+>>>>>>> Stashed changes
       id: nextId,
       attendanceCode: attendanceData.attendanceCode || nextCode,
-      date: attendanceData.date || new Date().toISOString().split('T')[0],
-      labourId: Number(attendanceData.labourId),
+      date,
+      labourId,
       labourName: attendanceData.labourName || 'Unknown Labourer',
       farmName: attendanceData.farmName || 'Farm 1 (South Block)',
       cropName: attendanceData.cropName || 'General Farm Work',
       workType: attendanceData.workType || 'Field Operations',
-      workBasis: attendanceData.workBasis || 'Days',
-      unitsWorked: units,
+      workBasis,
+      attendanceStatus,
+      unitsWorked: pay.unitsWorked,
       rate,
-      calculatedAmount,
+      calculatedAmount: pay.calculatedAmount,
       amount,
       notes: attendanceData.notes?.trim() || ''
-    };
+    });
 
     try {
       const { id: _localId, ...apiPayload } = newRecord;
@@ -634,27 +906,49 @@ export const labourService = {
   },
 
   updateAttendance: async (id, attendanceData) => {
-    const list = readStorage(STORAGE_KEYS.ATTENDANCE, SEED_ATTENDANCE);
+    const list = readStorage(STORAGE_KEYS.ATTENDANCE, SEED_ATTENDANCE).map((item, idx) => normalizeAttendanceRecord(item, idx));
     const index = list.findIndex((item) => String(item.id) === String(id));
     if (index === -1) throw new Error('Attendance entry not found');
 
-    const units = Math.max(0, Number(attendanceData.unitsWorked) || list[index].unitsWorked);
-    const rate = Math.max(0, Number(attendanceData.rate) || list[index].rate);
-    const calculatedAmount = Math.round(units * rate * 100) / 100;
-    const amount = attendanceData.amount !== undefined && attendanceData.amount !== ''
-      ? Math.max(0, Number(attendanceData.amount))
-      : calculatedAmount;
+    const date = normalizeAttendanceDate(attendanceData.date || list[index].date);
+    const labourId = Number(attendanceData.labourId ?? list[index].labourId);
 
-    const updated = {
+    const duplicate = list.find((a) => String(a.id) !== String(id) && a.date === date && Number(a.labourId) === labourId);
+    if (duplicate && !attendanceData.allowDuplicate) {
+      throw new Error(`Attendance for ${duplicate.labourName} on ${date} already exists (${duplicate.attendanceCode}).`);
+    }
+
+    const attendanceStatus = ATTENDANCE_STATUSES.includes(attendanceData.attendanceStatus)
+      ? attendanceData.attendanceStatus
+      : list[index].attendanceStatus || 'Present';
+    const workBasis = attendanceData.workBasis || list[index].workBasis || 'Days';
+    const rate = Math.max(0, Number(attendanceData.rate ?? list[index].rate) || 0);
+    const pay = calculateAttendancePay({
+      attendanceStatus,
+      workBasis,
+      unitsWorked: attendanceData.unitsWorked ?? list[index].unitsWorked,
+      rate
+    });
+    const amount = attendanceStatus === 'Absent' || attendanceStatus === 'Not Marked'
+      ? 0
+      : (attendanceData.amount !== undefined && attendanceData.amount !== ''
+          ? Math.max(0, Number(attendanceData.amount))
+          : pay.amount);
+
+    const updated = normalizeAttendanceRecord({
       ...list[index],
       ...attendanceData,
       id: list[index].id,
       attendanceCode: list[index].attendanceCode,
-      unitsWorked: units,
+      date,
+      labourId,
+      workBasis,
+      attendanceStatus,
+      unitsWorked: pay.unitsWorked,
       rate,
-      calculatedAmount,
+      calculatedAmount: pay.calculatedAmount,
       amount
-    };
+    });
 
     try {
       await api.put(`/api/LabourAttendance/${id}`, updated);
@@ -665,6 +959,132 @@ export const labourService = {
     const nextList = [updated, ...list.filter((_, idx) => idx !== index)];
     writeStorage(STORAGE_KEYS.ATTENDANCE, nextList);
     return updated;
+  },
+
+  saveDailyAttendanceBatch: async (targetDate, entries = []) => {
+    const date = normalizeAttendanceDate(targetDate);
+    if (!date) throw new Error('Valid attendance date is required.');
+
+    let list = readStorage(STORAGE_KEYS.ATTENDANCE, SEED_ATTENDANCE).map((item, idx) => normalizeAttendanceRecord(item, idx));
+    let maxId = list.reduce((max, a) => Math.max(max, Number(a.id) || 0), 0);
+
+    for (const entry of entries) {
+      const labourId = Number(entry.labourId);
+      if (!labourId) continue;
+
+      const status = ATTENDANCE_STATUSES.includes(entry.attendanceStatus) ? entry.attendanceStatus : 'Not Marked';
+      const existingIndices = [];
+      list.forEach((item, idx) => {
+        if (item.date === date && Number(item.labourId) === labourId) {
+          existingIndices.push(idx);
+        }
+      });
+
+      if (status === 'Not Marked') {
+        // Remove any previously saved record if user explicitly reset to Not Marked
+        if (existingIndices.length > 0) {
+          const toDelete = existingIndices.map((idx) => list[idx]);
+          list = list.filter((item) => !(item.date === date && Number(item.labourId) === labourId));
+          for (const rec of toDelete) {
+            try { await api.delete(`/api/LabourAttendance/${rec.id}`); } catch { /* local */ }
+          }
+        }
+        continue;
+      }
+
+      const workBasis = entry.workBasis || 'Days';
+      const rate = Math.max(0, Number(entry.rate) || 0);
+      const pay = calculateAttendancePay({
+        attendanceStatus: status,
+        workBasis,
+        unitsWorked: entry.unitsWorked,
+        rate
+      });
+      const amount = status === 'Absent'
+        ? 0
+        : (entry.amount !== undefined && entry.amount !== '' ? Math.max(0, Number(entry.amount)) : pay.amount);
+
+      if (existingIndices.length > 0) {
+        const primaryIdx = existingIndices[0];
+        const updatedRec = normalizeAttendanceRecord({
+          ...list[primaryIdx],
+          labourName: entry.labourName || list[primaryIdx].labourName,
+          farmName: entry.farmName || list[primaryIdx].farmName,
+          cropName: entry.cropName || list[primaryIdx].cropName,
+          workType: entry.workType || list[primaryIdx].workType,
+          workBasis,
+          attendanceStatus: status,
+          unitsWorked: pay.unitsWorked,
+          rate,
+          calculatedAmount: pay.calculatedAmount,
+          amount,
+          notes: entry.notes !== undefined ? String(entry.notes).trim() : list[primaryIdx].notes
+        });
+        list[primaryIdx] = updatedRec;
+        try { await api.put(`/api/LabourAttendance/${updatedRec.id}`, updatedRec); } catch { /* local */ }
+      } else {
+        maxId += 1;
+        const createdRec = normalizeAttendanceRecord({
+          id: maxId,
+          attendanceCode: `ATT-${String(maxId).padStart(3, '0')}`,
+          date,
+          labourId,
+          labourName: entry.labourName || 'Unknown Labourer',
+          farmName: entry.farmName || 'Farm 1 (South Block)',
+          cropName: entry.cropName || 'General Farm Work',
+          workType: entry.workType || 'Land Preparation',
+          workBasis,
+          attendanceStatus: status,
+          unitsWorked: pay.unitsWorked,
+          rate,
+          calculatedAmount: pay.calculatedAmount,
+          amount,
+          notes: entry.notes?.trim() || ''
+        });
+        list = [createdRec, ...list];
+        try { await api.post('/api/LabourAttendance', createdRec); } catch { /* local */ }
+      }
+    }
+
+    list.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (Number(b.id) || 0) - (Number(a.id) || 0));
+    writeStorage(STORAGE_KEYS.ATTENDANCE, list);
+    return list;
+  },
+
+  reconcileAttendanceLabourNames: async (labours = []) => {
+    const list = readStorage(STORAGE_KEYS.ATTENDANCE, SEED_ATTENDANCE)
+      .map((item, idx) => normalizeAttendanceRecord(item, idx));
+    let changed = false;
+
+    const repaired = list.map((record) => {
+      let worker = labours.find((l) => String(l.id) === String(record.labourId));
+      if (!worker && record.labourName && record.labourName !== 'Unknown Labourer') {
+        worker = labours.find((l) =>
+          String(l.labourName).trim().toLowerCase() === String(record.labourName).trim().toLowerCase()
+        );
+      }
+      if (!worker && record.labourCode) {
+        worker = labours.find((l) =>
+          String(l.labourCode).trim().toLowerCase() === String(record.labourCode).trim().toLowerCase()
+        );
+      }
+      if (!worker) return record;
+
+      if (Number(record.labourId) !== Number(worker.id) ||
+          !record.labourName ||
+          record.labourName === 'Unknown Labourer') {
+        changed = true;
+        return normalizeAttendanceRecord({
+          ...record,
+          labourId: Number(worker.id),
+          labourName: worker.labourName
+        });
+      }
+      return record;
+    });
+
+    if (changed) writeStorage(STORAGE_KEYS.ATTENDANCE, repaired);
+    return repaired;
   },
 
   deleteAttendance: async (id) => {
@@ -763,6 +1183,7 @@ export const labourService = {
   },
 
   // ── 5. Balances & Financial Calculations ─────────
+  summarizeAttendanceRecords: summarizeAttendanceRecords,
   calculateLabourBalances: (labours = [], attendance = [], payments = []) => {
     return labours.map((labour) => {
       const labourId = String(labour.id);

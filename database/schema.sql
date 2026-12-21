@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS `labour_attendance` (
     `crop_name` VARCHAR(100) NOT NULL COMMENT 'Crop cultivated',
     `work_type` VARCHAR(100) NOT NULL COMMENT 'Work type performed',
     `work_basis` ENUM('Days', 'Hours') NOT NULL DEFAULT 'Days' COMMENT 'Days or Hours worked',
+    `attendance_status` ENUM('Present', 'Absent', 'Half Day', 'Not Marked') NOT NULL DEFAULT 'Present' COMMENT 'Daily attendance status',
     `units_worked` DECIMAL(6, 2) NOT NULL DEFAULT 1.00 COMMENT 'Number of days (e.g. 1.0, 0.5) or hours',
     `rate` DECIMAL(10, 2) NOT NULL COMMENT 'Applicable wage rate per unit',
     `calculated_amount` DECIMAL(10, 2) NOT NULL COMMENT 'Calculated Amount (units_worked * rate)',
@@ -69,6 +70,7 @@ CREATE TABLE IF NOT EXISTS `labour_attendance` (
     CONSTRAINT `fk_labour_attendance_labour`
         FOREIGN KEY (`labour_id`) REFERENCES `labours` (`id`)
         ON DELETE CASCADE ON UPDATE CASCADE,
+    UNIQUE KEY `uq_labour_attendance_daily` (`labour_id`, `attendance_date`),
     INDEX `idx_attendance_date` (`attendance_date`),
     INDEX `idx_attendance_labour` (`labour_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -118,14 +120,14 @@ VALUES
 ('LBR-005', 'Ravi Shankar', '9849123405', 'Male', 'Atmakur', 480.00, 'Active', 'Loading, unloading, and post-harvest bagging'),
 ('LBR-006', 'Subba Rao', '9849123406', 'Male', 'Parkal', 450.00, 'Inactive', 'Seasonal worker currently unavailable');
 
-INSERT INTO `labour_attendance` (`attendance_code`, `attendance_date`, `labour_id`, `farm_name`, `crop_name`, `work_type`, `work_basis`, `units_worked`, `rate`, `calculated_amount`, `amount`, `notes`)
+INSERT INTO `labour_attendance` (`attendance_code`, `attendance_date`, `labour_id`, `farm_name`, `crop_name`, `work_type`, `work_basis`, `attendance_status`, `units_worked`, `rate`, `calculated_amount`, `amount`, `notes`)
 VALUES
-('ATT-001', '2026-10-25', 1, 'Farm 1', 'Paddy (Rice)', 'Land Preparation', 'Days', 1.00, 500.00, 500.00, 500.00, 'Completed plot ploughing with rotavator'),
-('ATT-002', '2026-10-25', 2, 'Farm 1', 'Paddy (Rice)', 'Planting', 'Days', 1.00, 400.00, 400.00, 400.00, 'Transplanted seedling nursery block A'),
-('ATT-003', '2026-10-26', 3, 'Farm 2', 'Cotton', 'Spraying', 'Days', 1.00, 550.00, 550.00, 550.00, 'Neem oil biopesticide spray on Cotton block'),
-('ATT-004', '2026-10-26', 4, 'Main Field', 'Chilli', 'Weeding', 'Days', 1.00, 400.00, 400.00, 400.00, 'Manual weeding along ridge rows'),
-('ATT-005', '2026-10-27', 1, 'Farm 1', 'Tomato', 'Loading', 'Days', 0.50, 450.00, 225.00, 225.00, 'Half-day tomato crates loading onto pickup'),
-('ATT-006', '2026-10-28', 5, 'Hillside Plot', 'Sugarcane', 'Harvesting', 'Days', 1.00, 500.00, 500.00, 500.00, 'Cane cutting and bundle stacking');
+('ATT-001', '2026-10-25', 1, 'Farm 1', 'Paddy (Rice)', 'Land Preparation', 'Days', 'Present', 1.00, 500.00, 500.00, 500.00, 'Completed plot ploughing with rotavator'),
+('ATT-002', '2026-10-25', 2, 'Farm 1', 'Paddy (Rice)', 'Planting', 'Days', 'Present', 1.00, 400.00, 400.00, 400.00, 'Transplanted seedling nursery block A'),
+('ATT-003', '2026-10-26', 3, 'Farm 2', 'Cotton', 'Spraying', 'Days', 'Present', 1.00, 550.00, 550.00, 550.00, 'Neem oil biopesticide spray on Cotton block'),
+('ATT-004', '2026-10-26', 4, 'Main Field', 'Chilli', 'Weeding', 'Days', 'Present', 1.00, 400.00, 400.00, 400.00, 'Manual weeding along ridge rows'),
+('ATT-005', '2026-10-27', 1, 'Farm 1', 'Tomato', 'Loading', 'Days', 'Half Day', 0.50, 450.00, 225.00, 225.00, 'Half-day tomato crates loading onto pickup'),
+('ATT-006', '2026-10-28', 5, 'Hillside Plot', 'Sugarcane', 'Harvesting', 'Days', 'Present', 1.00, 500.00, 500.00, 500.00, 'Cane cutting and bundle stacking');
 
 INSERT INTO `labour_payments` (`payment_code`, `payment_date`, `labour_id`, `amount_paid`, `payment_mode`, `reference_no`, `period_start`, `period_end`, `notes`)
 VALUES
