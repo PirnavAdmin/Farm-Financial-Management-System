@@ -1184,7 +1184,7 @@ export default function Products({ onNavigate }) {
               {activeViewCropRow.items.length > 6 && (
                 <div className="prd-search-box" style={{ marginBottom: '12px', maxWidth: '100%' }}>
                   <span className="prd-search-icon">
-                    <Search size={14} strokeWidth={2} aria-hidden="true" />
+                    <Search size={15} strokeWidth={2} aria-hidden="true" />
                   </span>
                   <input
                     type="text"

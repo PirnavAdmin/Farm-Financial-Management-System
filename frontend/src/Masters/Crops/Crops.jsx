@@ -2558,7 +2558,9 @@ const resolveCropVarietyDefaults = (crop) => {
       {/* 4. Toolbar: Search & Filter Pills */}
       <div className="cr-toolbar">
         <div className="cr-search-wrap">
-          <span className="cr-search-icon">🔍</span>
+          <span className="cr-search-icon" aria-hidden="true">
+            <Search size={15} strokeWidth={2} />
+          </span>
           <input
             type="text"
             className="cr-search"
