@@ -530,63 +530,6 @@
   height: 18px;
 }
 
-/* Or Divider */
-.or-divider {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 2px 0;
-}
-
-.divider-line {
-  flex: 1;
-  height: 1px;
-  background: rgba(30, 60, 40, 0.18);
-}
-
-.divider-text {
-  color: #557060;
-  font-size: 12.5px;
-  font-weight: 500;
-  text-transform: lowercase;
-}
-
-/* Secondary Registration Button */
-.btn-secondary-register {
-  width: 100%;
-  height: 46px;
-  box-sizing: border-box;
-  border: 1px solid rgba(255, 255, 255, 0.75);
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.52);
-  color: #0d4624;
-  font-family: inherit;
-  font-size: 14.5px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
-  transition: all 0.2s ease;
-}
-
-.btn-secondary-register:hover {
-  background: rgba(255, 255, 255, 0.75);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(10, 40, 20, 0.08);
-}
-
-.btn-secondary-register:active {
-  transform: translateY(0);
-}
-
-.btn-user-icon {
-  width: 18px;
-  height: 18px;
-}
-
 .btn-back-link {
   background: none;
   border: none;
@@ -879,8 +822,7 @@
     left: 15px;
   }
 
-  .btn-primary-sign-in,
-  .btn-secondary-register {
+  .btn-primary-sign-in {
     height: 46px;
     font-size: 14.5px;
   }
