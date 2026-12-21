@@ -121,6 +121,29 @@
   color: #b91c1c !important;
 }
 
+.table-action-menu-item.activate {
+  color: #166534 !important;
+  border-top: 1px solid #f1f5f9 !important;
+  border-radius: 0 0 5px 5px !important;
+  margin-top: 2px !important;
+  padding-top: 8px !important;
+}
+
+.table-action-menu-item.activate:hover {
+  background: #f0fdf4 !important;
+  color: #14532d !important;
+}
+
+.table-action-menu-item:focus-visible {
+  outline: 2px solid #16a34a !important;
+  outline-offset: -2px !important;
+}
+
+.table-action-menu-btn:focus-visible {
+  outline: 2px solid #16a34a !important;
+  outline-offset: 2px !important;
+}
+
 .table-action-menu-item.disabled {
   opacity: 0.45 !important;
   cursor: not-allowed !important;

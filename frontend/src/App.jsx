@@ -47,11 +47,15 @@ import Sidebar, { defaultSidebarMenuGroups } from './Sidebar/Sidebar.jsx'
 import Navbar from './Navbar/Navbar.jsx'
 import {
   PUBLIC_ROUTES,
+  SUPER_ADMIN_PUBLIC_ROUTE,
   findSidebarGroupForScreen,
   getPathForScreen,
+  getPathForSuperAdminScreen,
   resolveLocationState,
   resolveReportFromParam,
 } from './routes.js'
+import SuperAdminLogin from './SuperAdmin/SuperAdminLogin.jsx'
+import SuperAdminPortal from './SuperAdmin/SuperAdminPortal.jsx'
 
 const formatScreenTitle = (name) => {
   if (String(name || '').startsWith('Reports/') || String(name || '').startsWith('Reports:')) {
@@ -168,6 +172,27 @@ function App() {
   })
   const [initialRoute] = useState(() =>
     resolveLocationState(window.location.pathname, window.location.hash)
+  )
+  const [saLoggedIn, setSaLoggedIn] = useState(() => {
+    try {
+      return Boolean(
+        sessionStorage.getItem('agriman_sa_access_token') ||
+        (import.meta.env?.DEV && sessionStorage.getItem('agriman_sa_dev_bypass') === '1')
+      )
+    } catch {
+      return false
+    }
+  })
+  const [saRouteMode, setSaRouteMode] = useState(() => {
+    return (
+      initialRoute.kind === 'super-admin-public' ||
+      initialRoute.kind === 'super-admin' ||
+      initialRoute.kind === 'super-admin-root' ||
+      initialRoute.kind === 'super-admin-unknown'
+    )
+  })
+  const [saActive, setSaActive] = useState(() =>
+    initialRoute.kind === 'super-admin' ? initialRoute.active : 'SA_Dashboard'
   )
   const [active, setActive] = useState(() =>
     initialRoute.kind === 'app' ? initialRoute.active : 'Dashboard'
@@ -304,8 +329,104 @@ function App() {
     }, 220)
   }, [publicRoute, syncUrl])
 
+  const handleNavigateToSuperAdmin = useCallback(() => {
+    const targetPath = saLoggedIn ? getPathForSuperAdminScreen(saActive) : SUPER_ADMIN_PUBLIC_ROUTE
+    setSaRouteMode(true)
+    syncUrl(targetPath)
+    window.scrollTo(0, 0)
+  }, [saActive, saLoggedIn, syncUrl])
+
+  const handleSaLogin = useCallback(({ user, token, refreshToken }) => {
+    try {
+      sessionStorage.setItem('agriman_sa_access_token', token)
+      if (refreshToken) sessionStorage.setItem('agriman_sa_refresh_token', refreshToken)
+      if (user) sessionStorage.setItem('agriman_sa_user', JSON.stringify(user))
+    } catch {
+      // ignore storage errors
+    }
+    setSaLoggedIn(true)
+    setSaRouteMode(true)
+    setSaActive('SA_Dashboard')
+    syncUrl('/super-admin/dashboard', { replace: true })
+    window.scrollTo(0, 0)
+  }, [syncUrl])
+
+  const handleSaDirectAccess = useCallback(() => {
+    if (!import.meta.env?.DEV) return
+    try {
+      sessionStorage.setItem('agriman_sa_dev_bypass', '1')
+    } catch {
+      // ignore storage errors
+    }
+    setSaLoggedIn(true)
+    setSaRouteMode(true)
+    setSaActive('SA_Dashboard')
+    syncUrl('/super-admin/dashboard', { replace: true })
+    window.scrollTo(0, 0)
+  }, [syncUrl])
+
+  const handleSaLogout = useCallback(() => {
+    try {
+      sessionStorage.removeItem('agriman_sa_access_token')
+      sessionStorage.removeItem('agriman_sa_refresh_token')
+      sessionStorage.removeItem('agriman_sa_user')
+      sessionStorage.removeItem('agriman_sa_dev_bypass')
+      sessionStorage.removeItem('agriman_sa_preview_mode')
+    } catch {
+      // ignore storage errors
+    }
+    setSaLoggedIn(false)
+    setSaRouteMode(true)
+    setSaActive('SA_Dashboard')
+    syncUrl(SUPER_ADMIN_PUBLIC_ROUTE, { replace: true })
+    window.scrollTo(0, 0)
+  }, [syncUrl])
+
+  const handleSelectSaScreen = useCallback((activeKey) => {
+    const targetPath = getPathForSuperAdminScreen(activeKey)
+    setSaActive(activeKey)
+    setSaRouteMode(true)
+    syncUrl(targetPath)
+    window.scrollTo(0, 0)
+  }, [syncUrl])
+
+  const handleBackFromSuperAdmin = useCallback(() => {
+    setSaRouteMode(false)
+    setPublicRoute('landing')
+    syncUrl(PUBLIC_ROUTES.landing)
+    window.scrollTo(0, 0)
+  }, [syncUrl])
+
   const applyRouteFromBrowser = useCallback(() => {
     const resolved = resolveLocationState(window.location.pathname, window.location.hash)
+
+    // Handle Super Admin routes before any Farm Owner/public redirects
+    if (
+      resolved.kind === 'super-admin-public' ||
+      resolved.kind === 'super-admin' ||
+      resolved.kind === 'super-admin-root' ||
+      resolved.kind === 'super-admin-unknown'
+    ) {
+      setSaRouteMode(true)
+      if (resolved.kind === 'super-admin-public') {
+        syncUrl(SUPER_ADMIN_PUBLIC_ROUTE, { replace: true })
+        return
+      }
+      if (!saLoggedIn) {
+        syncUrl(SUPER_ADMIN_PUBLIC_ROUTE, { replace: true })
+        return
+      }
+      if (resolved.kind === 'super-admin') {
+        setSaActive(resolved.active)
+        syncUrl(resolved.canonicalPath, { replace: true })
+      } else {
+        setSaActive('SA_Dashboard')
+        syncUrl('/super-admin/dashboard', { replace: true })
+      }
+      return
+    }
+
+    setSaRouteMode(false)
     if (!loggedIn) {
       if (resolved.kind === 'public') {
         syncUrl(resolved.canonicalPath, { replace: true })
@@ -329,7 +450,7 @@ function App() {
       syncUrl('/dashboard', { replace: true })
       setActive('Dashboard')
     }
-  }, [loggedIn, syncUrl])
+  }, [loggedIn, saLoggedIn, syncUrl])
 
   useEffect(() => {
     applyRouteFromBrowser()
@@ -582,6 +703,26 @@ function App() {
 
   const userInitials = getInitials(userName, userEmail)
 
+  // Isolated Super Admin Portal render branch (strictly outside InventoryProvider)
+  if (saRouteMode) {
+    if (!saLoggedIn) {
+      return (
+        <SuperAdminLogin
+          onLogin={handleSaLogin}
+          onDirectAccess={import.meta.env?.DEV ? handleSaDirectAccess : undefined}
+          onBackToHome={handleBackFromSuperAdmin}
+        />
+      )
+    }
+    return (
+      <SuperAdminPortal
+        active={saActive}
+        onSelectScreen={handleSelectSaScreen}
+        onExitPreview={handleSaLogout}
+      />
+    )
+  }
+
   if (!loggedIn) {
     return (
       <div className="public-route-wrapper">
@@ -597,6 +738,7 @@ function App() {
           ) : (
             <LandingPage
               onNavigateToLogin={handleNavigateToLogin}
+              onNavigateToSuperAdmin={handleNavigateToSuperAdmin}
             />
           )}
         </div>

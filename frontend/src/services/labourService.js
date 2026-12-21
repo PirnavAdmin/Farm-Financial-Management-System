@@ -804,34 +804,15 @@ export const labourService = {
       const res = await api.get('/api/LabourAttendance');
       const data = Array.isArray(res.data) ? res.data : res.data?.data;
       if (Array.isArray(data) && data.length > 0) {
-<<<<<<< Updated upstream
-        const normalizedServer = data.map(normalizeAttendance);
-        const serverKeys = new Set(
-          normalizedServer.map((s) => `${s.date}|${s.labourId}|${s.workType}|${s.unitsWorked}|${s.amount}`)
-        );
-        const unsynced = pendingLocal.filter(
-          (p) => !serverKeys.has(`${p.date}|${p.labourId}|${p.workType}|${p.unitsWorked}|${p.amount}`)
-        );
-        const merged = [...unsynced, ...normalizedServer].sort(
-          (a, b) => (Number(b.id) || 0) - (Number(a.id) || 0)
-        );
-        writeStorage(STORAGE_KEYS.ATTENDANCE, merged);
-        return merged;
-=======
         const normalized = data.map((item, idx) => normalizeAttendanceRecord(item, idx));
         normalized.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (Number(b.id) || 0) - (Number(a.id) || 0));
         writeStorage(STORAGE_KEYS.ATTENDANCE, normalized);
         return normalized;
->>>>>>> Stashed changes
       }
     } catch {
       // fallback
     }
-<<<<<<< Updated upstream
-    return Array.isArray(localList) ? localList.map(normalizeAttendance) : SEED_ATTENDANCE;
-=======
     return readStorage(STORAGE_KEYS.ATTENDANCE, SEED_ATTENDANCE).map((item, idx) => normalizeAttendanceRecord(item, idx));
->>>>>>> Stashed changes
   },
 
   createAttendance: async (attendanceData) => {
@@ -864,11 +845,7 @@ export const labourService = {
           ? Math.max(0, Number(attendanceData.amount))
           : pay.amount);
 
-<<<<<<< Updated upstream
-    let newRecord = {
-=======
-    const newRecord = normalizeAttendanceRecord({
->>>>>>> Stashed changes
+    let newRecord = normalizeAttendanceRecord({
       id: nextId,
       attendanceCode: attendanceData.attendanceCode || nextCode,
       date,

@@ -40,6 +40,8 @@ function renderIcon(icon, type) {
   return null;
 }
 
+const MENU_OPEN_EVENT = 'agriman:table-action-menu-open';
+
 export default function TableActionMenu({
   items = [],
   align = 'right',
@@ -51,6 +53,8 @@ export default function TableActionMenu({
   const [isOpen, setIsOpen] = useState(false);
   const [position, setPosition] = useState(null);
   const buttonRef = useRef(null);
+  const menuRef = useRef(null);
+  const instanceIdRef = useRef(Math.random().toString(36).slice(2));
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -58,13 +62,40 @@ export default function TableActionMenu({
       setIsOpen(false);
       setPosition(null);
     };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        handleClose();
+        buttonRef.current?.focus();
+        return;
+      }
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && menuRef.current) {
+        const focusable = Array.from(menuRef.current.querySelectorAll('button[role="menuitem"]:not(:disabled)'));
+        if (focusable.length === 0) return;
+        e.preventDefault();
+        const currentIdx = focusable.indexOf(document.activeElement);
+        const nextIdx =
+          e.key === 'ArrowDown'
+            ? (currentIdx + 1) % focusable.length
+            : (currentIdx - 1 + focusable.length) % focusable.length;
+        focusable[nextIdx]?.focus();
+      }
+    };
+    const handleOtherOpen = (e) => {
+      if (e.detail !== instanceIdRef.current) {
+        handleClose();
+      }
+    };
     window.addEventListener('click', handleClose);
     window.addEventListener('resize', handleClose);
     window.addEventListener('scroll', handleClose, true);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener(MENU_OPEN_EVENT, handleOtherOpen);
     return () => {
       window.removeEventListener('click', handleClose);
       window.removeEventListener('resize', handleClose);
       window.removeEventListener('scroll', handleClose, true);
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener(MENU_OPEN_EVENT, handleOtherOpen);
     };
   }, [isOpen]);
 
@@ -76,8 +107,9 @@ export default function TableActionMenu({
       return;
     }
     if (!buttonRef.current) return;
+    window.dispatchEvent(new CustomEvent(MENU_OPEN_EVENT, { detail: instanceIdRef.current }));
     const rect = buttonRef.current.getBoundingClientRect();
-    const menuWidth = 148;
+    const menuWidth = 156;
     const menuHeight = items.length * 36 + 12;
 
     let left = align === 'left' ? rect.left : rect.right - menuWidth;
@@ -112,6 +144,7 @@ export default function TableActionMenu({
 
       {isOpen && position && createPortal(
         <div
+          ref={menuRef}
           className="table-action-menu-dropdown"
           style={{ top: `${position.top}px`, left: `${position.left}px` }}
           onClick={(e) => e.stopPropagation()}
@@ -119,6 +152,7 @@ export default function TableActionMenu({
         >
           {validItems.map((item, idx) => {
             const isDanger = item.danger || item.type === 'delete' || item.icon === 'delete';
+            const isSuccess = item.success || item.type === 'activate';
             const itemType =
               item.type ||
               (item.icon === 'view'
@@ -134,7 +168,7 @@ export default function TableActionMenu({
               <button
                 key={idx}
                 type="button"
-                className={`table-action-menu-item ${itemType} ${isDanger ? 'delete' : ''} ${
+                className={`table-action-menu-item ${itemType} ${isDanger ? 'delete' : ''} ${isSuccess ? 'activate' : ''} ${
                   item.disabled ? 'disabled' : ''
                 }`.trim()}
                 title={item.title || item.label}

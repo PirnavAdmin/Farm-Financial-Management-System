@@ -489,6 +489,24 @@
   font-style: italic;
 }
 
+.footer-sa-link {
+  color: rgba(100, 116, 139, 0.78);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  padding: 2px 4px;
+  border-radius: 4px;
+  transition: color 0.18s ease;
+  white-space: nowrap;
+}
+
+.footer-sa-link:hover,
+.footer-sa-link:focus-visible {
+  color: #064E32;
+  text-decoration: underline;
+  outline: none;
+}
+
 /* --------------------------------------------------------------------------
    4. RESPONSIVE LAYOUTS (Tablet & Mobile)
    -------------------------------------------------------------------------- */

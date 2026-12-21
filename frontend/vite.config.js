@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
 import { fileURLToPath } from 'node:url'
@@ -16,14 +17,28 @@ export default defineConfig(({ mode }) => {
     ? new https.Agent({ keepAlive: true, maxSockets: 6 })
     : new http.Agent({ keepAlive: true, maxSockets: 6 })
 
+  const stripMediaPipeSourceMap = {
+    name: 'strip-mediapipe-sourcemap',
+    enforce: 'pre',
+    load(id) {
+      const cleanId = id.split('?')[0].replace(/\\/g, '/')
+      if (cleanId.endsWith('@mediapipe/tasks-vision/vision_bundle.mjs')) {
+        const raw = fs.readFileSync(cleanId, 'utf8')
+        return { code: raw.replace(/\/\/# sourceMappingURL=.*$/gm, ''), map: null }
+      }
+      return null
+    }
+  }
+
   return {
-    plugins: [react()],
+    plugins: [stripMediaPipeSourceMap, react()],
     cacheDir: '.vite-cache',
     resolve: {
       dedupe: ['react', 'react-dom']
     },
     optimizeDeps: {
-      include: ['i18next', 'react-i18next', 'pdfjs-dist', 'mammoth', 'tesseract.js']
+      include: ['i18next', 'react-i18next', 'pdfjs-dist', 'mammoth', 'tesseract.js'],
+      exclude: ['@mediapipe/tasks-vision']
     },
     server: {
       proxy: {
@@ -37,6 +52,12 @@ export default defineConfig(({ mode }) => {
           headers: {
             'ngrok-skip-browser-warning': 'true'
           }
+        },
+        '/pincode-api': {
+          target: 'https://api.postalpincode.in',
+          changeOrigin: true,
+          secure: true,
+          rewrite: (path) => path.replace(/^\/pincode-api/, '')
         }
       }
     }
