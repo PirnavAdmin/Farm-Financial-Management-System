@@ -32,9 +32,34 @@ public class Machinery
     [MaxLength(50)]
     public string? FuelType { get; set; }
 
+    [MaxLength(100)]
+    public string? SerialNumber { get; set; }
+
+    [Column(TypeName = "decimal(10,2)")]
+    public decimal? TankCapacityLitres { get; set; }
+
+    [MaxLength(100)]
+    public string? BatteryCapacity { get; set; }
+
+    public int? NumberOfBatteries { get; set; }
+
+    public DateTime? WarrantyExpiryDate { get; set; }
+
+    [Column(TypeName = "longtext")]
+    public string? EquipmentPhoto { get; set; }
+
     [Required]
     [MaxLength(50)]
     public string Status { get; set; } = "Active";
+
+    [MaxLength(100)]
+    public string? ModelNumber { get; set; }
+
+    [MaxLength(100)]
+    public string? Manufacturer { get; set; }
+
+    [MaxLength(500)]
+    public string? Notes { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

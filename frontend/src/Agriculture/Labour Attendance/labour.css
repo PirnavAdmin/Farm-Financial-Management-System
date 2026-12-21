@@ -452,13 +452,14 @@
 .lb-table-labourers th:nth-child(8), .lb-table-labourers td:nth-child(8) { width: 7%; }
 
 .lb-table-attendance th:nth-child(1), .lb-table-attendance td:nth-child(1) { width: 12%; }
-.lb-table-attendance th:nth-child(2), .lb-table-attendance td:nth-child(2) { width: 20%; }
-.lb-table-attendance th:nth-child(3), .lb-table-attendance td:nth-child(3) { width: 18%; }
-.lb-table-attendance th:nth-child(4), .lb-table-attendance td:nth-child(4) { width: 14%; }
-.lb-table-attendance th:nth-child(5), .lb-table-attendance td:nth-child(5) { width: 9.5%; }
-.lb-table-attendance th:nth-child(6), .lb-table-attendance td:nth-child(6) { width: 8.5%; }
+.lb-table-attendance th:nth-child(2), .lb-table-attendance td:nth-child(2) { width: 18%; }
+.lb-table-attendance th:nth-child(3), .lb-table-attendance td:nth-child(3) { width: 17%; }
+.lb-table-attendance th:nth-child(4), .lb-table-attendance td:nth-child(4) { width: 13%; }
+.lb-table-attendance th:nth-child(5), .lb-table-attendance td:nth-child(5) { width: 8.5%; }
+.lb-table-attendance th:nth-child(6), .lb-table-attendance td:nth-child(6) { width: 7.5%; }
 .lb-table-attendance th:nth-child(7), .lb-table-attendance td:nth-child(7) { width: 12%; }
-.lb-table-attendance th:nth-child(8), .lb-table-attendance td:nth-child(8) { width: 6%; }
+.lb-table-attendance th:nth-child(8), .lb-table-attendance td:nth-child(8) { width: 7%; }
+.lb-table-attendance th:nth-child(9), .lb-table-attendance td:nth-child(9) { width: 5%; }
 
 .lb-table-worktypes th:nth-child(1), .lb-table-worktypes td:nth-child(1) { width: 10%; }
 .lb-table-worktypes th:nth-child(2), .lb-table-worktypes td:nth-child(2) { width: 19%; }
@@ -1868,6 +1869,161 @@
 .lb-attendance-status-present { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
 .lb-attendance-status-half-day { background: #ffedd5; color: #9a3412; border-color: #fed7aa; }
 .lb-attendance-status-absent { background: #fee2e2; color: #991b1b; border-color: #fecaca; }
+
+.lb-daily-sheet {
+  border: 1px solid #dfe7df;
+  border-radius: 12px;
+  background: #ffffff;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(22, 46, 29, 0.035);
+}
+
+.lb-daily-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  background: linear-gradient(115deg, #f3f8f3 0%, #ffffff 78%);
+  border-bottom: 1px solid #edf1ed;
+}
+
+.lb-daily-sheet-eyebrow {
+  display: block;
+  margin-bottom: 2px;
+  color: #237344;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+}
+
+.lb-daily-sheet-head h2 {
+  margin: 0;
+  color: #172a20;
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.lb-daily-sheet-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.lb-daily-nav,
+.lb-daily-today {
+  min-height: 38px;
+  border: 1px solid #d7e1d8;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #526357;
+  cursor: pointer;
+}
+
+.lb-daily-nav {
+  width: 38px;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.lb-daily-today {
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.lb-daily-date {
+  min-height: 38px;
+  border: 1px solid #d7e1d8;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #34463a;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.lb-daily-add {
+  min-height: 38px !important;
+  margin-left: 4px;
+}
+
+.lb-daily-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(100px, 1fr));
+  background: #fbfdfb;
+}
+
+.lb-daily-summary > div {
+  min-height: 58px;
+  padding: 9px 12px;
+  border-right: 1px solid #edf1ed;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+}
+
+.lb-daily-summary > div:last-child {
+  border-right: 0;
+}
+
+.lb-daily-summary span {
+  color: #647568;
+  font-size: 10.5px;
+}
+
+.lb-daily-summary strong {
+  color: #172a20;
+  font-size: 17px;
+}
+
+.lb-daily-status {
+  min-height: 32px;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 999px;
+  padding: 5px 28px 5px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  outline: none;
+}
+
+@media (max-width: 900px) {
+  .lb-daily-sheet-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .lb-daily-sheet-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .lb-daily-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .lb-daily-summary > div {
+    border-right: 0;
+    border-bottom: 1px solid #edf1ed;
+  }
+
+}
+
+@media (max-width: 480px) {
+  .lb-daily-date {
+    width: 145px;
+  }
+
+  .lb-daily-add {
+    width: 100%;
+    margin: 4px 0 0;
+  }
+}
 
 .lb-attendance-warning {
   border: 1px solid #fbbf24;

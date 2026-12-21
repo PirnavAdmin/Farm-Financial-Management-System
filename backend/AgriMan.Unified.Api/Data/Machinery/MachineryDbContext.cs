@@ -29,6 +29,12 @@ public class MachineryDbContext : DbContext
             entity.Property(e => e.CurrentValue).HasColumnType("decimal(18,2)").HasDefaultValue(0m);
             entity.Property(e => e.FuelType).HasMaxLength(50);
             entity.Property(e => e.Status).IsRequired().HasMaxLength(50).HasDefaultValue("Active");
+            entity.Property(e => e.ModelNumber).HasMaxLength(100);
+            entity.Property(e => e.Manufacturer).HasMaxLength(100);
+            entity.Property(e => e.SerialNumber).HasMaxLength(100);
+            entity.Property(e => e.TankCapacityLitres).HasColumnType("decimal(10,2)");
+            entity.Property(e => e.BatteryCapacity).HasMaxLength(100);
+            entity.Property(e => e.Notes).HasMaxLength(500);
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
             entity.HasIndex(e => e.MachineName);

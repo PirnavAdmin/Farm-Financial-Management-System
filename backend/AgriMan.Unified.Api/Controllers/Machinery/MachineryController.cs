@@ -22,6 +22,7 @@ public class MachineryController : ControllerBase
         "Plough",
         "Seeder",
         "Sprayer",
+        "Drone Spraying Machine",
         "Thresher",
         "Water Pump",
         "Trailer",
@@ -40,11 +41,10 @@ public class MachineryController : ControllerBase
 
     private static readonly List<string> DefaultStatuses =
     [
-        "Active",
-        "Under Maintenance",
-        "Idle",
-        "Out of Service",
-        "Sold"
+        "Available",
+        "Rented/In Use",
+        "Under Repair",
+        "Retired"
     ];
 
     public MachineryController(MachineryDbContext db)
@@ -72,6 +72,7 @@ public class MachineryController : ControllerBase
                 m.MachineName.Contains(term) ||
                 m.MachineType.Contains(term) ||
                 (m.RegistrationNo != null && m.RegistrationNo.Contains(term)) ||
+                (m.SerialNumber != null && m.SerialNumber.Contains(term)) ||
                 (m.FuelType != null && m.FuelType.Contains(term)) ||
                 m.Status.Contains(term));
         }
@@ -108,6 +109,15 @@ public class MachineryController : ControllerBase
                 CurrentValue = m.CurrentValue,
                 FuelType = m.FuelType,
                 Status = m.Status,
+                ModelNumber = m.ModelNumber,
+                Manufacturer = m.Manufacturer,
+                SerialNumber = m.SerialNumber,
+                TankCapacityLitres = m.TankCapacityLitres,
+                BatteryCapacity = m.BatteryCapacity,
+                NumberOfBatteries = m.NumberOfBatteries,
+                WarrantyExpiryDate = m.WarrantyExpiryDate,
+                EquipmentPhoto = m.EquipmentPhoto,
+                Notes = m.Notes,
                 CreatedAt = m.CreatedAt,
                 UpdatedAt = m.UpdatedAt,
                 ExpenseCount = m.Expenses.Count,
@@ -141,6 +151,15 @@ public class MachineryController : ControllerBase
                 CurrentValue = m.CurrentValue,
                 FuelType = m.FuelType,
                 Status = m.Status,
+                ModelNumber = m.ModelNumber,
+                Manufacturer = m.Manufacturer,
+                SerialNumber = m.SerialNumber,
+                TankCapacityLitres = m.TankCapacityLitres,
+                BatteryCapacity = m.BatteryCapacity,
+                NumberOfBatteries = m.NumberOfBatteries,
+                WarrantyExpiryDate = m.WarrantyExpiryDate,
+                EquipmentPhoto = m.EquipmentPhoto,
+                Notes = m.Notes,
                 CreatedAt = m.CreatedAt,
                 UpdatedAt = m.UpdatedAt,
                 ExpenseCount = m.Expenses.Count,
@@ -185,6 +204,15 @@ public class MachineryController : ControllerBase
             CurrentValue = request.CurrentValue ?? 0m,
             FuelType = string.IsNullOrWhiteSpace(request.FuelType) ? null : request.FuelType.Trim(),
             Status = string.IsNullOrWhiteSpace(request.Status) ? "Active" : request.Status.Trim(),
+            ModelNumber = string.IsNullOrWhiteSpace(request.ModelNumber) ? null : request.ModelNumber.Trim(),
+            Manufacturer = string.IsNullOrWhiteSpace(request.Manufacturer) ? null : request.Manufacturer.Trim(),
+            Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim(),
+            SerialNumber = string.IsNullOrWhiteSpace(request.SerialNumber) ? null : request.SerialNumber.Trim(),
+            TankCapacityLitres = request.TankCapacityLitres,
+            BatteryCapacity = string.IsNullOrWhiteSpace(request.BatteryCapacity) ? null : request.BatteryCapacity.Trim(),
+            NumberOfBatteries = request.NumberOfBatteries,
+            WarrantyExpiryDate = request.WarrantyExpiryDate,
+            EquipmentPhoto = request.EquipmentPhoto,
             CreatedAt = DateTime.UtcNow
         };
 
@@ -232,6 +260,15 @@ public class MachineryController : ControllerBase
         entity.CurrentValue = request.CurrentValue ?? 0m;
         entity.FuelType = string.IsNullOrWhiteSpace(request.FuelType) ? null : request.FuelType.Trim();
         entity.Status = string.IsNullOrWhiteSpace(request.Status) ? "Active" : request.Status.Trim();
+        entity.ModelNumber = string.IsNullOrWhiteSpace(request.ModelNumber) ? null : request.ModelNumber.Trim();
+        entity.Manufacturer = string.IsNullOrWhiteSpace(request.Manufacturer) ? null : request.Manufacturer.Trim();
+        entity.Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
+        entity.SerialNumber = string.IsNullOrWhiteSpace(request.SerialNumber) ? null : request.SerialNumber.Trim();
+        entity.TankCapacityLitres = request.TankCapacityLitres;
+        entity.BatteryCapacity = string.IsNullOrWhiteSpace(request.BatteryCapacity) ? null : request.BatteryCapacity.Trim();
+        entity.NumberOfBatteries = request.NumberOfBatteries;
+        entity.WarrantyExpiryDate = request.WarrantyExpiryDate;
+        entity.EquipmentPhoto = request.EquipmentPhoto;
         entity.UpdatedAt = DateTime.UtcNow;
 
         if (!string.Equals(previousName, newName, StringComparison.Ordinal))
@@ -468,6 +505,15 @@ public class MachineryController : ControllerBase
         CurrentValue = entity.CurrentValue,
         FuelType = entity.FuelType,
         Status = entity.Status,
+        ModelNumber = entity.ModelNumber,
+        Manufacturer = entity.Manufacturer,
+        SerialNumber = entity.SerialNumber,
+        TankCapacityLitres = entity.TankCapacityLitres,
+        BatteryCapacity = entity.BatteryCapacity,
+        NumberOfBatteries = entity.NumberOfBatteries,
+        WarrantyExpiryDate = entity.WarrantyExpiryDate,
+        EquipmentPhoto = entity.EquipmentPhoto,
+        Notes = entity.Notes,
         CreatedAt = entity.CreatedAt,
         UpdatedAt = entity.UpdatedAt,
         ExpenseCount = expenseCount,
