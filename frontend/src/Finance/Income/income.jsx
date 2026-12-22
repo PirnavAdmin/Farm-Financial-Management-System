@@ -1129,7 +1129,7 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
                     <th>{t('Code')}</th>
                     <th>{t('Name')}</th>
                     <th>{t('Source')}</th>
-                    <th>{t('Transactions')}</th>
+                    <th className="income-cat-tx-col">{t('Transactions')}</th>
                     <th>{t('Status')}</th>
                     <th className="income-cat-actions-col">{t('Actions')}</th>
                   </tr>
@@ -1143,7 +1143,7 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
                         {cat.description && <div className="income-cat-desc">{cat.description}</div>}
                       </td>
                       <td>{cat.source || '—'}</td>
-                      <td>{cat.transactionCount ?? 0}</td>
+                      <td className="income-cat-tx-cell">{cat.transactionCount ?? 0}</td>
                       <td>
                         <span className={`income-cat-status-badge ${cat.isActive ? 'is-active' : 'is-inactive'}`}>
                           {cat.isActive ? t('Active') : t('Inactive')}
@@ -1172,30 +1172,31 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
                           </div>
                         ) : (
                           <div className="income-cat-row-actions">
-                            <button
-                              type="button"
-                              className="income-cat-btn"
-                              disabled={saving}
-                              onClick={() => startEdit(cat)}
-                            >
-                              {t('Edit')}
-                            </button>
-                            <button
-                              type="button"
-                              className={`income-cat-btn ${cat.isActive ? 'is-warn' : 'is-activate'}`}
-                              disabled={saving}
-                              onClick={() => handleToggleStatus(cat)}
-                            >
-                              {cat.isActive ? t('Deactivate') : t('Activate')}
-                            </button>
-                            <button
-                              type="button"
-                              className="income-cat-btn is-danger"
-                              disabled={saving}
-                              onClick={() => setConfirmDeleteId(cat.id)}
-                            >
-                              {t('Delete')}
-                            </button>
+                            <TableActionMenu
+                              ariaLabel={`${t('Actions')} - ${cat.name}`}
+                              items={[
+                                {
+                                  label: t('Edit'),
+                                  icon: 'edit',
+                                  disabled: saving,
+                                  onClick: () => startEdit(cat),
+                                },
+                                {
+                                  label: cat.isActive ? t('Deactivate') : t('Activate'),
+                                  type: cat.isActive ? 'deactivate' : 'activate',
+                                  success: !cat.isActive,
+                                  disabled: saving,
+                                  onClick: () => handleToggleStatus(cat),
+                                },
+                                {
+                                  label: t('Delete'),
+                                  icon: 'delete',
+                                  danger: true,
+                                  disabled: saving,
+                                  onClick: () => setConfirmDeleteId(cat.id),
+                                },
+                              ]}
+                            />
                           </div>
                         )}
                       </td>

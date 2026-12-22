@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight, CheckCircle2, RotateCcw } from 'lucide-react'
-import { ACTION_WORKFLOWS, validateActionWorkflow } from '../data/aiProDemoData.js'
+import { ACTION_WORKFLOWS, validateActionWorkflow } from '../data/aiProConfig.js'
 import { aiProService } from '../services/aiProService.js'
 import PreviewDataBadge from './PreviewDataBadge.jsx'
 
@@ -76,7 +76,7 @@ export default function AiActionCentre() {
               <strong style={{ fontSize: 14.5 }}>{w.label}</strong>
               <PreviewDataBadge label="Live API" variant="live" />
             </div>
-            <span className="ai-pro-desc">{w.desc.replace(/^Preview\s+/i, 'Directly ')}</span>
+            <span className="ai-pro-desc">{w.desc}</span>
           </button>
         ))}
       </div>

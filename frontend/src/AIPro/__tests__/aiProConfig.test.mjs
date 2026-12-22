@@ -2,15 +2,16 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   ACTION_WORKFLOWS,
-  getDemoAssistantReply,
+  SUGGESTED_PROMPTS,
   validateActionWorkflow,
-} from '../data/aiProDemoData.js'
+} from '../data/aiProConfig.js'
 
-test('getDemoAssistantReply returns clearly labelled demo replies by topic', () => {
-  assert.match(getDemoAssistantReply('Best crop for Kharif?'), /Demo Response/i)
-  assert.match(getDemoAssistantReply('income vs expense'), /Income|Cash flow/i)
-  assert.match(getDemoAssistantReply('low stock items'), /Urea|stock/i)
-  assert.match(getDemoAssistantReply('hello', 0, 'te'), /తెలుగు/)
+test('SUGGESTED_PROMPTS provides live prompts for en and te without sample wording', () => {
+  assert.ok(SUGGESTED_PROMPTS.en.length > 0)
+  assert.ok(SUGGESTED_PROMPTS.te.length > 0)
+  for (const prompt of SUGGESTED_PROMPTS.en) {
+    assert.doesNotMatch(prompt, /sample|demo|preview/i)
+  }
 })
 
 test('validateActionWorkflow enforces required and positive numeric fields', () => {

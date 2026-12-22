@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Maximize2, Send, Sparkles, X } from 'lucide-react'
-import { SUGGESTED_PROMPTS } from './data/aiProDemoData.js'
+import { SUGGESTED_PROMPTS } from './data/aiProConfig.js'
 import { aiProService } from './services/aiProService.js'
 import PreviewDataBadge from './components/PreviewDataBadge.jsx'
 import './aiPro.css'
@@ -140,7 +140,7 @@ export default function FloatingAiAssistant({ onOpenWorkspace }) {
                 )}
                 {m.role === 'assistant' && (
                   <PreviewDataBadge
-                    label={m.isLiveData ? 'Live Data' : 'Offline Fallback'}
+                    label={m.isLiveData ? 'Live Data' : 'Unavailable'}
                     variant={m.isLiveData ? 'live' : 'preview'}
                   />
                 )}

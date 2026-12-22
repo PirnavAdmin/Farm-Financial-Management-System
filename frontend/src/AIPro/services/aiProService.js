@@ -1,5 +1,4 @@
 import api from '../../services/api.js'
-import { getDemoAssistantReply } from '../data/aiProDemoData.js'
 
 const INR = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 })
 
@@ -62,7 +61,7 @@ function buildFallbackPestAdvisories(cropNames = []) {
   ]
   const normalized = cropNames.map((n) => String(n || '').toLowerCase())
   const matched = all.filter((a) => normalized.some((n) => n.includes(a.crop.split('(')[0].trim().toLowerCase())))
-  return matched.length > 0 ? matched : all.slice(0, 3)
+  return matched
 }
 
 async function buildLiveIntelligenceFromExistingApis() {
@@ -326,20 +325,7 @@ export const aiProService = {
         throw err
       }
       if (isRouteUnavailableError(err) || !err?.response || err?.response?.status >= 502) {
-        try {
-          return await buildLiveChatFromExistingApis({ message, language, attachmentName, variantIndex })
-        } catch {
-          return {
-            reply: `${getDemoAssistantReply(message, variantIndex, language)} (Backend API is currently unreachable — showing offline fallback.)`,
-            topic: 'offline',
-            dataSource: 'offline-fallback',
-            isLiveData: false,
-            language,
-            generatedAtUtc: new Date().toISOString(),
-            highlights: [],
-            suggestedFollowUps: [],
-          }
-        }
+        return await buildLiveChatFromExistingApis({ message, language, attachmentName, variantIndex })
       }
       throw new Error(err?.response?.data?.message || err.message || 'AI Pro request failed.')
     }

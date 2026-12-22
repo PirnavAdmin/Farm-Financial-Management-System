@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Check, Copy, RefreshCw, Sparkles, ThumbsDown, ThumbsUp, Volume2 } from 'lucide-react'
-import { SUGGESTED_PROMPTS } from '../data/aiProDemoData.js'
+import { SUGGESTED_PROMPTS } from '../data/aiProConfig.js'
 import PreviewDataBadge from './PreviewDataBadge.jsx'
 
 export default function ChatPanel({
@@ -75,7 +75,7 @@ export default function ChatPanel({
             {m.role === 'assistant' && (
               <div className="ai-msg-actions">
                 <PreviewDataBadge
-                  label={m.isLiveData === false ? 'Fallback' : 'Live Data'}
+                  label={m.isLiveData === false ? 'Unavailable' : 'Live Data'}
                   variant={m.isLiveData === false ? 'preview' : 'live'}
                 />
                 <button
