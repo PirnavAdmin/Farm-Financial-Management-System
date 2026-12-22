@@ -1,7 +1,9 @@
 import React, { useState } from 'react'
 import { X } from 'lucide-react'
+import { hasSuperAdminToken } from '../../services/superAdminService.js'
 
 export default function CompanyDetailModal({ company, mode = 'view', userCount = 0, onClose, onSave }) {
+  const isLive = hasSuperAdminToken()
   const [form, setForm] = useState({
     name: company.name || '',
     type: company.type || 'Organization',
@@ -80,9 +82,11 @@ export default function CompanyDetailModal({ company, mode = 'view', userCount =
             </div>
           ) : (
             <>
-              <div className="sa-notice-inline">
-                Preview only — edits update the sample list on screen and are not saved to a live database.
-              </div>
+              {!isLive && (
+                <div className="sa-notice-inline">
+                  Preview only — edits update the sample list on screen and are not saved to a live database.
+                </div>
+              )}
               <div className="sa-form-grid">
                 <div className="sa-field">
                   <label htmlFor="ec-name">Company Name</label>
@@ -122,7 +126,7 @@ export default function CompanyDetailModal({ company, mode = 'view', userCount =
           </button>
           {mode === 'edit' && (
             <button type="submit" className="sa-btn-accent">
-              Save Changes (Preview)
+              {isLive ? 'Save Changes' : 'Save Changes (Preview)'}
             </button>
           )}
         </div>

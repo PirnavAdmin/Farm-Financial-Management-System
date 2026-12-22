@@ -1,8 +1,10 @@
 import React, { useState } from 'react'
 import { X } from 'lucide-react'
 import { ROLE_DESCRIPTIONS, USER_ROLES } from '../data/superAdminDemoData.js'
+import { hasSuperAdminToken } from '../../services/superAdminService.js'
 
 export default function UserDetailModal({ user, companies = [], mode = 'view', onClose, onSave }) {
+  const isLive = hasSuperAdminToken()
   const [form, setForm] = useState({
     name: user.name || '',
     companyId: user.companyId || '',
@@ -78,9 +80,11 @@ export default function UserDetailModal({ user, companies = [], mode = 'view', o
             </div>
           ) : (
             <>
-              <div className="sa-notice-inline">
-                Preview only — edits update the sample list on screen and do not change live user accounts.
-              </div>
+              {!isLive && (
+                <div className="sa-notice-inline">
+                  Preview only — edits update the sample list on screen and do not change live user accounts.
+                </div>
+              )}
               <div className="sa-form-grid">
                 <div className="sa-field">
                   <label htmlFor="eu-name">User Name</label>
@@ -121,7 +125,7 @@ export default function UserDetailModal({ user, companies = [], mode = 'view', o
           </button>
           {mode === 'edit' && (
             <button type="submit" className="sa-btn-accent">
-              Save Changes (Preview)
+              {isLive ? 'Save Changes' : 'Save Changes (Preview)'}
             </button>
           )}
         </div>

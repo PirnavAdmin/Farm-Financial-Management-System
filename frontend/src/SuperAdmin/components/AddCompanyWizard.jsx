@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Building2, Camera, Check, Upload, User, X } from 'lucide-react'
 import CameraCaptureModal from './CameraCaptureModal.jsx'
+import { hasSuperAdminToken } from '../../services/superAdminService.js'
 
 const INDIVIDUAL_STEPS = [
   { num: 1, label: 'Farm Owner Profile' },
@@ -221,6 +222,7 @@ function DetailedAddressFields({ prefix, addr, onChange, errors, status, postOff
 }
 
 export default function AddCompanyWizard({ onClose, onConfirm }) {
+  const isLive = hasSuperAdminToken()
   const [registrationType, setRegistrationType] = useState('individual')
   const [step, setStep] = useState(1)
 
@@ -619,9 +621,11 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
           {/* ---------- INDIVIDUAL: Step 2 (Review) ---------- */}
           {registrationType === 'individual' && step === 2 && (
             <>
-              <div className="sa-notice-inline">
-                Preview Mode: Confirming adds this Individual Farm Owner to the sample list only. No live account is created.
-              </div>
+              {!isLive && (
+                <div className="sa-notice-inline">
+                  Preview Mode: Confirming adds this Individual Farm Owner to the sample list only. No live account is created.
+                </div>
+              )}
               <div className="sa-detail-grid">
                 <div className="sa-detail-item">
                   <span className="sa-detail-label">Registration Type</span>
@@ -768,9 +772,11 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
           {/* ---------- COMPANY: Step 3 (Review) ---------- */}
           {registrationType === 'company' && step === 3 && (
             <>
-              <div className="sa-notice-inline">
-                Preview Mode: Confirming adds this Company and its primary Farm Owner to the sample list only. No live account is created.
-              </div>
+              {!isLive && (
+                <div className="sa-notice-inline">
+                  Preview Mode: Confirming adds this Company and its primary Farm Owner to the sample list only. No live account is created.
+                </div>
+              )}
               <h4 style={{ margin: '0 0 10px', fontSize: 13.5, color: 'var(--sa-accent)' }}>Company Details</h4>
               <div className="sa-detail-grid" style={{ marginBottom: 16 }}>
                 <div className="sa-detail-item">
@@ -842,7 +848,7 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
           ) : (
             <button type="button" className="sa-btn-accent" onClick={handleConfirm}>
               <Check size={14} aria-hidden="true" />
-              <span>Confirm (Preview)</span>
+              <span>{isLive ? 'Confirm' : 'Confirm (Preview)'}</span>
             </button>
           )}
         </div>
