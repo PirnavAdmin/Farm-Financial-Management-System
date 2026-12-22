@@ -89,6 +89,7 @@ export default function ComposerBar({
           className={`ai-btn-icon${showVoiceBar ? ' active' : ''}`}
           title="Voice controls (Speech-to-Text & Read Aloud)"
           aria-label="Toggle voice controls"
+          aria-pressed={showVoiceBar}
           onClick={onToggleVoiceBar}
         >
           <Mic size={18} aria-hidden="true" />

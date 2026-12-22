@@ -13,8 +13,8 @@ const TABS = [
   { key: 'sales', label: 'Sales' },
 ]
 
-export default function IntelligenceDashboard() {
-  const [subTab, setSubTab] = useState('agri')
+export default function IntelligenceDashboard({ initialSubTab = 'agri' }) {
+  const [subTab, setSubTab] = useState(initialSubTab || 'agri')
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)

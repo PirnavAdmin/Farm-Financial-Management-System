@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import api from '../../services/api.js'
-import { aiProService } from '../services/aiProService.js'
+import { aiProService, parseChatActionIntent } from '../services/aiProService.js'
 
 test('sendChatMessage falls back to live AGRIMAN endpoints when /api/ai-pro/chat returns 404 or 502', async () => {
   const originalPost = api.post
@@ -113,5 +113,61 @@ test('executeActionWorkflow builds exact AGRIMAN API payloads for income, expens
     assert.equal(calls[3].payload.netAmount, 850000)
   } finally {
     api.post = originalPost
+  }
+})
+
+test('parseChatActionIntent extracts inline expense & income chat commands', () => {
+  const exp = parseChatActionIntent('add expense Fertilizer 4500 Cotton')
+  assert.equal(exp?.workflowKey, 'expense')
+  assert.equal(exp?.readyToSave, true)
+  assert.equal(exp?.values.amount, '4500')
+  assert.equal(exp?.values.category, 'Fertilizers')
+  assert.equal(exp?.values.crop, 'Cotton')
+
+  const inc = parseChatActionIntent('record income Cotton Sales 85000 UPI')
+  assert.equal(inc?.workflowKey, 'income')
+  assert.equal(inc?.readyToSave, true)
+  assert.equal(inc?.values.amount, '85000')
+  assert.equal(inc?.values.mode, 'UPI')
+})
+
+test('sendChatMessage answers farmer and loan chatbot queries with actions and follow-ups', async () => {
+  const originalPost = api.post
+  const originalGet = api.get
+
+  api.post = async () => {
+    const err = new Error('Not found')
+    err.response = { status: 404 }
+    throw err
+  }
+  api.get = async (url) => {
+    if (url === '/api/Dashboard/summary') {
+      return { data: { totalIncome: 500000, totalExpenses: 120000, netProfit: 380000 } }
+    }
+    if (url === '/api/Farmers') {
+      return { data: [{ id: 1, farmerName: 'Prathap', village: 'Guntur', totalLand: 12 }] }
+    }
+    if (url === '/api/Farms') {
+      return { data: [{ id: 1, farmName: 'Mango Farm', totalArea: 50 }] }
+    }
+    if (url === '/api/Loan/summary') {
+      return { data: { totalOutstandingPrincipal: 91931, activeLoansCount: 2 } }
+    }
+    return { data: [] }
+  }
+
+  try {
+    const farmerRes = await aiProService.sendChatMessage({ message: 'how many farmers do we have?' })
+    assert.equal(farmerRes.topic, 'farmers')
+    assert.match(farmerRes.reply, /Prathap/i)
+    assert.ok(Array.isArray(farmerRes.actions) && farmerRes.actions.length > 0)
+    assert.ok(Array.isArray(farmerRes.suggestedFollowUps) && farmerRes.suggestedFollowUps.length > 0)
+
+    const loanRes = await aiProService.sendChatMessage({ message: 'show loans summary' })
+    assert.equal(loanRes.topic, 'loans')
+    assert.match(loanRes.reply, /91,931/)
+  } finally {
+    api.post = originalPost
+    api.get = originalGet
   }
 })

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Check, Copy, RefreshCw, Sparkles, ThumbsDown, ThumbsUp, Volume2 } from 'lucide-react'
+import { ArrowUpRight, Check, CheckCircle2, Copy, RefreshCw, Sparkles, ThumbsDown, ThumbsUp, Volume2 } from 'lucide-react'
 import { SUGGESTED_PROMPTS } from '../data/aiProConfig.js'
 import PreviewDataBadge from './PreviewDataBadge.jsx'
 
@@ -7,10 +7,13 @@ export default function ChatPanel({
   conversation,
   language,
   isGenerating,
+  executingActionId,
   onSelectPrompt,
   onRegenerate,
   onFeedback,
   onSpeakText,
+  onExecutePendingAction,
+  onNavigateAction,
 }) {
   const [copiedId, setCopiedId] = useState(null)
   const endRef = useRef(null)
@@ -52,7 +55,12 @@ export default function ChatPanel({
           </div>
         </div>
       ) : (
-        messages.map((m) => (
+        messages.map((m, msgIndex) => {
+          const isLastAssistant =
+            m.role === 'assistant' &&
+            msgIndex === messages.map((item) => item.role).lastIndexOf('assistant')
+
+          return (
           <div key={m.id} className={`ai-msg-row ${m.role}`}>
             <div className={`ai-msg-bubble ${m.role}`}>
               {m.imageUrl && (
@@ -61,6 +69,30 @@ export default function ChatPanel({
               {m.text}
             </div>
 
+            {m.role === 'assistant' && m.pendingAction && (
+              <div className="ai-pending-card">
+                <div className="ai-pending-summary">{m.pendingAction.summary}</div>
+                <div className="ai-pending-buttons">
+                  {m.actionSaved ? (
+                    <span className="ai-status-pill">
+                      <CheckCircle2 size={12} aria-hidden="true" style={{ marginRight: 4 }} />
+                      {m.actionSaved.reference ? `Saved (${m.actionSaved.reference})` : 'Saved to AGRIMAN'}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="ai-btn-primary"
+                      style={{ height: 30, fontSize: 12, padding: '0 12px' }}
+                      disabled={executingActionId === m.id}
+                      onClick={() => onExecutePendingAction?.(m.id, m.pendingAction)}
+                    >
+                      {executingActionId === m.id ? 'Saving...' : 'Confirm & Save to AGRIMAN'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             {m.role === 'assistant' && Array.isArray(m.highlights) && m.highlights.length > 0 && (
               <div className="ai-highlight-row">
                 {m.highlights.map((h) => (
@@ -68,6 +100,22 @@ export default function ChatPanel({
                     <span>{h.label}:</span>
                     <strong>{h.value}</strong>
                   </span>
+                ))}
+              </div>
+            )}
+
+            {m.role === 'assistant' && Array.isArray(m.actions) && m.actions.length > 0 && (
+              <div className="ai-action-chips">
+                {m.actions.map((act) => (
+                  <button
+                    key={`${act.target}-${act.workflowKey || act.subTab}-${act.label}`}
+                    type="button"
+                    className="ai-action-chip"
+                    onClick={() => onNavigateAction?.(act)}
+                  >
+                    <span>{act.label}</span>
+                    <ArrowUpRight size={12} aria-hidden="true" />
+                  </button>
                 ))}
               </div>
             )}
@@ -126,8 +174,24 @@ export default function ChatPanel({
                 </button>
               </div>
             )}
+
+            {isLastAssistant && !isGenerating && Array.isArray(m.suggestedFollowUps) && m.suggestedFollowUps.length > 0 && (
+              <div className="ai-followup-row">
+                {m.suggestedFollowUps.map((followUp) => (
+                  <button
+                    key={followUp}
+                    type="button"
+                    className="ai-chip"
+                    onClick={() => onSelectPrompt(followUp)}
+                  >
+                    {followUp}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
-        ))
+          )
+        })
       )}
 
       {isGenerating && (

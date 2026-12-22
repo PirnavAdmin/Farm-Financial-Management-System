@@ -4,8 +4,8 @@ import { ACTION_WORKFLOWS, validateActionWorkflow } from '../data/aiProConfig.js
 import { aiProService } from '../services/aiProService.js'
 import PreviewDataBadge from './PreviewDataBadge.jsx'
 
-export default function AiActionCentre() {
-  const [selectedKey, setSelectedKey] = useState(ACTION_WORKFLOWS[0].key)
+export default function AiActionCentre({ initialWorkflowKey }) {
+  const [selectedKey, setSelectedKey] = useState(initialWorkflowKey || ACTION_WORKFLOWS[0].key)
   const [step, setStep] = useState(1) // 1: Input, 2: Review, 3: Saved Confirmation
   const [values, setValues] = useState({})
   const [errors, setErrors] = useState({})

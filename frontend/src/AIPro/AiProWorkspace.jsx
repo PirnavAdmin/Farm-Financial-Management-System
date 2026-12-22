@@ -10,6 +10,18 @@ import AiActionCentre from './components/AiActionCentre.jsx'
 import './aiPro.css'
 
 const STORAGE_KEY = 'agriman_aipro_conversations_v2'
+const NAV_INTENT_KEY = 'agriman_aipro_nav_intent'
+
+function readInitialNavIntent() {
+  try {
+    const raw = sessionStorage.getItem(NAV_INTENT_KEY)
+    if (!raw) return null
+    sessionStorage.removeItem(NAV_INTENT_KEY)
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
 
 function getDefaultConversations() {
   return [
@@ -38,12 +50,15 @@ function loadSavedConversations() {
     if (!raw) return getDefaultConversations()
     const parsed = JSON.parse(raw)
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed.map((conv) => ({
+      const cleaned = parsed.map((conv) => ({
         ...conv,
         messages: Array.isArray(conv.messages)
-          ? conv.messages.map((m) => ({ ...m, imageUrl: null })) // blob URLs don't survive reload
+          ? conv.messages
+              .filter((m) => !String(m?.text || '').includes('Demo Response'))
+              .map((m) => ({ ...m, imageUrl: null })) // blob URLs don't survive reload
           : [],
       }))
+      return cleaned.some((c) => c.messages.length > 0) ? cleaned : getDefaultConversations()
     }
   } catch {
     // ignore storage read errors
@@ -52,7 +67,11 @@ function loadSavedConversations() {
 }
 
 export default function AiProWorkspace() {
-  const [section, setSection] = useState('chat') // 'chat' | 'intelligence' | 'actions'
+  const [initialIntent] = useState(readInitialNavIntent)
+  const [section, setSection] = useState(() => initialIntent?.target || 'chat') // 'chat' | 'intelligence' | 'actions'
+  const [intelligenceSubTab, setIntelligenceSubTab] = useState(() => initialIntent?.subTab || 'agri')
+  const [actionWorkflowKey, setActionWorkflowKey] = useState(() => initialIntent?.workflowKey || 'income')
+  const [executingActionId, setExecutingActionId] = useState(null)
   const [conversations, setConversations] = useState(loadSavedConversations)
   const [activeId, setActiveId] = useState(() => loadSavedConversations()[0]?.id || null)
   const [input, setInput] = useState('')
@@ -204,6 +223,9 @@ export default function AiProWorkspace() {
                     timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
                     isLiveData: res.isLiveData !== false,
                     highlights: Array.isArray(res.highlights) ? res.highlights : [],
+                    actions: Array.isArray(res.actions) ? res.actions : [],
+                    pendingAction: res.pendingAction || null,
+                    suggestedFollowUps: Array.isArray(res.suggestedFollowUps) ? res.suggestedFollowUps : [],
                     feedback: null,
                   },
                 ],
@@ -281,6 +303,9 @@ export default function AiProWorkspace() {
                         text: res.reply,
                         isLiveData: res.isLiveData !== false,
                         highlights: Array.isArray(res.highlights) ? res.highlights : [],
+                        actions: Array.isArray(res.actions) ? res.actions : [],
+                        pendingAction: res.pendingAction || null,
+                        suggestedFollowUps: Array.isArray(res.suggestedFollowUps) ? res.suggestedFollowUps : [],
                       }
                     : m
                 ),
@@ -305,6 +330,76 @@ export default function AiProWorkspace() {
           : c
       )
     )
+  }
+
+  const handleExecutePendingAction = async (msgId, pendingAction) => {
+    if (!activeConv || !pendingAction || executingActionId) return
+    setExecutingActionId(msgId)
+    try {
+      const lookups = await aiProService.getActionLookups()
+      const saved = await aiProService.executeActionWorkflow(pendingAction.workflowKey, pendingAction.values, lookups)
+      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === activeConv.id
+            ? {
+                ...c,
+                messages: [
+                  ...c.messages.map((m) => (m.id === msgId ? { ...m, actionSaved: saved } : m)),
+                  {
+                    id: `a-saved-${Date.now()}`,
+                    role: 'assistant',
+                    text: `${saved.title} (${saved.reference}): ${saved.summary}`,
+                    timestamp: timeStr,
+                    isLiveData: true,
+                    highlights: [],
+                    actions: [],
+                    suggestedFollowUps: ['Give me a live farm overview', 'Summarize farm income vs expenses'],
+                    feedback: null,
+                  },
+                ],
+              }
+            : c
+        )
+      )
+    } catch (err) {
+      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === activeConv.id
+            ? {
+                ...c,
+                messages: [
+                  ...c.messages,
+                  {
+                    id: `a-err-${Date.now()}`,
+                    role: 'assistant',
+                    text: err?.message || 'Could not save directly. Use the Action Centre form button below.',
+                    timestamp: timeStr,
+                    isLiveData: false,
+                    highlights: [],
+                    actions: [{ type: 'navigate', target: 'actions', workflowKey: pendingAction.workflowKey, label: 'Open Full Form' }],
+                    feedback: null,
+                  },
+                ],
+              }
+            : c
+        )
+      )
+    } finally {
+      setExecutingActionId(null)
+    }
+  }
+
+  const handleNavigateAction = (action) => {
+    if (!action) return
+    if (action.target === 'intelligence') {
+      if (action.subTab) setIntelligenceSubTab(action.subTab)
+      setSection('intelligence')
+    } else if (action.target === 'actions') {
+      if (action.workflowKey) setActionWorkflowKey(action.workflowKey)
+      setSection('actions')
+    }
   }
 
   const handleAttachImage = (file) => {
@@ -437,10 +532,13 @@ export default function AiProWorkspace() {
               conversation={activeConv}
               language={language}
               isGenerating={isGenerating}
+              executingActionId={executingActionId}
               onSelectPrompt={sendMessage}
               onRegenerate={handleRegenerate}
               onFeedback={handleFeedback}
               onSpeakText={handleSpeak}
+              onExecutePendingAction={handleExecutePendingAction}
+              onNavigateAction={handleNavigateAction}
             />
             <ComposerBar
               input={input}
@@ -468,8 +566,8 @@ export default function AiProWorkspace() {
         </div>
       )}
 
-      {section === 'intelligence' && <IntelligenceDashboard />}
-      {section === 'actions' && <AiActionCentre />}
+      {section === 'intelligence' && <IntelligenceDashboard key={intelligenceSubTab} initialSubTab={intelligenceSubTab} />}
+      {section === 'actions' && <AiActionCentre key={actionWorkflowKey} initialWorkflowKey={actionWorkflowKey} />}
     </div>
   )
 }
