@@ -25,6 +25,12 @@ public class MachineryDto
     public decimal? RentalRate { get; set; }
     public string? RentalBasis { get; set; }
     public string? PhotosJson { get; set; }
+    public string? SerialNumber { get; set; }
+    public decimal? TankCapacityLitres { get; set; }
+    public string? BatteryCapacity { get; set; }
+    public int? NumberOfBatteries { get; set; }
+    public DateTime? WarrantyExpiryDate { get; set; }
+    public string? EquipmentPhoto { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
     public int ExpenseCount { get; set; }
@@ -76,6 +82,22 @@ public class CreateMachineryRequest
     public string? RentalBasis { get; set; }
 
     public string? PhotosJson { get; set; }
+
+    [MaxLength(100)]
+    public string? SerialNumber { get; set; }
+
+    [Range(0, double.MaxValue, ErrorMessage = "Tank capacity cannot be negative.")]
+    public decimal? TankCapacityLitres { get; set; }
+
+    [MaxLength(100)]
+    public string? BatteryCapacity { get; set; }
+
+    [Range(1, 100, ErrorMessage = "Number of batteries must be between 1 and 100.")]
+    public int? NumberOfBatteries { get; set; }
+
+    public DateTime? WarrantyExpiryDate { get; set; }
+
+    public string? EquipmentPhoto { get; set; }
 }
 
 public class UpdateMachineryRequest : CreateMachineryRequest

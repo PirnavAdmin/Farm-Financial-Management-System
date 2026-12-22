@@ -3,7 +3,8 @@ import axios from 'axios';
 // In dev mode, use relative URL ('') so requests go through Vite proxy at localhost:5173.
 // This prevents browser CORS and 405 Method Not Allowed preflight errors.
 const isDev = Boolean(import.meta.env?.DEV);
-const rawBaseUrl = isDev ? '' : (import.meta.env?.VITE_API_BASE_URL || 'https://lubricate-movable-dawdler.ngrok-free.dev');
+const DEFAULT_API_BASE_URL = 'https://lubricate-movable-dawdler.ngrok-free.dev';
+const rawBaseUrl = isDev ? '' : (import.meta.env?.VITE_API_BASE_URL || DEFAULT_API_BASE_URL);
 const BASE_URL = rawBaseUrl.replace(/\/+$/, '');
 export const BUSINESS_API_BASE_URL = BASE_URL;
 

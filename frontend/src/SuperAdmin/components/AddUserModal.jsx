@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react'
 import { Building2, User, UserPlus, X } from 'lucide-react'
 import { ROLE_DESCRIPTIONS, USER_ROLES } from '../data/superAdminDemoData.js'
+import { hasSuperAdminToken } from '../../services/superAdminService.js'
 
 export default function AddUserModal({ companies = [], onClose, onConfirm }) {
+  const isLive = hasSuperAdminToken()
   const [accountType, setAccountType] = useState('company') // 'individual' | 'company'
   const [form, setForm] = useState({
     name: '',
@@ -85,9 +87,11 @@ export default function AddUserModal({ companies = [], onClose, onConfirm }) {
         </div>
 
         <div className="sa-modal-body sa-modal-body-scroll">
-          <div className="sa-notice-inline" style={{ marginBottom: 12 }}>
-            Preview Mode: Creates a sample user entry in this screen only. Password setup and real account creation require backend integration. Frontend-only role labels are not enforced security permissions.
-          </div>
+          {!isLive && (
+            <div className="sa-notice-inline" style={{ marginBottom: 12 }}>
+              Preview Mode: Creates a sample user entry in this screen only. Password setup and real account creation require backend integration. Frontend-only role labels are not enforced security permissions.
+            </div>
+          )}
 
           <div className="sa-type-section" style={{ marginBottom: 12 }}>
             <p className="sa-type-heading" style={{ marginBottom: 6 }}>Select Account Type</p>
@@ -243,7 +247,7 @@ export default function AddUserModal({ companies = [], onClose, onConfirm }) {
           </button>
           <button type="submit" className="sa-btn-accent">
             <UserPlus size={14} aria-hidden="true" />
-            <span>Add User (Preview)</span>
+            <span>{isLive ? 'Add User' : 'Add User (Preview)'}</span>
           </button>
         </div>
       </form>

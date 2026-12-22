@@ -584,18 +584,31 @@ export function summarizeAttendanceRecords(records = []) {
 export const labourService = {
   // ── 1. Labour Master CRUD ────────────────────────
   getLabours: async () => {
+    const localList = readStorage(STORAGE_KEYS.LABOURS, SEED_LABOURS).map((item, idx) => normalizeLabourRecord(item, idx));
+    const pendingLocal = localList.filter((item) => item && item.pendingSync);
+
     try {
       const res = await api.get('/api/Labours');
       const data = Array.isArray(res.data) ? res.data : res.data?.data;
       if (Array.isArray(data) && data.length > 0) {
-        const normalized = data.map((item, idx) => normalizeLabourRecord(item, idx));
-        writeStorage(STORAGE_KEYS.LABOURS, normalized);
-        return normalized;
+        const normalizedServer = data.map((item, idx) => normalizeLabourRecord(item, idx));
+        const serverKeys = new Set(
+          normalizedServer.map((s) => `${String(s.labourName || '').trim().toLowerCase()}|${String(s.mobile || '').trim()}`)
+        );
+        const unsynced = pendingLocal.filter(
+          (p) => !serverKeys.has(`${String(p.labourName || '').trim().toLowerCase()}|${String(p.mobile || '').trim()}`)
+        );
+        const merged = [...unsynced, ...normalizedServer];
+        writeStorage(STORAGE_KEYS.LABOURS, merged);
+        return merged;
+      }
+      if (Array.isArray(data) && data.length === 0 && pendingLocal.length > 0) {
+        return pendingLocal;
       }
     } catch {
       // Backend not yet hosting /api/Labours or offline, use persistent store
     }
-    return readStorage(STORAGE_KEYS.LABOURS, SEED_LABOURS).map((item, idx) => normalizeLabourRecord(item, idx));
+    return localList;
   },
 
   getLabourById: async (id) => {
@@ -609,11 +622,15 @@ export const labourService = {
   },
 
   createLabour: async (labourData) => {
-    const list = readStorage(STORAGE_KEYS.LABOURS, SEED_LABOURS);
+    const list = readStorage(STORAGE_KEYS.LABOURS, SEED_LABOURS).map((item, idx) => normalizeLabourRecord(item, idx));
     const nextId = list.reduce((max, l) => Math.max(max, Number(l.id) || 0), 0) + 1;
-    const nextCode = `LBR-${String(nextId).padStart(3, '0')}`;
+    const maxCodeNum = list.reduce((max, l) => {
+      const m = String(l.labourCode || '').match(/(\d+)$/);
+      return Math.max(max, m ? Number(m[1]) : 0);
+    }, 0);
+    const nextCode = `LBR-${String(Math.max(nextId, maxCodeNum + 1)).padStart(3, '0')}`;
 
-    const newLabour = {
+    let newLabour = {
       id: nextId,
       labourCode: labourData.labourCode || nextCode,
       labourName: labourData.labourName?.trim(),
@@ -627,13 +644,28 @@ export const labourService = {
     };
 
     try {
-      await api.post('/api/Labours', newLabour);
-    } catch {
-      // Persist locally
+      // Do not send client-computed id to MySQL auto-increment endpoint
+      const { id: _localId, ...apiPayload } = newLabour;
+      const res = await api.post('/api/Labours', apiPayload);
+      const created = res?.data?.data || res?.data;
+      if (created && (created.id ?? created.Id)) {
+        newLabour = { ...normalizeLabourRecord({ ...newLabour, ...created }), pendingSync: false };
+      }
+    } catch (err) {
+      const status = err?.response?.status ?? err?.statusCode ?? 0;
+      // Surface real validation/auth/server rejections instead of silently dropping the worker
+      if (status >= 400 && status < 500 && status !== 404) {
+        throw new Error(err?.friendlyMessage || err?.response?.data?.message || 'Unable to save worker on server.');
+      }
+      // Keep locally and mark pendingSync so getLabours() preserves it while offline/unsynced
+      newLabour = { ...newLabour, pendingSync: true };
     }
 
     const updated = [newLabour, ...list];
     writeStorage(STORAGE_KEYS.LABOURS, updated);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('agriman:labours-updated', { detail: newLabour }));
+    }
     return newLabour;
   },
 

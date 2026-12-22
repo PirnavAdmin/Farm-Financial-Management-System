@@ -6,6 +6,7 @@ export const SAMPLE_PHOTOS = {
   harvester: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="%23c2410c"><circle cx="50" cy="50" r="48" fill="%23fff7ed"/><rect x="25" y="35" width="40" height="30" rx="4" fill="%23ea580c"/><circle cx="35" cy="70" r="10" fill="%239a3412"/><circle cx="70" cy="70" r="8" fill="%239a3412"/></svg>',
   powerTiller: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="%230284c7"><circle cx="50" cy="50" r="48" fill="%23f0f9ff"/><circle cx="40" cy="65" r="12" fill="%230284c7"/><path d="M40 65l30-30h10" stroke="%230369a1" stroke-width="6" stroke-linecap="round"/></svg>',
   sprayer: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="%230d9488"><circle cx="50" cy="50" r="48" fill="%23f0fdfa"/><rect x="30" y="30" width="30" height="40" rx="6" fill="%230d9488"/><circle cx="65" cy="68" r="8" fill="%23115e59"/><path d="M60 40h20v15" stroke="%23115e59" stroke-width="4"/></svg>',
+  drone: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="%23effaf2"/><circle cx="50" cy="50" r="12" fill="%232e7d32"/><circle cx="22" cy="28" r="10" fill="%23166534"/><circle cx="78" cy="28" r="10" fill="%23166534"/><circle cx="22" cy="72" r="10" fill="%23166534"/><circle cx="78" cy="72" r="10" fill="%23166534"/><path d="M31 35l12 8M69 35l-12 8M31 65l12-8M69 65l-12-8M22 28h56M22 72h56" stroke="%23166534" stroke-width="4"/></svg>',
   receipt: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="%23475569"><circle cx="50" cy="50" r="48" fill="%23f8fafc"/><rect x="30" y="20" width="40" height="60" rx="3" fill="%23ffffff" stroke="%23cbd5e1" stroke-width="3"/><path d="M38 35h24M38 45h24M38 55h16" stroke="%2364748b" stroke-width="3" stroke-linecap="round"/></svg>',
   rentalHandover: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="%2316a34a"><circle cx="50" cy="50" r="48" fill="%23f0fdf4"/><path d="M30 45l15 15 25-25" stroke="%2316a34a" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>'
 };
@@ -48,6 +49,8 @@ export const DEFAULT_MACHINE_TYPES = [
   'Trolley',
   'Water Pump',
   'Irrigation Pump',
+  // Aerial spraying
+  'Drone Spraying Machine',
   // Other farm equipment
   'Baler',
   'Brush Cutter',
@@ -120,6 +123,14 @@ export function normalizeMachine(raw, index = 0) {
       notes: '',
       modelNumber: '',
       manufacturer: '',
+      serialNumber: '',
+      tankCapacityLitres: null,
+      batteryCapacity: '',
+      numberOfBatteries: null,
+      warrantyExpiryDate: '',
+      equipmentPhoto: '',
+      rentalRate: null,
+      rentalBasis: 'Hourly',
       expenseCount: 0,
       totalExpenses: 0
     };
@@ -199,6 +210,12 @@ export function normalizeMachine(raw, index = 0) {
   const modelNumber = String(raw.modelNumber || raw.model_number || raw.ModelNumber || raw.model || '');
   const manufacturer = String(raw.manufacturer || raw.Manufacturer || raw.brand || '');
   const notes = String(raw.notes || raw.Notes || raw.description || '');
+  const serialNumber = String(raw.serialNumber || raw.serial_number || raw.SerialNumber || '');
+  const tankCapacityLitres = raw.tankCapacityLitres ?? raw.tank_capacity_litres ?? raw.TankCapacityLitres;
+  const batteryCapacity = String(raw.batteryCapacity || raw.battery_capacity || raw.BatteryCapacity || '');
+  const numberOfBatteries = raw.numberOfBatteries ?? raw.number_of_batteries ?? raw.NumberOfBatteries;
+  const warrantyExpiryDate = String(raw.warrantyExpiryDate || raw.warranty_expiry_date || raw.WarrantyExpiryDate || '');
+  const equipmentPhoto = String(raw.equipmentPhoto || raw.equipment_photo || raw.EquipmentPhoto || '');
 
   // Photos array
   let photos = [];
@@ -254,6 +271,16 @@ export function normalizeMachine(raw, index = 0) {
     modelNumber,
     manufacturer,
     notes,
+    serialNumber,
+    tankCapacityLitres: tankCapacityLitres === undefined || tankCapacityLitres === null || tankCapacityLitres === ''
+      ? null
+      : Number(tankCapacityLitres) || 0,
+    batteryCapacity,
+    numberOfBatteries: numberOfBatteries === undefined || numberOfBatteries === null || numberOfBatteries === ''
+      ? null
+      : Number(numberOfBatteries) || 0,
+    warrantyExpiryDate: typeof warrantyExpiryDate === 'string' ? warrantyExpiryDate.split('T')[0] : warrantyExpiryDate,
+    equipmentPhoto,
     photos,
     rentalRate,
     rentalBasis,
@@ -601,6 +628,32 @@ export const SEED_MACHINERY = [
     modelNumber: '12V 12Ah Knapsack 16L',
     manufacturer: 'KisanKraft Machine Tools',
     notes: 'Auxiliary knapsack unit kept on standby in store room',
+    expenseCount: 0,
+    totalExpenses: 0
+  },
+  {
+    id: 8,
+    machineCode: 'MCH-008',
+    machineName: 'AGRIMAN DJI Agras Drone',
+    machineType: 'Drone Spraying Machine',
+    registrationNo: '',
+    purchaseDate: '2025-09-12',
+    purchaseCost: 485000,
+    currentValue: 440000,
+    fuelType: 'Battery / Electric',
+    status: 'Available',
+    rentalBasis: 'Acreage-based',
+    rentalRate: 350,
+    photos: [SAMPLE_PHOTOS.drone],
+    modelNumber: 'Agras T40',
+    manufacturer: 'DJI Agriculture',
+    serialNumber: 'AGT40-2025-008',
+    tankCapacityLitres: 40,
+    batteryCapacity: '30000 mAh',
+    numberOfBatteries: 2,
+    warrantyExpiryDate: '2027-09-12',
+    equipmentPhoto: SAMPLE_PHOTOS.drone,
+    notes: 'High-capacity agricultural spraying drone with dual battery operations',
     expenseCount: 0,
     totalExpenses: 0
   }
@@ -1064,6 +1117,16 @@ export const machineryService = {
       modelNumber: machineData.modelNumber ? machineData.modelNumber.trim() : '',
       manufacturer: machineData.manufacturer ? machineData.manufacturer.trim() : '',
       notes: machineData.notes ? machineData.notes.trim() : '',
+      serialNumber: machineData.serialNumber ? machineData.serialNumber.trim() : '',
+      tankCapacityLitres: machineData.tankCapacityLitres !== '' && machineData.tankCapacityLitres !== undefined
+        ? Number(machineData.tankCapacityLitres)
+        : null,
+      batteryCapacity: machineData.batteryCapacity ? machineData.batteryCapacity.trim() : '',
+      numberOfBatteries: machineData.numberOfBatteries !== '' && machineData.numberOfBatteries !== undefined
+        ? Number(machineData.numberOfBatteries)
+        : null,
+      warrantyExpiryDate: machineData.warrantyExpiryDate || '',
+      equipmentPhoto: machineData.equipmentPhoto || '',
       rentalRate: machineData.rentalRate !== undefined && machineData.rentalRate !== null && machineData.rentalRate !== ''
         ? Number(machineData.rentalRate)
         : null,
@@ -1112,6 +1175,12 @@ export const machineryService = {
       modelNumber: machineData.modelNumber !== undefined ? machineData.modelNumber : existing.modelNumber,
       manufacturer: machineData.manufacturer !== undefined ? machineData.manufacturer : existing.manufacturer,
       notes: machineData.notes !== undefined ? machineData.notes : existing.notes,
+      serialNumber: machineData.serialNumber !== undefined ? machineData.serialNumber : existing.serialNumber,
+      tankCapacityLitres: machineData.tankCapacityLitres !== undefined ? machineData.tankCapacityLitres : existing.tankCapacityLitres,
+      batteryCapacity: machineData.batteryCapacity !== undefined ? machineData.batteryCapacity : existing.batteryCapacity,
+      numberOfBatteries: machineData.numberOfBatteries !== undefined ? machineData.numberOfBatteries : existing.numberOfBatteries,
+      warrantyExpiryDate: machineData.warrantyExpiryDate !== undefined ? machineData.warrantyExpiryDate : existing.warrantyExpiryDate,
+      equipmentPhoto: machineData.equipmentPhoto !== undefined ? machineData.equipmentPhoto : existing.equipmentPhoto,
       rentalRate: machineData.rentalRate !== undefined ? machineData.rentalRate : existing.rentalRate,
       rentalBasis: machineData.rentalBasis !== undefined ? machineData.rentalBasis : existing.rentalBasis
     };

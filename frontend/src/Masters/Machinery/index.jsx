@@ -81,6 +81,7 @@ const formatDateTime = (dateTimeStr) => {
 // ─── Machinery & Fuel Lucide Icon Mappings ──────────────────────────────────
 const getMachineryIcon = (type = '') => {
   const t = String(type).toLowerCase();
+  if (t.includes('drone')) return BatteryCharging;
   if (t.includes('rotavator') || t.includes('implement')) return Cog;
   if (t.includes('sprayer')) return SprayCan;
   if (t.includes('weeder')) return Cog;
@@ -113,6 +114,12 @@ const EMPTY_MACHINE_FORM = {
   photos: [],
   modelNumber: '',
   manufacturer: '',
+  serialNumber: '',
+  tankCapacityLitres: '',
+  batteryCapacity: '',
+  numberOfBatteries: '',
+  warrantyExpiryDate: '',
+  equipmentPhoto: '',
   notes: ''
 };
 
@@ -327,7 +334,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
         const regMatch = (m.registrationNo || '').toLowerCase().includes(q);
         const codeMatch = (m.machineCode || '').toLowerCase().includes(q);
         const typeMatch = (m.machineType || '').toLowerCase().includes(q);
-        if (!nameMatch && !regMatch && !codeMatch && !typeMatch) return false;
+        const modelMatch = (m.modelNumber || '').toLowerCase().includes(q);
+        const manufacturerMatch = (m.manufacturer || '').toLowerCase().includes(q);
+        const serialMatch = (m.serialNumber || '').toLowerCase().includes(q);
+        if (!nameMatch && !regMatch && !codeMatch && !typeMatch && !modelMatch && !manufacturerMatch && !serialMatch) return false;
       }
       if (typeFilter !== 'All' && m.machineType !== typeFilter) return false;
       if (statusFilter !== 'All' && m.status !== statusFilter) return false;
@@ -544,6 +554,12 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
       photos: Array.isArray(m.photos) ? m.photos : [],
       modelNumber: m.modelNumber || '',
       manufacturer: m.manufacturer || '',
+      serialNumber: m.serialNumber || '',
+      tankCapacityLitres: m.tankCapacityLitres ?? '',
+      batteryCapacity: m.batteryCapacity || '',
+      numberOfBatteries: m.numberOfBatteries ?? '',
+      warrantyExpiryDate: m.warrantyExpiryDate || '',
+      equipmentPhoto: m.equipmentPhoto || '',
       notes: m.notes || ''
     });
     setMachineFormErrors({});
@@ -583,6 +599,14 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
     }
     if (machineFormData.currentValue !== '' && (isNaN(Number(machineFormData.currentValue)) || Number(machineFormData.currentValue) < 0)) {
       errors.currentValue = 'Current value cannot be negative';
+    }
+    if (machineFormData.machineType === 'Drone Spraying Machine') {
+      if (machineFormData.tankCapacityLitres !== '' && (isNaN(Number(machineFormData.tankCapacityLitres)) || Number(machineFormData.tankCapacityLitres) <= 0)) {
+        errors.tankCapacityLitres = 'Tank capacity must be greater than 0 litres';
+      }
+      if (machineFormData.numberOfBatteries !== '' && (!Number.isInteger(Number(machineFormData.numberOfBatteries)) || Number(machineFormData.numberOfBatteries) < 1)) {
+        errors.numberOfBatteries = 'Number of batteries must be at least 1';
+      }
     }
 
     if (Object.keys(errors).length > 0) {
@@ -1074,17 +1098,24 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
   // ─── CSV Export Handlers ──────────────────────────────────────────────────
   const handleExportMachineryCSV = () => {
-    const headers = ['Machine Code', 'Machine Name', 'Type', 'Registration No', 'Purchase Date', 'Purchase Cost', 'Current Value', 'Fuel Type', 'Status'];
+    const headers = ['Machine Code', 'Machine Name', 'Type', 'Registration / Serial No', 'Manufacturer', 'Model', 'Tank Capacity (Litres)', 'Battery Capacity', 'Number of Batteries', 'Purchase Date', 'Warranty Expiry', 'Purchase Cost', 'Current Value', 'Fuel Type', 'Status', 'Remarks'];
     const rows = filteredMachinery.map((m) => [
       m.machineCode,
       `"${m.machineName}"`,
       m.machineType,
-      m.registrationNo || '',
+      m.serialNumber || m.registrationNo || '',
+      `"${m.manufacturer || ''}"`,
+      `"${m.modelNumber || ''}"`,
+      m.tankCapacityLitres ?? '',
+      `"${m.batteryCapacity || ''}"`,
+      m.numberOfBatteries ?? '',
       m.purchaseDate,
+      m.warrantyExpiryDate || '',
       m.purchaseCost,
       m.currentValue,
       m.fuelType,
-      m.status
+      m.status,
+      `"${m.notes || ''}"`
     ]);
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const encoded = encodeURI(csvContent);
@@ -2962,6 +2993,66 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     <span className="mch-field-hint">{t('OEM manufacturer or brand')}</span>
                   </div>
 
+                  {machineFormData.machineType === 'Drone Spraying Machine' && (
+                    <>
+                      <div className="mch-field">
+                        <label className="mch-label">{t('Serial Number')}</label>
+                        <input
+                          type="text"
+                          className="mch-input"
+                          placeholder="e.g. AGT40-2025-008"
+                          value={machineFormData.serialNumber}
+                          onChange={(e) => setMachineFormData({ ...machineFormData, serialNumber: e.target.value })}
+                        />
+                      </div>
+                      <div className="mch-field">
+                        <label className="mch-label">{t('Tank Capacity (Litres)')}</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.1"
+                          className={`mch-input ${machineFormErrors.tankCapacityLitres ? 'mch-input-invalid' : ''}`}
+                          placeholder="e.g. 40"
+                          value={machineFormData.tankCapacityLitres}
+                          onChange={(e) => setMachineFormData({ ...machineFormData, tankCapacityLitres: e.target.value })}
+                        />
+                        {machineFormErrors.tankCapacityLitres && <span className="mch-field-error"><AlertTriangle size={12} /> {machineFormErrors.tankCapacityLitres}</span>}
+                      </div>
+                      <div className="mch-field">
+                        <label className="mch-label">{t('Battery Capacity')}</label>
+                        <input
+                          type="text"
+                          className="mch-input"
+                          placeholder="e.g. 30000 mAh"
+                          value={machineFormData.batteryCapacity}
+                          onChange={(e) => setMachineFormData({ ...machineFormData, batteryCapacity: e.target.value })}
+                        />
+                      </div>
+                      <div className="mch-field">
+                        <label className="mch-label">{t('Number of Batteries')}</label>
+                        <input
+                          type="number"
+                          min="1"
+                          step="1"
+                          className={`mch-input ${machineFormErrors.numberOfBatteries ? 'mch-input-invalid' : ''}`}
+                          placeholder="e.g. 2"
+                          value={machineFormData.numberOfBatteries}
+                          onChange={(e) => setMachineFormData({ ...machineFormData, numberOfBatteries: e.target.value })}
+                        />
+                        {machineFormErrors.numberOfBatteries && <span className="mch-field-error"><AlertTriangle size={12} /> {machineFormErrors.numberOfBatteries}</span>}
+                      </div>
+                      <div className="mch-field">
+                        <label className="mch-label">{t('Warranty Expiry Date')}</label>
+                        <input
+                          type="date"
+                          className="mch-input"
+                          value={machineFormData.warrantyExpiryDate}
+                          onChange={(e) => setMachineFormData({ ...machineFormData, warrantyExpiryDate: e.target.value })}
+                        />
+                      </div>
+                    </>
+                  )}
+
                   {/* Machine Photos */}
                   <div className="mch-field full">
                     <label className="mch-label">{t('Machine Photos')}</label>
@@ -3362,6 +3453,30 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   <span className="mch-detail-label">{t('Manufacturer')}</span>
                   <span className="mch-detail-val">{viewingMachine.manufacturer || 'OEM'}</span>
                 </div>
+                {viewingMachine.machineType === 'Drone Spraying Machine' && (
+                  <>
+                    <div>
+                      <span className="mch-detail-label">{t('Serial Number')}</span>
+                      <span className="mch-detail-val">{viewingMachine.serialNumber || '—'}</span>
+                    </div>
+                    <div>
+                      <span className="mch-detail-label">{t('Tank Capacity')}</span>
+                      <span className="mch-detail-val">{viewingMachine.tankCapacityLitres != null ? `${viewingMachine.tankCapacityLitres} litres` : '—'}</span>
+                    </div>
+                    <div>
+                      <span className="mch-detail-label">{t('Battery Capacity')}</span>
+                      <span className="mch-detail-val">{viewingMachine.batteryCapacity || '—'}</span>
+                    </div>
+                    <div>
+                      <span className="mch-detail-label">{t('Number of Batteries')}</span>
+                      <span className="mch-detail-val">{viewingMachine.numberOfBatteries ?? '—'}</span>
+                    </div>
+                    <div>
+                      <span className="mch-detail-label">{t('Warranty Expiry Date')}</span>
+                      <span className="mch-detail-val">{formatDate(viewingMachine.warrantyExpiryDate)}</span>
+                    </div>
+                  </>
+                )}
               </div>
 
               {viewingMachine.notes && (

@@ -30,6 +30,12 @@ public class MachineryDbContext : DbContext
             entity.Property(e => e.CurrentValue).HasColumnType("decimal(18,2)").HasDefaultValue(0m);
             entity.Property(e => e.FuelType).HasMaxLength(50);
             entity.Property(e => e.Status).IsRequired().HasMaxLength(50).HasDefaultValue("Active");
+            entity.Property(e => e.ModelNumber).HasMaxLength(100);
+            entity.Property(e => e.Manufacturer).HasMaxLength(100);
+            entity.Property(e => e.SerialNumber).HasMaxLength(100);
+            entity.Property(e => e.TankCapacityLitres).HasColumnType("decimal(10,2)");
+            entity.Property(e => e.BatteryCapacity).HasMaxLength(100);
+            entity.Property(e => e.Notes).HasMaxLength(500);
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
             entity.HasIndex(e => e.MachineName);
@@ -191,6 +197,12 @@ public class MachineryDbContext : DbContext
         await AddColIfMissingAsync(db, "machinery", "ModelNumber", "VARCHAR(100) NULL");
         await AddColIfMissingAsync(db, "machinery", "Manufacturer", "VARCHAR(100) NULL");
         await AddColIfMissingAsync(db, "machinery", "Notes", "VARCHAR(500) NULL");
+        await AddColIfMissingAsync(db, "machinery", "SerialNumber", "VARCHAR(100) NULL");
+        await AddColIfMissingAsync(db, "machinery", "TankCapacityLitres", "DECIMAL(10,2) NULL");
+        await AddColIfMissingAsync(db, "machinery", "BatteryCapacity", "VARCHAR(100) NULL");
+        await AddColIfMissingAsync(db, "machinery", "NumberOfBatteries", "INT NULL");
+        await AddColIfMissingAsync(db, "machinery", "WarrantyExpiryDate", "DATETIME(6) NULL");
+        await AddColIfMissingAsync(db, "machinery", "EquipmentPhoto", "LONGTEXT NULL");
         await AddColIfMissingAsync(db, "machinery", "RentalRate", "DECIMAL(18,2) NULL");
         await AddColIfMissingAsync(db, "machinery", "RentalBasis", "VARCHAR(30) NULL");
         await AddColIfMissingAsync(db, "machinery", "PhotosJson", "LONGTEXT NULL");

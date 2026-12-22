@@ -319,6 +319,14 @@
   box-sizing: border-box;
 }
 
+.cp-date-picker {
+  width: 156px;
+}
+
+.cp-applied-filters {
+  margin-bottom: 0;
+}
+
 .cp-crop-pills {
   display: flex;
   align-items: center;

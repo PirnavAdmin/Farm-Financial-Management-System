@@ -21,8 +21,18 @@ public class MachineryController : ControllerBase
 
     private static readonly List<string> DefaultMachineTypes =
     [
-        "Tractor", "Harvester", "Rotavator", "Cultivator", "Plough",
-        "Seeder", "Sprayer", "Thresher", "Water Pump", "Trailer", "Other"
+        "Tractor",
+        "Harvester",
+        "Rotavator",
+        "Cultivator",
+        "Plough",
+        "Seeder",
+        "Sprayer",
+        "Drone Spraying Machine",
+        "Thresher",
+        "Water Pump",
+        "Trailer",
+        "Other"
     ];
 
     private static readonly List<string> DefaultFuelTypes =
@@ -88,6 +98,7 @@ public class MachineryController : ControllerBase
                 m.MachineType.ToLower().Contains(term) ||
                 (m.MachineCode != null && m.MachineCode.ToLower().Contains(term)) ||
                 (m.RegistrationNo != null && m.RegistrationNo.ToLower().Contains(term)) ||
+                (m.SerialNumber != null && m.SerialNumber.ToLower().Contains(term)) ||
                 (m.FuelType != null && m.FuelType.ToLower().Contains(term)) ||
                 (m.Manufacturer != null && m.Manufacturer.ToLower().Contains(term)) ||
                 m.Status.ToLower().Contains(term));
@@ -132,6 +143,12 @@ public class MachineryController : ControllerBase
                 RentalRate = m.RentalRate,
                 RentalBasis = m.RentalBasis,
                 PhotosJson = m.PhotosJson,
+                SerialNumber = m.SerialNumber,
+                TankCapacityLitres = m.TankCapacityLitres,
+                BatteryCapacity = m.BatteryCapacity,
+                NumberOfBatteries = m.NumberOfBatteries,
+                WarrantyExpiryDate = m.WarrantyExpiryDate,
+                EquipmentPhoto = m.EquipmentPhoto,
                 CreatedAt = m.CreatedAt,
                 UpdatedAt = m.UpdatedAt,
                 ExpenseCount = m.Expenses.Count,
@@ -171,6 +188,12 @@ public class MachineryController : ControllerBase
                 RentalRate = m.RentalRate,
                 RentalBasis = m.RentalBasis,
                 PhotosJson = m.PhotosJson,
+                SerialNumber = m.SerialNumber,
+                TankCapacityLitres = m.TankCapacityLitres,
+                BatteryCapacity = m.BatteryCapacity,
+                NumberOfBatteries = m.NumberOfBatteries,
+                WarrantyExpiryDate = m.WarrantyExpiryDate,
+                EquipmentPhoto = m.EquipmentPhoto,
                 CreatedAt = m.CreatedAt,
                 UpdatedAt = m.UpdatedAt,
                 ExpenseCount = m.Expenses.Count,
@@ -211,12 +234,18 @@ public class MachineryController : ControllerBase
             CurrentValue = request.CurrentValue ?? 0m,
             FuelType = string.IsNullOrWhiteSpace(request.FuelType) ? null : request.FuelType.Trim(),
             Status = string.IsNullOrWhiteSpace(request.Status) ? "Available" : request.Status.Trim(),
-            ModelNumber = request.ModelNumber?.Trim(),
-            Manufacturer = request.Manufacturer?.Trim(),
-            Notes = request.Notes?.Trim(),
+            ModelNumber = string.IsNullOrWhiteSpace(request.ModelNumber) ? null : request.ModelNumber.Trim(),
+            Manufacturer = string.IsNullOrWhiteSpace(request.Manufacturer) ? null : request.Manufacturer.Trim(),
+            Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim(),
             RentalRate = request.RentalRate,
-            RentalBasis = request.RentalBasis?.Trim(),
+            RentalBasis = string.IsNullOrWhiteSpace(request.RentalBasis) ? null : request.RentalBasis.Trim(),
             PhotosJson = request.PhotosJson,
+            SerialNumber = string.IsNullOrWhiteSpace(request.SerialNumber) ? null : request.SerialNumber.Trim(),
+            TankCapacityLitres = request.TankCapacityLitres,
+            BatteryCapacity = string.IsNullOrWhiteSpace(request.BatteryCapacity) ? null : request.BatteryCapacity.Trim(),
+            NumberOfBatteries = request.NumberOfBatteries,
+            WarrantyExpiryDate = request.WarrantyExpiryDate,
+            EquipmentPhoto = request.EquipmentPhoto,
             OwnerUserId = scope.IsAuthenticated ? scope.UserId : null,
             TenantId = scope.IsAuthenticated ? scope.TenantId : null,
             CreatedAt = DateTime.UtcNow
@@ -260,12 +289,18 @@ public class MachineryController : ControllerBase
         entity.CurrentValue = request.CurrentValue ?? 0m;
         entity.FuelType = string.IsNullOrWhiteSpace(request.FuelType) ? null : request.FuelType.Trim();
         entity.Status = string.IsNullOrWhiteSpace(request.Status) ? entity.Status : request.Status.Trim();
-        entity.ModelNumber = request.ModelNumber?.Trim();
-        entity.Manufacturer = request.Manufacturer?.Trim();
-        entity.Notes = request.Notes?.Trim();
+        entity.ModelNumber = string.IsNullOrWhiteSpace(request.ModelNumber) ? null : request.ModelNumber.Trim();
+        entity.Manufacturer = string.IsNullOrWhiteSpace(request.Manufacturer) ? null : request.Manufacturer.Trim();
+        entity.Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
         entity.RentalRate = request.RentalRate;
-        entity.RentalBasis = request.RentalBasis?.Trim();
+        entity.RentalBasis = string.IsNullOrWhiteSpace(request.RentalBasis) ? null : request.RentalBasis.Trim();
         if (request.PhotosJson != null) entity.PhotosJson = request.PhotosJson;
+        entity.SerialNumber = string.IsNullOrWhiteSpace(request.SerialNumber) ? null : request.SerialNumber.Trim();
+        entity.TankCapacityLitres = request.TankCapacityLitres;
+        entity.BatteryCapacity = string.IsNullOrWhiteSpace(request.BatteryCapacity) ? null : request.BatteryCapacity.Trim();
+        entity.NumberOfBatteries = request.NumberOfBatteries;
+        entity.WarrantyExpiryDate = request.WarrantyExpiryDate;
+        entity.EquipmentPhoto = request.EquipmentPhoto;
         entity.UpdatedAt = DateTime.UtcNow;
 
         if (!string.Equals(previousName, newName, StringComparison.Ordinal))
@@ -580,6 +615,12 @@ public class MachineryController : ControllerBase
         RentalRate = entity.RentalRate,
         RentalBasis = entity.RentalBasis,
         PhotosJson = entity.PhotosJson,
+        SerialNumber = entity.SerialNumber,
+        TankCapacityLitres = entity.TankCapacityLitres,
+        BatteryCapacity = entity.BatteryCapacity,
+        NumberOfBatteries = entity.NumberOfBatteries,
+        WarrantyExpiryDate = entity.WarrantyExpiryDate,
+        EquipmentPhoto = entity.EquipmentPhoto,
         CreatedAt = entity.CreatedAt,
         UpdatedAt = entity.UpdatedAt,
         ExpenseCount = expenseCount,

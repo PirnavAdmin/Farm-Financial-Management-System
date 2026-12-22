@@ -26,7 +26,7 @@ namespace AgriMan.Api.Controllers
         }
 
         /// <summary>
-        /// Get organization profile and company settings (tenant-scoped via Companies table when TenantId is present)
+        /// Get organization profile and company settings (tenant-scoped via TenantCompanies when TenantId is present)
         /// </summary>
         [HttpGet]
         [ProducesResponseType(typeof(CompanySettingResponseDto), StatusCodes.Status200OK)]
@@ -35,8 +35,9 @@ namespace AgriMan.Api.Controllers
             var tenantId = User?.FindFirst("TenantId")?.Value ?? User?.FindFirst("tenant_id")?.Value;
             if (!string.IsNullOrWhiteSpace(tenantId))
             {
-                var company = await _context.Companies.AsNoTracking()
-                    .FirstOrDefaultAsync(c => c.Code == tenantId.Trim());
+                var trimmed = tenantId.Trim();
+                var company = await _context.TenantCompanies.AsNoTracking()
+                    .FirstOrDefaultAsync(c => c.TenantId == trimmed || c.Code == trimmed);
                 if (company != null)
                 {
                     return Ok(new CompanySettingResponseDto
@@ -47,16 +48,9 @@ namespace AgriMan.Api.Controllers
                         Email = company.Email,
                         Phone = company.Phone,
                         Address = company.Address,
-                        Village = company.Village,
-                        City = company.District,
-                        State = company.State,
-                        Country = company.Country,
-                        PostalCode = company.PinCode,
-                        TaxNumber = company.TaxNumber,
-                        FinancialYear = company.FinancialYear,
-                        Currency = company.Currency,
-                        Timezone = company.Timezone,
-                        Website = company.LogoUrl,
+                        FinancialYear = "2026-2027",
+                        Currency = "INR",
+                        Timezone = "Asia/Kolkata",
                         UpdatedAt = company.UpdatedAt ?? company.CreatedAt
                     });
                 }
@@ -87,23 +81,16 @@ namespace AgriMan.Api.Controllers
             var tenantId = User?.FindFirst("TenantId")?.Value ?? User?.FindFirst("tenant_id")?.Value;
             if (!string.IsNullOrWhiteSpace(tenantId))
             {
-                var company = await _context.Companies.FirstOrDefaultAsync(c => c.Code == tenantId.Trim());
+                var trimmed = tenantId.Trim();
+                var company = await _context.TenantCompanies
+                    .FirstOrDefaultAsync(c => c.TenantId == trimmed || c.Code == trimmed);
                 if (company != null)
                 {
                     company.Name = dto.CompanyName.Trim();
                     if (dto.BusinessType != null) company.Type = string.IsNullOrWhiteSpace(dto.BusinessType) ? "Organization" : dto.BusinessType.Trim();
-                    if (dto.Email != null) company.Email = string.IsNullOrWhiteSpace(dto.Email) ? null : dto.Email.Trim();
-                    if (dto.Phone != null) company.Phone = string.IsNullOrWhiteSpace(dto.Phone) ? null : dto.Phone.Trim();
-                    if (dto.Address != null) company.Address = string.IsNullOrWhiteSpace(dto.Address) ? null : dto.Address.Trim();
-                    if (dto.Village != null) company.Village = string.IsNullOrWhiteSpace(dto.Village) ? null : dto.Village.Trim();
-                    if (dto.City != null) company.District = string.IsNullOrWhiteSpace(dto.City) ? null : dto.City.Trim();
-                    if (dto.State != null) company.State = string.IsNullOrWhiteSpace(dto.State) ? null : dto.State.Trim();
-                    if (dto.Country != null) company.Country = string.IsNullOrWhiteSpace(dto.Country) ? null : dto.Country.Trim();
-                    if (dto.PostalCode != null) company.PinCode = string.IsNullOrWhiteSpace(dto.PostalCode) ? null : dto.PostalCode.Trim();
-                    if (dto.TaxNumber != null) company.TaxNumber = string.IsNullOrWhiteSpace(dto.TaxNumber) ? null : dto.TaxNumber.Trim();
-                    if (!string.IsNullOrWhiteSpace(dto.FinancialYear)) company.FinancialYear = dto.FinancialYear.Trim();
-                    if (!string.IsNullOrWhiteSpace(dto.Currency)) company.Currency = dto.Currency.Trim();
-                    if (!string.IsNullOrWhiteSpace(dto.Timezone)) company.Timezone = dto.Timezone.Trim();
+                    if (!string.IsNullOrWhiteSpace(dto.Email)) company.Email = dto.Email.Trim();
+                    if (!string.IsNullOrWhiteSpace(dto.Phone)) company.Phone = dto.Phone.Trim();
+                    if (!string.IsNullOrWhiteSpace(dto.Address)) company.Address = dto.Address.Trim();
                     company.UpdatedAt = DateTime.UtcNow;
                     await _context.SaveChangesAsync();
 
@@ -119,16 +106,9 @@ namespace AgriMan.Api.Controllers
                         Email = company.Email,
                         Phone = company.Phone,
                         Address = company.Address,
-                        Village = company.Village,
-                        City = company.District,
-                        State = company.State,
-                        Country = company.Country,
-                        PostalCode = company.PinCode,
-                        TaxNumber = company.TaxNumber,
-                        FinancialYear = company.FinancialYear,
-                        Currency = company.Currency,
-                        Timezone = company.Timezone,
-                        Website = company.LogoUrl,
+                        FinancialYear = dto.FinancialYear ?? "2026-2027",
+                        Currency = dto.Currency ?? "INR",
+                        Timezone = dto.Timezone ?? "Asia/Kolkata",
                         UpdatedAt = company.UpdatedAt.Value
                     });
                 }

@@ -1,14 +1,15 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Plus, Power, Search, X } from 'lucide-react'
 import TableActionMenu from '../../components/TableActionMenu.jsx'
 import DemoDataBadge from '../components/DemoDataBadge.jsx'
 import ConfirmActionModal from '../components/ConfirmActionModal.jsx'
+import superAdminService, { hasSuperAdminToken } from '../../services/superAdminService.js'
 import { DEMO_AGRI_CATALOGS } from '../data/superAdminDemoData.js'
 
 const TABS = [
-  { key: 'crops', label: 'Crops', singular: 'Crop', detailLabel: 'Season / Notes', detailPlaceholder: 'e.g., Kharif / Rabi • Quintal' },
+  { key: 'crops', label: 'Crops', singular: 'Crop', detailLabel: 'Season / Unit', detailPlaceholder: 'e.g., Kharif • Quintal' },
   { key: 'units', label: 'Units', singular: 'Unit', detailLabel: 'Measurement Type', detailPlaceholder: 'e.g., Weight, Volume, Count' },
-  { key: 'soilTypes', label: 'Soil Types', singular: 'Soil Type', detailLabel: 'Common Region', detailPlaceholder: 'e.g., Deccan Plateau' },
+  { key: 'soilTypes', label: 'Soil Types', singular: 'Soil Type', detailLabel: 'Common Region / Notes', detailPlaceholder: 'e.g., Deccan Plateau' },
   { key: 'irrigation', label: 'Irrigation Sources', singular: 'Irrigation Source', detailLabel: 'Efficiency / Notes', detailPlaceholder: 'e.g., High efficiency' },
 ]
 
@@ -19,18 +20,39 @@ function getRowDetails(row) {
 }
 
 export default function AgriculturalData() {
+  const isLive = hasSuperAdminToken()
   const [tab, setTab] = useState('crops')
   const [search, setSearch] = useState('')
   const [catalogs, setCatalogs] = useState(() => ({
-    crops: DEMO_AGRI_CATALOGS.crops.map((r) => ({ ...r, details: getRowDetails(r) })),
-    units: DEMO_AGRI_CATALOGS.units.map((r) => ({ ...r, details: getRowDetails(r) })),
-    soilTypes: DEMO_AGRI_CATALOGS.soilTypes.map((r) => ({ ...r, details: getRowDetails(r) })),
-    irrigation: DEMO_AGRI_CATALOGS.irrigation.map((r) => ({ ...r, details: getRowDetails(r) })),
+    crops: isLive ? [] : DEMO_AGRI_CATALOGS.crops.map((r) => ({ ...r, details: getRowDetails(r) })),
+    units: isLive ? [] : DEMO_AGRI_CATALOGS.units.map((r) => ({ ...r, details: getRowDetails(r) })),
+    soilTypes: isLive ? [] : DEMO_AGRI_CATALOGS.soilTypes.map((r) => ({ ...r, details: getRowDetails(r) })),
+    irrigation: isLive ? [] : DEMO_AGRI_CATALOGS.irrigation.map((r) => ({ ...r, details: getRowDetails(r) })),
   }))
-  const [modal, setModal] = useState(null) // { mode: 'add' | 'edit', item? }
-  const [confirmTarget, setConfirmTarget] = useState(null) // row
+  const [loading, setLoading] = useState(isLive)
+  const [modal, setModal] = useState(null)
+  const [confirmTarget, setConfirmTarget] = useState(null)
   const [form, setForm] = useState({ code: '', name: '', details: '' })
   const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    if (!isLive) return
+    let active = true
+    ;(async () => {
+      setLoading(true)
+      try {
+        const res = await superAdminService.getAgriData(tab)
+        if (active) {
+          setCatalogs((prev) => ({ ...prev, [tab]: Array.isArray(res) ? res : [] }))
+        }
+      } catch (err) {
+        if (active) setMessage(err?.friendlyMessage || err?.message || `Could not load ${tab}.`)
+      } finally {
+        if (active) setLoading(false)
+      }
+    })()
+    return () => { active = false }
+  }, [isLive, tab])
 
   const activeTabMeta = TABS.find((t) => t.key === tab) || TABS[0]
 
@@ -40,8 +62,8 @@ export default function AgriculturalData() {
     if (!q) return list
     return list.filter(
       (r) =>
-        r.code.toLowerCase().includes(q) ||
-        r.name.toLowerCase().includes(q) ||
+        (r.code || '').toLowerCase().includes(q) ||
+        (r.name || '').toLowerCase().includes(q) ||
         (r.details || '').toLowerCase().includes(q)
     )
   }, [catalogs, tab, search])
@@ -56,30 +78,69 @@ export default function AgriculturalData() {
     setModal({ mode: 'edit', item: row })
   }
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault()
     const code = form.code.trim()
     const name = form.name.trim()
     const details = form.details.trim()
     if (!code || !name) return
 
-    if (modal?.mode === 'add') {
-      const newRow = { id: Date.now(), code, name, details: details || '—', status: 'Active' }
-      setCatalogs((prev) => ({ ...prev, [tab]: [newRow, ...prev[tab]] }))
-      setMessage(`Added "${name}" to ${activeTabMeta.label} (sample preview only).`)
-    } else if (modal?.mode === 'edit' && modal.item) {
-      setCatalogs((prev) => ({
-        ...prev,
-        [tab]: prev[tab].map((r) => (r.id === modal.item.id ? { ...r, code, name, details: details || '—' } : r)),
-      }))
-      setMessage(`Updated "${name}" in ${activeTabMeta.label} (sample preview only).`)
+    if (!isLive) {
+      if (modal?.mode === 'add') {
+        const newRow = { id: Date.now(), code, name, details: details || '—', status: 'Active' }
+        setCatalogs((prev) => ({ ...prev, [tab]: [newRow, ...prev[tab]] }))
+        setMessage(`Added "${name}" to ${activeTabMeta.label} (sample preview only).`)
+      } else if (modal?.mode === 'edit' && modal.item) {
+        setCatalogs((prev) => ({
+          ...prev,
+          [tab]: prev[tab].map((r) => (r.id === modal.item.id ? { ...r, code, name, details: details || '—' } : r)),
+        }))
+        setMessage(`Updated "${name}" in ${activeTabMeta.label} (sample preview only).`)
+      }
+      setModal(null)
+      return
     }
-    setModal(null)
+
+    try {
+      if (modal?.mode === 'add') {
+        const created = await superAdminService.createAgriData(tab, { code, name, details })
+        setCatalogs((prev) => ({ ...prev, [tab]: [created, ...prev[tab]] }))
+        setMessage(`Added "${created.name}" to ${activeTabMeta.label}.`)
+      } else if (modal?.mode === 'edit' && modal.item) {
+        const updated = await superAdminService.updateAgriData(tab, modal.item.id, { code, name, details })
+        setCatalogs((prev) => ({
+          ...prev,
+          [tab]: prev[tab].map((r) => (r.id === modal.item.id ? updated : r)),
+        }))
+        setMessage(`Updated "${updated.name}" in ${activeTabMeta.label}.`)
+      }
+      setModal(null)
+    } catch (err) {
+      setMessage(err?.friendlyMessage || err?.message || 'Could not save item.')
+    }
   }
 
-  const handleConfirmToggleStatus = () => {
+  const handleConfirmToggleStatus = async () => {
     if (!confirmTarget) return
-    const nextStatus = confirmTarget.status === 'Active' ? 'Inactive' : 'Active'
+    const nextIsActive = confirmTarget.status !== 'Active'
+    const nextStatus = nextIsActive ? 'Active' : 'Inactive'
+
+    if (isLive) {
+      try {
+        await superAdminService.toggleAgriDataStatus(tab, confirmTarget.id, nextIsActive)
+        setCatalogs((prev) => ({
+          ...prev,
+          [tab]: prev[tab].map((r) => (r.id === confirmTarget.id ? { ...r, status: nextStatus } : r)),
+        }))
+        setMessage(`"${confirmTarget.name}" is now ${nextStatus}.`)
+      } catch (err) {
+        setMessage(err?.friendlyMessage || err?.message || 'Could not update status.')
+      } finally {
+        setConfirmTarget(null)
+      }
+      return
+    }
+
     setCatalogs((prev) => ({
       ...prev,
       [tab]: prev[tab].map((r) => (r.id === confirmTarget.id ? { ...r, status: nextStatus } : r)),
@@ -94,7 +155,7 @@ export default function AgriculturalData() {
         <div>
           <h1 className="sa-page-title">
             Crop &amp; Farm Data
-            <DemoDataBadge />
+            {!isLive && <DemoDataBadge />}
           </h1>
           <p className="sa-page-desc">
             Manage the common lists of crops, units, soil types, and irrigation sources shared across companies.
@@ -116,6 +177,7 @@ export default function AgriculturalData() {
           </button>
         </div>
       )}
+      {loading && <div className="sa-notice-inline">Loading {activeTabMeta.label.toLowerCase()} from server...</div>}
 
       <div className="sa-card">
         <div className="sa-tabs" role="tablist" aria-label="Crop and Farm Data categories">
@@ -214,9 +276,11 @@ export default function AgriculturalData() {
               </button>
             </div>
             <div className="sa-modal-body">
-              <div className="sa-notice-inline">
-                Changes are kept for preview on this screen only and will not update live data.
-              </div>
+              {!isLive && (
+                <div className="sa-notice-inline">
+                  Changes are kept for preview on this screen only and will not update live data.
+                </div>
+              )}
               <div className="sa-form-grid">
                 <div className="sa-field">
                   <label htmlFor="cfd-code">Code</label>
@@ -267,11 +331,7 @@ export default function AgriculturalData() {
       {confirmTarget && (
         <ConfirmActionModal
           title={confirmTarget.status === 'Active' ? `Deactivate ${activeTabMeta.singular}?` : `Activate ${activeTabMeta.singular}?`}
-          message={
-            confirmTarget.status === 'Active'
-              ? `Are you sure you want to deactivate "${confirmTarget.name}"? (Sample preview only.)`
-              : `Are you sure you want to activate "${confirmTarget.name}"? (Sample preview only.)`
-          }
+          message={`Are you sure you want to ${confirmTarget.status === 'Active' ? 'deactivate' : 'activate'} "${confirmTarget.name}"?${isLive ? '' : ' (Sample preview only.)'}`}
           confirmLabel={confirmTarget.status === 'Active' ? 'Deactivate' : 'Activate'}
           tone={confirmTarget.status === 'Active' ? 'danger' : 'success'}
           onConfirm={handleConfirmToggleStatus}

@@ -6,6 +6,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 
 const rootDir = fileURLToPath(new URL('.', import.meta.url))
+// Keep this fallback aligned with frontend/.env and src/services/api.js.
 const DEFAULT_API_BASE_URL = 'https://lubricate-movable-dawdler.ngrok-free.dev'
 
 // https://vite.dev/config/

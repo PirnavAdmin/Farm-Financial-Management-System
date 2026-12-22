@@ -61,9 +61,11 @@ namespace AgriMan.Api.DTOs
         public string? ConfirmPassword { get; set; }
 
         /// <summary>
-        /// Role name (defaults to 'User' or 'Manager', 'Accountant', 'Administrator')
+        /// Deprecated on public registration. Ignored by POST /api/v1/auth/register;
+        /// public registrations are always assigned the lowest-privilege 'Viewer' role.
+        /// Kept only for backwards request payload compatibility.
         /// </summary>
-        public string? Role { get; set; } = "User";
+        public string? Role { get; set; }
 
         public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
         {

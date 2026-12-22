@@ -120,7 +120,7 @@ public class BackendAuditFixesTests : IDisposable
         Assert.NotNull(totalDataAuth);
         Assert.Equal("SuperAdminOnly", totalDataAuth!.Policy);
 
-        var superAdminAuth = typeof(SuperAdminController).GetCustomAttribute<AuthorizeAttribute>();
+        var superAdminAuth = typeof(SuperAdminDashboardController).GetCustomAttribute<AuthorizeAttribute>();
         Assert.NotNull(superAdminAuth);
         Assert.Equal("SuperAdminOnly", superAdminAuth!.Policy);
     }
@@ -134,7 +134,7 @@ public class BackendAuditFixesTests : IDisposable
     {
         _authDb.Roles.AddRange(
             new Role { Id = 1, Name = "Administrator", IsActive = true },
-            new Role { Id = 2, Name = "Farmer", IsActive = true });
+            new Role { Id = 2, Name = "Viewer", IsActive = true });
         await _authDb.SaveChangesAsync();
 
         var config = new ConfigurationBuilder()
@@ -177,7 +177,7 @@ public class BackendAuditFixesTests : IDisposable
             .FirstAsync(u => u.Email == "attacker@test.local");
         var assignedRoles = savedUser.UserRoles.Select(ur => ur.Role.Name).ToList();
         Assert.DoesNotContain("Administrator", assignedRoles);
-        Assert.Contains("Farmer", assignedRoles);
+        Assert.Contains("Viewer", assignedRoles);
 
         // /auth/me with no authenticated user must return 401 (never fall back to first admin)
         var meResult = await controller.GetCurrentUser();
@@ -550,19 +550,22 @@ public class BackendAuditFixesTests : IDisposable
     public async Task SuperAdminAndSupportControllers_ReturnDashboardAndPersistTickets()
     {
         var superAdmin = BuildUser(1, "Super Admin");
-        _authDb.Companies.Add(new Company
+        _authDb.TenantCompanies.Add(new AgriMan.Unified.Api.Models.SuperAdmin.TenantCompany
         {
             Code = "CMP-001",
+            TenantId = "cmp-001",
             Name = "Green Acres FPO",
             Type = "Organization",
+            OwnerName = "Owner One",
+            Email = "owner@greenacres.test",
+            Phone = "9876543210",
+            Address = "Hyderabad",
             Status = "Active",
             RegistrationDate = DateTime.UtcNow
         });
         await _authDb.SaveChangesAsync();
 
-        var saCtrl = AttachUser(
-            new SuperAdminController(_authDb, _farmDb, new PasswordHasher(), _audit, new FakeEmailService(), new FakeSmsService()),
-            superAdmin);
+        var saCtrl = AttachUser(new SuperAdminDashboardController(_authDb), superAdmin);
         var dash = await saCtrl.GetDashboard(CancellationToken.None);
         Assert.IsType<OkObjectResult>(dash);
 

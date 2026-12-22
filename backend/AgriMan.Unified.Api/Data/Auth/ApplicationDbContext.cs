@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using AgriMan.Api.Models;
+using AgriMan.Unified.Api.Models.SuperAdmin;
 
 namespace AgriMan.Api.Data
 {
@@ -20,11 +21,11 @@ namespace AgriMan.Api.Data
         public DbSet<RefreshToken> RefreshTokens { get; set; } = null!;
         public DbSet<AuditLog> AuditLogs { get; set; } = null!;
         public DbSet<CompanySetting> CompanySettings { get; set; } = null!;
-        public DbSet<Company> Companies { get; set; } = null!;
+        public DbSet<TenantCompany> TenantCompanies { get; set; } = null!;
         public DbSet<PlatformModule> PlatformModules { get; set; } = null!;
-        public DbSet<TenantModule> TenantModules { get; set; } = null!;
+        public DbSet<CompanyModule> CompanyModules { get; set; } = null!;
         public DbSet<PlatformSetting> PlatformSettings { get; set; } = null!;
-        public DbSet<IntegrationConfig> IntegrationConfigs { get; set; } = null!;
+        public DbSet<PlatformIntegration> PlatformIntegrations { get; set; } = null!;
         public DbSet<SupportTicket> SupportTickets { get; set; } = null!;
         public DbSet<FieldAnalysisRecord> FieldAnalysisRecords { get; set; } = null!;
 
@@ -224,58 +225,91 @@ namespace AgriMan.Api.Data
                 entity.Property(e => e.UpdatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             });
 
-            modelBuilder.Entity<Company>(entity =>
+            // SuperAdmin: TenantCompany Entity
+            modelBuilder.Entity<TenantCompany>(entity =>
             {
-                entity.ToTable("companies");
+                entity.ToTable("tenant_companies");
                 entity.HasKey(e => e.Id);
                 entity.HasIndex(e => e.Code).IsUnique();
+                entity.HasIndex(e => e.TenantId).IsUnique();
                 entity.Property(e => e.Code).IsRequired().HasMaxLength(30);
+                entity.Property(e => e.TenantId).IsRequired().HasMaxLength(64);
                 entity.Property(e => e.Name).IsRequired().HasMaxLength(150);
-                entity.Property(e => e.Type).HasMaxLength(30).HasDefaultValue("Organization");
-                entity.Property(e => e.Status).HasMaxLength(30).HasDefaultValue("Active");
-                entity.Property(e => e.Currency).HasMaxLength(10).HasDefaultValue("INR");
-                entity.Property(e => e.Timezone).HasMaxLength(50).HasDefaultValue("Asia/Kolkata");
-                entity.Property(e => e.FinancialYear).HasMaxLength(20).HasDefaultValue("2026-2027");
+                entity.Property(e => e.Type).IsRequired().HasMaxLength(30).HasDefaultValue("Organization");
+                entity.Property(e => e.RegistrationNumber).HasMaxLength(80);
+                entity.Property(e => e.OwnerName).IsRequired().HasMaxLength(120);
+                entity.Property(e => e.Email).IsRequired().HasMaxLength(150);
+                entity.Property(e => e.Phone).IsRequired().HasMaxLength(30);
+                entity.Property(e => e.AltContact).HasMaxLength(30);
+                entity.Property(e => e.Address).IsRequired().HasMaxLength(500);
+                entity.Property(e => e.PhotoName).HasMaxLength(255);
+                entity.Property(e => e.Status).IsRequired().HasMaxLength(30).HasDefaultValue("Pending Approval");
+                entity.Property(e => e.StatusReason).HasMaxLength(500);
+                entity.Property(e => e.IsDeleted).HasDefaultValue(false);
+                entity.Property(e => e.RegistrationDate).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
                 entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+                entity.HasQueryFilter(e => !e.IsDeleted);
+
+                entity.HasOne(e => e.OwnerUser)
+                    .WithMany()
+                    .HasForeignKey(e => e.OwnerUserId)
+                    .OnDelete(DeleteBehavior.SetNull);
             });
 
+            // SuperAdmin: PlatformModule Entity
             modelBuilder.Entity<PlatformModule>(entity =>
             {
                 entity.ToTable("platform_modules");
                 entity.HasKey(e => e.Id);
-                entity.HasIndex(e => e.ModuleKey).IsUnique();
-                entity.Property(e => e.ModuleKey).IsRequired().HasMaxLength(60);
+                entity.HasIndex(e => e.Key).IsUnique();
+                entity.Property(e => e.Key).IsRequired().HasMaxLength(60);
                 entity.Property(e => e.Name).IsRequired().HasMaxLength(120);
-                entity.Property(e => e.IsGloballyEnabled).HasDefaultValue(true);
+                entity.Property(e => e.Description).HasMaxLength(500);
+                entity.Property(e => e.IsEnabled).HasDefaultValue(true);
             });
 
-            modelBuilder.Entity<TenantModule>(entity =>
+            // SuperAdmin: CompanyModule Entity
+            modelBuilder.Entity<CompanyModule>(entity =>
             {
-                entity.ToTable("tenant_modules");
+                entity.ToTable("company_modules");
                 entity.HasKey(e => e.Id);
                 entity.HasIndex(e => new { e.CompanyId, e.ModuleKey }).IsUnique();
                 entity.Property(e => e.ModuleKey).IsRequired().HasMaxLength(60);
                 entity.Property(e => e.IsEnabled).HasDefaultValue(true);
+                entity.HasQueryFilter(e => e.Company != null && !e.Company.IsDeleted);
+
+                entity.HasOne(e => e.Company)
+                    .WithMany(c => c.CompanyModules)
+                    .HasForeignKey(e => e.CompanyId)
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
+            // SuperAdmin: PlatformSetting Entity
             modelBuilder.Entity<PlatformSetting>(entity =>
             {
                 entity.ToTable("platform_settings");
                 entity.HasKey(e => e.Id);
-                entity.HasIndex(e => e.Key).IsUnique();
-                entity.Property(e => e.Key).IsRequired().HasMaxLength(80);
-                entity.Property(e => e.Value).HasMaxLength(500);
+                entity.Property(e => e.SingletonKey).HasDefaultValue(1);
+                entity.HasIndex(e => e.SingletonKey).IsUnique();
+                entity.Property(e => e.OtpChannel).IsRequired().HasMaxLength(40).HasDefaultValue("sms-email");
+                entity.Property(e => e.DefaultLanguage).IsRequired().HasMaxLength(16).HasDefaultValue("en");
+                entity.Property(e => e.UpdatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             });
 
-            modelBuilder.Entity<IntegrationConfig>(entity =>
+            // SuperAdmin: PlatformIntegration Entity
+            modelBuilder.Entity<PlatformIntegration>(entity =>
             {
-                entity.ToTable("integration_configs");
+                entity.ToTable("platform_integrations");
                 entity.HasKey(e => e.Id);
                 entity.HasIndex(e => e.Key).IsUnique();
-                entity.Property(e => e.Key).IsRequired().HasMaxLength(60);
+                entity.Property(e => e.Key).IsRequired().HasMaxLength(50);
                 entity.Property(e => e.Name).IsRequired().HasMaxLength(120);
+                entity.Property(e => e.Provider).HasMaxLength(120);
+                entity.Property(e => e.Status).IsRequired().HasMaxLength(40).HasDefaultValue("Not Configured");
+                entity.Property(e => e.Description).HasMaxLength(400);
             });
 
+            // Support: SupportTicket Entity
             modelBuilder.Entity<SupportTicket>(entity =>
             {
                 entity.ToTable("support_tickets");
@@ -289,6 +323,7 @@ namespace AgriMan.Api.Data
                 entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             });
 
+            // Support: FieldAnalysisRecord Entity
             modelBuilder.Entity<FieldAnalysisRecord>(entity =>
             {
                 entity.ToTable("field_analysis_records");
@@ -302,71 +337,6 @@ namespace AgriMan.Api.Data
         {
             var tableStatements = new[]
             {
-                @"CREATE TABLE IF NOT EXISTS `companies` (
-                    `Id` INT AUTO_INCREMENT PRIMARY KEY,
-                    `Code` VARCHAR(30) NOT NULL UNIQUE,
-                    `Name` VARCHAR(150) NOT NULL,
-                    `Type` VARCHAR(30) NOT NULL DEFAULT 'Organization',
-                    `RegistrationNumber` VARCHAR(80) NULL,
-                    `OwnerUserId` INT NULL,
-                    `OwnerName` VARCHAR(120) NULL,
-                    `Email` VARCHAR(150) NULL,
-                    `Phone` VARCHAR(30) NULL,
-                    `AltContact` VARCHAR(30) NULL,
-                    `Address` VARCHAR(255) NULL,
-                    `Village` VARCHAR(100) NULL,
-                    `Mandal` VARCHAR(100) NULL,
-                    `District` VARCHAR(100) NULL,
-                    `State` VARCHAR(100) NULL,
-                    `Country` VARCHAR(100) NULL DEFAULT 'India',
-                    `PinCode` VARCHAR(20) NULL,
-                    `TaxNumber` VARCHAR(50) NULL,
-                    `FinancialYear` VARCHAR(20) NOT NULL DEFAULT '2026-2027',
-                    `Currency` VARCHAR(10) NOT NULL DEFAULT 'INR',
-                    `Timezone` VARCHAR(50) NOT NULL DEFAULT 'Asia/Kolkata',
-                    `Status` VARCHAR(30) NOT NULL DEFAULT 'Active',
-                    `RegistrationDate` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    `LogoUrl` VARCHAR(500) NULL,
-                    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    `UpdatedAt` DATETIME NULL
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
-                @"CREATE TABLE IF NOT EXISTS `platform_modules` (
-                    `Id` INT AUTO_INCREMENT PRIMARY KEY,
-                    `ModuleKey` VARCHAR(60) NOT NULL UNIQUE,
-                    `Name` VARCHAR(120) NOT NULL,
-                    `Description` VARCHAR(300) NULL,
-                    `Category` VARCHAR(60) NOT NULL DEFAULT 'Core',
-                    `IsGloballyEnabled` TINYINT(1) NOT NULL DEFAULT 1,
-                    `UpdatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
-                @"CREATE TABLE IF NOT EXISTS `tenant_modules` (
-                    `Id` INT AUTO_INCREMENT PRIMARY KEY,
-                    `CompanyId` INT NOT NULL,
-                    `ModuleKey` VARCHAR(60) NOT NULL,
-                    `IsEnabled` TINYINT(1) NOT NULL DEFAULT 1,
-                    `UpdatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    UNIQUE KEY `IX_tenant_modules_CompanyId_ModuleKey` (`CompanyId`, `ModuleKey`)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
-                @"CREATE TABLE IF NOT EXISTS `platform_settings` (
-                    `Id` INT AUTO_INCREMENT PRIMARY KEY,
-                    `Key` VARCHAR(80) NOT NULL UNIQUE,
-                    `Value` VARCHAR(500) NOT NULL DEFAULT '',
-                    `Description` VARCHAR(250) NULL,
-                    `UpdatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
-                @"CREATE TABLE IF NOT EXISTS `integration_configs` (
-                    `Id` INT AUTO_INCREMENT PRIMARY KEY,
-                    `Key` VARCHAR(60) NOT NULL UNIQUE,
-                    `Name` VARCHAR(120) NOT NULL,
-                    `Provider` VARCHAR(80) NOT NULL DEFAULT '',
-                    `IsEnabled` TINYINT(1) NOT NULL DEFAULT 0,
-                    `Status` VARCHAR(40) NOT NULL DEFAULT 'Not Configured',
-                    `EndpointUrl` VARCHAR(300) NULL,
-                    `ConfigJson` LONGTEXT NULL,
-                    `LastTestedAt` DATETIME NULL,
-                    `LastTestResult` VARCHAR(300) NULL,
-                    `UpdatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
                 @"CREATE TABLE IF NOT EXISTS `support_tickets` (
                     `Id` INT AUTO_INCREMENT PRIMARY KEY,
                     `TicketCode` VARCHAR(30) NOT NULL UNIQUE,

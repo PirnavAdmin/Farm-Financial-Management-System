@@ -130,7 +130,9 @@ builder.Services.AddScoped<FarmManagementApi.Services.IBankAccountService, FarmM
 builder.Services.AddScoped<FarmManagementApi.Services.IPaymentReceiptService, FarmManagementApi.Services.PaymentReceiptService>();
 builder.Services.AddScoped<FarmManagementApi.Services.Reports.IReportsService, FarmManagementApi.Services.Reports.ReportsService>();
 builder.Services.AddScoped<AgriMan.Unified.Api.Services.Notifications.INotificationsService, AgriMan.Unified.Api.Services.Notifications.NotificationsService>();
+builder.Services.AddScoped<AgriMan.Unified.Api.Services.AiPro.IAiProService, AgriMan.Unified.Api.Services.AiPro.AiProService>();
 builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, SettingsAuthorizationHandler>();
+builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, AgriMan.Unified.Api.Services.SuperAdmin.SuperAdminAuthorizationHandler>();
 builder.Services.AddHttpContextAccessor();
 
 // -----------------------------------------------------------------------------
@@ -200,8 +202,6 @@ builder.Services.AddAuthentication(options =>
 
 builder.Services.AddAuthorization(options =>
 {
-    options.AddPolicy("SuperAdminOnly", policy =>
-        policy.RequireRole("Super Admin", "SuperAdmin"));
     options.AddPolicy("SettingsLookupsRead", policy =>
         policy.Requirements.Add(new SettingsPermissionRequirement("Roles.Manage", "roles.view", "roles.manage", "Users.View", "users.view", "Users.Create", "Users.Edit")));
     options.AddPolicy("SettingsAuditRead", policy =>
@@ -230,6 +230,8 @@ builder.Services.AddAuthorization(options =>
         policy.Requirements.Add(new SettingsPermissionRequirement("Expenses.Manage", "expenses.manage", "Finance.Manage")));
     options.AddPolicy("FinanceReportsRead", policy =>
         policy.Requirements.Add(new SettingsPermissionRequirement("Reports.View", "reports.view", "Finance.View")));
+    options.AddPolicy("SuperAdminOnly", policy =>
+        policy.Requirements.Add(new AgriMan.Unified.Api.Services.SuperAdmin.SuperAdminRequirement()));
 });
 
 // -----------------------------------------------------------------------------
@@ -432,6 +434,20 @@ builder.Services.AddSwaggerGen(c =>
         Description = "Module 20: Unified live project alerts (payments, receivables, low stock, crops, loans), read/unread state, and user notification preferences."
     });
 
+    c.SwaggerDoc("super-admin", new OpenApiInfo
+    {
+        Title = "21. Super Admin Platform API - agriman_db",
+        Version = "v1",
+        Description = "Module 21: Multi-company onboarding, platform users, role CRUD permission matrix, modules, shared agri data, integrations, monitoring, audit logs, and platform settings."
+    });
+
+    c.SwaggerDoc("ai-pro", new OpenApiInfo
+    {
+        Title = "22. AGRIMAN AI Pro API - agriman_db",
+        Version = "v1",
+        Description = "Module 22: Live data-grounded AI assistant, cross-module intelligence dashboards, and action workflow lookups."
+    });
+
     // Filter endpoints into dropdown views
     c.DocInclusionPredicate((docName, apiDesc) =>
     {
@@ -518,6 +534,14 @@ builder.Services.AddSwaggerGen(c =>
         if (docName == "notifications")
         {
             return name.StartsWith("Notification");
+        }
+        if (docName == "super-admin")
+        {
+            return name.StartsWith("SuperAdmin");
+        }
+        if (docName == "ai-pro")
+        {
+            return name.StartsWith("AiPro");
         }
 
         return false;
@@ -640,6 +664,12 @@ builder.Services.AddSwaggerGen(c =>
 
         // 20. Notifications & Preferences (Module 20)
         if (controllerName.Equals("Notifications", StringComparison.OrdinalIgnoreCase)) return new[] { "20. Notifications & Preferences (Module 20)" };
+
+        // 21. Super Admin Platform (Module 21)
+        if (controllerName.StartsWith("SuperAdmin", StringComparison.OrdinalIgnoreCase)) return new[] { "21. Super Admin Platform (Module 21)" };
+
+        // 22. AGRIMAN AI Pro (Module 22)
+        if (controllerName.Equals("AiPro", StringComparison.OrdinalIgnoreCase)) return new[] { "22. AGRIMAN AI Pro (Module 22)" };
 
         return new[] { controllerName };
     });
@@ -796,7 +826,8 @@ using (var scope = app.Services.CreateScope())
         await FarmManagementApi.Data.FarmDbContext.EnsureNotificationsSchemaAsync(farmDb);
         var authDbForSettings = services.GetRequiredService<ApplicationDbContext>();
         await ApplicationDbContext.EnsureAuthSettingsSchemaAsync(authDbForSettings);
-        logger.LogInformation("[agriman_db] 2c. Module 17 (Payment & Receipt), Crop Profitability & Notifications schemas verified.");
+        await AgriMan.Unified.Api.Data.SuperAdmin.SuperAdminDbInitializer.InitializeAsync(authDbForSettings);
+        logger.LogInformation("[agriman_db] 2c. Module 17 (Payment & Receipt), Crop Profitability, Notifications & SuperAdmin schemas verified.");
     }
     catch (Exception ex)
     {
@@ -890,6 +921,8 @@ app.UseSwaggerUI(c =>
     c.SwaggerEndpoint("/swagger/crop-profitability/swagger.json", "18. Crop-wise Profit & Loss (Module 18)");
     c.SwaggerEndpoint("/swagger/reports/swagger.json", "19. Reports Module - Financial, Agriculture & Inventory (Module 19)");
     c.SwaggerEndpoint("/swagger/notifications/swagger.json", "20. Notifications & Preferences (Module 20)");
+    c.SwaggerEndpoint("/swagger/super-admin/swagger.json", "21. Super Admin Platform (Module 21)");
+    c.SwaggerEndpoint("/swagger/ai-pro/swagger.json", "22. AGRIMAN AI Pro (Module 22)");
 
     c.RoutePrefix = "swagger";
     c.DocumentTitle = "AGRIMAN Unified Platform - All Modules (agriman_db)";

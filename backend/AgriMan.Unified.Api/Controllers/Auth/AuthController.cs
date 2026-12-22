@@ -95,6 +95,32 @@ namespace AgriMan.Api.Controllers
                 }
             }
 
+            // Always enforce lowest-privilege Viewer role for public registrations.
+            // Never trust request.Role and never fall back to any other (potentially elevated) role.
+            var viewerRole = await _context.Roles
+                .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
+                .FirstOrDefaultAsync(r => r.IsActive && r.Name.ToLower() == "viewer");
+
+            if (viewerRole == null)
+            {
+                _logger.LogError(
+                    "POST /api/auth/register aborted - Required 'Viewer' role is missing or inactive. Refusing to assign any fallback role.");
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, new AuthResponseDto
+                {
+                    Success = false,
+                    Message = "Registration is temporarily unavailable. Please contact your system administrator."
+                });
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.Role) &&
+                !request.Role.Trim().Equals("Viewer", StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning(
+                    "POST /api/auth/register ignored caller-supplied role '{RequestedRole}' for email '{Email}'. Assigned 'Viewer'.",
+                    request.Role.Trim(),
+                    normalizedEmail);
+            }
+
             var userCode = await GenerateUniqueUserCodeAsync();
 
             var user = new User
@@ -112,28 +138,15 @@ namespace AgriMan.Api.Controllers
             _context.Users.Add(user);
             await _context.SaveChangesAsync();
 
-            // Security: Public self-registration MUST NEVER allow caller-supplied privileged roles.
-            // Always assign a least-privilege role (Viewer or Field Staff).
-            var roleEntity = await _context.Roles
-                                 .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
-                                 .FirstOrDefaultAsync(r => r.Name == "Viewer")
-                             ?? await _context.Roles
-                                 .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
-                                 .FirstOrDefaultAsync(r => r.Name == "Field Staff")
-                             ?? await _context.Roles
-                                 .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
-                                 .FirstOrDefaultAsync(r => r.Name != "Administrator" && r.Name != "Super Admin" && r.Name != "Admin");
+            _context.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = viewerRole.Id });
+            await _context.SaveChangesAsync();
 
-            if (roleEntity != null)
-            {
-                _context.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = roleEntity.Id });
-                await _context.SaveChangesAsync();
-            }
-
-            var roles = roleEntity != null ? new List<string> { roleEntity.Name } : new List<string> { "User" };
-            var permissions = roleEntity != null
-                ? roleEntity.RolePermissions.Select(rp => rp.Permission.Name).Distinct().ToList()
-                : new List<string>();
+            var roles = new List<string> { viewerRole.Name };
+            var permissions = viewerRole.RolePermissions
+                .Where(rp => rp.Permission != null && !string.IsNullOrWhiteSpace(rp.Permission.Name))
+                .Select(rp => rp.Permission.Name)
+                .Distinct()
+                .ToList();
 
             var (token, expiresAt) = _tokenService.GenerateAccessToken(user, roles, rememberMe: false);
             var refreshToken = await IssueRefreshTokenAsync(user.Id, rememberMe: false);
@@ -211,25 +224,18 @@ namespace AgriMan.Api.Controllers
                 });
             }
 
-            // Block login if the user's organization/company is suspended
-            Company? userCompany = null;
-            if (user.CompanyId.HasValue)
+            // Resolve user's tenant company (if any) for audit metadata and suspension enforcement
+            AgriMan.Unified.Api.Models.SuperAdmin.TenantCompany? userCompany = null;
+            if (!string.IsNullOrWhiteSpace(user.TenantId))
             {
-                userCompany = await _context.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == user.CompanyId.Value);
+                var trimmedTenant = user.TenantId.Trim();
+                userCompany = await _context.TenantCompanies.AsNoTracking()
+                    .FirstOrDefaultAsync(c => c.TenantId == trimmedTenant || c.Code == trimmedTenant);
             }
-            else if (!string.IsNullOrWhiteSpace(user.TenantId))
+            else if (user.CompanyId.HasValue)
             {
-                userCompany = await _context.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Code == user.TenantId.Trim());
-            }
-
-            if (userCompany != null && userCompany.Status.Equals("Suspended", StringComparison.OrdinalIgnoreCase))
-            {
-                await RecordLoginHistoryAsync(user.Id, identifier, user.Email, false, ip, userAgent, request.RememberMe, "Organization account is suspended.", user.TenantId, userCompany.Name, statusOverride: "Blocked");
-                return StatusCode(StatusCodes.Status403Forbidden, new AuthResponseDto
-                {
-                    Success = false,
-                    Message = "Your organization account is currently suspended. Please contact platform support."
-                });
+                userCompany = await _context.TenantCompanies.AsNoTracking()
+                    .FirstOrDefaultAsync(c => c.Id == user.CompanyId.Value);
             }
 
             bool passwordValid = _passwordHasher.VerifyPassword(request.Password, user.PasswordHash);
@@ -243,11 +249,38 @@ namespace AgriMan.Api.Controllers
                 });
             }
 
+            var roles = user.UserRoles.Select(ur => ur.Role.Name).Distinct().ToList();
+            var isPlatformAdmin = roles.Any(r =>
+                r.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
+                r.Equals("Super Admin", StringComparison.OrdinalIgnoreCase) ||
+                r.Equals("Administrator", StringComparison.OrdinalIgnoreCase) ||
+                r.Equals("Admin", StringComparison.OrdinalIgnoreCase));
+
+            if (!isPlatformAdmin && userCompany != null && userCompany.Status.Equals("Suspended", StringComparison.OrdinalIgnoreCase))
+            {
+                await RecordLoginHistoryAsync(
+                    user.Id,
+                    identifier,
+                    user.Email,
+                    false,
+                    ip,
+                    userAgent,
+                    request.RememberMe,
+                    $"Company '{userCompany.Name}' ({userCompany.Code}) is suspended.",
+                    user.TenantId,
+                    userCompany.Name,
+                    statusOverride: "Blocked");
+                return StatusCode(StatusCodes.Status403Forbidden, new AuthResponseDto
+                {
+                    Success = false,
+                    Message = "Your company account is currently suspended. Please contact AGRIMAN support."
+                });
+            }
+
             user.LastLoginAt = DateTime.UtcNow;
             await RecordLoginHistoryAsync(user.Id, identifier, user.Email, true, ip, userAgent, request.RememberMe, null, user.TenantId, userCompany?.Name);
             await _auditService.LogActionAsync(user.Id, user.Name, "LOGIN", "User", user.Id.ToString(), $"User {user.Email} signed in.", ip);
 
-            var roles = user.UserRoles.Select(ur => ur.Role.Name).Distinct().ToList();
             var permissions = GetEffectivePermissions(user);
 
             var (token, expiresAt) = _tokenService.GenerateAccessToken(user, roles, request.RememberMe);
@@ -632,9 +665,10 @@ namespace AgriMan.Api.Controllers
             }
 
             // Read configurable OTP expiry minutes from PlatformSettings (fallback 15m)
-            var expirySetting = await _context.PlatformSettings.AsNoTracking()
-                .FirstOrDefaultAsync(s => s.Key == "OtpExpiryMinutes");
-            var otpExpiryMinutes = int.TryParse(expirySetting?.Value, out var m) && m >= 1 && m <= 60 ? m : 15;
+            var platformSetting = await _context.PlatformSettings.AsNoTracking().FirstOrDefaultAsync();
+            var otpExpiryMinutes = platformSetting != null && platformSetting.OtpExpiryMinutes >= 1 && platformSetting.OtpExpiryMinutes <= 60
+                ? platformSetting.OtpExpiryMinutes
+                : 15;
 
             // Invalidate any prior unused OTPs for this user
             var priorOtps = await _context.PasswordResets

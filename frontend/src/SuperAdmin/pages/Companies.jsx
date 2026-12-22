@@ -8,7 +8,7 @@ import ConfirmActionModal from '../components/ConfirmActionModal.jsx'
 import { useSuperAdminPreview } from '../SuperAdminPreviewContext.jsx'
 
 export default function Companies() {
-  const { companies, users, addCompanyWithOwner, updateCompany, setCompanyStatus } = useSuperAdminPreview()
+  const { isLive, loading, apiError, companies, users, addCompanyWithOwner, updateCompany, setCompanyStatus } = useSuperAdminPreview()
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('All')
   const [typeFilter, setTypeFilter] = useState('All')
@@ -33,28 +33,43 @@ export default function Companies() {
     })
   }, [companies, search, statusFilter, typeFilter])
 
-  const handleConfirmAdd = (payload) => {
-    const created = addCompanyWithOwner(payload)
-    setShowWizard(false)
-    if (payload.registrationType === 'individual') {
-      setMessage(`Preview: Added Individual Farm Owner "${created.ownerName}" (${created.code}) to the sample list. No live account was created.`)
-    } else {
-      setMessage(`Preview: Added Company "${created.name}" (${created.code}) with primary Farm Owner "${created.ownerName}" to the sample list. No live account was created.`)
+  const handleConfirmAdd = async (payload) => {
+    try {
+      const created = await addCompanyWithOwner(payload)
+      setShowWizard(false)
+      if (isLive) {
+        setMessage(`Added ${payload.registrationType === 'individual' ? 'Individual Farm Owner' : 'Company'} "${created.name}" (${created.code}) with primary Farm Owner "${created.ownerName}".`)
+      } else if (payload.registrationType === 'individual') {
+        setMessage(`Preview: Added Individual Farm Owner "${created.ownerName}" (${created.code}) to the sample list. No live account was created.`)
+      } else {
+        setMessage(`Preview: Added Company "${created.name}" (${created.code}) with primary Farm Owner "${created.ownerName}" to the sample list. No live account was created.`)
+      }
+    } catch (err) {
+      setMessage(err?.friendlyMessage || err?.message || 'Could not add company.')
     }
   }
 
-  const handleSaveEdit = (id, updates) => {
-    updateCompany(id, updates)
-    setModal(null)
-    setMessage(`Updated "${updates.name}" (preview only).`)
+  const handleSaveEdit = async (id, updates) => {
+    try {
+      await updateCompany(id, updates)
+      setModal(null)
+      setMessage(isLive ? `Updated "${updates.name}".` : `Updated "${updates.name}" (preview only).`)
+    } catch (err) {
+      setMessage(err?.friendlyMessage || err?.message || 'Could not update company.')
+    }
   }
 
-  const handleConfirmStatusChange = () => {
+  const handleConfirmStatusChange = async () => {
     if (!confirmTarget) return
     const nextStatus = confirmTarget.status === 'Active' ? 'Suspended' : 'Active'
-    setCompanyStatus(confirmTarget.id, nextStatus)
-    setMessage(`"${confirmTarget.name}" is now ${nextStatus} (preview only).`)
-    setConfirmTarget(null)
+    try {
+      await setCompanyStatus(confirmTarget.id, nextStatus)
+      setMessage(isLive ? `"${confirmTarget.name}" is now ${nextStatus}.` : `"${confirmTarget.name}" is now ${nextStatus} (preview only).`)
+    } catch (err) {
+      setMessage(err?.friendlyMessage || err?.message || 'Could not update company status.')
+    } finally {
+      setConfirmTarget(null)
+    }
   }
 
   return (
@@ -63,7 +78,7 @@ export default function Companies() {
         <div>
           <h1 className="sa-page-title">
             Companies
-            <DemoDataBadge />
+            {!isLive && <DemoDataBadge />}
           </h1>
           <p className="sa-page-desc">
             Organizations registered on AGRIMAN and their primary Farm Owner administrators.
@@ -77,14 +92,15 @@ export default function Companies() {
         </div>
       </div>
 
-      {message && (
+      {(message || apiError) && (
         <div className="sa-feedback-banner" role="status">
-          <span>{message}</span>
+          <span>{message || apiError}</span>
           <button type="button" className="sa-feedback-close" onClick={() => setMessage('')} aria-label="Dismiss message">
             <X size={15} aria-hidden="true" />
           </button>
         </div>
       )}
+      {loading && <div className="sa-notice-inline">Loading companies from server...</div>}
 
       <div className="sa-card">
         <div className="sa-toolbar">
