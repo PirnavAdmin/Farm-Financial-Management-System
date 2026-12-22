@@ -43,8 +43,14 @@ import {
 import { getReportById } from './reportsCatalog';
 import { fetchReportData, exportReportToCSV, formatINR, formatDate, getTodayIST, generateSampleRows } from './reportsService';
 import { printDailyIncomeReport } from './printReportHelper';
+import {
+  buildAppliedFilterPills,
+  formatTimestampDDMMYYYY,
+  isFullDateColumn
+} from './reportDateUtils.js';
 import { useLocalization } from '../LocalizationContext.jsx';
 import SaveToast from '../components/SaveToast';
+import DatePickerInput from '../components/DatePickerInput.jsx';
 import './reports.css';
 
 const ICON_MAP = {
@@ -71,6 +77,18 @@ const ICON_MAP = {
   TriangleAlert
 };
 
+const getDefaultAllDatesState = (meta) => {
+  const next = {};
+  (meta?.filterConfig || []).forEach((cfg) => {
+    if (cfg.allowAllDates) {
+      next[cfg.key] = !meta?.defaultFilters?.[cfg.key];
+    }
+  });
+  return next;
+};
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 export default function ReportViewer({
   reportId,
   onBackToReports,
@@ -80,6 +98,8 @@ export default function ReportViewer({
   const reportMeta = getReportById(reportId);
   const [filters, setFilters] = useState(() => ({ ...(reportMeta?.defaultFilters || {}) }));
   const [appliedFilters, setAppliedFilters] = useState(() => ({ ...(reportMeta?.defaultFilters || {}) }));
+  const [allDatesState, setAllDatesState] = useState(() => getDefaultAllDatesState(reportMeta));
+  const [dateErrors, setDateErrors] = useState({});
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [loading, setLoading] = useState(true);
@@ -94,9 +114,12 @@ export default function ReportViewer({
   const abortControllerRef = useRef(null);
 
   useEffect(() => {
-    const defaults = { ...(getReportById(reportId)?.defaultFilters || {}) };
+    const meta = getReportById(reportId);
+    const defaults = { ...(meta?.defaultFilters || {}) };
     setFilters(defaults);
     setAppliedFilters(defaults);
+    setAllDatesState(getDefaultAllDatesState(meta));
+    setDateErrors({});
     setPage(1);
     setError(null);
     setReportData(null);
@@ -185,11 +208,87 @@ export default function ReportViewer({
     };
   }, [loadData]);
 
+  const validateDateFilters = (targetFilters, targetAllDates) => {
+    const nextErrors = {};
+    let firstInvalidKey = null;
+    (reportMeta?.filterConfig || []).forEach((cfg) => {
+      if (cfg.allowAllDates && !targetAllDates[cfg.key]) {
+        const val = String(targetFilters[cfg.key] || '').trim();
+        if (!ISO_DATE_RE.test(val)) {
+          nextErrors[cfg.key] = t('Please select a valid date (DD/MM/YYYY) or turn All Dates ON.');
+          if (!firstInvalidKey) firstInvalidKey = cfg.key;
+        } else if (cfg.maxToday && val > getTodayIST()) {
+          nextErrors[cfg.key] = t('Date cannot be in the future.');
+          if (!firstInvalidKey) firstInvalidKey = cfg.key;
+        }
+      }
+    });
+    return { valid: Object.keys(nextErrors).length === 0, errors: nextErrors, firstInvalidKey };
+  };
+
+  const handleToggleAllDates = (cfg) => {
+    const nextIsOn = !allDatesState[cfg.key];
+    const nextAllDates = { ...allDatesState, [cfg.key]: nextIsOn };
+    setAllDatesState(nextAllDates);
+    setDateErrors((prev) => {
+      if (!prev[cfg.key]) return prev;
+      const copy = { ...prev };
+      delete copy[cfg.key];
+      return copy;
+    });
+
+    if (nextIsOn) {
+      // ON: clear date restriction and disable date picker; auto-apply if configured
+      const nextFilters = { ...filters, [cfg.key]: '' };
+      setFilters(nextFilters);
+      if (cfg.autoApplyOnChange) {
+        const check = validateDateFilters(nextFilters, nextAllDates);
+        if (check.valid) {
+          setPage(1);
+          setAppliedFilters(nextFilters);
+        }
+      }
+    }
+    // OFF: enable date picker with DD/MM/YYYY placeholder until a valid date is selected
+  };
+
   const handleFilterChange = (key, value, autoApply = false) => {
     const next = { ...filters, [key]: value };
     setFilters(next);
+
+    const cfg = (reportMeta?.filterConfig || []).find((f) => f.key === key);
+    if (cfg?.allowAllDates) {
+      const isOff = !allDatesState[key];
+      if (ISO_DATE_RE.test(String(value || ''))) {
+        setDateErrors((prev) => {
+          if (!prev[key]) return prev;
+          const copy = { ...prev };
+          delete copy[key];
+          return copy;
+        });
+      }
+      if (autoApply) {
+        if (isOff && !ISO_DATE_RE.test(String(value || ''))) {
+          return;
+        }
+        const check = validateDateFilters(next, allDatesState);
+        if (!check.valid) {
+          setDateErrors(check.errors);
+          return;
+        }
+        setPage(1);
+        setAppliedFilters(next);
+      }
+      return;
+    }
+
     if (autoApply) {
-      if (key === 'date' && value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      if (key === 'date' && value && !ISO_DATE_RE.test(value)) {
+        return;
+      }
+      const check = validateDateFilters(next, allDatesState);
+      if (!check.valid) {
+        setDateErrors(check.errors);
         return;
       }
       setPage(1);
@@ -199,14 +298,28 @@ export default function ReportViewer({
 
   const handleApplyFilters = (e) => {
     if (e) e.preventDefault();
+    const check = validateDateFilters(filters, allDatesState);
+    if (!check.valid) {
+      setDateErrors(check.errors);
+      if (check.firstInvalidKey && typeof document !== 'undefined') {
+        document.getElementById(`filter-${check.firstInvalidKey}`)?.focus();
+      }
+      return;
+    }
+    setDateErrors({});
     setPage(1);
     setAppliedFilters({ ...filters });
   };
 
   const handleResetFilters = () => {
     const defaultVals = { ...(reportMeta?.defaultFilters || {}) };
+    if (reportMeta?.id === 'daily-income') {
+      defaultVals.date = getTodayIST();
+    }
     setFilters(defaultVals);
     setAppliedFilters(defaultVals);
+    setAllDatesState(getDefaultAllDatesState(reportMeta));
+    setDateErrors({});
     setPage(1);
     setExportFeedback(null);
   };
@@ -226,7 +339,7 @@ export default function ReportViewer({
 
     try {
       setIsExporting(true);
-      const datePart = appliedFilters.date || new Date().toISOString().slice(0, 10);
+      const datePart = appliedFilters.date || getTodayIST();
       const exportFilename = `${reportMeta.id}-${datePart}.csv`;
 
       exportReportToCSV(
@@ -369,6 +482,18 @@ export default function ReportViewer({
   const printBankAmount = printRows.reduce((sum, r) => sum + (Number(r.bankReceivedAmount) || 0), 0);
   const printTxnCount = printRows.length;
   const emptyStateCopy = getEmptyStateCopy(reportMeta);
+  const appliedFilterPills = buildAppliedFilterPills(reportMeta, appliedFilters, t);
+  const hasRangeFilter = Boolean(
+    reportMeta?.filterConfig?.some((cfg) => cfg.key === 'fromDate' || cfg.key === 'toDate') ||
+    appliedFilters.fromDate ||
+    appliedFilters.toDate
+  );
+  const printDateHeaderLabel = hasRangeFilter ? 'Period:' : 'Transaction Date:';
+  const printDateHeaderValue = hasRangeFilter
+    ? (appliedFilters.fromDate || appliedFilters.toDate
+        ? `${appliedFilters.fromDate ? formatDate(appliedFilters.fromDate) : 'Start'} – ${appliedFilters.toDate ? formatDate(appliedFilters.toDate) : 'Present'}`
+        : 'All Dates')
+    : (appliedFilters.date ? formatDate(appliedFilters.date) : 'All Dates');
 
   return (
     <div className="rpt-container">
@@ -465,7 +590,10 @@ export default function ReportViewer({
       {/* ── 3. Filter Panel ───────────────────────────────────────────────── */}
       <form className="rpt-filter-panel" onSubmit={handleApplyFilters}>
         <div className="rpt-filter-grid">
-          {reportMeta.filterConfig?.map((cfg) => (
+          {reportMeta.filterConfig?.map((cfg) => {
+            const isAllDatesOn = Boolean(cfg.allowAllDates && allDatesState[cfg.key]);
+            const dateErrorMsg = dateErrors[cfg.key];
+            return (
             <div key={cfg.key} className="rpt-filter-item">
               <div className="rpt-filter-label-row">
                 <label htmlFor={`filter-${cfg.key}`} className="rpt-filter-label">
@@ -474,11 +602,25 @@ export default function ReportViewer({
                 {cfg.allowAllDates && (
                   <button
                     type="button"
-                    className={`rpt-date-all-pill ${!filters[cfg.key] ? 'active' : ''}`}
-                    onClick={() => handleFilterChange(cfg.key, '', true)}
-                    title={t('Show all available dates without date restriction')}
+                    role="switch"
+                    id={`toggle-all-dates-${cfg.key}`}
+                    aria-checked={isAllDatesOn}
+                    aria-controls={`filter-${cfg.key}`}
+                    className={`rpt-all-dates-switch ${isAllDatesOn ? 'on' : 'off'}`}
+                    onClick={() => handleToggleAllDates(cfg)}
+                    title={
+                      isAllDatesOn
+                        ? t('All Dates is ON — switch OFF to select a specific date')
+                        : t('All Dates is OFF — switch ON to show all available dates')
+                    }
                   >
-                    {t('All Dates')}
+                    <span className="rpt-all-dates-switch-text">{t('All Dates')}</span>
+                    <span className="rpt-all-dates-switch-track" aria-hidden="true">
+                      <span className="rpt-all-dates-switch-thumb" />
+                    </span>
+                    <span className="rpt-all-dates-switch-state" aria-hidden="true">
+                      {isAllDatesOn ? t('ON') : t('OFF')}
+                    </span>
                   </button>
                 )}
               </div>
@@ -498,18 +640,42 @@ export default function ReportViewer({
                   </select>
                 </div>
               ) : (
-                <input
-                  id={`filter-${cfg.key}`}
-                  type={cfg.type || 'text'}
-                  className={`rpt-filter-input ${cfg.allowAllDates && !filters[cfg.key] ? 'rpt-date-is-all' : ''}`}
-                  value={filters[cfg.key] || ''}
-                  max={cfg.maxToday ? getTodayIST() : undefined}
-                  aria-label={cfg.allowAllDates && !filters[cfg.key] ? `${t(cfg.label)} (${t('All Dates')})` : t(cfg.label)}
-                  onChange={(e) => handleFilterChange(cfg.key, e.target.value, Boolean(cfg.autoApplyOnChange))}
-                />
+                <>
+                  <DatePickerInput
+                    id={`filter-${cfg.key}`}
+                    className={isAllDatesOn ? 'rpt-date-is-all' : ''}
+                    value={filters[cfg.key] || ''}
+                    max={cfg.maxToday ? getTodayIST() : undefined}
+                    placeholder="DD/MM/YYYY"
+                    disabled={isAllDatesOn}
+                    disabledDisplayText={isAllDatesOn ? t('All Dates') : ''}
+                    ariaInvalid={Boolean(dateErrorMsg)}
+                    ariaDescribedBy={dateErrorMsg ? `filter-${cfg.key}-error` : undefined}
+                    ariaLabel={isAllDatesOn ? `${t(cfg.label)} (${t('All Dates')})` : t(cfg.label)}
+                    onInvalidInput={() => {
+                      setDateErrors((prev) => ({
+                        ...prev,
+                        [cfg.key]: cfg.maxToday
+                          ? t('Enter a valid date (DD/MM/YYYY) up to today.')
+                          : t('Please select a valid date (DD/MM/YYYY).')
+                      }));
+                    }}
+                    onChange={(iso) => handleFilterChange(cfg.key, iso, Boolean(cfg.autoApplyOnChange))}
+                  />
+                  {dateErrorMsg && (
+                    <p
+                      id={`filter-${cfg.key}-error`}
+                      className="rpt-filter-error"
+                      role="alert"
+                    >
+                      {dateErrorMsg}
+                    </p>
+                  )}
+                </>
               )}
             </div>
-          ))}
+            );
+          })}
 
           <div className="rpt-filter-actions">
             <button
@@ -543,6 +709,17 @@ export default function ReportViewer({
           </div>
         </div>
       </form>
+
+      {appliedFilterPills.length > 0 && (
+        <div className="rpt-applied-filters" aria-label={t('Applied Filters')}>
+          <span className="rpt-applied-filter-title">{t('Applied Filters')}:</span>
+          {appliedFilterPills.map((pill) => (
+            <span key={pill.key} className="rpt-applied-filter-pill">
+              <strong>{pill.label}:</strong> {pill.value}
+            </span>
+          ))}
+        </div>
+      )}
 
       {/* ── 4. Authoritative Summary Cards ───────────────────────────────── */}
       <div className="rpt-summary-grid">
@@ -751,6 +928,8 @@ export default function ReportViewer({
                       let displayVal = rawVal;
                       if (col.isCurrency) {
                         displayVal = formatINR(rawVal);
+                      } else if (isFullDateColumn(col)) {
+                        displayVal = formatDate(rawVal);
                       } else if (rawVal === undefined || rawVal === null || rawVal === '') {
                         displayVal = '—';
                       }
@@ -890,21 +1069,12 @@ export default function ReportViewer({
               {isDailyIncome ? 'Daily Income Report' : reportMeta.name}
             </h1>
             <div className="rpt-print-meta-row">
-              <strong>Transaction Date:</strong>{' '}
-              {appliedFilters.date ? formatDate(appliedFilters.date) : 'All Dates'}
+              <strong>{printDateHeaderLabel}</strong>{' '}
+              {printDateHeaderValue}
             </div>
             <div className="rpt-print-meta-row">
               <strong>Generated:</strong>{' '}
-              {new Date().toLocaleDateString('en-IN', {
-                day: '2-digit',
-                month: 'short',
-                year: 'numeric'
-              })}{' '}
-              at{' '}
-              {new Date().toLocaleTimeString('en-IN', {
-                hour: '2-digit',
-                minute: '2-digit'
-              })}
+              {formatTimestampDDMMYYYY()}
             </div>
           </div>
         </div>
@@ -915,18 +1085,11 @@ export default function ReportViewer({
         {/* 2. Applied Filters (Compact Horizontal Section) */}
         <div className="rpt-print-filters-bar">
           <span className="rpt-print-filter-title">Applied Filters:</span>
-          <span className="rpt-print-filter-pill">
-            <strong>Date:</strong> {appliedFilters.date ? formatDate(appliedFilters.date) : 'All Dates'}
-          </span>
-          <span className="rpt-print-filter-pill">
-            <strong>Farm / Land:</strong> {appliedFilters.farm || 'All Farms'}
-          </span>
-          <span className="rpt-print-filter-pill">
-            <strong>Crop:</strong> {appliedFilters.crop || 'All Crops'}
-          </span>
-          <span className="rpt-print-filter-pill">
-            <strong>Payment Mode:</strong> {appliedFilters.paymentMode || 'All Modes'}
-          </span>
+          {appliedFilterPills.map((pill) => (
+            <span key={pill.key} className="rpt-print-filter-pill">
+              <strong>{pill.label}:</strong> {pill.value}
+            </span>
+          ))}
         </div>
 
         {/* 3. Summary Cards (Four equal-width cards with green, blue, amber, and purple accents) */}
@@ -1016,7 +1179,7 @@ export default function ReportViewer({
                   printRows.map((row, idx) => (
                     <tr key={row.id || idx}>
                       <td className="text-center">{idx + 1}</td>
-                      <td className="text-center">{row.date || '—'}</td>
+                      <td className="text-center">{formatDate(row.date)}</td>
                       <td className="text-center" style={{ fontWeight: 600 }}>
                         {row.incomeNo || '—'}
                       </td>
@@ -1084,6 +1247,8 @@ export default function ReportViewer({
                         const rawVal = row[col.key];
                         const displayVal = col.isCurrency
                           ? formatINR(rawVal)
+                          : isFullDateColumn(col)
+                          ? formatDate(rawVal)
                           : rawVal === undefined || rawVal === null || rawVal === ''
                           ? '—'
                           : rawVal;
@@ -1118,7 +1283,7 @@ export default function ReportViewer({
             <span>Official Farm Accounts & Audit Record</span>
           </div>
           <div className="rpt-print-footer-right">
-            <span>Daily Income Audit Report</span>
+            <span>{reportMeta.name}</span>
           </div>
         </div>
       </div>

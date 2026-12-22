@@ -1006,17 +1006,16 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
         a.cropName.toLowerCase().includes(q) ||
         a.workType.toLowerCase().includes(q);
       const matchWorker = labourFilter === 'All' || String(a.labourId) === labourFilter;
-      const matchDate = !attendanceDateFilter || a.date === attendanceDateFilter;
       const matchStatus = attendanceStatusFilter === 'All' ||
         (a.attendanceStatus || 'Present') === attendanceStatusFilter;
-      return matchSearch && matchWorker && matchDate && matchStatus;
+      return matchSearch && matchWorker && matchStatus;
     });
     return filtered.slice().sort((a, b) => {
       const dateDiff = String(b.date || '').localeCompare(String(a.date || ''));
       if (dateDiff !== 0) return dateDiff;
       return (Number(b.id) || 0) - (Number(a.id) || 0);
     });
-  }, [attendanceList, searchQuery, labourFilter, attendanceDateFilter, attendanceStatusFilter, laboursList]);
+  }, [attendanceList, searchQuery, labourFilter, attendanceStatusFilter, laboursList]);
 
   const missingAttendanceDates = useMemo(
     () => attendanceList.filter((a) => !a.date).length,
@@ -1266,7 +1265,12 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       {/* Toolbar */}
       <div className="lb-toolbar">
         <div className="lb-search-wrap">
-          <span className="lb-search-icon">⌕</span>
+          <span className="lb-search-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+          </span>
           <input
             className="lb-search"
             placeholder={
@@ -1288,6 +1292,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
           )}
         </div>
 
+        {activeTab !== 'attendance' && (
         <div className="lb-filter-group">
           {(activeTab === 'labourers' || activeTab === 'workTypes' || activeTab === 'balances') && (
             ['All', 'Active', 'Inactive'].map((s) => (
@@ -1320,14 +1325,6 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
 
           {activeTab === 'attendance' && (
             <>
-              <input
-                type="date"
-                className="lb-search"
-                style={{ width: 'auto', padding: '7px 12px' }}
-                value={attendanceDateFilter}
-                onChange={(e) => setAttendanceDateFilter(e.target.value)}
-                title="Filter by attendance date (DD-MM-YYYY)"
-              />
               <select
                 className="lb-search"
                 style={{ width: 'auto', padding: '7px 12px' }}
@@ -1342,6 +1339,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
             </>
           )}
         </div>
+        )}
       </div>
 
       {/* ── Tab Content: 1. Labour Master ────────────────────────────────────── */}
@@ -1449,7 +1447,7 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
             </span>
             {renderPagination(filteredLabours.length)}
           </div>
-        </div>
+          </div>
       )}
 
       {/* ── Tab Content: 2. Labour Attendance ────────────────────────────────── */}

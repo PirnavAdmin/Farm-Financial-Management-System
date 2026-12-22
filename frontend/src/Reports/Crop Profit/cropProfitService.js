@@ -1,4 +1,5 @@
 import api from '../../services/api.js'
+import { getTodayIST } from '../reportDateUtils.js'
 import {
   BENCHMARK_CROP_PNL_RECORDS,
   normalizeApiCropPnlRow,
@@ -134,7 +135,7 @@ export async function exportCropProfitability(format, filters = {}) {
   const match = disposition.match(/filename\*?=(?:UTF-8''|")?([^";\n]+)/i)
   const filename = match?.[1]
     ? decodeURIComponent(match[1].replace(/"/g, '').trim())
-    : `crop-wise-profit-loss-${new Date().toISOString().slice(0, 10)}.${spec.ext}`
+    : `crop-wise-profit-loss-${getTodayIST()}.${spec.ext}`
 
   const blob = res.data instanceof Blob ? res.data : new Blob([res.data], { type: contentType })
   const url = URL.createObjectURL(blob)

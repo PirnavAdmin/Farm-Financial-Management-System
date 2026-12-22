@@ -34,6 +34,8 @@ import '../reports.css'
 import './crop profit.css'
 import { getReportById } from '../reportsCatalog.js'
 import { useLocalization } from '../../LocalizationContext.jsx'
+import DatePickerInput from '../../components/DatePickerInput.jsx'
+import { formatDateDDMMYYYY } from '../reportDateUtils.js'
 import {
   applyMetricOverrides,
   EXPENSE_BUCKET_COLORS,
@@ -583,22 +585,24 @@ export default function CropProfit({ onBackToReports, onNavigateHome } = {}) {
 
           <div className="cp-filter-group">
             <span>{t('From')}</span>
-            <input
-              aria-label={t('From date')}
-              type="date"
+            <DatePickerInput
+              className="cp-date-picker"
+              ariaLabel={t('From date')}
+              placeholder="DD/MM/YYYY"
               value={dateFrom}
-              onChange={(e) => {
-                setDateFrom(e.target.value)
+              onChange={(iso) => {
+                setDateFrom(iso)
                 setPage(1)
               }}
             />
             <span>{t('To')}</span>
-            <input
-              aria-label={t('To date')}
-              type="date"
+            <DatePickerInput
+              className="cp-date-picker"
+              ariaLabel={t('To date')}
+              placeholder="DD/MM/YYYY"
               value={dateTo}
-              onChange={(e) => {
-                setDateTo(e.target.value)
+              onChange={(iso) => {
+                setDateTo(iso)
                 setPage(1)
               }}
             />
@@ -675,6 +679,37 @@ export default function CropProfit({ onBackToReports, onNavigateHome } = {}) {
             <span>{t('Reset')}</span>
           </button>
         </div>
+
+        {(dateFrom || dateTo || farmFilter !== 'All' || seasonFilter !== 'All' || farmerFilter !== 'All') && (
+          <div className="rpt-applied-filters cp-applied-filters" aria-label={t('Applied Filters')}>
+            <span className="rpt-applied-filter-title">{t('Applied Filters')}:</span>
+            {dateFrom && (
+              <span className="rpt-applied-filter-pill">
+                <strong>{t('From')}:</strong> {formatDateDDMMYYYY(dateFrom)}
+              </span>
+            )}
+            {dateTo && (
+              <span className="rpt-applied-filter-pill">
+                <strong>{t('To')}:</strong> {formatDateDDMMYYYY(dateTo)}
+              </span>
+            )}
+            {farmFilter !== 'All' && (
+              <span className="rpt-applied-filter-pill">
+                <strong>{t('Farm')}:</strong> {farmFilter}
+              </span>
+            )}
+            {seasonFilter !== 'All' && (
+              <span className="rpt-applied-filter-pill">
+                <strong>{t('Season')}:</strong> {seasonFilter}
+              </span>
+            )}
+            {farmerFilter !== 'All' && (
+              <span className="rpt-applied-filter-pill">
+                <strong>{t('Farmer')}:</strong> {farmersList.find((f) => String(f.id) === String(farmerFilter))?.name || farmerFilter}
+              </span>
+            )}
+          </div>
+        )}
 
         <div className="cp-cost-sources-bar">
           <span className="cp-crop-pills-label">{t('Cost Sources:')}</span>
@@ -1261,7 +1296,7 @@ export default function CropProfit({ onBackToReports, onNavigateHome } = {}) {
                     <tbody>
                       {drillRows.map((tx) => (
                         <tr key={tx.id}>
-                          <td>{tx.date ? String(tx.date).slice(0, 10) : '—'}</td>
+                          <td>{formatDateDDMMYYYY(tx.date)}</td>
                           <td><strong>{tx.referenceNumber}</strong></td>
                           <td>{tx.source}</td>
                           <td>{tx.party}</td>

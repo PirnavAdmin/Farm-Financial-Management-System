@@ -148,7 +148,7 @@ export default function Farms() {
   return <section className="farms-page">
     <div className="farms-heading"><div><div className="farms-eyebrow">{t('MASTERS / LAND MANAGEMENT')}</div><h1>{t('Farms')}</h1><p>{t('Manage farm parcels, ownership, and land details.')}</p></div><button className="farm-primary-button" type="button" onClick={() => openForm('add')}>＋ {t('Add Farm')}</button></div>
     {toast && <p className="farm-form-error" role="status">{toast}</p>}
-    <div className="farms-toolbar"><label className="farm-search"><span aria-hidden="true">⌕</span><input type="search" placeholder={t('Search farms, farm ID, farmers, survey no., location…')} value={query} onChange={(event) => setQuery(event.target.value)} aria-label={t('Search farms')} /></label>
+    <div className="farms-toolbar"><label className="farm-search"><span aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg></span><input type="search" placeholder={t('Search farms, farm ID, farmers, survey no., location…')} value={query} onChange={(event) => setQuery(event.target.value)} aria-label={t('Search farms')} /></label>
       <div className="farms-toolbar-right">
         <div className="farm-filters-wrap" ref={filterRef}>
           <button
@@ -201,6 +201,7 @@ export default function Farms() {
             </div>
           )}
         </div>
+        <span className="farm-record-count">{rows.length} {rows.length === 1 ? t('record') : t('records')}</span>
       </div>
     </div>
     <div className="farms-table-wrap"><table className="farms-table"><thead><tr><th>{t('FARM ID')}</th><th>{t('FARM / SURVEY NO.')}</th><th>{t('FARMER')}</th><th>{t('LAND AREA')}</th><th>{t('LOCATION')}</th><th>{t('OWNERSHIP')}</th><th>{t('IRRIGATION')}</th><th>{t('STATUS')}</th><th>{t('ACTIONS')}</th></tr></thead><tbody>
