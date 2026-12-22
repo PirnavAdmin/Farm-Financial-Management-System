@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { BarChart3, MessageSquare, Sparkles, Wand2 } from 'lucide-react'
-import { getDemoAssistantReply, INITIAL_CONVERSATIONS } from './data/aiProDemoData.js'
+import { aiProService } from './services/aiProService.js'
 import PreviewDataBadge from './components/PreviewDataBadge.jsx'
 import ConversationSidebar from './components/ConversationSidebar.jsx'
 import ChatPanel from './components/ChatPanel.jsx'
@@ -9,10 +9,52 @@ import IntelligenceDashboard from './components/IntelligenceDashboard.jsx'
 import AiActionCentre from './components/AiActionCentre.jsx'
 import './aiPro.css'
 
+const STORAGE_KEY = 'agriman_aipro_conversations_v2'
+
+function getDefaultConversations() {
+  return [
+    {
+      id: 'conv-live-1',
+      title: 'Live Farm Assistant',
+      updatedAt: 'Today',
+      messages: [
+        {
+          id: 'm-welcome',
+          role: 'assistant',
+          text: 'Welcome to AGRIMAN AI Pro! Ask me anything about your live crops, Cotton/Paddy profitability & ROI, farm income vs expenses, low stock alerts, or pending receivables.',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          isLiveData: true,
+          highlights: [],
+          feedback: null,
+        },
+      ],
+    },
+  ]
+}
+
+function loadSavedConversations() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return getDefaultConversations()
+    const parsed = JSON.parse(raw)
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed.map((conv) => ({
+        ...conv,
+        messages: Array.isArray(conv.messages)
+          ? conv.messages.map((m) => ({ ...m, imageUrl: null })) // blob URLs don't survive reload
+          : [],
+      }))
+    }
+  } catch {
+    // ignore storage read errors
+  }
+  return getDefaultConversations()
+}
+
 export default function AiProWorkspace() {
   const [section, setSection] = useState('chat') // 'chat' | 'intelligence' | 'actions'
-  const [conversations, setConversations] = useState(INITIAL_CONVERSATIONS)
-  const [activeId, setActiveId] = useState(INITIAL_CONVERSATIONS[0].id)
+  const [conversations, setConversations] = useState(loadSavedConversations)
+  const [activeId, setActiveId] = useState(() => loadSavedConversations()[0]?.id || null)
   const [input, setInput] = useState('')
   const [language, setLanguage] = useState('en')
   const [isGenerating, setIsGenerating] = useState(false)
@@ -21,17 +63,33 @@ export default function AiProWorkspace() {
   const [micState, setMicState] = useState('idle')
   const [ttsSpeaking, setTtsSpeaking] = useState(false)
 
-  const timerRef = useRef(null)
-  const micStreamRef = useRef(null)
+  const abortRef = useRef(null)
+  const recognitionRef = useRef(null)
   const variantRef = useRef(0)
 
   const activeConv = conversations.find((c) => c.id === activeId) || conversations[0] || null
 
   useEffect(() => {
+    try {
+      const serializable = conversations.slice(0, 20).map((conv) => ({
+        ...conv,
+        messages: (conv.messages || []).slice(-40).map(({ imageUrl: _imageUrl, ...rest }) => rest),
+      }))
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(serializable))
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [conversations])
+
+  useEffect(() => {
     return () => {
-      if (timerRef.current) clearTimeout(timerRef.current)
-      if (micStreamRef.current) {
-        micStreamRef.current.getTracks().forEach((t) => t.stop())
+      if (abortRef.current) abortRef.current.abort()
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop()
+        } catch {
+          // ignore
+        }
       }
       if (window.speechSynthesis) window.speechSynthesis.cancel()
       if (attachment?.previewUrl) URL.revokeObjectURL(attachment.previewUrl)
@@ -48,7 +106,7 @@ export default function AiProWorkspace() {
   }
 
   const handleNewChat = () => {
-    if (timerRef.current) clearTimeout(timerRef.current)
+    if (abortRef.current) abortRef.current.abort()
     setIsGenerating(false)
     const newId = `conv-${Date.now()}`
     setConversations((prev) => [
@@ -70,34 +128,43 @@ export default function AiProWorkspace() {
   }
 
   const handleClearAll = () => {
-    if (timerRef.current) clearTimeout(timerRef.current)
+    if (abortRef.current) abortRef.current.abort()
     setIsGenerating(false)
     setConversations([])
     setActiveId(null)
   }
 
-  const sendMessage = (overrideText) => {
+  const sendMessage = async (overrideText) => {
     const rawText = typeof overrideText === 'string' ? overrideText : input
     const cleanText = rawText.trim()
     if ((!cleanText && !attachment) || isGenerating) return
 
     const targetId = ensureConversation()
     const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    const currentAttachment = attachment
     const userMsg = {
       id: `u-${Date.now()}`,
       role: 'user',
-      text: cleanText || '[Attached image preview]',
+      text: cleanText || `[Attached: ${currentAttachment?.name}]`,
       timestamp: timeStr,
-      imageUrl: attachment?.previewUrl || null,
-      imageName: attachment?.name || null,
+      imageUrl: currentAttachment?.previewUrl || null,
+      imageName: currentAttachment?.name || null,
     }
+
+    const existingConv = conversations.find((c) => c.id === targetId)
+    const historySnapshot = (existingConv?.messages || []).slice(-6).map((m) => ({
+      role: m.role,
+      text: m.text,
+    }))
 
     setConversations((prev) =>
       prev.map((c) =>
         c.id === targetId
           ? {
               ...c,
-              title: c.messages.length === 0 && cleanText ? cleanText.slice(0, 34) : c.title,
+              title: (c.messages.length === 0 || c.title === 'Live Farm Assistant') && cleanText
+                ? cleanText.slice(0, 34)
+                : c.title,
               updatedAt: 'Just now',
               messages: [...c.messages, userMsg],
             }
@@ -109,11 +176,20 @@ export default function AiProWorkspace() {
     setAttachment(null)
     setIsGenerating(true)
 
-    const replyText = attachment
-      ? `Demo Response (Preview): I see you attached "${attachment.name}". Live AI image analysis is not connected in this frontend-only preview. ${getDemoAssistantReply(cleanText, 0, language)}`
-      : getDemoAssistantReply(cleanText, 0, language)
+    const controller = new AbortController()
+    abortRef.current = controller
 
-    timerRef.current = setTimeout(() => {
+    try {
+      const res = await aiProService.sendChatMessage({
+        message: cleanText || `Analyze attached image ${currentAttachment?.name || ''}`,
+        language,
+        conversationId: targetId,
+        attachmentName: currentAttachment?.name || null,
+        variantIndex: 0,
+        history: historySnapshot,
+        signal: controller.signal,
+      })
+
       setConversations((prev) =>
         prev.map((c) =>
           c.id === targetId
@@ -121,42 +197,103 @@ export default function AiProWorkspace() {
                 ...c,
                 messages: [
                   ...c.messages,
-                  { id: `a-${Date.now()}`, role: 'assistant', text: replyText, timestamp: timeStr, feedback: null },
+                  {
+                    id: `a-${Date.now()}`,
+                    role: 'assistant',
+                    text: res.reply,
+                    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                    isLiveData: res.isLiveData !== false,
+                    highlights: Array.isArray(res.highlights) ? res.highlights : [],
+                    feedback: null,
+                  },
                 ],
               }
             : c
         )
       )
+    } catch (err) {
+      if (err?.name !== 'CanceledError' && err?.code !== 'ERR_CANCELED') {
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === targetId
+              ? {
+                  ...c,
+                  messages: [
+                    ...c.messages,
+                    {
+                      id: `a-${Date.now()}`,
+                      role: 'assistant',
+                      text: err?.message || 'Unable to generate response right now.',
+                      timestamp: timeStr,
+                      isLiveData: false,
+                      highlights: [],
+                      feedback: null,
+                    },
+                  ],
+                }
+              : c
+          )
+        )
+      }
+    } finally {
+      abortRef.current = null
       setIsGenerating(false)
-    }, 650)
+    }
   }
 
   const handleStopGenerating = () => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current)
-      timerRef.current = null
+    if (abortRef.current) {
+      abortRef.current.abort()
+      abortRef.current = null
     }
     setIsGenerating(false)
   }
 
-  const handleRegenerate = (msgId) => {
+  const handleRegenerate = async (msgId) => {
     if (!activeConv || isGenerating) return
     const msgIdx = activeConv.messages.findIndex((m) => m.id === msgId)
     const prevUser = activeConv.messages.slice(0, msgIdx).reverse().find((m) => m.role === 'user')
-    const prompt = prevUser?.text || ''
+    const prompt = prevUser?.text || 'Give me a farm summary'
     variantRef.current += 1
     setIsGenerating(true)
-    timerRef.current = setTimeout(() => {
-      const nextText = getDemoAssistantReply(prompt, variantRef.current, language)
+
+    const controller = new AbortController()
+    abortRef.current = controller
+
+    try {
+      const res = await aiProService.sendChatMessage({
+        message: prompt,
+        language,
+        conversationId: activeConv.id,
+        variantIndex: variantRef.current,
+        signal: controller.signal,
+      })
+
       setConversations((prev) =>
         prev.map((c) =>
           c.id === activeConv.id
-            ? { ...c, messages: c.messages.map((m) => (m.id === msgId ? { ...m, text: nextText } : m)) }
+            ? {
+                ...c,
+                messages: c.messages.map((m) =>
+                  m.id === msgId
+                    ? {
+                        ...m,
+                        text: res.reply,
+                        isLiveData: res.isLiveData !== false,
+                        highlights: Array.isArray(res.highlights) ? res.highlights : [],
+                      }
+                    : m
+                ),
+              }
             : c
         )
       )
+    } catch {
+      // ignore abort/error
+    } finally {
+      abortRef.current = null
       setIsGenerating(false)
-    }, 550)
+    }
   }
 
   const handleFeedback = (msgId, value) => {
@@ -177,24 +314,54 @@ export default function AiProWorkspace() {
 
   const handleToggleMic = async () => {
     if (micState === 'listening') {
-      if (micStreamRef.current) {
-        micStreamRef.current.getTracks().forEach((t) => t.stop())
-        micStreamRef.current = null
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop()
+        } catch {
+          // ignore
+        }
+        recognitionRef.current = null
       }
       setMicState('idle')
       return
     }
-    if (!navigator.mediaDevices?.getUserMedia) {
+
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!SpeechRec) {
       setMicState('unavailable')
       return
     }
+
     setMicState('requesting')
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      micStreamRef.current = stream
-      setMicState('listening')
+      const rec = new SpeechRec()
+      rec.lang = language === 'te' ? 'te-IN' : 'en-IN'
+      rec.interimResults = false
+      rec.maxAlternatives = 1
+
+      rec.onstart = () => setMicState('listening')
+      rec.onresult = (event) => {
+        const transcript = event.results?.[0]?.[0]?.transcript || ''
+        if (transcript) {
+          setInput((prev) => (prev ? `${prev} ${transcript}` : transcript))
+        }
+      }
+      rec.onerror = (event) => {
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          setMicState('denied')
+        } else {
+          setMicState('idle')
+        }
+      }
+      rec.onend = () => {
+        recognitionRef.current = null
+        setMicState((curr) => (curr === 'denied' ? 'denied' : 'idle'))
+      }
+
+      recognitionRef.current = rec
+      rec.start()
     } catch {
-      setMicState('denied')
+      setMicState('unavailable')
     }
   }
 
@@ -228,10 +395,10 @@ export default function AiProWorkspace() {
           <h1 className="ai-pro-title">
             <Sparkles size={20} color="#166534" aria-hidden="true" />
             <span>AGRIMAN AI Pro</span>
-            <PreviewDataBadge label="Frontend Preview Only" />
+            <PreviewDataBadge label="Live Backend Connected" variant="live" />
           </h1>
           <p className="ai-pro-desc">
-            Demonstration AI assistant, sample intelligence dashboards, and guided preview workflows. No external AI API is connected.
+            Live farm intelligence assistant, real-time financial &amp; crop analytics, and direct workflow actions synced with AGRIMAN.
           </p>
         </div>
 
@@ -264,7 +431,7 @@ export default function AiProWorkspace() {
           <div className="ai-chat-main">
             <div className="ai-chat-header">
               <strong style={{ fontSize: 13.5 }}>{activeConv?.title || 'New Conversation'}</strong>
-              <PreviewDataBadge label="Simulated Replies" />
+              <PreviewDataBadge label="Live Farm Data" variant="live" />
             </div>
             <ChatPanel
               conversation={activeConv}

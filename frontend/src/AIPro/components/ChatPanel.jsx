@@ -40,8 +40,8 @@ export default function ChatPanel({
             <Sparkles size={24} aria-hidden="true" />
           </span>
           <h3 style={{ margin: 0, fontSize: 18 }}>AGRIMAN AI Pro Workspace</h3>
-          <p className="ai-pro-desc" style={{ maxWidth: 440 }}>
-            Explore frontend demonstration responses for crops, finances, inventory, and sales. No external AI provider is connected.
+          <p className="ai-pro-desc" style={{ maxWidth: 460 }}>
+            Ask live questions about crop profitability, farm income &amp; expenses, low stock alerts, sales receivables, or pest management.
           </p>
           <div className="ai-fab-chips" style={{ justifyContent: 'center' }}>
             {prompts.map((prompt) => (
@@ -61,9 +61,23 @@ export default function ChatPanel({
               {m.text}
             </div>
 
+            {m.role === 'assistant' && Array.isArray(m.highlights) && m.highlights.length > 0 && (
+              <div className="ai-highlight-row">
+                {m.highlights.map((h) => (
+                  <span key={h.label} className={`ai-highlight-pill ${h.tone || 'neutral'}`}>
+                    <span>{h.label}:</span>
+                    <strong>{h.value}</strong>
+                  </span>
+                ))}
+              </div>
+            )}
+
             {m.role === 'assistant' && (
               <div className="ai-msg-actions">
-                <PreviewDataBadge label="Demo Response" />
+                <PreviewDataBadge
+                  label={m.isLiveData === false ? 'Fallback' : 'Live Data'}
+                  variant={m.isLiveData === false ? 'preview' : 'live'}
+                />
                 <button
                   type="button"
                   className="ai-btn-icon"
@@ -76,7 +90,7 @@ export default function ChatPanel({
                 <button
                   type="button"
                   className="ai-btn-icon"
-                  title="Regenerate demo response"
+                  title="Regenerate response"
                   aria-label="Regenerate response"
                   disabled={isGenerating}
                   onClick={() => onRegenerate(m.id)}
@@ -119,7 +133,7 @@ export default function ChatPanel({
       {isGenerating && (
         <div className="ai-msg-row assistant">
           <div className="ai-msg-bubble assistant">
-            <div className="ai-typing-dots" aria-label="Generating demo response">
+            <div className="ai-typing-dots" aria-label="Generating live response">
               <span /><span /><span />
             </div>
           </div>

@@ -50,7 +50,7 @@ export default function ComposerBar({
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             <span style={{ fontWeight: 600 }}>{attachment.name}</span>
             <span style={{ fontSize: 11, color: 'var(--ai-text-muted)' }}>
-              Preview only — no AI image analysis connected
+              Attached to prompt context
             </span>
           </div>
           <button type="button" className="ai-btn-icon" onClick={onRemoveAttachment} aria-label="Remove image">
@@ -77,7 +77,7 @@ export default function ComposerBar({
         <button
           type="button"
           className="ai-btn-icon"
-          title="Attach image (preview only)"
+          title="Attach image"
           aria-label="Attach image"
           onClick={() => fileRef.current?.click()}
         >
@@ -87,7 +87,7 @@ export default function ComposerBar({
         <button
           type="button"
           className={`ai-btn-icon${showVoiceBar ? ' active' : ''}`}
-          title="Voice controls (UI Demo)"
+          title="Voice controls (Speech-to-Text & Read Aloud)"
           aria-label="Toggle voice controls"
           onClick={onToggleVoiceBar}
         >
@@ -99,8 +99,8 @@ export default function ComposerBar({
           className="ai-composer-input"
           placeholder={
             language === 'te'
-              ? 'మీ ప్రశ్నను ఇక్కడ టైప్ చేయండి (డెమో)...'
-              : 'Ask a sample question about crops, finance, stock, or sales...'
+              ? 'పంటలు, లాభాలు, స్టాక్, అమ్మకాల గురించి ప్రశ్నించండి...'
+              : 'Ask about crops, profitability, income, expenses, stock, or sales...'
           }
           value={input}
           onChange={(e) => onInputChange(e.target.value)}

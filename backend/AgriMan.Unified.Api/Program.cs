@@ -110,6 +110,7 @@ builder.Services.AddScoped<FarmManagementApi.Services.IBankAccountService, FarmM
 builder.Services.AddScoped<FarmManagementApi.Services.IPaymentReceiptService, FarmManagementApi.Services.PaymentReceiptService>();
 builder.Services.AddScoped<FarmManagementApi.Services.Reports.IReportsService, FarmManagementApi.Services.Reports.ReportsService>();
 builder.Services.AddScoped<AgriMan.Unified.Api.Services.Notifications.INotificationsService, AgriMan.Unified.Api.Services.Notifications.NotificationsService>();
+builder.Services.AddScoped<AgriMan.Unified.Api.Services.AiPro.IAiProService, AgriMan.Unified.Api.Services.AiPro.AiProService>();
 builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, SettingsAuthorizationHandler>();
 builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, AgriMan.Unified.Api.Services.SuperAdmin.SuperAdminAuthorizationHandler>();
 builder.Services.AddHttpContextAccessor();
@@ -382,6 +383,13 @@ builder.Services.AddSwaggerGen(c =>
         Description = "Module 21: Multi-company onboarding, platform users, role CRUD permission matrix, modules, shared agri data, integrations, monitoring, audit logs, and platform settings."
     });
 
+    c.SwaggerDoc("ai-pro", new OpenApiInfo
+    {
+        Title = "22. AGRIMAN AI Pro API - agriman_db",
+        Version = "v1",
+        Description = "Module 22: Live data-grounded AI assistant, cross-module intelligence dashboards, and action workflow lookups."
+    });
+
     // Filter endpoints into dropdown views
     c.DocInclusionPredicate((docName, apiDesc) =>
     {
@@ -472,6 +480,10 @@ builder.Services.AddSwaggerGen(c =>
         if (docName == "super-admin")
         {
             return name.StartsWith("SuperAdmin");
+        }
+        if (docName == "ai-pro")
+        {
+            return name.StartsWith("AiPro");
         }
 
         return false;
@@ -597,6 +609,9 @@ builder.Services.AddSwaggerGen(c =>
 
         // 21. Super Admin Platform (Module 21)
         if (controllerName.StartsWith("SuperAdmin", StringComparison.OrdinalIgnoreCase)) return new[] { "21. Super Admin Platform (Module 21)" };
+
+        // 22. AGRIMAN AI Pro (Module 22)
+        if (controllerName.Equals("AiPro", StringComparison.OrdinalIgnoreCase)) return new[] { "22. AGRIMAN AI Pro (Module 22)" };
 
         return new[] { controllerName };
     });
@@ -847,6 +862,7 @@ app.UseSwaggerUI(c =>
     c.SwaggerEndpoint("/swagger/reports/swagger.json", "19. Reports Module - Financial, Agriculture & Inventory (Module 19)");
     c.SwaggerEndpoint("/swagger/notifications/swagger.json", "20. Notifications & Preferences (Module 20)");
     c.SwaggerEndpoint("/swagger/super-admin/swagger.json", "21. Super Admin Platform (Module 21)");
+    c.SwaggerEndpoint("/swagger/ai-pro/swagger.json", "22. AGRIMAN AI Pro (Module 22)");
 
     c.RoutePrefix = "swagger";
     c.DocumentTitle = "AGRIMAN Unified Platform - All Modules (agriman_db)";

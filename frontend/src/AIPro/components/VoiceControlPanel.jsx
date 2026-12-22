@@ -12,14 +12,14 @@ export default function VoiceControlPanel({
 }) {
   const statusText =
     micState === 'listening'
-      ? 'Listening (UI Demo only — no audio sent to AI)'
+      ? `Listening (${language === 'te' ? 'Telugu' : 'English'}) — speak now...`
       : micState === 'requesting'
       ? 'Requesting microphone permission...'
       : micState === 'denied'
       ? 'Microphone permission denied — type or allow access'
       : micState === 'unavailable'
-      ? 'Microphone not available in this browser'
-      : 'Voice ready (UI Demo)'
+      ? 'Speech recognition not available in this browser'
+      : 'Voice ready (Speech-to-Text & Read Aloud)'
 
   return (
     <div className="ai-voice-bar" role="status">

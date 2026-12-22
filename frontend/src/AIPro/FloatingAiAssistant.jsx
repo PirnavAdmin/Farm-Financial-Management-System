@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Maximize2, Send, Sparkles, X } from 'lucide-react'
-import { getDemoAssistantReply, SUGGESTED_PROMPTS } from './data/aiProDemoData.js'
+import { SUGGESTED_PROMPTS } from './data/aiProDemoData.js'
+import { aiProService } from './services/aiProService.js'
 import PreviewDataBadge from './components/PreviewDataBadge.jsx'
 import './aiPro.css'
 
@@ -12,10 +13,12 @@ export default function FloatingAiAssistant({ onOpenWorkspace }) {
     {
       id: 'fab-welcome',
       role: 'assistant',
-      text: 'Hello! I am AGRIMAN AI Pro (Frontend Preview). Ask a sample question about crops, finance, stock, or sales — or open the full workspace.',
+      text: 'Hello! I am AGRIMAN AI Pro connected to your live farm data. Ask about crops, profitability, income, expenses, low stock, or sales — or open the full workspace.',
+      isLiveData: true,
+      highlights: [],
     },
   ])
-  const timerRef = useRef(null)
+  const abortRef = useRef(null)
   const endRef = useRef(null)
 
   useEffect(() => {
@@ -31,34 +34,69 @@ export default function FloatingAiAssistant({ onOpenWorkspace }) {
   }, [messages, typing, open])
 
   useEffect(() => () => {
-    if (timerRef.current) clearTimeout(timerRef.current)
+    if (abortRef.current) abortRef.current.abort()
   }, [])
 
-  const sendPrompt = (text) => {
+  const sendPrompt = async (text) => {
     const clean = text.trim()
     if (!clean || typing) return
+
+    const historySnapshot = messages.slice(-6).map((m) => ({ role: m.role, text: m.text }))
     setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: 'user', text: clean }])
     setInput('')
     setTyping(true)
-    timerRef.current = setTimeout(() => {
+
+    const controller = new AbortController()
+    abortRef.current = controller
+
+    try {
+      const res = await aiProService.sendChatMessage({
+        message: clean,
+        language: /[\u0C00-\u0C7F]/.test(clean) ? 'te' : 'en',
+        conversationId: 'floating-drawer',
+        history: historySnapshot,
+        signal: controller.signal,
+      })
+
       setMessages((prev) => [
         ...prev,
-        { id: `a-${Date.now()}`, role: 'assistant', text: getDemoAssistantReply(clean) },
+        {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          text: res.reply,
+          isLiveData: res.isLiveData !== false,
+          highlights: Array.isArray(res.highlights) ? res.highlights : [],
+        },
       ])
+    } catch (err) {
+      if (err?.name !== 'CanceledError' && err?.code !== 'ERR_CANCELED') {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            text: err?.message || 'Unable to reach AGRIMAN backend right now. Please try again.',
+            isLiveData: false,
+            highlights: [],
+          },
+        ])
+      }
+    } finally {
+      abortRef.current = null
       setTyping(false)
-    }, 550)
+    }
   }
 
   return (
     <div className="ai-fab-root">
       {open && (
-        <section className="ai-fab-drawer" role="dialog" aria-label="AGRIMAN AI Pro Assistant (Preview)">
+        <section className="ai-fab-drawer" role="dialog" aria-label="AGRIMAN AI Pro Assistant">
           <div className="ai-fab-header">
             <div className="ai-fab-header-left">
               <Sparkles size={18} aria-hidden="true" />
               <div>
                 <div className="ai-fab-title">AGRIMAN AI Pro</div>
-                <div className="ai-fab-sub">Frontend Preview • Demo Responses</div>
+                <div className="ai-fab-sub">Live Farm Intelligence • Connected</div>
               </div>
             </div>
             <div className="ai-fab-header-actions">
@@ -88,9 +126,24 @@ export default function FloatingAiAssistant({ onOpenWorkspace }) {
 
           <div className="ai-fab-messages">
             {messages.map((m) => (
-              <div key={m.id} className={`ai-msg-row ${m.role}`} style={{ maxWidth: '90%' }}>
+              <div key={m.id} className={`ai-msg-row ${m.role}`} style={{ maxWidth: '92%' }}>
                 <div className={`ai-msg-bubble ${m.role}`}>{m.text}</div>
-                {m.role === 'assistant' && <PreviewDataBadge label="Demo Response" />}
+                {m.role === 'assistant' && Array.isArray(m.highlights) && m.highlights.length > 0 && (
+                  <div className="ai-highlight-row">
+                    {m.highlights.map((h) => (
+                      <span key={h.label} className={`ai-highlight-pill ${h.tone || 'neutral'}`}>
+                        <span>{h.label}:</span>
+                        <strong>{h.value}</strong>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {m.role === 'assistant' && (
+                  <PreviewDataBadge
+                    label={m.isLiveData ? 'Live Data' : 'Offline Fallback'}
+                    variant={m.isLiveData ? 'live' : 'preview'}
+                  />
+                )}
               </div>
             ))}
             {typing && (
@@ -122,7 +175,7 @@ export default function FloatingAiAssistant({ onOpenWorkspace }) {
             <input
               type="text"
               className="ai-fab-input"
-              placeholder="Ask a sample question..."
+              placeholder="Ask about crops, profit, stock, sales..."
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />
@@ -139,7 +192,7 @@ export default function FloatingAiAssistant({ onOpenWorkspace }) {
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-label="Open AGRIMAN AI Pro Assistant"
-        title="AGRIMAN AI Pro (Preview)"
+        title="AGRIMAN AI Pro"
       >
         <Sparkles size={18} aria-hidden="true" />
         <span>AI Pro</span>
