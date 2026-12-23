@@ -1,14 +1,10 @@
-import TableActionMenu from '../../TableActionMenu';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useLocalization } from '../../LocalizationContext.jsx';
 import {
   supplierService,
   normalizeSupplier,
   normalizeTransaction,
-  normalizePayment,
-  SEED_SUPPLIERS,
-  SEED_TRANSACTIONS,
-  SEED_PAYMENTS
+  normalizePayment
 } from '../../services/supplierService.js';
 import './suppliers.css';
 
@@ -16,16 +12,6 @@ import './suppliers.css';
 const formatINR = (val) => {
   const num = Number(val) || 0;
   return '₹ ' + num.toLocaleString('en-IN', { maximumFractionDigits: 2 });
-};
-
-const formatSupplierDate = (value) => {
-  const [year, month, day] = String(value || '').slice(0, 10).split('-').map(Number);
-  if (!year || !month || !day) return value || '—';
-  return new Date(year, month - 1, day).toLocaleDateString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric'
-  });
 };
 
 const INDIAN_STATES = [
@@ -69,35 +55,8 @@ const EMPTY_SUPPLIER_FORM = {
   notes: ''
 };
 
-const EMPTY_TRANSACTION_FORM = {
-  transactionCode: '',
-  transactionDate: new Date().toISOString().split('T')[0],
-  supplierId: '',
-  supplierName: '',
-  transactionType: 'Purchase',
-  referenceNo: '',
-  category: 'Seeds',
-  itemsSummary: '',
-  amount: '',
-  paidAmount: '',
-  notes: ''
-};
-
-const EMPTY_PAYMENT_FORM = {
-  paymentCode: '',
-  paymentDate: new Date().toISOString().split('T')[0],
-  supplierId: '',
-  supplierName: '',
-  amountPaid: '',
-  paymentMode: 'Bank Transfer',
-  referenceNo: '',
-  bankAccount: 'SBI Farm Operational A/C - 8812',
-  notes: ''
-};
-
-export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
+export default function Suppliers({ onNavigate }) {
   const { t } = useLocalization();
-  const [activeTab, setActiveTab] = useState(initialTab); // 'suppliers' | 'transactions' | 'payments' | 'ledger'
 
   // Data states
   const [suppliersList, setSuppliersList] = useState([]);
@@ -109,7 +68,6 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [typeFilter, setTypeFilter] = useState('All');
-  const [selectedLedgerSupplierId, setSelectedLedgerSupplierId] = useState('');
 
   // Pagination
   const [page, setPage] = useState(1);
@@ -133,13 +91,6 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
     window.addEventListener('click', handleClickOutside);
     return () => window.removeEventListener('click', handleClickOutside);
   }, [openActionMenuId]);
-
-  // Quick Transaction & Payment Modals
-  const [isTxModalOpen, setIsTxModalOpen] = useState(false);
-  const [txFormData, setTxFormData] = useState(EMPTY_TRANSACTION_FORM);
-
-  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
-  const [paymentFormData, setPaymentFormData] = useState(EMPTY_PAYMENT_FORM);
 
   // Toast feedback
   const [toast, setToast] = useState(null);
@@ -165,17 +116,13 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
       setSuppliersList(normalizedSuppliers);
       setTransactionsList(normalizedTransactions);
       setPaymentsList(normalizedPayments);
-
-      if (!selectedLedgerSupplierId && normalizedSuppliers.length > 0) {
-        setSelectedLedgerSupplierId(String(normalizedSuppliers[0].id));
-      }
     } catch (err) {
       console.error('[Suppliers] Error fetching data:', err);
       showToast('Loaded local supplier records.', 'info');
     } finally {
       setLoading(false);
     }
-  }, [selectedLedgerSupplierId]);
+  }, []);
 
   useEffect(() => {
     loadData();
@@ -213,46 +160,6 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
   // Pagination slice
   const totalPages = Math.max(1, Math.ceil(filteredSuppliers.length / pageSize));
   const currentSuppliersPage = filteredSuppliers.slice((page - 1) * pageSize, page * pageSize);
-
-  // ── Filtered Transactions ──────────────────────────────────────────────────
-  const filteredTransactions = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return transactionsList.filter((t) => {
-      const tSupplier = String(t.supplierName || '');
-      const tCode = String(t.transactionCode || '');
-      const tRef = String(t.referenceNo || '');
-      const tCategory = String(t.category || '');
-
-      const matchesSearch =
-        !q ||
-        tSupplier.toLowerCase().includes(q) ||
-        tCode.toLowerCase().includes(q) ||
-        tRef.toLowerCase().includes(q) ||
-        tCategory.toLowerCase().includes(q);
-
-      const matchesStatus = statusFilter === 'All' || t.paymentStatus === statusFilter;
-      return matchesSearch && matchesStatus;
-    });
-  }, [transactionsList, searchQuery, statusFilter]);
-
-  // ── Filtered Payments ──────────────────────────────────────────────────────
-  const filteredPayments = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return paymentsList.filter((p) => {
-      const pSupplier = String(p.supplierName || '');
-      const pCode = String(p.paymentCode || '');
-      const pRef = String(p.referenceNo || '');
-      const pMode = String(p.paymentMode || '');
-
-      return (
-        !q ||
-        pSupplier.toLowerCase().includes(q) ||
-        pCode.toLowerCase().includes(q) ||
-        pRef.toLowerCase().includes(q) ||
-        pMode.toLowerCase().includes(q)
-      );
-    });
-  }, [paymentsList, searchQuery]);
 
   // ── Form Validation ────────────────────────────────────────────────────────
   const validateSupplierForm = () => {
@@ -350,79 +257,14 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
   const handleConfirmDelete = async () => {
     if (!deleteConfirm) return;
     try {
-      if (deleteConfirm.type === 'supplier') {
-        await supplierService.deleteSupplier(deleteConfirm.item.id);
-        setSuppliersList((prev) => prev.filter((s) => s.id !== deleteConfirm.item.id));
-        showToast(`Supplier "${deleteConfirm.item.supplierName}" deleted.`);
-      } else if (deleteConfirm.type === 'transaction') {
-        await supplierService.deleteTransaction(deleteConfirm.item.id);
-        setTransactionsList((prev) => prev.filter((t) => t.id !== deleteConfirm.item.id));
-        showToast(`Transaction "${deleteConfirm.item.transactionCode}" deleted.`);
-      } else if (deleteConfirm.type === 'payment') {
-        await supplierService.deletePayment(deleteConfirm.item.id);
-        setPaymentsList((prev) => prev.filter((p) => p.id !== deleteConfirm.item.id));
-        showToast(`Payment voucher "${deleteConfirm.item.paymentCode}" deleted.`);
-      }
+      await supplierService.deleteSupplier(deleteConfirm.item.id);
+      setSuppliersList((prev) => prev.filter((s) => s.id !== deleteConfirm.item.id));
+      showToast(`Supplier "${deleteConfirm.item.supplierName}" deleted.`);
     } catch (err) {
       console.error(err);
       showToast('Delete operation failed.', 'error');
     } finally {
       setDeleteConfirm(null);
-    }
-  };
-
-  // ── Open Quick Payment Modal for a Supplier ────────────────────────────────
-  const handleQuickPay = (supplier) => {
-    const nextCode = supplierService.generatePaymentCode(paymentsList);
-    setPaymentFormData({
-      ...EMPTY_PAYMENT_FORM,
-      paymentCode: nextCode,
-      supplierId: supplier.id,
-      supplierName: supplier.supplierName,
-      amountPaid: ''
-    });
-    setIsPaymentModalOpen(true);
-  };
-
-  // ── Save Transaction (Bill) ────────────────────────────────────────────────
-  const handleSaveTransaction = async (e) => {
-    e.preventDefault();
-    if (!txFormData.supplierId || !txFormData.amount) {
-      showToast('Please select supplier and specify bill amount.', 'error');
-      return;
-    }
-    const sup = suppliersList.find((s) => String(s.id) === String(txFormData.supplierId));
-    try {
-      const newTx = await supplierService.createTransaction({
-        ...txFormData,
-        supplierName: sup ? sup.supplierName : txFormData.supplierName
-      });
-      setTransactionsList((prev) => [newTx, ...prev]);
-      setIsTxModalOpen(false);
-      showToast(`Purchase invoice ${newTx.transactionCode} recorded.`);
-    } catch {
-      showToast('Failed to record transaction.', 'error');
-    }
-  };
-
-  // ── Save Payment ───────────────────────────────────────────────────────────
-  const handleSavePayment = async (e) => {
-    e.preventDefault();
-    if (!paymentFormData.supplierId || !paymentFormData.amountPaid) {
-      showToast('Please select supplier and enter payment amount.', 'error');
-      return;
-    }
-    const sup = suppliersList.find((s) => String(s.id) === String(paymentFormData.supplierId));
-    try {
-      const newPy = await supplierService.createPayment({
-        ...paymentFormData,
-        supplierName: sup ? sup.supplierName : paymentFormData.supplierName
-      });
-      setPaymentsList((prev) => [newPy, ...prev]);
-      setIsPaymentModalOpen(false);
-      showToast(`Payment voucher ${newPy.paymentCode} saved successfully.`);
-    } catch {
-      showToast('Failed to save payment voucher.', 'error');
     }
   };
 
@@ -477,54 +319,10 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
     showToast('Supplier records exported to CSV.');
   };
 
-  // ── Active Supplier Ledger Statement Calculation ──────────────────────────
-  const currentStatement = useMemo(() => {
-    if (!selectedLedgerSupplierId) return null;
-    return supplierService.getSupplierStatement(
-      selectedLedgerSupplierId,
-      suppliersList,
-      transactionsList,
-      paymentsList
-    );
-  }, [selectedLedgerSupplierId, suppliersList, transactionsList, paymentsList]);
-
   const summaryCards = useMemo(() => {
     const card = (label, value, hint, icon, variant = '') => ({
       label, value, hint, icon, variant
     });
-
-    if (activeTab === 'transactions') {
-      const totalInvoiced = filteredTransactions.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
-      const totalPaid = filteredTransactions.reduce((sum, tx) => sum + (Number(tx.paidAmount) || 0), 0);
-      const totalDue = filteredTransactions.reduce((sum, tx) => sum + (Number(tx.balanceAmount) || 0), 0);
-      return [
-        card(t('PURCHASE BILLS'), filteredTransactions.length, t('Matching purchase invoices'), '🧾'),
-        card(t('TOTAL INVOICED'), formatINR(totalInvoiced), t('Across displayed bills'), '₹', 'info'),
-        card(t('TOTAL PAID'), formatINR(totalPaid), t('Paid against displayed bills'), '✓', 'active'),
-        card(t('BALANCE DUE'), formatINR(totalDue), t('Outstanding on displayed bills'), '₹', 'warning')
-      ];
-    }
-
-    if (activeTab === 'payments') {
-      const totalPaid = filteredPayments.reduce((sum, payment) => sum + (Number(payment.amountPaid) || 0), 0);
-      const supplierCount = new Set(filteredPayments.map((payment) => String(payment.supplierId))).size;
-      const paymentModes = [...new Set(filteredPayments.map((payment) => payment.paymentMode).filter(Boolean))];
-      return [
-        card(t('PAYMENT VOUCHERS'), filteredPayments.length, t('Matching payment records'), '🧾'),
-        card(t('TOTAL PAID'), formatINR(totalPaid), t('Across displayed vouchers'), '₹', 'active'),
-        card(t('SUPPLIERS PAID'), supplierCount, t('With matching payment vouchers'), '🏢', 'info'),
-        card(t('PAYMENT METHODS'), paymentModes.length, paymentModes.join(', ') || t('No payment methods'), '↔')
-      ];
-    }
-
-    if (activeTab === 'ledger') {
-      return [
-        card(t('OPENING BALANCE'), formatINR(currentStatement?.openingBalance), currentStatement?.supplier.supplierName || t('Selected supplier'), '↗'),
-        card(t('TOTAL INVOICED'), formatINR(currentStatement?.totalDebit), t('Supplier purchase bills'), '₹', 'info'),
-        card(t('TOTAL PAID'), formatINR(currentStatement?.totalCredit), t('Supplier payments'), '✓', 'active'),
-        card(t('CURRENT BALANCE'), formatINR(currentStatement?.netDue), t('Outstanding for selected supplier'), '₹', 'warning')
-      ];
-    }
 
     const activeSuppliers = filteredSuppliers.filter((supplier) => (
       String(supplier.status).toLowerCase() === 'active'
@@ -542,16 +340,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
       card(t('OUTSTANDING PAYABLES'), formatINR(totalPayables), t('Net pending settlements'), '₹', 'warning'),
       card(t('TOTAL PURCHASES INVOICED'), formatINR(totalInvoiced), t('For listed suppliers'), '📑', 'info')
     ];
-  }, [
-    activeTab,
-    filteredSuppliers,
-    filteredTransactions,
-    filteredPayments,
-    currentStatement,
-    transactionsList,
-    paymentsList,
-    t
-  ]);
+  }, [filteredSuppliers, transactionsList, paymentsList, t]);
 
   return (
     <div className="sup-page">
@@ -563,97 +352,17 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
           </div>
           <h1 className="sup-title">{t('Supplier Management')}</h1>
           <p className="sup-subtitle">
-            {t('Manage agricultural input suppliers, purchase bills, payment settlements, and ledger accounts.')}
+            {t('Manage agricultural input suppliers, contact details, GSTIN, banking, and opening balances.')}
           </p>
         </div>
         <div className="sup-head-actions">
           <button className="sup-btn-secondary" type="button" onClick={handleExportCSV}>
             <span>⬇</span> {t('Export CSV')}
           </button>
-          {activeTab === 'suppliers' && (
-            <button className="sup-btn-primary" type="button" onClick={handleOpenAdd}>
-              <span>＋</span> {t('Add Supplier')}
-            </button>
-          )}
-          {activeTab === 'transactions' && (
-            <button
-              className="sup-btn-primary"
-              type="button"
-              onClick={() => {
-                const nextCode = supplierService.generateTransactionCode(transactionsList);
-                setTxFormData({
-                  ...EMPTY_TRANSACTION_FORM,
-                  transactionCode: nextCode,
-                  supplierId: suppliersList[0]?.id || ''
-                });
-                setIsTxModalOpen(true);
-              }}
-            >
-              <span>＋</span> {t('Record Purchase Bill')}
-            </button>
-          )}
-          {activeTab === 'payments' && (
-            <button
-              className="sup-btn-primary"
-              type="button"
-              onClick={() => {
-                const nextCode = supplierService.generatePaymentCode(paymentsList);
-                setPaymentFormData({
-                  ...EMPTY_PAYMENT_FORM,
-                  paymentCode: nextCode,
-                  supplierId: suppliersList[0]?.id || ''
-                });
-                setIsPaymentModalOpen(true);
-              }}
-            >
-              <span>＋</span> {t('Record Payment')}
-            </button>
-          )}
+          <button className="sup-btn-primary" type="button" onClick={handleOpenAdd}>
+            <span>＋</span> {t('Add Supplier')}
+          </button>
         </div>
-      </div>
-
-      {/* ── Navigation Tabs ───────────────────────────────────────────────── */}
-      <div className="sup-tabs-nav" role="tablist">
-        <button
-          className={`sup-tab-btn ${activeTab === 'suppliers' ? 'active' : ''}`}
-          type="button"
-          onClick={() => {
-            setActiveTab('suppliers');
-            setPage(1);
-          }}
-        >
-          <span>{t('Suppliers Directory')}</span>
-        </button>
-
-        <button
-          className={`sup-tab-btn ${activeTab === 'transactions' ? 'active' : ''}`}
-          type="button"
-          onClick={() => {
-            setActiveTab('transactions');
-            setPage(1);
-          }}
-        >
-          <span>{t('Purchase Bills & Invoices')}</span>
-        </button>
-
-        <button
-          className={`sup-tab-btn ${activeTab === 'payments' ? 'active' : ''}`}
-          type="button"
-          onClick={() => {
-            setActiveTab('payments');
-            setPage(1);
-          }}
-        >
-          <span>{t('Payment Vouchers')}</span>
-        </button>
-
-        <button
-          className={`sup-tab-btn ${activeTab === 'ledger' ? 'active' : ''}`}
-          type="button"
-          onClick={() => setActiveTab('ledger')}
-        >
-          <span>{t('Supplier Statements & Ledger')}</span>
-        </button>
       </div>
 
       {/* ── Summary KPI Cards ─────────────────────────────────────────────── */}
@@ -670,9 +379,8 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
         ))}
       </div>
 
-      {/* ── TAB 1: SUPPLIERS DIRECTORY ────────────────────────────────────── */}
-      {activeTab === 'suppliers' && (
-        <section className="sup-panel">
+      {/* ── SUPPLIERS DIRECTORY ───────────────────────────────────────────── */}
+      <section className="sup-panel">
           {/* Toolbar */}
           <div className="sup-toolbar sup-directory-toolbar">
             <div className="sup-search-box">
@@ -747,7 +455,6 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   <th>{t('GSTIN')}</th>
                   <th>{t('BANK DETAILS')}</th>
                   <th>{t('OPENING BAL')}</th>
-                  <th>{t('OUTSTANDING')}</th>
                   <th>{t('STATUS')}</th>
                   <th>{t('ACTIONS')}</th>
                 </tr>
@@ -755,7 +462,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan="10" className="sup-empty-state">
+                    <td colSpan="9" className="sup-empty-state">
                       <div className="sup-empty-icon">⏳</div>
                       <strong>{t('Loading suppliers...')}</strong>
                       <p>{t('Connecting to database...')}</p>
@@ -763,7 +470,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   </tr>
                 ) : currentSuppliersPage.length === 0 ? (
                   <tr>
-                    <td colSpan="10" className="sup-empty-state">
+                    <td colSpan="9" className="sup-empty-state">
                       <div className="sup-empty-icon">🔍</div>
                       <strong>{t('No suppliers found')}</strong>
                       <p>{t('Try adjusting your search query or filter criteria.')}</p>
@@ -774,7 +481,6 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                   </tr>
                 ) : (
                   currentSuppliersPage.map((s, index) => {
-                    const fin = supplierService.computeSupplierFinancials(s, transactionsList, paymentsList);
                     const displayName = s.supplierName || s.supplier || 'Supplier';
                     const isNearBottom = index >= currentSuppliersPage.length - 2 && currentSuppliersPage.length > 2;
 
@@ -819,11 +525,6 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                         </td>
                         <td>
                           <span className="sup-amount">{formatINR(s.openingBalance)}</span>
-                        </td>
-                        <td>
-                          <span className={`sup-amount ${fin.outstandingBalance > 0 ? 'due' : 'cleared'}`}>
-                            {formatINR(fin.outstandingBalance)}
-                          </span>
                         </td>
                         <td>
                           <button
@@ -875,16 +576,6 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                                   }}
                                 >
                                   <span className="sup-menu-item-icon">✎</span> {t('Edit')}
-                                </button>
-                                <button
-                                  type="button"
-                                  className="sup-action-menu-item"
-                                  onClick={() => {
-                                    setOpenActionMenuId(null);
-                                    handleQuickPay(s);
-                                  }}
-                                >
-                                  <span className="sup-menu-item-icon">₹</span> {t('Payment')}
                                 </button>
                                 <button
                                   type="button"
@@ -945,337 +636,6 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
             </div>
           </div>
         </section>
-      )}
-
-      {/* ── TAB 2: PURCHASE BILLS & TRANSACTIONS ─────────────────────────── */}
-      {activeTab === 'transactions' && (
-        <section className="sup-panel">
-          <div className="sup-toolbar sup-transactions-toolbar">
-            <div className="sup-search-box">
-              <span>⌕</span>
-              <input
-                className="sup-search-input"
-                placeholder={t('Search transactions by code, invoice number, supplier...')}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-            </div>
-
-            <select
-              className="sup-select-filter"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="All">{t('All Payment Statuses')}</option>
-              <option value="Paid">{t('Paid')}</option>
-              <option value="Partially Paid">{t('Partially Paid')}</option>
-              <option value="Pending">{t('Pending')}</option>
-            </select>
-          </div>
-
-          <div className="sup-table-wrap sup-transactions-table-wrap">
-            <table className="sup-table sup-transactions-table">
-              <thead>
-                <tr>
-                  <th>{t('TX CODE')}</th>
-                  <th>{t('DATE')}</th>
-                  <th>{t('SUPPLIER NAME')}</th>
-                  <th>{t('INVOICE / REF NO')}</th>
-                  <th>{t('CATEGORY & ITEMS')}</th>
-                  <th>{t('INVOICE AMOUNT')}</th>
-                  <th>{t('PAID AMOUNT')}</th>
-                  <th>{t('BALANCE DUE')}</th>
-                  <th>{t('PAY STATUS')}</th>
-                  <th>{t('ACTIONS')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredTransactions.length === 0 ? (
-                  <tr>
-                    <td colSpan="10" className="sup-empty-state">
-                      <div className="sup-empty-icon">🧾</div>
-                      <strong>{t('No purchase transactions found')}</strong>
-                      <p>{t('Click "Record Purchase Bill" to log supplier deliveries.')}</p>
-                    </td>
-                  </tr>
-                ) : (
-                  filteredTransactions.map((tx) => (
-                    <tr key={tx.id}>
-                      <td>
-                        <span className="sup-code-badge">{tx.transactionCode}</span>
-                      </td>
-                      <td>{formatSupplierDate(tx.transactionDate)}</td>
-                      <td>
-                        <strong>{tx.supplierName}</strong>
-                      </td>
-                      <td>
-                        <span className="sup-gstin-badge">{tx.referenceNo || '—'}</span>
-                      </td>
-                      <td>
-                        <div>
-                          <span className="sup-type-tag">{tx.category}</span>
-                        </div>
-                        <small style={{ color: '#64748b' }}>{tx.itemsSummary}</small>
-                      </td>
-                      <td>
-                        <span className="sup-amount">{formatINR(tx.amount)}</span>
-                      </td>
-                      <td>
-                        <span className="sup-amount cleared">{formatINR(tx.paidAmount)}</span>
-                      </td>
-                      <td>
-                        <span className={`sup-amount ${tx.balanceAmount > 0 ? 'due' : 'cleared'}`}>
-                          {formatINR(tx.balanceAmount)}
-                        </span>
-                      </td>
-                      <td>
-                        <span
-                          className={`sup-payment-badge ${
-                            tx.paymentStatus === 'Paid'
-                              ? 'paid'
-                              : tx.paymentStatus === 'Partially Paid'
-                              ? 'partially-paid'
-                              : 'pending'
-                          }`}
-                        >
-                          {t(tx.paymentStatus)}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="sup-actions">
-                          <TableActionMenu
-                            items={[
-                              {
-                                label: t('Delete Transaction'),
-                                icon: 'delete',
-                                danger: true,
-                                onClick: () => setDeleteConfirm({ type: 'transaction', item: tx })
-                              }
-                            ]}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
-
-      {/* ── TAB 3: PAYMENT VOUCHERS ───────────────────────────────────────── */}
-      {activeTab === 'payments' && (
-        <section className="sup-panel">
-          <div className="sup-toolbar sup-payments-toolbar">
-            <div className="sup-search-box">
-              <span>⌕</span>
-              <input
-                className="sup-search-input"
-                placeholder={t('Search payments by voucher code, supplier name, UTR...')}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="sup-table-wrap sup-payments-table-wrap">
-            <table className="sup-table sup-payments-table">
-              <thead>
-                <tr>
-                  <th>{t('VOUCHER NO')}</th>
-                  <th>{t('PAYMENT DATE')}</th>
-                  <th>{t('SUPPLIER NAME')}</th>
-                  <th>{t('AMOUNT PAID')}</th>
-                  <th>{t('PAYMENT MODE')}</th>
-                  <th>{t('REFERENCE / UTR NO')}</th>
-                  <th>{t('FROM BANK ACCOUNT')}</th>
-                  <th>{t('REMARKS')}</th>
-                  <th>{t('ACTIONS')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredPayments.length === 0 ? (
-                  <tr>
-                    <td colSpan="9" className="sup-empty-state">
-                      <div className="sup-empty-icon">💳</div>
-                      <strong>{t('No payment vouchers found')}</strong>
-                      <p>{t('Click "Record Payment" to issue a supplier payment settlement.')}</p>
-                    </td>
-                  </tr>
-                ) : (
-                  filteredPayments.map((py) => (
-                    <tr key={py.id}>
-                      <td>
-                        <span className="sup-code-badge">{py.paymentCode}</span>
-                      </td>
-                      <td>{formatSupplierDate(py.paymentDate)}</td>
-                      <td>
-                        <strong>{py.supplierName}</strong>
-                      </td>
-                      <td>
-                        <strong style={{ color: '#15803d', fontSize: '13px' }}>
-                          {formatINR(py.amountPaid)}
-                        </strong>
-                      </td>
-                      <td>
-                        <span className="sup-type-tag">{py.paymentMode}</span>
-                      </td>
-                      <td>
-                        <span className="sup-gstin-badge">{py.referenceNo || '—'}</span>
-                      </td>
-                      <td>
-                        <small style={{ color: '#475569' }}>{py.bankAccount}</small>
-                      </td>
-                      <td>
-                        <small style={{ color: '#64748b' }}>{py.notes || '—'}</small>
-                      </td>
-                      <td>
-                        <div className="sup-actions">
-                          <TableActionMenu
-                            align="right"
-                            items={[{
-                              label: t('Delete Payment Voucher'),
-                              icon: 'delete',
-                              danger: true,
-                              onClick: () => setDeleteConfirm({ type: 'payment', item: py })
-                            }]}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
-
-      {/* ── TAB 4: SUPPLIER STATEMENTS & LEDGER ───────────────────────────── */}
-      {activeTab === 'ledger' && (
-        <section className="sup-panel" style={{ padding: '20px' }}>
-          <div className="sup-statement-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <label className="sup-label" style={{ margin: 0 }}>
-                {t('Select Supplier')}:
-              </label>
-              <select
-                className="sup-select"
-                style={{ width: '280px' }}
-                value={selectedLedgerSupplierId}
-                onChange={(e) => setSelectedLedgerSupplierId(e.target.value)}
-              >
-                {suppliersList.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.supplierCode} - {s.supplierName} ({s.supplierType})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {currentStatement && (
-              <div className="sup-ledger-summary-strip">
-                <div className="sup-ledger-summary-item">
-                  <small>{t('Opening Balance')}</small>
-                  <strong>{formatINR(currentStatement.openingBalance)}</strong>
-                </div>
-                <div className="sup-ledger-summary-item">
-                  <small>{t('Total Invoiced')}</small>
-                  <strong style={{ color: '#2563eb' }}>{formatINR(currentStatement.totalDebit)}</strong>
-                </div>
-                <div className="sup-ledger-summary-item">
-                  <small>{t('Total Paid')}</small>
-                  <strong style={{ color: '#16a34a' }}>{formatINR(currentStatement.totalCredit)}</strong>
-                </div>
-                <div className="sup-ledger-summary-item">
-                  <small>{t('Current Outstanding Due')}</small>
-                  <strong style={{ color: currentStatement.netDue > 0 ? '#b45309' : '#16a34a' }}>
-                    {formatINR(currentStatement.netDue)}
-                  </strong>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {currentStatement ? (
-            <div className="sup-table-wrap sup-ledger-table-wrap">
-              <table className="sup-table sup-ledger-table">
-                <thead>
-                  <tr>
-                    <th>{t('DATE')}</th>
-                    <th>{t('ENTRY TYPE')}</th>
-                    <th>{t('VOUCHER / INVOICE REF')}</th>
-                    <th>{t('DESCRIPTION')}</th>
-                    <th style={{ textAlign: 'right' }}>{t('DEBIT (INVOICE ₹)')}</th>
-                    <th style={{ textAlign: 'right' }}>{t('CREDIT (PAYMENT ₹)')}</th>
-                    <th style={{ textAlign: 'right' }}>{t('RUNNING BALANCE')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr style={{ background: '#f8faf9' }}>
-                    <td>—</td>
-                    <td>
-                      <strong>{t('Opening Balance')}</strong>
-                    </td>
-                    <td>—</td>
-                    <td>{t('Carried forward opening balance')}</td>
-                    <td style={{ textAlign: 'right' }}>{formatINR(currentStatement.openingBalance)}</td>
-                    <td style={{ textAlign: 'right' }}>—</td>
-                    <td style={{ textAlign: 'right', fontWeight: 'bold' }}>
-                      {formatINR(currentStatement.openingBalance)}
-                    </td>
-                  </tr>
-
-                  {currentStatement.entries.length === 0 ? (
-                    <tr>
-                      <td colSpan="7" className="sup-empty-state">
-                        <p>{t('No transactions or payments recorded yet for this supplier.')}</p>
-                      </td>
-                    </tr>
-                  ) : (
-                    currentStatement.entries.map((entry) => (
-                      <tr key={entry.id}>
-                        <td>{entry.date}</td>
-                        <td>
-                          <span
-                            className={`sup-type-tag ${entry.debit > 0 ? '' : 'sup-payment-badge paid'}`}
-                          >
-                            {entry.type}
-                          </span>
-                        </td>
-                        <td>
-                          <span className="sup-gstin-badge">{entry.ref}</span>
-                        </td>
-                        <td>{entry.description}</td>
-                        <td style={{ textAlign: 'right', color: entry.debit ? '#1e293b' : '#94a3b8' }}>
-                          {entry.debit ? formatINR(entry.debit) : '—'}
-                        </td>
-                        <td style={{ textAlign: 'right', color: entry.credit ? '#16a34a' : '#94a3b8' }}>
-                          {entry.credit ? formatINR(entry.credit) : '—'}
-                        </td>
-                        <td
-                          style={{
-                            textAlign: 'right',
-                            fontWeight: 600,
-                            color: entry.balance > 0 ? '#b45309' : '#16a34a'
-                          }}
-                        >
-                          {formatINR(entry.balance)}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="sup-empty-state">
-              <strong>{t('Select a supplier to display account statement.')}</strong>
-            </div>
-          )}
-        </section>
-      )}
 
       {/* ── MODAL 1: ADD / EDIT SUPPLIER ──────────────────────────────────── */}
       {isFormOpen && (
@@ -1867,376 +1227,19 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
                 className="sup-btn-primary"
                 type="button"
                 onClick={() => {
-                  const s = viewingSupplier;
+                  const sup = viewingSupplier;
                   setViewingSupplier(null);
-                  handleQuickPay(s);
+                  handleOpenEdit(sup);
                 }}
               >
-                ₹ {t('Record Payment')}
+                ✎ {t('Edit Profile')}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ── MODAL 3: RECORD PURCHASE BILL ─────────────────────────────────── */}
-      {isTxModalOpen && (
-        <div
-          className="sup-modal-backdrop"
-          onMouseDown={(e) => e.target === e.currentTarget && setIsTxModalOpen(false)}
-        >
-          <div className="sup-modal">
-            <div className="sup-modal-header">
-              <div>
-                <h3>{t('Record Supplier Purchase Bill')}</h3>
-                <p>{t('Log inward agricultural inputs, seeds, fertilizers, or machinery invoice.')}</p>
-              </div>
-              <button
-                className="sup-modal-close"
-                type="button"
-                onClick={() => setIsTxModalOpen(false)}
-              >
-                ×
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveTransaction}>
-              <div className="sup-modal-body">
-                <div className="sup-form-grid">
-                  <div className="sup-field">
-                    <label className="sup-label">{t('Transaction Code')}</label>
-                    <input
-                      className="sup-input"
-                      value={txFormData.transactionCode}
-                      onChange={(e) =>
-                        setTxFormData({ ...txFormData, transactionCode: e.target.value })
-                      }
-                      required
-                    />
-                  </div>
-
-                  <div className="sup-field">
-                    <label className="sup-label">{t('Invoice Date')}</label>
-                    <input
-                      className="sup-input"
-                      type="date"
-                      value={txFormData.transactionDate}
-                      onChange={(e) =>
-                        setTxFormData({ ...txFormData, transactionDate: e.target.value })
-                      }
-                      required
-                    />
-                  </div>
-
-                  <div className="sup-field full">
-                    <label className="sup-label">
-                      {t('Supplier')} <em>*</em>
-                    </label>
-                    <select
-                      className="sup-select"
-                      value={txFormData.supplierId}
-                      onChange={(e) => {
-                        const sid = e.target.value;
-                        const match = suppliersList.find((s) => String(s.id) === sid);
-                        setTxFormData({
-                          ...txFormData,
-                          supplierId: sid,
-                          supplierName: match?.supplierName || '',
-                          category: match?.supplierType || 'General'
-                        });
-                      }}
-                      required
-                    >
-                      <option value="">{t('Select Supplier')}</option>
-                      {suppliersList.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.supplierCode} - {s.supplierName} ({s.supplierType})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="sup-field">
-                    <label className="sup-label">{t('Invoice / Bill Reference No')}</label>
-                    <input
-                      className="sup-input"
-                      value={txFormData.referenceNo}
-                      onChange={(e) =>
-                        setTxFormData({ ...txFormData, referenceNo: e.target.value })
-                      }
-                      placeholder="e.g. INV-2026-901"
-                      required
-                    />
-                  </div>
-
-                  <div className="sup-field">
-                    <label className="sup-label">{t('Category')}</label>
-                    <select
-                      className="sup-select"
-                      value={txFormData.category}
-                      onChange={(e) =>
-                        setTxFormData({ ...txFormData, category: e.target.value })
-                      }
-                    >
-                      {SUPPLIER_TYPES.map((type) => (
-                        <option key={type} value={type}>
-                          {t(type)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="sup-field full">
-                    <label className="sup-label">{t('Items Summary / Description')}</label>
-                    <input
-                      className="sup-input"
-                      value={txFormData.itemsSummary}
-                      onChange={(e) =>
-                        setTxFormData({ ...txFormData, itemsSummary: e.target.value })
-                      }
-                      placeholder={t('e.g. 50 Bags Urea (45kg) + 10 Bags DAP')}
-                      required
-                    />
-                  </div>
-
-                  <div className="sup-field">
-                    <label className="sup-label">
-                      {t('Invoice Total Amount (₹)')} <em>*</em>
-                    </label>
-                    <input
-                      className="sup-input"
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={txFormData.amount}
-                      onChange={(e) =>
-                        setTxFormData({ ...txFormData, amount: e.target.value })
-                      }
-                      placeholder="0.00"
-                      required
-                    />
-                  </div>
-
-                  <div className="sup-field">
-                    <label className="sup-label">{t('Amount Paid Now (₹)')}</label>
-                    <input
-                      className="sup-input"
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={txFormData.paidAmount}
-                      onChange={(e) =>
-                        setTxFormData({ ...txFormData, paidAmount: e.target.value })
-                      }
-                      placeholder="0.00"
-                    />
-                  </div>
-
-                  <div className="sup-field full">
-                    <label className="sup-label">{t('Remarks')}</label>
-                    <input
-                      className="sup-input"
-                      value={txFormData.notes}
-                      onChange={(e) =>
-                        setTxFormData({ ...txFormData, notes: e.target.value })
-                      }
-                      placeholder={t('Delivery verification or batch notes')}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="sup-modal-footer">
-                <button
-                  className="sup-btn-secondary"
-                  type="button"
-                  onClick={() => setIsTxModalOpen(false)}
-                >
-                  {t('Cancel')}
-                </button>
-                <button className="sup-btn-primary" type="submit">
-                  {t('Record Invoice Bill')}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ── MODAL 4: RECORD PAYMENT VOUCHER ───────────────────────────────── */}
-      {isPaymentModalOpen && (
-        <div
-          className="sup-modal-backdrop"
-          onMouseDown={(e) => e.target === e.currentTarget && setIsPaymentModalOpen(false)}
-        >
-          <div className="sup-modal">
-            <div className="sup-modal-header">
-              <div>
-                <h3>{t('Record Supplier Payment Voucher')}</h3>
-                <p>{t('Issue settlement to supplier via Bank Transfer, UPI, Cheque, or Cash.')}</p>
-              </div>
-              <button
-                className="sup-modal-close"
-                type="button"
-                onClick={() => setIsPaymentModalOpen(false)}
-              >
-                ×
-              </button>
-            </div>
-
-            <form onSubmit={handleSavePayment}>
-              <div className="sup-modal-body">
-                <div className="sup-form-grid">
-                  <div className="sup-field">
-                    <label className="sup-label">{t('Voucher Code')}</label>
-                    <input
-                      className="sup-input"
-                      value={paymentFormData.paymentCode}
-                      onChange={(e) =>
-                        setPaymentFormData({ ...paymentFormData, paymentCode: e.target.value })
-                      }
-                      required
-                    />
-                  </div>
-
-                  <div className="sup-field">
-                    <label className="sup-label">{t('Payment Date')}</label>
-                    <input
-                      className="sup-input"
-                      type="date"
-                      value={paymentFormData.paymentDate}
-                      onChange={(e) =>
-                        setPaymentFormData({ ...paymentFormData, paymentDate: e.target.value })
-                      }
-                      required
-                    />
-                  </div>
-
-                  <div className="sup-field full">
-                    <label className="sup-label">
-                      {t('Pay To Supplier')} <em>*</em>
-                    </label>
-                    <select
-                      className="sup-select"
-                      value={paymentFormData.supplierId}
-                      onChange={(e) => {
-                        const sid = e.target.value;
-                        const match = suppliersList.find((s) => String(s.id) === sid);
-                        setPaymentFormData({
-                          ...paymentFormData,
-                          supplierId: sid,
-                          supplierName: match?.supplierName || ''
-                        });
-                      }}
-                      required
-                    >
-                      <option value="">{t('Select Supplier')}</option>
-                      {suppliersList.map((s) => {
-                        const fin = supplierService.computeSupplierFinancials(
-                          s,
-                          transactionsList,
-                          paymentsList
-                        );
-                        return (
-                          <option key={s.id} value={s.id}>
-                            {s.supplierCode} - {s.supplierName} ({t('Due')}: {formatINR(fin.outstandingBalance)})
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
-
-                  <div className="sup-field">
-                    <label className="sup-label">
-                      {t('Amount Paid (INR ₹)')} <em>*</em>
-                    </label>
-                    <input
-                      className="sup-input"
-                      type="number"
-                      step="0.01"
-                      min="1"
-                      value={paymentFormData.amountPaid}
-                      onChange={(e) =>
-                        setPaymentFormData({ ...paymentFormData, amountPaid: e.target.value })
-                      }
-                      placeholder="0.00"
-                      required
-                    />
-                  </div>
-
-                  <div className="sup-field">
-                    <label className="sup-label">{t('Payment Mode')}</label>
-                    <select
-                      className="sup-select"
-                      value={paymentFormData.paymentMode}
-                      onChange={(e) =>
-                        setPaymentFormData({ ...paymentFormData, paymentMode: e.target.value })
-                      }
-                    >
-                      <option value="Bank Transfer">{t('Bank Transfer (NEFT/RTGS/IMPS)')}</option>
-                      <option value="UPI">{t('UPI (Google Pay / PhonePe)')}</option>
-                      <option value="Cheque">{t('Cheque')}</option>
-                      <option value="Cash">{t('Cash')}</option>
-                    </select>
-                  </div>
-
-                  <div className="sup-field">
-                    <label className="sup-label">{t('Reference No / UTR / Cheque No')}</label>
-                    <input
-                      className="sup-input"
-                      value={paymentFormData.referenceNo}
-                      onChange={(e) =>
-                        setPaymentFormData({ ...paymentFormData, referenceNo: e.target.value })
-                      }
-                      placeholder="e.g. UTR-SBI-99238472"
-                      required
-                    />
-                  </div>
-
-                  <div className="sup-field">
-                    <label className="sup-label">{t('Source Bank Account')}</label>
-                    <input
-                      className="sup-input"
-                      value={paymentFormData.bankAccount}
-                      onChange={(e) =>
-                        setPaymentFormData({ ...paymentFormData, bankAccount: e.target.value })
-                      }
-                      placeholder="e.g. SBI Farm Operational A/C - 8812"
-                    />
-                  </div>
-
-                  <div className="sup-field full">
-                    <label className="sup-label">{t('Payment Notes')}</label>
-                    <input
-                      className="sup-input"
-                      value={paymentFormData.notes}
-                      onChange={(e) =>
-                        setPaymentFormData({ ...paymentFormData, notes: e.target.value })
-                      }
-                      placeholder={t('e.g. Full settlement for invoice #...')}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="sup-modal-footer">
-                <button
-                  className="sup-btn-secondary"
-                  type="button"
-                  onClick={() => setIsPaymentModalOpen(false)}
-                >
-                  {t('Cancel')}
-                </button>
-                <button className="sup-btn-primary" type="submit">
-                  {t('Save Payment Voucher')}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ── MODAL 5: CONFIRM DELETE ───────────────────────────────────────── */}
+      {/* ── MODAL 3: CONFIRM DELETE ───────────────────────────────────────── */}
       {deleteConfirm && (
         <div
           className="sup-modal-backdrop"
@@ -2261,11 +1264,7 @@ export default function Suppliers({ initialTab = 'suppliers', onNavigate }) {
               <p style={{ margin: 0, fontSize: '13px', lineHeight: 1.5, color: '#334155' }}>
                 {t('Are you sure you want to permanently delete')}{' '}
                 <strong>
-                  {deleteConfirm.type === 'supplier'
-                    ? `${t('Supplier')} "${deleteConfirm.item.supplierName}" (${deleteConfirm.item.supplierCode})`
-                    : deleteConfirm.type === 'transaction'
-                    ? `${t('Purchase Transaction')} "${deleteConfirm.item.transactionCode}"`
-                    : `${t('Payment Voucher')} "${deleteConfirm.item.paymentCode}"`}
+                  {`${t('Supplier')} "${deleteConfirm.item.supplierName}" (${deleteConfirm.item.supplierCode})`}
                 </strong>
                 ?
               </p>

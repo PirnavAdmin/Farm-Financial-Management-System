@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  Ban,
   CheckCircle2,
   Download,
   LayoutGrid,
@@ -10,33 +9,18 @@ import {
   Search,
   TriangleAlert
 } from 'lucide-react';
-import productService, { sortAndSequenceProducts } from '../../services/productService.js';
+import productService, { generateProductCode, sortAndSequenceProducts } from '../../services/productService.js';
+import { cropService } from '../../services/cropService.js';
+import {
+  buildCropLinkedProducts,
+  cropNamesMatch,
+  saveCatalogOverride,
+  saveProductCropLink
+} from './cropProductRequirements.js';
 import { useInventoryContext } from '../../Inventory/InventoryContext.jsx';
-import TableActionMenu from '../../TableActionMenu.jsx';
+import ComboInput from '../../Sales/ComboInput.jsx';
 import { useLocalization } from '../../LocalizationContext.jsx';
 import './products.css';
-
-// ─── Category Helper Functions ───────────────────────────────────────────────
-function getCategorySlug(categoryName = '') {
-  const c = String(categoryName).toLowerCase();
-  if (c.includes('seed')) return 'seeds';
-  if (c.includes('fertil')) return 'fertilizers';
-  if (c.includes('pestic')) return 'pesticides';
-  if (c.includes('spray') || c.includes('chem')) return 'sprayer-chemicals';
-  if (c.includes('part')) return 'spare-parts';
-  return 'other-consumables';
-}
-
-// ─── Format Currency ─────────────────────────────────────────────────────────
-function formatINR(amount) {
-  const num = Number(amount) || 0;
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: 2,
-    minimumFractionDigits: 2
-  }).format(num);
-}
 
 // ─── Main Products Master Component ──────────────────────────────────────────
 export default function Products({ onNavigate }) {
@@ -44,15 +28,15 @@ export default function Products({ onNavigate }) {
   const { refreshInventoryData } = useInventoryContext();
   // State: Data
   const [products, setProducts] = useState([]);
+  const [crops, setCrops] = useState([]);
   const [categories, setCategories] = useState([]);
   const [units, setUnits] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
-  // State: Search & Filters
+  // State: Search & Crop Filter
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('All');
-  const [selectedStatus, setSelectedStatus] = useState('All');
+  const [selectedCrop, setSelectedCrop] = useState('All');
 
   // State: Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -61,18 +45,20 @@ export default function Products({ onNavigate }) {
   // State: Modals
   const [modalMode, setModalMode] = useState(null); // 'add' | 'edit' | null
   const [selectedProduct, setSelectedProduct] = useState(null);
-  const [viewProduct, setViewProduct] = useState(null);
+  const [viewCropName, setViewCropName] = useState(null);
   const [deactivateProduct, setDeactivateProduct] = useState(null);
 
   // State: Form State & Validation
   const initialFormState = {
     code: '',
+    primaryCrop: '',
     name: '',
     categoryId: 1,
     unitId: 5,
     standardCost: '',
     reorderLevel: '',
     description: '',
+    applicableCrops: [],
     status: 'Active'
   };
   const [formData, setFormData] = useState(initialFormState);
@@ -94,14 +80,23 @@ export default function Products({ onNavigate }) {
     setLoading(true);
     setLoadError('');
     try {
-      const [catList, unitList, prodList] = await Promise.all([
+      const [catList, unitList, prodList, cropList] = await Promise.all([
         productService.getCategories(),
         productService.getUnits(),
-        productService.getProducts()
+        productService.getProducts(),
+        cropService.getCrops().catch(() => [])
       ]);
+      const validCrops = Array.isArray(cropList) ? cropList : [];
+      const mergedProducts = buildCropLinkedProducts({
+        backendProducts: prodList,
+        crops: validCrops,
+        categories: catList,
+        units: unitList
+      });
+      setCrops(validCrops);
       setCategories(catList);
       setUnits(unitList);
-      setProducts(prodList);
+      setProducts(mergedProducts);
     } catch (err) {
       const msg = err?.message || 'Unable to load products from backend.';
       setProducts([]);
@@ -116,79 +111,122 @@ export default function Products({ onNavigate }) {
     loadData();
   }, [loadData]);
 
-  // ─── Always keep products in ascending order (1, 2, 3...) ─────────────────
-  const orderedProducts = useMemo(() => sortAndSequenceProducts(products), [products]);
+  // ─── Unique Crop Options from Crops Module ─────────────────────────────────
+  const cropOptions = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    for (const c of crops) {
+      const name = String(c?.cropName || c?.name || '').trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(name);
+      }
+    }
+    return list;
+  }, [crops]);
 
-  // ─── Filtered Data ─────────────────────────────────────────────────────────
-  const filteredProducts = useMemo(() => {
-    let result = orderedProducts;
+  // ─── Always keep products in ascending code order (PRD-001, PRD-002...) ────
+  const orderedProducts = useMemo(() => {
+    return [...sortAndSequenceProducts(products)].sort((a, b) =>
+      String(a?.code || '').localeCompare(String(b?.code || ''), undefined, { numeric: true })
+    );
+  }, [products]);
 
-    // Search query filter
+  // ─── Crop-Grouped Rows (Product ID | Crop Name | Products of That Crop) ──
+  const cropTableRows = useMemo(() => {
+    return cropOptions.map((cropName, idx) => {
+      const items = orderedProducts.filter(
+        (p) =>
+          p.status !== 'Inactive' &&
+          (p.applicableCrops || []).some((c) => cropNamesMatch(c, cropName))
+      );
+      return {
+        productId: `PRD-${String(idx + 1).padStart(3, '0')}`,
+        cropName,
+        items
+      };
+    });
+  }, [cropOptions, orderedProducts]);
+
+  // ─── Filtered Crop Rows ────────────────────────────────────────────────────
+  const filteredCropRows = useMemo(() => {
+    let result = cropTableRows;
+
+    if (selectedCrop !== 'All') {
+      result = result.filter((row) => cropNamesMatch(row.cropName, selectedCrop));
+    }
+
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
       result = result.filter(
-        (p) =>
-          p.code?.toLowerCase().includes(q) ||
-          p.name?.toLowerCase().includes(q) ||
-          p.categoryName?.toLowerCase().includes(q) ||
-          p.description?.toLowerCase().includes(q) ||
-          p.unitName?.toLowerCase().includes(q)
+        (row) =>
+          row.productId.toLowerCase().includes(q) ||
+          row.cropName.toLowerCase().includes(q) ||
+          row.items.some(
+            (p) =>
+              p.name?.toLowerCase().includes(q) ||
+              p.code?.toLowerCase().includes(q)
+          )
       );
-    }
-
-    // Category filter
-    if (selectedCategory !== 'All') {
-      result = result.filter(
-        (p) => String(p.categoryId) === String(selectedCategory) || p.categoryName === selectedCategory
-      );
-    }
-
-    // Status filter
-    if (selectedStatus !== 'All') {
-      result = result.filter((p) => p.status === selectedStatus);
     }
 
     return result;
-  }, [orderedProducts, searchQuery, selectedCategory, selectedStatus]);
+  }, [cropTableRows, selectedCrop, searchQuery]);
 
   // Reset page when filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, selectedCategory, selectedStatus]);
+  }, [searchQuery, selectedCrop]);
 
   // ─── Pagination Calculations ───────────────────────────────────────────────
-  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
-  const paginatedProducts = useMemo(() => {
+  const totalPages = Math.max(1, Math.ceil(filteredCropRows.length / pageSize));
+  const paginatedCropRows = useMemo(() => {
     const startIndex = (currentPage - 1) * pageSize;
-    return filteredProducts.slice(startIndex, startIndex + pageSize);
-  }, [filteredProducts, currentPage, pageSize]);
+    return filteredCropRows.slice(startIndex, startIndex + pageSize);
+  }, [filteredCropRows, currentPage, pageSize]);
 
   // ─── Summary Statistics ───────────────────────────────────────────────────
   const stats = useMemo(() => {
-    const total = products.length;
-    const active = products.filter((p) => p.status === 'Active').length;
-    const inactive = products.filter((p) => p.status === 'Inactive').length;
-    const categoryCount = new Set(products.map((p) => p.categoryId)).size;
-    return { total, active, inactive, categoryCount };
-  }, [products]);
+    const totalCrops = cropTableRows.length;
+    const totalProducts = orderedProducts.filter((p) => p.status !== 'Inactive').length;
+    const paddyRow = cropTableRows.find((r) => cropNamesMatch(r.cropName, 'Paddy (Rice)'));
+    const paddyCount = paddyRow ? paddyRow.items.length : 0;
+    const coveredCrops = cropTableRows.filter((r) => r.items.length > 0).length;
+    return { totalCrops, totalProducts, paddyCount, coveredCrops };
+  }, [cropTableRows, orderedProducts]);
+
+  const activeViewCropRow = useMemo(() => {
+    if (!viewCropName) return null;
+    return cropTableRows.find((r) => cropNamesMatch(r.cropName, viewCropName)) || null;
+  }, [cropTableRows, viewCropName]);
 
   // ─── Form Handlers ─────────────────────────────────────────────────────────
-  const openAddModal = async () => {
-    let nextCode = '';
+  const openAddModal = async (preselectedCrop = null) => {
+    let nextCode = generateProductCode(orderedProducts);
     try {
-      nextCode = await productService.generateNextCode(orderedProducts);
+      const apiCode = await productService.generateNextCode(orderedProducts);
+      const alreadyUsed = orderedProducts.some(
+        (p) => p.code?.trim().toLowerCase() === String(apiCode || '').trim().toLowerCase()
+      );
+      if (apiCode && !alreadyUsed) nextCode = apiCode;
     } catch {
-      nextCode = `PRD-${String(orderedProducts.length + 1).padStart(3, '0')}`;
+      // Keep local generated non-colliding code
     }
 
+    const explicitCrop = typeof preselectedCrop === 'string' ? preselectedCrop : '';
+    const defaultCrop = explicitCrop || (selectedCrop !== 'All' ? selectedCrop : (cropOptions[0] || ''));
     setFormData({
       code: nextCode,
+      primaryCrop: defaultCrop,
       name: '',
       categoryId: categories[0]?.id || 1,
       unitId: units[0]?.id || 5,
       standardCost: '',
       reorderLevel: '',
       description: '',
+      applicableCrops: defaultCrop ? [defaultCrop] : [],
       status: 'Active'
     });
     setFormErrors({});
@@ -198,18 +236,97 @@ export default function Products({ onNavigate }) {
 
   const openEditModal = (product) => {
     setSelectedProduct(product);
+    const linked = Array.isArray(product.applicableCrops) ? [...product.applicableCrops] : [];
+    const activeCrop =
+      selectedCrop !== 'All' && linked.some((c) => cropNamesMatch(c, selectedCrop))
+        ? selectedCrop
+        : linked[0] || cropOptions[0] || '';
     setFormData({
       code: product.code || '',
+      primaryCrop: activeCrop,
       name: product.name || '',
       categoryId: product.categoryId || 1,
       unitId: product.unitId || 5,
       standardCost: product.standardCost != null ? String(product.standardCost) : '',
       reorderLevel: product.reorderLevel != null ? String(product.reorderLevel) : '',
       description: product.description || '',
+      applicableCrops: linked,
       status: product.status || 'Active'
     });
     setFormErrors({});
     setModalMode('edit');
+  };
+
+  // Items needed options for the currently selected Crop Name in modal
+  const modalCropItemSuggestions = useMemo(() => {
+    const activeCrop = formData.primaryCrop;
+    const pool = activeCrop
+      ? orderedProducts.filter((p) =>
+          (p.applicableCrops || []).some((c) => cropNamesMatch(c, activeCrop))
+        )
+      : orderedProducts;
+    const seen = new Set();
+    const list = [];
+    for (const p of pool) {
+      if (!p?.name || seen.has(p.name)) continue;
+      seen.add(p.name);
+      list.push({
+        value: p.name,
+        label: `${p.name} (${p.categoryName || 'Input'})`
+      });
+    }
+    return list;
+  }, [orderedProducts, formData.primaryCrop]);
+
+  const handlePrimaryCropChange = (cropName) => {
+    setFormData((prev) => {
+      const existing = Array.isArray(prev.applicableCrops) ? prev.applicableCrops : [];
+      const hasCrop = !cropName || existing.some((c) => cropNamesMatch(c, cropName));
+      return {
+        ...prev,
+        primaryCrop: cropName,
+        applicableCrops: hasCrop ? existing : [cropName, ...existing]
+      };
+    });
+  };
+
+  const handleItemNeededChange = (e) => {
+    const nextName = e.target.value;
+    const matched = orderedProducts.find(
+      (p) => String(p.name || '').trim().toLowerCase() === String(nextName || '').trim().toLowerCase()
+    );
+    setFormData((prev) => {
+      if (!matched || modalMode === 'edit') {
+        return { ...prev, name: nextName };
+      }
+      return {
+        ...prev,
+        name: nextName,
+        categoryId: matched.categoryId || prev.categoryId,
+        unitId: matched.unitId || prev.unitId,
+        standardCost: prev.standardCost || (matched.standardCost != null ? String(matched.standardCost) : ''),
+        reorderLevel: prev.reorderLevel || (matched.reorderLevel != null ? String(matched.reorderLevel) : ''),
+        description: prev.description || matched.description || ''
+      };
+    });
+    if (formErrors.name) {
+      setFormErrors((prev) => {
+        const next = { ...prev };
+        delete next.name;
+        return next;
+      });
+    }
+  };
+
+  const toggleFormCrop = (cropName) => {
+    setFormData((prev) => {
+      const existing = Array.isArray(prev.applicableCrops) ? prev.applicableCrops : [];
+      const isSelected = existing.some((c) => cropNamesMatch(c, cropName));
+      const nextCrops = isSelected
+        ? existing.filter((c) => !cropNamesMatch(c, cropName))
+        : [...existing, cropName];
+      return { ...prev, applicableCrops: nextCrops };
+    });
   };
 
   const handleInputChange = (field, value) => {
@@ -281,16 +398,45 @@ export default function Products({ onNavigate }) {
 
     setIsSubmitting(true);
     try {
-      if (modalMode === 'add') {
-        const created = await productService.createProduct(formData);
-        showToast(`Product "${created.name}" created successfully.`);
-      } else if (modalMode === 'edit' && selectedProduct) {
-        const updated = await productService.updateProduct(selectedProduct.id, formData);
-        showToast(`Product "${updated.name}" updated successfully.`);
+      if (modalMode === 'edit' && selectedProduct?.isCropCatalogItem) {
+        const catObj = categories.find((c) => String(c.id) === String(formData.categoryId));
+        const unitObj = units.find((u) => String(u.id) === String(formData.unitId));
+        const targetKey = selectedProduct.catalogKey || selectedProduct.code;
+        saveCatalogOverride(targetKey, {
+          code: formData.code.trim(),
+          name: formData.name.trim(),
+          categoryId: Number(formData.categoryId) || selectedProduct.categoryId,
+          categoryName: catObj?.name || selectedProduct.categoryName,
+          unitId: Number(formData.unitId) || selectedProduct.unitId,
+          unitName: unitObj?.name || selectedProduct.unitName,
+          unitShortCode: unitObj?.shortCode || selectedProduct.unitShortCode,
+          standardCost: Number(formData.standardCost) || 0,
+          reorderLevel: Number(formData.reorderLevel) || 0,
+          description: (formData.description || '').trim(),
+          status: formData.status || 'Active'
+        });
+        saveProductCropLink(targetKey, formData.applicableCrops);
+        saveProductCropLink(formData.code.trim(), formData.applicableCrops);
+        showToast(`Product "${formData.name.trim()}" updated successfully.`);
+        setModalMode(null);
+        setSelectedProduct(null);
+        await loadData();
+      } else {
+        if (modalMode === 'add') {
+          const created = await productService.createProduct(formData);
+          saveProductCropLink(created.code, formData.applicableCrops);
+          if (created.id) saveProductCropLink(`ID:${created.id}`, formData.applicableCrops);
+          showToast(`Product "${created.name}" created successfully.`);
+        } else if (modalMode === 'edit' && selectedProduct) {
+          const updated = await productService.updateProduct(selectedProduct.id, formData);
+          saveProductCropLink(updated.code || formData.code, formData.applicableCrops);
+          if (selectedProduct.id) saveProductCropLink(`ID:${selectedProduct.id}`, formData.applicableCrops);
+          showToast(`Product "${updated.name}" updated successfully.`);
+        }
+        setModalMode(null);
+        setSelectedProduct(null);
+        await Promise.all([loadData(), refreshInventoryData()]);
       }
-      setModalMode(null);
-      setSelectedProduct(null);
-      await Promise.all([loadData(), refreshInventoryData()]);
     } catch (err) {
       setFormErrors((prev) => ({
         ...prev,
@@ -306,12 +452,25 @@ export default function Products({ onNavigate }) {
     if (!deactivateProduct) return;
     setIsSubmitting(true);
     try {
-      const res = await productService.deleteProduct(deactivateProduct.id, {
-        forceDeactivate: deactivateProduct.status === 'Active'
-      });
-      showToast(res.message || 'Product updated successfully.');
-      setDeactivateProduct(null);
-      await Promise.all([loadData(), refreshInventoryData()]);
+      if (deactivateProduct.isCropCatalogItem) {
+        const targetKey = deactivateProduct.catalogKey || deactivateProduct.code;
+        if (deactivateProduct.status === 'Active') {
+          saveCatalogOverride(targetKey, { status: 'Inactive' });
+          showToast(`Product "${deactivateProduct.name}" deactivated safely.`);
+        } else {
+          saveCatalogOverride(targetKey, { deleted: true });
+          showToast(`Product "${deactivateProduct.name}" deleted.`);
+        }
+        setDeactivateProduct(null);
+        await loadData();
+      } else {
+        const res = await productService.deleteProduct(deactivateProduct.id, {
+          forceDeactivate: deactivateProduct.status === 'Active'
+        });
+        showToast(res.message || 'Product updated successfully.');
+        setDeactivateProduct(null);
+        await Promise.all([loadData(), refreshInventoryData()]);
+      }
     } catch (err) {
       showToast(err.message || 'Failed to update product status.', 'error');
     } finally {
@@ -321,39 +480,33 @@ export default function Products({ onNavigate }) {
 
   // ─── CSV Export ────────────────────────────────────────────────────────────
   const exportToCSV = () => {
-    if (filteredProducts.length === 0) {
-      showToast('No products to export in current filter view.', 'error');
+    if (filteredCropRows.length === 0) {
+      showToast('No crop products to export in current filter view.', 'error');
       return;
     }
-    const headers = ['Product Code', 'Product Name', 'Category', 'Unit', 'Standard Cost (₹)', 'Reorder Level', 'Status', 'Description'];
-    const rows = filteredProducts.map((p) => [
-      `"${p.code || ''}"`,
-      `"${(p.name || '').replace(/"/g, '""')}"`,
-      `"${p.categoryName || ''}"`,
-      `"${p.unitName || ''} (${p.unitShortCode || ''})"`,
-      `"${p.standardCost ?? 0}"`,
-      `"${p.reorderLevel ?? 0}"`,
-      `"${p.status || ''}"`,
-      `"${(p.description || '').replace(/"/g, '""')}"`
+    const headers = ['Product ID', 'Crop Name', 'Products'];
+    const rows = filteredCropRows.map((row) => [
+      `"${row.productId}"`,
+      `"${(row.cropName || '').replace(/"/g, '""')}"`,
+      `"${row.items.map((p) => p.name).join('; ').replace(/"/g, '""')}"`
     ]);
 
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `agriman_products_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('download', `agriman_crop_products_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    showToast(`Exported ${filteredProducts.length} products to CSV.`);
+    showToast(`Exported ${filteredCropRows.length} crop product lists to CSV.`);
   };
 
-  const hasActiveFilters = searchQuery.trim() !== '' || selectedCategory !== 'All' || selectedStatus !== 'All';
+  const hasActiveFilters = searchQuery.trim() !== '' || selectedCrop !== 'All';
 
   const resetFilters = () => {
     setSearchQuery('');
-    setSelectedCategory('All');
-    setSelectedStatus('All');
+    setSelectedCrop('All');
   };
 
   return (
@@ -376,20 +529,20 @@ export default function Products({ onNavigate }) {
                 borderRadius: '10px'
               }}
             >
-              {products.length} {t('Items')}
+              {cropTableRows.length} {t('Crops')}
             </span>
           </h1>
           <p className="prd-subtitle">
-            {t('Manage agricultural inputs across seeds, fertilizers, pesticides, sprayer chemicals, spare parts, and consumables.')}
+            {t('View each crop from the Crops module with its Product ID and required field products.')}
           </p>
         </div>
 
         <div className="prd-head-actions">
-          <button type="button" className="prd-btn-secondary" onClick={exportToCSV} title={t('Export filtered products list as CSV')}>
+          <button type="button" className="prd-btn-secondary" onClick={exportToCSV} title={t('Export filtered crop products list as CSV')}>
             <Download size={14} strokeWidth={2} aria-hidden="true" />
             {t('Export CSV')}
           </button>
-          <button type="button" className="prd-btn-primary" onClick={openAddModal}>
+          <button type="button" className="prd-btn-primary" onClick={() => openAddModal()}>
             <Plus size={14} strokeWidth={2.5} aria-hidden="true" />
             {t('Add Product')}
           </button>
@@ -400,45 +553,45 @@ export default function Products({ onNavigate }) {
       <div className="prd-stats-grid">
         <div className="prd-stat-card">
           <div className="prd-stat-icon total">
-            <Package size={20} strokeWidth={2} aria-hidden="true" />
+            <LayoutGrid size={20} strokeWidth={2} aria-hidden="true" />
           </div>
           <div className="prd-stat-info">
-            <div className="prd-stat-label">{t('Total Products')}</div>
-            <div className="prd-stat-val">{stats.total}</div>
-            <div className="prd-stat-hint">{t('Catalog Master Records')}</div>
+            <div className="prd-stat-label">{t('Total Crops')}</div>
+            <div className="prd-stat-val">{stats.totalCrops}</div>
+            <div className="prd-stat-hint">{t('From Crops Module')}</div>
           </div>
         </div>
 
         <div className="prd-stat-card">
           <div className="prd-stat-icon active">
-            <CheckCircle2 size={20} strokeWidth={2} aria-hidden="true" />
+            <Package size={20} strokeWidth={2} aria-hidden="true" />
           </div>
           <div className="prd-stat-info">
-            <div className="prd-stat-label">{t('Active Inputs')}</div>
-            <div className="prd-stat-val">{stats.active}</div>
-            <div className="prd-stat-hint">{t('Available for Operations')}</div>
-          </div>
-        </div>
-
-        <div className="prd-stat-card">
-          <div className="prd-stat-icon inactive">
-            <Ban size={20} strokeWidth={2} aria-hidden="true" />
-          </div>
-          <div className="prd-stat-info">
-            <div className="prd-stat-label">{t('Inactive / Archived')}</div>
-            <div className="prd-stat-val">{stats.inactive}</div>
-            <div className="prd-stat-hint">{t('Safely Deactivated')}</div>
+            <div className="prd-stat-label">{t('Total Products')}</div>
+            <div className="prd-stat-val">{stats.totalProducts}</div>
+            <div className="prd-stat-hint">{t('Crop Input Requirements')}</div>
           </div>
         </div>
 
         <div className="prd-stat-card">
           <div className="prd-stat-icon categories">
-            <LayoutGrid size={20} strokeWidth={2} aria-hidden="true" />
+            <CheckCircle2 size={20} strokeWidth={2} aria-hidden="true" />
           </div>
           <div className="prd-stat-info">
-            <div className="prd-stat-label">{t('Categories')}</div>
-            <div className="prd-stat-val">{categories.length}</div>
-            <div className="prd-stat-hint">{t('Seeds, Chemical & Spares')}</div>
+            <div className="prd-stat-label">{t('Paddy Products')}</div>
+            <div className="prd-stat-val">{stats.paddyCount}</div>
+            <div className="prd-stat-hint">{t('Tractor, Seeds & Fertilizers')}</div>
+          </div>
+        </div>
+
+        <div className="prd-stat-card">
+          <div className="prd-stat-icon total">
+            <CheckCircle2 size={20} strokeWidth={2} aria-hidden="true" />
+          </div>
+          <div className="prd-stat-info">
+            <div className="prd-stat-label">{t('Crops Mapped')}</div>
+            <div className="prd-stat-val">{stats.coveredCrops} / {stats.totalCrops}</div>
+            <div className="prd-stat-hint">{t('All Crops Covered')}</div>
           </div>
         </div>
       </div>
@@ -454,7 +607,7 @@ export default function Products({ onNavigate }) {
             <input
               type="text"
               className="prd-search-input"
-              placeholder={t('Search products by code, name, category, or specs...')}
+              placeholder={t('Search by product ID, crop name, or product...')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
@@ -465,44 +618,27 @@ export default function Products({ onNavigate }) {
             )}
           </div>
 
-          {/* Filters */}
+          {/* Crop Filter Only */}
           <div className="prd-toolbar-filters">
-            {/* Category Filter */}
             <div className="prd-select-wrap">
               <select
                 className="prd-select-filter"
-                value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
-                title={t('Filter by input category')}
+                value={selectedCrop}
+                onChange={(e) => setSelectedCrop(e.target.value)}
+                title={t('Filter by crop name')}
               >
-                <option value="All">{t('All Categories')} ({categories.length})</option>
-                {categories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
+                <option value="All">{t('All Crops')} ({cropOptions.length})</option>
+                {cropOptions.map((cropName) => (
+                  <option key={cropName} value={cropName}>
+                    {cropName}
                   </option>
                 ))}
               </select>
               <span className="prd-select-arrow">▾</span>
             </div>
 
-            {/* Status Filter */}
-            <div className="prd-select-wrap">
-              <select
-                className="prd-select-filter"
-                value={selectedStatus}
-                onChange={(e) => setSelectedStatus(e.target.value)}
-                title={t('Filter by active status')}
-              >
-                <option value="All">{t('All Statuses')}</option>
-                <option value="Active">{t('Active')}</option>
-                <option value="Inactive">{t('Inactive')}</option>
-              </select>
-              <span className="prd-select-arrow">▾</span>
-            </div>
-
-            {/* Reset Filters */}
             {hasActiveFilters && (
-              <button type="button" className="prd-reset-btn" onClick={resetFilters} title={t('Reset all search and filter conditions')}>
+              <button type="button" className="prd-reset-btn" onClick={resetFilters} title={t('Reset search and crop filter')}>
                 <RotateCcw size={12} strokeWidth={2} aria-hidden="true" />
                 {t('Reset')}
               </button>
@@ -510,36 +646,31 @@ export default function Products({ onNavigate }) {
           </div>
         </div>
 
-        {/* ── Table Area ──────────────────────────────────────────────────── */}
+        {/* ── Table Area (Product ID | Crop Name | Products) ───────────────── */}
         <div className="prd-table-wrap">
-          <table className="prd-table">
+          <table className="prd-table prd-crop-table">
             <thead>
               <tr>
-                <th style={{ width: '11%' }}>{t('Product Code')}</th>
-                <th style={{ width: '22%' }}>{t('Product Name & Specs')}</th>
-                <th style={{ width: '14%' }}>{t('Category')}</th>
-                <th style={{ width: '14%' }}>{t('Unit')}</th>
-                <th style={{ width: '12%' }}>{t('Standard Cost')}</th>
-                <th style={{ width: '11%' }}>{t('Reorder Level')}</th>
-                <th style={{ width: '9%' }}>{t('Status')}</th>
-                <th style={{ width: '7%', textAlign: 'center' }} className="prd-actions-col">{t('Actions')}</th>
+                <th style={{ width: '12%' }}>{t('Product ID')}</th>
+                <th style={{ width: '18%' }}>{t('Crop Name')}</th>
+                <th style={{ width: '70%' }}>{t('Products')}</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="8" style={{ textAlign: 'center', padding: '40px' }}>
-                    <div style={{ color: '#64748b', fontSize: '13px' }}>{t('Loading agricultural product catalog...')}</div>
+                  <td colSpan="3" style={{ textAlign: 'center', padding: '40px' }}>
+                    <div style={{ color: '#64748b', fontSize: '13px' }}>{t('Loading crop products...')}</div>
                   </td>
                 </tr>
               ) : loadError ? (
                 <tr>
-                  <td colSpan="8">
+                  <td colSpan="3">
                     <div className="prd-empty-state">
                       <div className="prd-empty-icon">
                         <TriangleAlert size={24} strokeWidth={2} aria-hidden="true" />
                       </div>
-                      <strong>{t('Unable to load product catalog')}</strong>
+                      <strong>{t('Unable to load crop products')}</strong>
                       <p>{loadError}</p>
                       <button type="button" className="prd-btn-primary" onClick={loadData}>
                         {t('Retry')}
@@ -547,23 +678,23 @@ export default function Products({ onNavigate }) {
                     </div>
                   </td>
                 </tr>
-              ) : paginatedProducts.length === 0 ? (
+              ) : paginatedCropRows.length === 0 ? (
                 <tr>
-                  <td colSpan="8">
+                  <td colSpan="3">
                     <div className="prd-empty-state">
                       <div className="prd-empty-icon">📦</div>
-                      <strong>{t('No products found')}</strong>
+                      <strong>{t('No crop products found')}</strong>
                       <p>
                         {hasActiveFilters
-                          ? t('No products match your current search or filter criteria.')
-                          : t('No agricultural input products have been recorded yet.')}
+                          ? t('No crops or products match your current search or filter.')
+                          : t('No crops found in the Crops module.')}
                       </p>
                       {hasActiveFilters ? (
                         <button type="button" className="prd-btn-secondary" onClick={resetFilters}>
                           {t('Clear Filters')}
                         </button>
                       ) : (
-                        <button type="button" className="prd-btn-primary" onClick={openAddModal}>
+                        <button type="button" className="prd-btn-primary" onClick={() => openAddModal()}>
                           {t('Add First Product')}
                         </button>
                       )}
@@ -571,88 +702,52 @@ export default function Products({ onNavigate }) {
                   </td>
                 </tr>
               ) : (
-                paginatedProducts.map((p) => {
-                  const catSlug = getCategorySlug(p.categoryName);
-                  const isInactive = p.status === 'Inactive';
-
+                paginatedCropRows.map((row) => {
+                  const q = searchQuery.trim().toLowerCase();
                   return (
-                    <tr key={p.id}>
-                      {/* Product Code */}
+                    <tr
+                      key={row.productId}
+                      className="prd-crop-row-clickable"
+                      onClick={() => setViewCropName(row.cropName)}
+                      title={t(`Click to manage products for ${row.cropName}`)}
+                    >
+                      {/* 1. Product ID */}
                       <td>
-                        <span className="prd-code-chip">{p.code}</span>
+                        <span className="prd-code-chip">{row.productId}</span>
                       </td>
 
-                      {/* Product Name & Specs */}
+                      {/* 2. Crop Name */}
                       <td>
-                        <div className="prd-name-cell">
-                          <div className="prd-name-info">
-                            <span className="prd-name-text" title={p.name}>
-                              {p.name}
+                        <span className="prd-crop-name-main">{row.cropName}</span>
+                        <span className="prd-crop-count-sub">
+                          {row.items.length} {t('Products')}
+                        </span>
+                      </td>
+
+                      {/* 3. Products of That Crop */}
+                      <td>
+                        <div className="prd-crop-products-list">
+                          {row.items.length > 0 ? (
+                            row.items.map((item) => {
+                              const isMatch =
+                                q &&
+                                (item.name?.toLowerCase().includes(q) || item.code?.toLowerCase().includes(q));
+                              return (
+                                <span
+                                  key={item.id || item.code}
+                                  className={`prd-item-pill ${isMatch ? 'match' : ''}`}
+                                  title={item.description || item.name}
+                                >
+                                  {item.name}
+                                </span>
+                              );
+                            })
+                          ) : (
+                            <span style={{ color: '#94a3b8', fontSize: '12px' }}>
+                              {t('No products mapped yet — click to add')}
                             </span>
-                          </div>
+                          )}
                         </div>
-                      </td>
-
-                      {/* Category */}
-                      <td>
-                        <span className={`prd-cat-pill ${catSlug}`}>
-                          {p.categoryName || 'Other consumables'}
-                        </span>
-                      </td>
-
-                      {/* Unit */}
-                      <td>
-                        <span className="prd-unit-pill">
-                          {p.unitName}
-                          {p.unitShortCode && <span className="prd-unit-code">({p.unitShortCode})</span>}
-                        </span>
-                      </td>
-
-                      {/* Standard Cost */}
-                      <td>
-                        <span className="prd-cost-text">
-                          {p.standardCost != null ? formatINR(p.standardCost) : '—'}
-                        </span>
-                      </td>
-
-                      {/* Reorder Level */}
-                      <td>
-                        <span className="prd-reorder-text">
-                          {p.reorderLevel != null ? `${p.reorderLevel} ${p.unitShortCode || 'units'}` : '—'}
-                        </span>
-                      </td>
-
-                      {/* Status */}
-                      <td>
-                        <span className={`prd-status-pill ${isInactive ? 'inactive' : 'active'}`}>
-                          <span className="prd-status-dot" />
-                          {t(p.status || 'Active')}
-                        </span>
-                      </td>
-
-                      {/* Row Actions Menu */}
-                      <td style={{ textAlign: 'center' }}>
-                        <TableActionMenu
-                          align="right"
-                          items={[
-                            {
-                              label: t('View Details'),
-                              type: 'view',
-                              onClick: () => setViewProduct(p)
-                            },
-                            {
-                              label: t('Edit Product'),
-                              type: 'edit',
-                              onClick: () => openEditModal(p)
-                            },
-                            {
-                              label: isInactive ? t('Delete Record') : t('Deactivate'),
-                              type: 'delete',
-                              danger: true,
-                              onClick: () => setDeactivateProduct(p)
-                            }
-                          ]}
-                        />
                       </td>
                     </tr>
                   );
@@ -663,13 +758,13 @@ export default function Products({ onNavigate }) {
         </div>
 
         {/* ── Table Footer & Pagination ───────────────────────────────────── */}
-        {!loading && filteredProducts.length > 0 && (
+        {!loading && filteredCropRows.length > 0 && (
           <div className="prd-table-footer">
             <div className="prd-pagination-info">
               {t('Showing')} <strong>{(currentPage - 1) * pageSize + 1}</strong> {t('to')}{' '}
-              <strong>{Math.min(currentPage * pageSize, filteredProducts.length)}</strong> {t('of')}{' '}
-              <strong>{filteredProducts.length}</strong> {t('products')}
-              {hasActiveFilters && ` (${t('filtered from')} ${products.length} ${t('total')})`}
+              <strong>{Math.min(currentPage * pageSize, filteredCropRows.length)}</strong> {t('of')}{' '}
+              <strong>{filteredCropRows.length}</strong> {t('crops')}
+              {hasActiveFilters && ` (${t('filtered from')} ${cropTableRows.length} ${t('total')})`}
             </div>
 
             <div className="prd-pagination-btns">
@@ -733,10 +828,10 @@ export default function Products({ onNavigate }) {
                 )}
 
                 <div className="prd-form-grid">
-                  {/* Product Code */}
+                  {/* 1. First Box: Product ID */}
                   <div className="prd-field">
                     <label className="prd-label">
-                      {t('Product Code')} <span className="prd-req">*</span>
+                      {t('Product ID')} <span className="prd-req">*</span>
                     </label>
                     <input
                       type="text"
@@ -748,43 +843,63 @@ export default function Products({ onNavigate }) {
                     {formErrors.code ? (
                       <span className="prd-field-error">⚠️ {formErrors.code}</span>
                     ) : (
-                      <span className="prd-field-hint">{t('Unique identifier for this agricultural inventory input.')}</span>
+                      <span className="prd-field-hint">{t('Unique product ID for this input.')}</span>
                     )}
                   </div>
 
-                  {/* Status */}
+                  {/* 2. Second Box: Crop Name */}
                   <div className="prd-field">
                     <label className="prd-label">
-                      {t('Operational Status')} <span className="prd-req">*</span>
+                      {t('Crop Name')} <span className="prd-req">*</span>
                     </label>
                     <div className="prd-select-wrap" style={{ width: '100%' }}>
                       <select
                         className="prd-select-filter"
                         style={{ width: '100%' }}
-                        value={formData.status}
-                        onChange={(e) => handleInputChange('status', e.target.value)}
+                        value={formData.primaryCrop || ''}
+                        onChange={(e) => handlePrimaryCropChange(e.target.value)}
                       >
-                        <option value="Active">{t('Active (Available for farm use)')}</option>
-                        <option value="Inactive">{t('Inactive (Deactivated)')}</option>
+                        <option value="">{t('All Crops / General')}</option>
+                        {cropOptions.map((cropName) => (
+                          <option key={cropName} value={cropName}>
+                            {cropName}
+                          </option>
+                        ))}
                       </select>
                       <span className="prd-select-arrow">▾</span>
                     </div>
-                    <span className="prd-field-hint">{t('Inactive products cannot be selected in new transactions.')}</span>
+                    <span className="prd-field-hint">{t('Select the crop (e.g. Paddy) to show items needed for it.')}</span>
                   </div>
 
-                  {/* Product Name */}
+                  {/* 3. Third Box: Items Needed for Selected Crop */}
                   <div className="prd-field full">
                     <label className="prd-label">
-                      {t('Product Name')} <span className="prd-req">*</span>
+                      {formData.primaryCrop
+                        ? `${t('Items Needed')} (${formData.primaryCrop})`
+                        : t('Items Needed (Product Name)')}{' '}
+                      <span className="prd-req">*</span>
                     </label>
-                    <input
-                      type="text"
-                      className={`prd-input ${formErrors.name ? 'prd-input-invalid' : ''}`}
-                      placeholder={t('e.g. Paddy Seeds (BPT 5204) or Urea 46% Nitrogen')}
+                    <ComboInput
+                      name="name"
                       value={formData.name}
-                      onChange={(e) => handleInputChange('name', e.target.value)}
+                      onChange={handleItemNeededChange}
+                      options={modalCropItemSuggestions}
+                      placeholder={
+                        formData.primaryCrop
+                          ? t(`Select or enter item needed for ${formData.primaryCrop} (tractor, seeds, fertilizers...)`)
+                          : t('e.g. Paddy Seeds (BPT 5204) or Urea 46% Nitrogen')
+                      }
+                      className={formErrors.name ? 'prd-input-invalid' : ''}
                     />
-                    {formErrors.name && <span className="prd-field-error">⚠️ {formErrors.name}</span>}
+                    {formErrors.name ? (
+                      <span className="prd-field-error">⚠️ {formErrors.name}</span>
+                    ) : (
+                      <span className="prd-field-hint">
+                        {formData.primaryCrop
+                          ? t(`Type or pick from required items for ${formData.primaryCrop} (tractor spares, seeds, fertilizers, sprays).`)
+                          : t('Enter or select product name.')}
+                      </span>
+                    )}
                   </div>
 
                   {/* Category */}
@@ -871,6 +986,51 @@ export default function Products({ onNavigate }) {
                     )}
                   </div>
 
+                  {/* Operational Status */}
+                  <div className="prd-field full">
+                    <label className="prd-label">
+                      {t('Operational Status')} <span className="prd-req">*</span>
+                    </label>
+                    <div className="prd-select-wrap" style={{ width: '100%' }}>
+                      <select
+                        className="prd-select-filter"
+                        style={{ width: '100%' }}
+                        value={formData.status}
+                        onChange={(e) => handleInputChange('status', e.target.value)}
+                      >
+                        <option value="Active">{t('Active (Available for farm use)')}</option>
+                        <option value="Inactive">{t('Inactive (Deactivated)')}</option>
+                      </select>
+                      <span className="prd-select-arrow">▾</span>
+                    </div>
+                  </div>
+
+                  {/* Additional Applicable Crops */}
+                  <div className="prd-field full">
+                    <label className="prd-label">{t('Also Required For Other Crop(s)')}</label>
+                    <div className="prd-crop-selector-wrap">
+                      {cropOptions.map((cropName) => {
+                        const isSelected = (formData.applicableCrops || []).some((c) =>
+                          cropNamesMatch(c, cropName)
+                        );
+                        return (
+                          <button
+                            key={cropName}
+                            type="button"
+                            className={`prd-crop-chip-btn ${isSelected ? 'selected' : ''}`}
+                            onClick={() => toggleFormCrop(cropName)}
+                          >
+                            {isSelected ? '✓ ' : '+ '}
+                            {cropName}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <span className="prd-field-hint">
+                      {t('Select which crops from the Crops module require this input or implement.')}
+                    </span>
+                  </div>
+
                   {/* Description */}
                   <div className="prd-field full">
                     <label className="prd-label">{t('Description')}</label>
@@ -904,97 +1064,71 @@ export default function Products({ onNavigate }) {
         </div>
       )}
 
-      {/* ── View Product Details Modal ─────────────────────────────────────── */}
-      {viewProduct && (
-        <div className="prd-modal-backdrop" onClick={() => setViewProduct(null)}>
+      {/* ── Crop Products Detail Modal ─────────────────────────────────────── */}
+      {activeViewCropRow && (
+        <div className="prd-modal-backdrop" onClick={() => setViewCropName(null)}>
           <div className="prd-modal" onClick={(e) => e.stopPropagation()}>
             <div className="prd-modal-header">
               <div>
                 <span className="prd-code-chip" style={{ marginRight: '8px' }}>
-                  {viewProduct.code}
+                  {activeViewCropRow.productId}
                 </span>
                 <span style={{ fontSize: '16px', fontWeight: '700', color: '#1e3325' }}>
-                  {viewProduct.name}
+                  {activeViewCropRow.cropName} — {t('Products')} ({activeViewCropRow.items.length})
                 </span>
               </div>
-              <button type="button" className="prd-modal-close" onClick={() => setViewProduct(null)}>
+              <button type="button" className="prd-modal-close" onClick={() => setViewCropName(null)}>
                 ✕
               </button>
             </div>
 
             <div className="prd-modal-body">
-              <div className="prd-view-header-badge">
-                <span className={`prd-cat-pill ${getCategorySlug(viewProduct.categoryName)}`}>
-                  {viewProduct.categoryName}
-                </span>
-                <span className={`prd-status-pill ${viewProduct.status === 'Inactive' ? 'inactive' : 'active'}`}>
-                  <span className="prd-status-dot" />
-                  {t(viewProduct.status || 'Active')}
-                </span>
-              </div>
-
-              <div className="prd-detail-grid">
-                <div className="prd-detail-item">
-                  <span className="prd-detail-label">{t('Product Code')}</span>
-                  <span className="prd-detail-val" style={{ fontFamily: 'monospace' }}>
-                    {viewProduct.code}
-                  </span>
-                </div>
-
-                <div className="prd-detail-item">
-                  <span className="prd-detail-label">{t('Input Category')}</span>
-                  <span className="prd-detail-val">{viewProduct.categoryName}</span>
-                </div>
-
-                <div className="prd-detail-item">
-                  <span className="prd-detail-label">{t('Unit of Measurement')}</span>
-                  <span className="prd-detail-val">
-                    {viewProduct.unitName} ({viewProduct.unitShortCode || 'units'})
-                  </span>
-                </div>
-
-                <div className="prd-detail-item">
-                  <span className="prd-detail-label">{t('Standard Reference Cost')}</span>
-                  <span className="prd-detail-val">{formatINR(viewProduct.standardCost)}</span>
-                </div>
-
-                <div className="prd-detail-item">
-                  <span className="prd-detail-label">{t('Reorder Level')}</span>
-                  <span className="prd-detail-val">
-                    {viewProduct.reorderLevel != null
-                      ? `${viewProduct.reorderLevel} ${viewProduct.unitShortCode || 'units'}`
-                      : t('Not defined')}
-                  </span>
-                </div>
-
-                <div className="prd-detail-item">
-                  <span className="prd-detail-label">{t('Catalog Status')}</span>
-                  <span className="prd-detail-val">{t(viewProduct.status || 'Active')}</span>
-                </div>
-
-                <div className="prd-detail-item full">
-                  <span className="prd-detail-label">{t('Description & Usage Guidelines')}</span>
-                  <p className="prd-detail-desc">
-                    {viewProduct.description || t('No description or technical notes have been recorded for this product.')}
+              <div className="prd-crop-modal-list">
+                {activeViewCropRow.items.length === 0 ? (
+                  <p style={{ color: '#64748b', fontSize: '13px', margin: '8px 0' }}>
+                    {t('No products added for this crop yet.')}
                   </p>
-                </div>
+                ) : (
+                  activeViewCropRow.items.map((item) => (
+                    <div key={item.id || item.code} className="prd-crop-modal-row">
+                      <div className="prd-crop-modal-row-title">{item.name}</div>
+                      <div className="prd-crop-modal-row-actions">
+                        <button
+                          type="button"
+                          className="prd-mini-btn"
+                          onClick={() => openEditModal(item)}
+                        >
+                          {t('Edit')}
+                        </button>
+                        <button
+                          type="button"
+                          className="prd-mini-btn danger"
+                          onClick={() => setDeactivateProduct(item)}
+                        >
+                          {t('Delete')}
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
 
             <div className="prd-modal-footer">
-              <button type="button" className="prd-btn-secondary" onClick={() => setViewProduct(null)}>
+              <button type="button" className="prd-btn-secondary" onClick={() => setViewCropName(null)}>
                 {t('Close')}
               </button>
               <button
                 type="button"
                 className="prd-btn-primary"
                 onClick={() => {
-                  const target = viewProduct;
-                  setViewProduct(null);
-                  openEditModal(target);
+                  const cName = activeViewCropRow.cropName;
+                  setViewCropName(null);
+                  openAddModal(cName);
                 }}
               >
-                {t('Edit Product')}
+                <Plus size={14} strokeWidth={2.5} aria-hidden="true" />
+                {t('Add Product')}
               </button>
             </div>
           </div>

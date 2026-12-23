@@ -1360,23 +1360,21 @@
 .sup-directory-table th:nth-child(1),
 .sup-directory-table td:nth-child(1) { width: 7%; }
 .sup-directory-table th:nth-child(2),
-.sup-directory-table td:nth-child(2) { width: 14.5%; }
+.sup-directory-table td:nth-child(2) { width: 16%; }
 .sup-directory-table th:nth-child(3),
-.sup-directory-table td:nth-child(3) { width: 9.5%; }
+.sup-directory-table td:nth-child(3) { width: 10%; }
 .sup-directory-table th:nth-child(4),
-.sup-directory-table td:nth-child(4) { width: 14%; }
+.sup-directory-table td:nth-child(4) { width: 16%; }
 .sup-directory-table th:nth-child(5),
-.sup-directory-table td:nth-child(5) { width: 12.5%; }
+.sup-directory-table td:nth-child(5) { width: 12%; }
 .sup-directory-table th:nth-child(6),
-.sup-directory-table td:nth-child(6) { width: 13.5%; }
+.sup-directory-table td:nth-child(6) { width: 14%; }
 .sup-directory-table th:nth-child(7),
-.sup-directory-table td:nth-child(7) { width: 7.5%; }
+.sup-directory-table td:nth-child(7) { width: 9%; }
 .sup-directory-table th:nth-child(8),
-.sup-directory-table td:nth-child(8) { width: 8.5%; }
+.sup-directory-table td:nth-child(8) { width: 9%; }
 .sup-directory-table th:nth-child(9),
 .sup-directory-table td:nth-child(9) { width: 7%; }
-.sup-directory-table th:nth-child(10),
-.sup-directory-table td:nth-child(10) { width: 6%; }
 
 .sup-directory-table th,
 .sup-directory-table td {
@@ -1402,8 +1400,7 @@
 }
 
 .sup-directory-table td:first-child,
-.sup-directory-table td:nth-child(7),
-.sup-directory-table td:nth-child(8) {
+.sup-directory-table td:nth-child(7) {
   white-space: nowrap;
 }
 
@@ -1613,28 +1610,25 @@
 }
 
 .sup-directory-table th:nth-child(1),
-.sup-directory-table td:nth-child(1) { width: 6%; }
+.sup-directory-table td:nth-child(1) { width: 7%; }
 .sup-directory-table th:nth-child(2),
-.sup-directory-table td:nth-child(2) { width: 15%; }
+.sup-directory-table td:nth-child(2) { width: 16%; }
 .sup-directory-table th:nth-child(3),
-.sup-directory-table td:nth-child(3) { width: 9%; }
+.sup-directory-table td:nth-child(3) { width: 10%; }
 .sup-directory-table th:nth-child(4),
-.sup-directory-table td:nth-child(4) { width: 14%; }
+.sup-directory-table td:nth-child(4) { width: 16%; }
 .sup-directory-table th:nth-child(5),
-.sup-directory-table td:nth-child(5) { width: 11%; }
+.sup-directory-table td:nth-child(5) { width: 12%; }
 .sup-directory-table th:nth-child(6),
-.sup-directory-table td:nth-child(6) { width: 12%; }
+.sup-directory-table td:nth-child(6) { width: 14%; }
 .sup-directory-table th:nth-child(7),
-.sup-directory-table td:nth-child(7) { width: 8%; }
+.sup-directory-table td:nth-child(7) { width: 9%; }
 .sup-directory-table th:nth-child(8),
 .sup-directory-table td:nth-child(8) { width: 9%; }
 .sup-directory-table th:nth-child(9),
-.sup-directory-table td:nth-child(9) { width: 9%; }
-.sup-directory-table th:nth-child(10),
-.sup-directory-table td:nth-child(10) { width: 7%; }
+.sup-directory-table td:nth-child(9) { width: 7%; }
 
-.sup-directory-table th:nth-child(8),
-.sup-directory-table th:nth-child(10) {
+.sup-directory-table th:nth-child(9) {
   white-space: nowrap;
 }
 
