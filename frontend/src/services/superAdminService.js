@@ -86,6 +86,11 @@ export const superAdminService = {
 
   // Roles & Permissions
   getRoles: async () => (await saApi.get('/api/v1/super-admin/roles')).data,
+  createRole: async (payload) => (await saApi.post('/api/v1/roles', payload)).data,
+  updateRole: async (id, payload) =>
+    (await saApi.put(`/api/v1/roles/${encodeURIComponent(id)}`, payload)).data,
+  deleteRole: async (id) =>
+    (await saApi.delete(`/api/v1/roles/${encodeURIComponent(id)}`)).data,
   toggleRolePermission: async (roleName, moduleKey, action, allowed) =>
     (await saApi.patch(`/api/v1/super-admin/roles/${encodeURIComponent(roleName)}/permissions`, {
       moduleKey,

@@ -1,9 +1,11 @@
 import React from 'react'
 import { LogOut, Menu, Shield } from 'lucide-react'
 import { SUPER_ADMIN_SCREEN_LABELS } from './SuperAdminSidebar.jsx'
+import { getCurrentSuperAdminSessionInfo } from './superAdminRoleUtils.js'
 
 export default function SuperAdminHeader({ active, onToggleMobile, onExitPreview }) {
   const currentLabel = SUPER_ADMIN_SCREEN_LABELS[active] || 'Dashboard'
+  const { displayRole } = getCurrentSuperAdminSessionInfo()
 
   return (
     <header className="sa-header">
@@ -24,12 +26,16 @@ export default function SuperAdminHeader({ active, onToggleMobile, onExitPreview
       </div>
 
       <div className="sa-header-right">
-        <span className="sa-admin-badge">
+        <span
+          className="sa-admin-badge"
+          title={`Signed in role: ${displayRole}`}
+          data-testid="sa-session-role-badge"
+        >
           <Shield size={12} aria-hidden="true" />
-          Admin
+          <span>{displayRole}</span>
         </span>
 
-        <button type="button" className="sa-btn-secondary" onClick={onExitPreview}>
+        <button type="button" className="sa-btn-secondary sa-header-logout" onClick={onExitPreview}>
           <LogOut size={14} aria-hidden="true" />
           <span>Sign Out</span>
         </button>
