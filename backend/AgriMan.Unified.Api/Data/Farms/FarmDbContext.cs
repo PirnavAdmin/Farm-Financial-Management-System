@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using FarmManagementApi.Models;
+using AgriMan.Unified.Api.Models.AiPro;
 
 namespace FarmManagementApi.Data
 {
@@ -76,6 +77,10 @@ namespace FarmManagementApi.Data
         public DbSet<NotificationState> NotificationStates => Set<NotificationState>();
         public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
         public DbSet<NotificationRecord> NotificationRecords => Set<NotificationRecord>();
+
+        // 9. AGRIMAN AI Pro (Module 22) Conversation & Message Persistence DbSets
+        public DbSet<AiProConversation> AiProConversations => Set<AiProConversation>();
+        public DbSet<AiProChatMessage> AiProChatMessages => Set<AiProChatMessage>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -952,6 +957,34 @@ namespace FarmManagementApi.Data
                 entity.HasKey(e => e.Id);
                 entity.HasIndex(e => e.NotificationKey);
                 entity.HasIndex(e => new { e.UserId, e.TenantId, e.IsDeleted });
+            });
+
+            modelBuilder.Entity<AiProConversation>(entity =>
+            {
+                entity.ToTable("ai_pro_conversations");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Id).HasMaxLength(100);
+                entity.Property(e => e.Title).HasMaxLength(160).IsRequired();
+                entity.Property(e => e.Language).HasMaxLength(10);
+                entity.Property(e => e.TenantId).HasMaxLength(64);
+                entity.HasIndex(e => new { e.UserId, e.TenantId, e.IsDeleted, e.UpdatedAtUtc });
+                entity.HasMany(e => e.Messages)
+                      .WithOne(m => m.Conversation)
+                      .HasForeignKey(m => m.ConversationId)
+                      .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<AiProChatMessage>(entity =>
+            {
+                entity.ToTable("ai_pro_chat_messages");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.ConversationId).HasMaxLength(100).IsRequired();
+                entity.Property(e => e.Role).HasMaxLength(20).IsRequired();
+                entity.Property(e => e.Topic).HasMaxLength(50);
+                entity.Property(e => e.DataSource).HasMaxLength(60);
+                entity.Property(e => e.AttachmentName).HasMaxLength(255);
+                entity.Property(e => e.Feedback).HasMaxLength(10);
+                entity.HasIndex(e => new { e.ConversationId, e.CreatedAtUtc });
             });
         }
 
@@ -2249,6 +2282,56 @@ CREATE TABLE IF NOT EXISTS `notifications` (
             catch (Exception ex)
             {
                 Console.WriteLine($"[Notifications Schema Ensure Note]: {ex.Message}");
+            }
+        }
+
+        public static async Task EnsureAiProChatSchemaAsync(FarmDbContext context)
+        {
+            if (!context.Database.IsRelational())
+            {
+                return;
+            }
+
+            try
+            {
+                const string sql = @"
+CREATE TABLE IF NOT EXISTS `ai_pro_conversations` (
+    `Id` VARCHAR(100) NOT NULL,
+    `Title` VARCHAR(160) NOT NULL DEFAULT 'New Conversation',
+    `Language` VARCHAR(10) NOT NULL DEFAULT 'en',
+    `UserId` INT NULL,
+    `TenantId` VARCHAR(64) NULL,
+    `IsDeleted` TINYINT(1) NOT NULL DEFAULT 0,
+    `CreatedAtUtc` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `UpdatedAtUtc` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    KEY `IX_ai_pro_conversations_User_Tenant` (`UserId`, `TenantId`, `IsDeleted`, `UpdatedAtUtc`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `ai_pro_chat_messages` (
+    `Id` BIGINT NOT NULL AUTO_INCREMENT,
+    `ConversationId` VARCHAR(100) NOT NULL,
+    `Role` VARCHAR(20) NOT NULL DEFAULT 'user',
+    `Text` LONGTEXT NOT NULL,
+    `Topic` VARCHAR(50) NULL,
+    `DataSource` VARCHAR(60) NULL,
+    `IsLiveData` TINYINT(1) NOT NULL DEFAULT 1,
+    `AttachmentName` VARCHAR(255) NULL,
+    `HighlightsJson` LONGTEXT NULL,
+    `ActionsJson` LONGTEXT NULL,
+    `PendingActionJson` LONGTEXT NULL,
+    `SuggestedFollowUpsJson` LONGTEXT NULL,
+    `Feedback` VARCHAR(10) NULL,
+    `CreatedAtUtc` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    KEY `IX_ai_pro_chat_messages_Conv_Created` (`ConversationId`, `CreatedAtUtc`),
+    CONSTRAINT `FK_ai_pro_chat_messages_Conversation` FOREIGN KEY (`ConversationId`) REFERENCES `ai_pro_conversations` (`Id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
+                await context.Database.ExecuteSqlRawAsync(sql);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[AiPro Chat Schema Ensure Note]: {ex.Message}");
             }
         }
 

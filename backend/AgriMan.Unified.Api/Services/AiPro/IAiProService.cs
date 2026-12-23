@@ -4,6 +4,8 @@ namespace AgriMan.Unified.Api.Services.AiPro;
 
 public interface IAiProService
 {
+    AiProStatusResponse GetStatus();
+
     Task<AiProChatResponse> ChatAsync(
         AiProChatRequest request,
         CancellationToken cancellationToken = default);
@@ -12,5 +14,25 @@ public interface IAiProService
         CancellationToken cancellationToken = default);
 
     Task<AiProActionLookupsDto> GetActionLookupsAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<List<AiProConversationDto>> GetConversationsAsync(
+        int limit = 20,
+        CancellationToken cancellationToken = default);
+
+    Task<AiProConversationDto?> GetConversationByIdAsync(
+        string conversationId,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> DeleteConversationAsync(
+        string conversationId,
+        CancellationToken cancellationToken = default);
+
+    Task<int> ClearConversationsAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<bool> SetMessageFeedbackAsync(
+        long messageId,
+        string? feedback,
         CancellationToken cancellationToken = default);
 }

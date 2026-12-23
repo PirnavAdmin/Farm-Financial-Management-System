@@ -171,3 +171,67 @@ test('sendChatMessage answers farmer and loan chatbot queries with actions and f
     api.get = originalGet
   }
 })
+
+test('getConversations, deleteConversation, and submitMessageFeedback wire cleanly to AI Pro backend routes', async () => {
+  const originalGet = api.get
+  const originalPost = api.post
+  const originalDelete = api.delete
+  const calls = []
+
+  api.get = async (url) => {
+    calls.push({ method: 'GET', url })
+    return {
+      data: [
+        {
+          id: 'conv-srv-1',
+          title: 'Cotton Profit Chat',
+          language: 'en',
+          updatedAtUtc: '2026-12-23T06:00:00Z',
+          messages: [
+            { id: 10, role: 'user', text: 'Show Cotton ROI', createdAtUtc: '2026-12-23T06:00:00Z' },
+            {
+              id: 11,
+              role: 'assistant',
+              text: 'Cotton ROI is 232%',
+              isLiveData: true,
+              feedback: 'up',
+              highlights: [{ label: 'Net Profit', value: '₹5,94,000', tone: 'positive' }],
+              actions: [{ type: 'navigate', target: 'intelligence', subTab: 'agri', label: 'Open Crop Intelligence' }],
+              suggestedFollowUps: ['Show loans summary'],
+              createdAtUtc: '2026-12-23T06:00:01Z',
+            },
+          ],
+        },
+      ],
+    }
+  }
+  api.post = async (url, body) => {
+    calls.push({ method: 'POST', url, body })
+    return { data: { updated: true } }
+  }
+  api.delete = async (url) => {
+    calls.push({ method: 'DELETE', url })
+    return { data: { deleted: true } }
+  }
+
+  try {
+    const convs = await aiProService.getConversations(20)
+    assert.equal(convs.length, 1)
+    assert.equal(convs[0].id, 'conv-srv-1')
+    assert.equal(convs[0].messages[1].serverMessageId, 11)
+    assert.equal(convs[0].messages[1].feedback, 'up')
+
+    const fbOk = await aiProService.submitMessageFeedback(11, 'down')
+    assert.equal(fbOk, true)
+    assert.equal(calls[1].url, '/api/ai-pro/messages/11/feedback')
+    assert.deepEqual(calls[1].body, { feedback: 'down' })
+
+    const delOk = await aiProService.deleteConversation('conv-srv-1')
+    assert.equal(delOk, true)
+    assert.equal(calls[2].url, '/api/ai-pro/conversations/conv-srv-1')
+  } finally {
+    api.get = originalGet
+    api.post = originalPost
+    api.delete = originalDelete
+  }
+})

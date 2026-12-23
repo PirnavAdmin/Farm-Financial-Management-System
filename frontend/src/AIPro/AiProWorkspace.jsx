@@ -89,6 +89,20 @@ export default function AiProWorkspace() {
   const activeConv = conversations.find((c) => c.id === activeId) || conversations[0] || null
 
   useEffect(() => {
+    let active = true
+    aiProService.getConversations(20)
+      .then((serverConvs) => {
+        if (!active || !Array.isArray(serverConvs) || serverConvs.length === 0) return
+        setConversations(serverConvs)
+        setActiveId((curr) => (serverConvs.some((c) => c.id === curr) ? curr : serverConvs[0].id))
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
     try {
       const serializable = conversations.slice(0, 20).map((conv) => ({
         ...conv,
@@ -137,6 +151,7 @@ export default function AiProWorkspace() {
   }
 
   const handleDeleteConv = (id) => {
+    aiProService.deleteConversation(id).catch(() => {})
     setConversations((prev) => {
       const next = prev.filter((c) => c.id !== id)
       if (activeId === id) {
@@ -149,6 +164,7 @@ export default function AiProWorkspace() {
   const handleClearAll = () => {
     if (abortRef.current) abortRef.current.abort()
     setIsGenerating(false)
+    aiProService.clearConversations().catch(() => {})
     setConversations([])
     setActiveId(null)
   }
@@ -209,15 +225,22 @@ export default function AiProWorkspace() {
         signal: controller.signal,
       })
 
+      const resolvedConvId = res.conversationId || targetId
+      if (resolvedConvId !== targetId) {
+        setActiveId(resolvedConvId)
+      }
+
       setConversations((prev) =>
         prev.map((c) =>
           c.id === targetId
             ? {
                 ...c,
+                id: resolvedConvId,
                 messages: [
                   ...c.messages,
                   {
                     id: `a-${Date.now()}`,
+                    serverMessageId: res.messageId ?? null,
                     role: 'assistant',
                     text: res.reply,
                     timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -300,6 +323,7 @@ export default function AiProWorkspace() {
                   m.id === msgId
                     ? {
                         ...m,
+                        serverMessageId: res.messageId ?? m.serverMessageId ?? null,
                         text: res.reply,
                         isLiveData: res.isLiveData !== false,
                         highlights: Array.isArray(res.highlights) ? res.highlights : [],
@@ -323,6 +347,10 @@ export default function AiProWorkspace() {
 
   const handleFeedback = (msgId, value) => {
     if (!activeConv) return
+    const targetMsg = (activeConv.messages || []).find((m) => m.id === msgId)
+    if (targetMsg?.serverMessageId) {
+      aiProService.submitMessageFeedback(targetMsg.serverMessageId, value).catch(() => {})
+    }
     setConversations((prev) =>
       prev.map((c) =>
         c.id === activeConv.id

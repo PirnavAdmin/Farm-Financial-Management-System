@@ -616,7 +616,7 @@ function enrichResponseWithChatCapabilities(message, response) {
 }
 
 export const aiProService = {
-  async sendChatMessage({ message, language = 'en', conversationId, attachmentName, variantIndex = 0, history = [], signal }) {
+  async sendChatMessage({ message, language = 'en', conversationId, attachmentName, variantIndex = 0, history = [], persistHistory = true, signal }) {
     const actionIntent = parseChatActionIntent(message)
     const localTopic = detectTopic(message)
     const canTryAiPro = await shouldTryAiProBackend()
@@ -625,7 +625,7 @@ export const aiProService = {
       try {
         const res = await api.post(
           '/api/ai-pro/chat',
-          { message, language, conversationId, attachmentName, variantIndex, history },
+          { message, language, conversationId, attachmentName, variantIndex, persistHistory, history },
           { signal }
         )
         return enrichResponseWithChatCapabilities(message, res.data)
@@ -746,6 +746,80 @@ export const aiProService = {
       buyers: extractRows(buyers).map((b) => ({ id: b.id, name: b.buyerName || b.name })),
       products: extractRows(products).map((p) => ({ id: p.id, name: p.productName || p.name, extra: p.unitShortCode || 'unit' })),
       units: extractRows(units).map((u) => ({ id: u.id, name: u.name, code: u.shortCode })),
+    }
+  },
+
+  async getConversations(limit = 20) {
+    const canTryAiPro = await shouldTryAiProBackend()
+    if (!canTryAiPro) return null
+    try {
+      const res = await api.get(`/api/ai-pro/conversations?limit=${encodeURIComponent(limit)}`)
+      const list = Array.isArray(res.data) ? res.data : []
+      return list.map((conv) => ({
+        id: conv.id,
+        title: conv.title || 'Live Farm Assistant',
+        language: conv.language || 'en',
+        updatedAt: conv.updatedAtUtc
+          ? new Date(conv.updatedAtUtc).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
+          : 'Today',
+        messages: Array.isArray(conv.messages)
+          ? conv.messages.map((m) => ({
+              id: `srv-${m.id}`,
+              serverMessageId: m.id,
+              role: m.role || 'assistant',
+              text: m.text || '',
+              timestamp: m.createdAtUtc
+                ? new Date(m.createdAtUtc).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : '',
+              isLiveData: m.isLiveData !== false,
+              imageUrl: null,
+              imageName: m.attachmentName || null,
+              highlights: Array.isArray(m.highlights) ? m.highlights : [],
+              actions: Array.isArray(m.actions) ? m.actions : [],
+              pendingAction: m.pendingAction || null,
+              suggestedFollowUps: Array.isArray(m.suggestedFollowUps) ? m.suggestedFollowUps : [],
+              feedback: m.feedback || null,
+            }))
+          : [],
+      }))
+    } catch {
+      return null
+    }
+  },
+
+  async deleteConversation(conversationId) {
+    if (!conversationId) return false
+    const canTryAiPro = await shouldTryAiProBackend()
+    if (!canTryAiPro) return false
+    try {
+      await api.delete(`/api/ai-pro/conversations/${encodeURIComponent(conversationId)}`)
+      return true
+    } catch {
+      return false
+    }
+  },
+
+  async clearConversations() {
+    const canTryAiPro = await shouldTryAiProBackend()
+    if (!canTryAiPro) return false
+    try {
+      await api.delete('/api/ai-pro/conversations')
+      return true
+    } catch {
+      return false
+    }
+  },
+
+  async submitMessageFeedback(serverMessageId, feedback) {
+    const numericId = Number(serverMessageId)
+    if (!Number.isFinite(numericId) || numericId <= 0) return false
+    const canTryAiPro = await shouldTryAiProBackend()
+    if (!canTryAiPro) return false
+    try {
+      await api.post(`/api/ai-pro/messages/${numericId}/feedback`, { feedback: feedback || null })
+      return true
+    } catch {
+      return false
     }
   },
 

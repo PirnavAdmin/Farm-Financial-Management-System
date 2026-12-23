@@ -6,13 +6,13 @@ using Microsoft.AspNetCore.Mvc;
 namespace AgriMan.Unified.Api.Controllers.AiPro;
 
 /// <summary>
-/// Module 21 — AGRIMAN AI Pro Live Intelligence, Grounded Assistant &amp; Action Lookups API.
+/// Module 22 — AGRIMAN AI Pro Live Intelligence, Grounded Assistant, Conversation History &amp; Action Lookups API.
 /// </summary>
 [Authorize]
 [ApiController]
 [Route("api/ai-pro")]
 [Route("api/v1/ai-pro")]
-[Tags("21. AGRIMAN AI Pro (Module 21)")]
+[Tags("22. AGRIMAN AI Pro (Module 22)")]
 [Produces("application/json")]
 public class AiProController : ControllerBase
 {
@@ -28,25 +28,18 @@ public class AiProController : ControllerBase
     }
 
     /// <summary>
-    /// Check AGRIMAN AI Pro live service status.
+    /// Check AGRIMAN AI Pro live service status and enabled capabilities.
     /// </summary>
     [AllowAnonymous]
     [HttpGet("status")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    public IActionResult GetStatus()
+    [ProducesResponseType(typeof(AiProStatusResponse), StatusCodes.Status200OK)]
+    public ActionResult<AiProStatusResponse> GetStatus()
     {
-        return Ok(new
-        {
-            status = "Online",
-            mode = "Live",
-            database = "agriman_db",
-            supportsTelugu = true,
-            timestamp = DateTime.UtcNow
-        });
+        return Ok(_aiProService.GetStatus());
     }
 
     /// <summary>
-    /// Send a prompt to AGRIMAN AI Pro and receive a live data-grounded response.
+    /// Send a prompt to AGRIMAN AI Pro and receive a live data-grounded response with actions and follow-ups.
     /// </summary>
     [HttpPost("chat")]
     [ProducesResponseType(typeof(AiProChatResponse), StatusCodes.Status200OK)]
@@ -92,5 +85,92 @@ public class AiProController : ControllerBase
     {
         var lookups = await _aiProService.GetActionLookupsAsync(cancellationToken);
         return Ok(lookups);
+    }
+
+    /// <summary>
+    /// List persisted AI Pro conversations for the authenticated user.
+    /// </summary>
+    [HttpGet("conversations")]
+    [ProducesResponseType(typeof(List<AiProConversationDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<List<AiProConversationDto>>> GetConversations(
+        [FromQuery] int limit = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var conversations = await _aiProService.GetConversationsAsync(limit, cancellationToken);
+        return Ok(conversations);
+    }
+
+    /// <summary>
+    /// Get a single persisted AI Pro conversation and its messages by ID.
+    /// </summary>
+    [HttpGet("conversations/{conversationId}")]
+    [ProducesResponseType(typeof(AiProConversationDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<AiProConversationDto>> GetConversationById(
+        string conversationId,
+        CancellationToken cancellationToken)
+    {
+        var conversation = await _aiProService.GetConversationByIdAsync(conversationId, cancellationToken);
+        if (conversation == null)
+        {
+            return NotFound(new { message = "Conversation not found." });
+        }
+        return Ok(conversation);
+    }
+
+    /// <summary>
+    /// Delete a persisted AI Pro conversation for the authenticated user.
+    /// </summary>
+    [HttpDelete("conversations/{conversationId}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteConversation(
+        string conversationId,
+        CancellationToken cancellationToken)
+    {
+        var deleted = await _aiProService.DeleteConversationAsync(conversationId, cancellationToken);
+        if (!deleted)
+        {
+            return NotFound(new { message = "Conversation not found." });
+        }
+        return Ok(new { deleted = true, conversationId });
+    }
+
+    /// <summary>
+    /// Clear all persisted AI Pro conversations for the authenticated user.
+    /// </summary>
+    [HttpDelete("conversations")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> ClearConversations(CancellationToken cancellationToken)
+    {
+        var clearedCount = await _aiProService.ClearConversationsAsync(cancellationToken);
+        return Ok(new { cleared = true, clearedCount });
+    }
+
+    /// <summary>
+    /// Save thumbs-up or thumbs-down feedback for an AI Pro assistant message.
+    /// </summary>
+    [HttpPost("messages/{messageId:long}/feedback")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> SetMessageFeedback(
+        long messageId,
+        [FromBody] AiProFeedbackRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var updated = await _aiProService.SetMessageFeedbackAsync(messageId, request?.Feedback, cancellationToken);
+            if (!updated)
+            {
+                return NotFound(new { message = "Message not found." });
+            }
+            return Ok(new { updated = true, messageId, feedback = request?.Feedback });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 }

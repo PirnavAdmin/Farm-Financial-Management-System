@@ -28,6 +28,8 @@ public class AiProChatRequest
 
     public int VariantIndex { get; set; } = 0;
 
+    public bool PersistHistory { get; set; } = true;
+
     public List<AiProChatHistoryItemDto>? History { get; set; }
 }
 
@@ -38,8 +40,27 @@ public class AiProMetricHighlightDto
     public string? Tone { get; set; } // "positive" | "warning" | "neutral"
 }
 
+public class AiProChatActionDto
+{
+    public string Type { get; set; } = "navigate"; // "navigate"
+    public string Target { get; set; } = "intelligence"; // "intelligence" | "actions"
+    public string? SubTab { get; set; }
+    public string? WorkflowKey { get; set; }
+    public string Label { get; set; } = string.Empty;
+}
+
+public class AiProPendingActionDto
+{
+    public string WorkflowKey { get; set; } = string.Empty; // "expense" | "income" | "farmer" | "purchase" | "sale" | "report"
+    public bool ReadyToSave { get; set; }
+    public string? Summary { get; set; }
+    public Dictionary<string, string>? Values { get; set; }
+}
+
 public class AiProChatResponse
 {
+    public string? ConversationId { get; set; }
+    public long? MessageId { get; set; }
     public string Reply { get; set; } = string.Empty;
     public string Topic { get; set; } = "overview";
     public string DataSource { get; set; } = "live-database";
@@ -47,7 +68,54 @@ public class AiProChatResponse
     public string Language { get; set; } = "en";
     public DateTime GeneratedAtUtc { get; set; } = DateTime.UtcNow;
     public List<AiProMetricHighlightDto> Highlights { get; set; } = new();
+    public List<AiProChatActionDto> Actions { get; set; } = new();
+    public AiProPendingActionDto? PendingAction { get; set; }
     public List<string> SuggestedFollowUps { get; set; } = new();
+}
+
+public class AiProStoredMessageDto
+{
+    public long Id { get; set; }
+    public string Role { get; set; } = "user";
+    public string Text { get; set; } = string.Empty;
+    public string? Topic { get; set; }
+    public string? DataSource { get; set; }
+    public bool IsLiveData { get; set; } = true;
+    public string? AttachmentName { get; set; }
+    public string? Feedback { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
+    public List<AiProMetricHighlightDto> Highlights { get; set; } = new();
+    public List<AiProChatActionDto> Actions { get; set; } = new();
+    public AiProPendingActionDto? PendingAction { get; set; }
+    public List<string> SuggestedFollowUps { get; set; } = new();
+}
+
+public class AiProConversationDto
+{
+    public string Id { get; set; } = string.Empty;
+    public string Title { get; set; } = "New Conversation";
+    public string Language { get; set; } = "en";
+    public DateTime CreatedAtUtc { get; set; }
+    public DateTime UpdatedAtUtc { get; set; }
+    public List<AiProStoredMessageDto> Messages { get; set; } = new();
+}
+
+public class AiProFeedbackRequest
+{
+    [MaxLength(10)]
+    public string? Feedback { get; set; } // "up" | "down" | null
+}
+
+public class AiProStatusResponse
+{
+    public string Status { get; set; } = "Online";
+    public string Mode { get; set; } = "Live";
+    public string Database { get; set; } = "agriman_db";
+    public bool SupportsTelugu { get; set; } = true;
+    public bool LlmConfigured { get; set; }
+    public string LlmProvider { get; set; } = "LiveDatabaseEngine";
+    public List<string> Features { get; set; } = new();
+    public DateTime Timestamp { get; set; } = DateTime.UtcNow;
 }
 
 public class AiProAgriCropRecommendationDto

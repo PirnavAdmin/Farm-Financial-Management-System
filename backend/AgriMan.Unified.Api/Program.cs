@@ -824,10 +824,11 @@ using (var scope = app.Services.CreateScope())
         await FarmManagementApi.Data.FarmDbContext.EnsureCropProfitabilitySchemaAsync(farmDb);
         await FarmManagementApi.Data.FarmDbContext.EnsureRentalLandSchemaAsync(farmDb);
         await FarmManagementApi.Data.FarmDbContext.EnsureNotificationsSchemaAsync(farmDb);
+        await FarmManagementApi.Data.FarmDbContext.EnsureAiProChatSchemaAsync(farmDb);
         var authDbForSettings = services.GetRequiredService<ApplicationDbContext>();
         await ApplicationDbContext.EnsureAuthSettingsSchemaAsync(authDbForSettings);
         await AgriMan.Unified.Api.Data.SuperAdmin.SuperAdminDbInitializer.InitializeAsync(authDbForSettings);
-        logger.LogInformation("[agriman_db] 2c. Module 17 (Payment & Receipt), Crop Profitability, Notifications & SuperAdmin schemas verified.");
+        logger.LogInformation("[agriman_db] 2c. Module 17 (Payment & Receipt), Crop Profitability, Notifications, AI Pro Chat & SuperAdmin schemas verified.");
     }
     catch (Exception ex)
     {

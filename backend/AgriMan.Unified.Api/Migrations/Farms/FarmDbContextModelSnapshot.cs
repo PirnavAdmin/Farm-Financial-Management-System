@@ -22,6 +22,108 @@ namespace AgriMan.Unified.Api.Migrations.Farms
 
             MySqlModelBuilderExtensions.AutoIncrementColumns(modelBuilder);
 
+            modelBuilder.Entity("AgriMan.Unified.Api.Models.AiPro.AiProChatMessage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("ActionsJson")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("AttachmentName")
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<string>("ConversationId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DataSource")
+                        .HasMaxLength(60)
+                        .HasColumnType("varchar(60)");
+
+                    b.Property<string>("Feedback")
+                        .HasMaxLength(10)
+                        .HasColumnType("varchar(10)");
+
+                    b.Property<string>("HighlightsJson")
+                        .HasColumnType("longtext");
+
+                    b.Property<bool>("IsLiveData")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("PendingActionJson")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<string>("SuggestedFollowUpsJson")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("Topic")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConversationId", "CreatedAtUtc");
+
+                    b.ToTable("ai_pro_chat_messages", (string)null);
+                });
+
+            modelBuilder.Entity("AgriMan.Unified.Api.Models.AiPro.AiProConversation", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Language")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("varchar(10)");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("varchar(160)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int?>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "TenantId", "IsDeleted", "UpdatedAtUtc");
+
+                    b.ToTable("ai_pro_conversations", (string)null);
+                });
+
             modelBuilder.Entity("FarmManagementApi.Models.BankAccount", b =>
                 {
                     b.Property<int>("Id")
@@ -3954,6 +4056,17 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         });
                 });
 
+            modelBuilder.Entity("AgriMan.Unified.Api.Models.AiPro.AiProChatMessage", b =>
+                {
+                    b.HasOne("AgriMan.Unified.Api.Models.AiPro.AiProConversation", "Conversation")
+                        .WithMany("Messages")
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Conversation");
+                });
+
             modelBuilder.Entity("FarmManagementApi.Models.BankReconciliation", b =>
                 {
                     b.HasOne("FarmManagementApi.Models.BankAccount", "BankAccount")
@@ -4327,6 +4440,11 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                         .IsRequired();
 
                     b.Navigation("Supplier");
+                });
+
+            modelBuilder.Entity("AgriMan.Unified.Api.Models.AiPro.AiProConversation", b =>
+                {
+                    b.Navigation("Messages");
                 });
 
             modelBuilder.Entity("FarmManagementApi.Models.BankAccount", b =>

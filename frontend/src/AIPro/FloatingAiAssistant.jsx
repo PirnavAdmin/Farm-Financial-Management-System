@@ -99,6 +99,7 @@ export default function FloatingAiAssistant({ onOpenWorkspace }) {
         message: clean,
         language: activeLang,
         conversationId: 'floating-drawer',
+        persistHistory: false,
         history: historySnapshot,
         signal: controller.signal,
       })

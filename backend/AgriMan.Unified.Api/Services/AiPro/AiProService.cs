@@ -4,16 +4,21 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AgriMan.Expenses.Api.Data;
+using AgriMan.Expenses.Api.Models;
 using AgriMan.Unified.Api.DTOs.AiPro;
 using AgriMan.Unified.Api.DTOs.Crops;
+using AgriMan.Unified.Api.Models.AiPro;
 using AgriMan.Unified.Api.Services.Crops;
 using Agriman.Machinery.Api.Data;
+using Agriman.Machinery.Api.Models;
 using FarmManagementApi.Data;
 using FarmManagementApi.DTOs.Reports;
+using FarmManagementApi.Models;
 using FarmManagementApi.Services.Finance;
 using FarmManagementApi.Services.Reports;
 using Microsoft.EntityFrameworkCore;
 using SalesApi.Data;
+using SalesApi.Models;
 using SalesApi.Services;
 
 namespace AgriMan.Unified.Api.Services.AiPro;
@@ -21,6 +26,7 @@ namespace AgriMan.Unified.Api.Services.AiPro;
 public class AiProService : IAiProService
 {
     private static readonly CultureInfo IndianCulture = new("en-IN");
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly FarmDbContext _farmDb;
     private readonly ExpenseDbContext _expenseDb;
@@ -60,12 +66,47 @@ public class AiProService : IAiProService
         _logger = logger;
     }
 
+    public AiProStatusResponse GetStatus()
+    {
+        var apiKey = ResolveLlmApiKey();
+        var llmConfigured = !string.IsNullOrWhiteSpace(apiKey);
+        var provider = llmConfigured
+            ? (_configuration["AiPro:Provider"] ?? "OpenAI")
+            : "LiveDatabaseEngine";
+
+        return new AiProStatusResponse
+        {
+            Status = "Online",
+            Mode = "Live",
+            Database = "agriman_db",
+            SupportsTelugu = true,
+            LlmConfigured = llmConfigured,
+            LlmProvider = provider,
+            Features = new List<string>
+            {
+                "chat",
+                "intelligence",
+                "action-lookups",
+                "inline-actions",
+                "conversation-history",
+                "message-feedback",
+                "multi-tenant-scoping"
+            },
+            Timestamp = DateTime.UtcNow
+        };
+    }
+
     public async Task<AiProChatResponse> ChatAsync(
         AiProChatRequest request,
         CancellationToken cancellationToken = default)
     {
         var prompt = (request.Message ?? string.Empty).Trim();
-        var lang = string.Equals(request.Language, "te", StringComparison.OrdinalIgnoreCase) ? "te" : "en";
+        var hasTeluguChars = Regex.IsMatch(prompt, @"[\u0C00-\u0C7F]");
+        var lang = hasTeluguChars || string.Equals(request.Language, "te", StringComparison.OrdinalIgnoreCase)
+            ? "te"
+            : "en";
+
+        var scope = FinanceScopeResolver.FromHttpContext(_httpContextAccessor);
         var intelligence = await GetIntelligenceAsync(cancellationToken);
 
         var cropProfitability = await _cropProfitability.GetAllCropsProfitabilityAsync(
@@ -76,76 +117,133 @@ public class AiProService : IAiProService
         var cashFlow = await _reportsService.GetCashFlowReportAsync(new ReportQueryParameters());
         var receivables = await _reportsService.GetReceivablesReportAsync(new ReportQueryParameters { PageSize = 25 });
 
-        var totalFarmers = await _farmDb.Farmers.AsNoTracking().CountAsync(cancellationToken);
-        var totalFarms = await _farmDb.Farms.AsNoTracking().CountAsync(cancellationToken);
-        var totalMachinery = await _machineryDb.Machineries.AsNoTracking().CountAsync(cancellationToken);
-        var totalWorkers = await _farmDb.Labours.AsNoTracking().CountAsync(cancellationToken);
+        var farmers = await ScopeFarmers(_farmDb.Farmers.AsNoTracking(), scope)
+            .OrderBy(f => f.FarmerName)
+            .ToListAsync(cancellationToken);
 
-        var topic = DetectTopic(prompt, cropProfitability.Crops.Select(c => c.Crop));
-        var highlights = BuildHighlights(topic, intelligence, pnl, receivables.Summary);
-        var followUps = BuildSuggestedFollowUps(topic, lang, cropProfitability.Crops);
+        var farms = await ScopeFarms(_farmDb.Farms.AsNoTracking().Include(f => f.LandDetails), scope)
+            .OrderBy(f => f.FarmName)
+            .ToListAsync(cancellationToken);
 
-        // Optional external LLM enrichment when AiPro:ApiKey is configured
-        var llmReply = await TryExternalLlmAsync(
-            prompt,
-            lang,
-            request.AttachmentName,
-            request.History,
-            intelligence,
-            cropProfitability,
-            pnl,
-            cashFlow,
-            totalFarmers,
-            totalFarms,
-            cancellationToken);
+        var totalMachinery = await ScopeMachinery(_machineryDb.Machineries.AsNoTracking(), scope)
+            .CountAsync(cancellationToken);
 
-        if (!string.IsNullOrWhiteSpace(llmReply))
+        var totalWorkers = await ScopeLabours(_farmDb.Labours.AsNoTracking(), scope)
+            .CountAsync(cancellationToken);
+
+        var activeLoans = await ScopeLoans(_farmDb.Loans.AsNoTracking().Where(l => !l.IsDeleted), scope)
+            .Where(l => l.Status != "Closed")
+            .OrderByDescending(l => l.OutstandingPrincipal)
+            .ToListAsync(cancellationToken);
+
+        var actionIntent = ParseChatActionIntent(prompt, cropProfitability.Crops.Select(c => c.Crop));
+        var topic = DetectTopic(prompt, cropProfitability.Crops.Select(c => c.Crop), actionIntent);
+
+        List<ExpenseTransaction>? scopedExpenses = null;
+        if (topic == "expenses")
         {
-            return new AiProChatResponse
-            {
-                Reply = llmReply,
-                Topic = topic,
-                DataSource = "ai-grounded-live-database",
-                IsLiveData = true,
-                Language = lang,
-                GeneratedAtUtc = DateTime.UtcNow,
-                Highlights = highlights,
-                SuggestedFollowUps = followUps
-            };
+            scopedExpenses = await ScopeExpenses(_expenseDb.ExpenseTransactions.AsNoTracking().Where(e => !e.IsDeleted), scope)
+                .ToListAsync(cancellationToken);
         }
 
-        var deterministicReply = BuildDeterministicLiveReply(
-            prompt,
-            lang,
-            request.VariantIndex,
-            request.AttachmentName,
-            topic,
-            intelligence,
-            cropProfitability,
-            pnl,
-            cashFlow,
-            receivables.Summary,
-            totalFarmers,
-            totalFarms,
-            totalMachinery,
-            totalWorkers);
-
-        return new AiProChatResponse
+        List<Purchase>? scopedPurchases = null;
+        List<Supplier>? scopedSuppliers = null;
+        if (topic == "purchases")
         {
-            Reply = deterministicReply,
+            scopedPurchases = await ScopePurchases(_farmDb.Purchases.AsNoTracking(), scope)
+                .ToListAsync(cancellationToken);
+            scopedSuppliers = await ScopeSuppliers(_farmDb.Suppliers.AsNoTracking(), scope)
+                .OrderBy(s => s.SupplierName)
+                .ToListAsync(cancellationToken);
+        }
+
+        var highlights = BuildHighlights(topic, intelligence, pnl, receivables.Summary, farmers.Count, farms.Count);
+        var actions = BuildChatActions(topic, actionIntent);
+        var followUps = BuildSuggestedFollowUps(topic, lang, cropProfitability.Crops);
+        var pendingAction = actionIntent is { ReadyToSave: true } ? actionIntent : null;
+
+        // Optional external LLM enrichment when AiPro:ApiKey is configured (skip for direct action cards/greetings/thanks)
+        string? llmReply = null;
+        if (topic != "action" && topic != "thanks")
+        {
+            llmReply = await TryExternalLlmAsync(
+                prompt,
+                lang,
+                request.AttachmentName,
+                request.History,
+                intelligence,
+                cropProfitability,
+                pnl,
+                cashFlow,
+                farmers.Count,
+                farms.Count,
+                cancellationToken);
+        }
+
+        var replyText = !string.IsNullOrWhiteSpace(llmReply)
+            ? llmReply
+            : BuildDeterministicLiveReply(
+                prompt,
+                lang,
+                request.VariantIndex,
+                request.AttachmentName,
+                topic,
+                actionIntent,
+                intelligence,
+                cropProfitability,
+                pnl,
+                cashFlow,
+                receivables.Summary,
+                farmers,
+                farms,
+                activeLoans,
+                scopedExpenses,
+                scopedPurchases,
+                scopedSuppliers,
+                totalMachinery,
+                totalWorkers);
+
+        var dataSource = !string.IsNullOrWhiteSpace(llmReply)
+            ? "ai-grounded-live-database"
+            : "live-database";
+
+        var response = new AiProChatResponse
+        {
+            ConversationId = string.IsNullOrWhiteSpace(request.ConversationId)
+                ? $"conv-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}"
+                : request.ConversationId.Trim(),
+            Reply = replyText,
             Topic = topic,
-            DataSource = "live-database",
+            DataSource = dataSource,
             IsLiveData = true,
             Language = lang,
             GeneratedAtUtc = DateTime.UtcNow,
             Highlights = highlights,
+            Actions = actions,
+            PendingAction = pendingAction,
             SuggestedFollowUps = followUps
         };
+
+        if (request.PersistHistory)
+        {
+            var savedMessageId = await TryPersistConversationTurnAsync(
+                response.ConversationId,
+                prompt,
+                request.AttachmentName,
+                response,
+                scope,
+                cancellationToken);
+            response.MessageId = savedMessageId;
+        }
+
+        return response;
     }
 
     public async Task<AiProIntelligenceResponse> GetIntelligenceAsync(
         CancellationToken cancellationToken = default)
     {
+        var scope = FinanceScopeResolver.FromHttpContext(_httpContextAccessor);
+
         var pnl = await _reportsService.GetProfitAndLossReportAsync(new ReportQueryParameters());
         var cashFlow = await _reportsService.GetCashFlowReportAsync(new ReportQueryParameters());
         var stockReport = await _reportsService.GetStockReportAsync(new ReportQueryParameters { PageSize = 200 });
@@ -160,51 +258,20 @@ public class AiProService : IAiProService
 
         var salesAnalytics = await _salesService.GetSalesAnalyticsAsync();
 
-        // Sequential DbContext reads for seasons and loans
-        var seasons = await _farmDb.CropSeasons
-            .Include(s => s.Crop)
-            .AsNoTracking()
+        // Sequential DbContext reads for seasons, loans, and land area (all tenant-scoped)
+        var seasons = await ScopeCropSeasons(
+                _farmDb.CropSeasons.Include(s => s.Crop).Include(s => s.Farm).AsNoTracking(),
+                scope)
             .OrderByDescending(s => s.Id)
             .ToListAsync(cancellationToken);
 
-        var scope = FinanceScopeResolver.FromHttpContext(_httpContextAccessor);
-        var loansQuery = _farmDb.Loans.AsNoTracking().Where(l => !l.IsDeleted);
-        if (scope.IsAuthenticated)
-        {
-            loansQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
-                ? loansQuery.Where(l => l.TenantId == scope.TenantId)
-                : loansQuery.Where(l => l.TenantId == null);
-            if (scope.RequiresOwnerFilter)
-            {
-                if (scope.UserId.HasValue && scope.FarmerId.HasValue)
-                {
-                    var u = scope.UserId.Value;
-                    var f = scope.FarmerId.Value;
-                    loansQuery = loansQuery.Where(l => l.OwnerUserId == u || l.FarmerId == f);
-                }
-                else if (scope.UserId.HasValue)
-                {
-                    var u = scope.UserId.Value;
-                    loansQuery = loansQuery.Where(l => l.OwnerUserId == u);
-                }
-                else if (scope.FarmerId.HasValue)
-                {
-                    var f = scope.FarmerId.Value;
-                    loansQuery = loansQuery.Where(l => l.FarmerId == f);
-                }
-                else
-                {
-                    loansQuery = loansQuery.Where(_ => false);
-                }
-            }
-        }
-
-        var activeLoans = await loansQuery
+        var activeLoans = await ScopeLoans(_farmDb.Loans.AsNoTracking().Where(l => !l.IsDeleted), scope)
             .Where(l => l.Status != "Closed")
             .ToListAsync(cancellationToken);
 
-        var totalLandArea = await _farmDb.FarmLandDetails
-            .AsNoTracking()
+        var totalLandArea = await ScopeFarmLandDetails(
+                _farmDb.FarmLandDetails.Include(l => l.Farm).AsNoTracking(),
+                scope)
             .SumAsync(l => (decimal?)l.LandArea, cancellationToken) ?? 0m;
 
         var activeSeasonName = seasons
@@ -239,7 +306,6 @@ public class AiProService : IAiProService
 
         var pestAdvisories = BuildPestAdvisories(cropPerformance.Select(c => c.Crop));
 
-        // Monthly financial points (merge P&L monthly trend with CashFlow monthly trend)
         var cashFlowByPeriod = cashFlow.MonthlyCashFlow
             .ToDictionary(m => $"{m.Year}-{m.Month}", m => m.NetCashFlow);
 
@@ -262,7 +328,6 @@ public class AiProService : IAiProService
             })
             .ToList();
 
-        // Low stock + healthy stock preview rows
         var lowStockList = lowStockReport.Rows
             .Take(10)
             .Select(r => new AiProLowStockItemDto
@@ -295,7 +360,6 @@ public class AiProService : IAiProService
                 .ToList();
         }
 
-        // Inventory movement by category (current stock + consumed)
         var consumedByCategory = consumptionReport.Summary.ByCategory
             .ToDictionary(c => c.Category, c => c.Amount, StringComparer.OrdinalIgnoreCase);
 
@@ -316,7 +380,6 @@ public class AiProService : IAiProService
             .Take(8)
             .ToList();
 
-        // Sales trend & buyer overview
         var salesTrend = salesAnalytics.MonthlyTrend
             .Select(m => new AiProSalesTrendPointDto
             {
@@ -402,8 +465,9 @@ public class AiProService : IAiProService
     public async Task<AiProActionLookupsDto> GetActionLookupsAsync(
         CancellationToken cancellationToken = default)
     {
-        var farmers = await _farmDb.Farmers
-            .AsNoTracking()
+        var scope = FinanceScopeResolver.FromHttpContext(_httpContextAccessor);
+
+        var farmers = await ScopeFarmers(_farmDb.Farmers.AsNoTracking(), scope)
             .OrderBy(f => f.FarmerName)
             .Select(f => new AiProLookupOptionDto
             {
@@ -414,8 +478,7 @@ public class AiProService : IAiProService
             })
             .ToListAsync(cancellationToken);
 
-        var farms = await _farmDb.Farms
-            .AsNoTracking()
+        var farms = await ScopeFarms(_farmDb.Farms.AsNoTracking(), scope)
             .OrderBy(f => f.FarmName)
             .Select(f => new AiProLookupOptionDto
             {
@@ -425,8 +488,7 @@ public class AiProService : IAiProService
             })
             .ToListAsync(cancellationToken);
 
-        var crops = await _farmDb.Crops
-            .AsNoTracking()
+        var crops = await ScopeSharedOrTenant(_farmDb.Crops.AsNoTracking(), scope, c => c.TenantId)
             .OrderBy(c => c.CropName)
             .Select(c => new AiProLookupOptionDto
             {
@@ -437,9 +499,7 @@ public class AiProService : IAiProService
             })
             .ToListAsync(cancellationToken);
 
-        var incomeCategories = await _farmDb.IncomeCategories
-            .AsNoTracking()
-            .Where(c => c.IsActive)
+        var incomeCategories = await ScopeSharedOrTenant(_farmDb.IncomeCategories.AsNoTracking().Where(c => c.IsActive), scope, c => c.TenantId)
             .OrderBy(c => c.Id)
             .Select(c => new AiProLookupOptionDto
             {
@@ -449,8 +509,7 @@ public class AiProService : IAiProService
             })
             .ToListAsync(cancellationToken);
 
-        var suppliers = await _farmDb.Suppliers
-            .AsNoTracking()
+        var suppliers = await ScopeSuppliers(_farmDb.Suppliers.AsNoTracking(), scope)
             .OrderBy(s => s.SupplierName)
             .Select(s => new AiProLookupOptionDto
             {
@@ -460,10 +519,7 @@ public class AiProService : IAiProService
             })
             .ToListAsync(cancellationToken);
 
-        var products = await _farmDb.Products
-            .Include(p => p.Units)
-            .AsNoTracking()
-            .Where(p => p.IsActive)
+        var products = await ScopeSharedOrTenant(_farmDb.Products.Include(p => p.Units).AsNoTracking().Where(p => p.IsActive), scope, p => p.TenantId)
             .OrderBy(p => p.Name)
             .Select(p => new AiProLookupOptionDto
             {
@@ -486,9 +542,7 @@ public class AiProService : IAiProService
             })
             .ToListAsync(cancellationToken);
 
-        var expenseCategories = await _expenseDb.ExpenseCategories
-            .AsNoTracking()
-            .Where(c => c.IsActive)
+        var expenseCategories = await ScopeSharedOrTenant(_expenseDb.ExpenseCategories.AsNoTracking().Where(c => c.IsActive), scope, c => c.TenantId)
             .OrderBy(c => c.Name)
             .Select(c => new AiProLookupOptionDto
             {
@@ -498,8 +552,7 @@ public class AiProService : IAiProService
             })
             .ToListAsync(cancellationToken);
 
-        var buyers = await _salesDb.Buyers
-            .AsNoTracking()
+        var buyers = await ScopeBuyers(_salesDb.Buyers.AsNoTracking(), scope)
             .OrderBy(b => b.BuyerName)
             .Select(b => new AiProLookupOptionDto
             {
@@ -524,6 +577,644 @@ public class AiProService : IAiProService
         };
     }
 
+    public async Task<List<AiProConversationDto>> GetConversationsAsync(
+        int limit = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var safeLimit = Math.Clamp(limit, 1, 50);
+        var scope = FinanceScopeResolver.FromHttpContext(_httpContextAccessor);
+
+        var conversations = await ScopeConversations(_farmDb.AiProConversations.AsNoTracking(), scope)
+            .Include(c => c.Messages)
+            .OrderByDescending(c => c.UpdatedAtUtc)
+            .Take(safeLimit)
+            .ToListAsync(cancellationToken);
+
+        return conversations.Select(MapConversationDto).ToList();
+    }
+
+    public async Task<AiProConversationDto?> GetConversationByIdAsync(
+        string conversationId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(conversationId)) return null;
+        var trimmedId = conversationId.Trim();
+        var scope = FinanceScopeResolver.FromHttpContext(_httpContextAccessor);
+
+        var conversation = await ScopeConversations(_farmDb.AiProConversations.AsNoTracking(), scope)
+            .Include(c => c.Messages)
+            .FirstOrDefaultAsync(c => c.Id == trimmedId, cancellationToken);
+
+        return conversation == null ? null : MapConversationDto(conversation);
+    }
+
+    public async Task<bool> DeleteConversationAsync(
+        string conversationId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(conversationId)) return false;
+        var trimmedId = conversationId.Trim();
+        var scope = FinanceScopeResolver.FromHttpContext(_httpContextAccessor);
+
+        var conversation = await ScopeConversations(_farmDb.AiProConversations, scope)
+            .FirstOrDefaultAsync(c => c.Id == trimmedId, cancellationToken);
+
+        if (conversation == null) return false;
+
+        conversation.IsDeleted = true;
+        conversation.UpdatedAtUtc = DateTime.UtcNow;
+        await _farmDb.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    public async Task<int> ClearConversationsAsync(CancellationToken cancellationToken = default)
+    {
+        var scope = FinanceScopeResolver.FromHttpContext(_httpContextAccessor);
+        var conversations = await ScopeConversations(_farmDb.AiProConversations, scope)
+            .ToListAsync(cancellationToken);
+
+        if (conversations.Count == 0) return 0;
+
+        var now = DateTime.UtcNow;
+        foreach (var conv in conversations)
+        {
+            conv.IsDeleted = true;
+            conv.UpdatedAtUtc = now;
+        }
+
+        await _farmDb.SaveChangesAsync(cancellationToken);
+        return conversations.Count;
+    }
+
+    public async Task<bool> SetMessageFeedbackAsync(
+        long messageId,
+        string? feedback,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = string.IsNullOrWhiteSpace(feedback) ? null : feedback.Trim().ToLowerInvariant();
+        if (normalized != null && normalized != "up" && normalized != "down")
+        {
+            throw new ArgumentException("Feedback must be 'up', 'down', or empty.");
+        }
+
+        var scope = FinanceScopeResolver.FromHttpContext(_httpContextAccessor);
+        var query = _farmDb.AiProChatMessages
+            .Include(m => m.Conversation)
+            .Where(m => m.Id == messageId && m.Conversation != null && !m.Conversation.IsDeleted);
+
+        if (scope.IsAuthenticated)
+        {
+            var tid = scope.TenantId;
+            query = !string.IsNullOrWhiteSpace(tid)
+                ? query.Where(m => m.Conversation!.TenantId == tid)
+                : query.Where(m => m.Conversation!.TenantId == null);
+
+            if (scope.UserId.HasValue)
+            {
+                var uid = scope.UserId.Value;
+                query = query.Where(m => m.Conversation!.UserId == uid);
+            }
+            else
+            {
+                query = query.Where(_ => false);
+            }
+        }
+
+        var message = await query.FirstOrDefaultAsync(cancellationToken);
+        if (message == null) return false;
+
+        message.Feedback = normalized;
+        await _farmDb.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    private async Task<long?> TryPersistConversationTurnAsync(
+        string conversationId,
+        string userPrompt,
+        string? attachmentName,
+        AiProChatResponse assistantResponse,
+        FinanceCallerScope scope,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var now = DateTime.UtcNow;
+            var conversation = await ScopeConversations(_farmDb.AiProConversations, scope)
+                .FirstOrDefaultAsync(c => c.Id == conversationId, cancellationToken);
+
+            if (conversation == null)
+            {
+                // Avoid PK collision if another tenant/user already used the same client-generated ID
+                var existsGlobally = await _farmDb.AiProConversations
+                    .AsNoTracking()
+                    .AnyAsync(c => c.Id == conversationId, cancellationToken);
+
+                var resolvedId = existsGlobally
+                    ? $"conv-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}-{Guid.NewGuid().ToString("N")[..6]}"
+                    : conversationId;
+
+                assistantResponse.ConversationId = resolvedId;
+
+                var titleSource = string.IsNullOrWhiteSpace(userPrompt) ? "Live Farm Chat" : userPrompt.Trim();
+                conversation = new AiProConversation
+                {
+                    Id = resolvedId,
+                    Title = titleSource.Length > 60 ? titleSource[..60] : titleSource,
+                    Language = assistantResponse.Language,
+                    UserId = scope.UserId,
+                    TenantId = scope.TenantId,
+                    IsDeleted = false,
+                    CreatedAtUtc = now,
+                    UpdatedAtUtc = now
+                };
+                _farmDb.AiProConversations.Add(conversation);
+            }
+            else
+            {
+                conversation.Language = assistantResponse.Language;
+                conversation.UpdatedAtUtc = now;
+                if (string.IsNullOrWhiteSpace(conversation.Title) ||
+                    string.Equals(conversation.Title, "New Conversation", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(conversation.Title, "Live Farm Assistant", StringComparison.OrdinalIgnoreCase))
+                {
+                    var titleSource = string.IsNullOrWhiteSpace(userPrompt) ? "Live Farm Chat" : userPrompt.Trim();
+                    conversation.Title = titleSource.Length > 60 ? titleSource[..60] : titleSource;
+                }
+            }
+
+            var userMsg = new AiProChatMessage
+            {
+                ConversationId = conversation.Id,
+                Role = "user",
+                Text = string.IsNullOrWhiteSpace(userPrompt)
+                    ? $"[Attached: {attachmentName}]"
+                    : userPrompt,
+                AttachmentName = attachmentName,
+                IsLiveData = true,
+                CreatedAtUtc = now
+            };
+
+            var assistantMsg = new AiProChatMessage
+            {
+                ConversationId = conversation.Id,
+                Role = "assistant",
+                Text = assistantResponse.Reply,
+                Topic = assistantResponse.Topic,
+                DataSource = assistantResponse.DataSource,
+                IsLiveData = assistantResponse.IsLiveData,
+                HighlightsJson = assistantResponse.Highlights.Count > 0
+                    ? JsonSerializer.Serialize(assistantResponse.Highlights, JsonOptions)
+                    : null,
+                ActionsJson = assistantResponse.Actions.Count > 0
+                    ? JsonSerializer.Serialize(assistantResponse.Actions, JsonOptions)
+                    : null,
+                PendingActionJson = assistantResponse.PendingAction != null
+                    ? JsonSerializer.Serialize(assistantResponse.PendingAction, JsonOptions)
+                    : null,
+                SuggestedFollowUpsJson = assistantResponse.SuggestedFollowUps.Count > 0
+                    ? JsonSerializer.Serialize(assistantResponse.SuggestedFollowUps, JsonOptions)
+                    : null,
+                CreatedAtUtc = now.AddMilliseconds(1)
+            };
+
+            _farmDb.AiProChatMessages.AddRange(userMsg, assistantMsg);
+            await _farmDb.SaveChangesAsync(cancellationToken);
+            return assistantMsg.Id;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Unable to persist AI Pro chat conversation turn; returning live response without persistence.");
+            return null;
+        }
+    }
+
+    private static AiProConversationDto MapConversationDto(AiProConversation conv)
+    {
+        return new AiProConversationDto
+        {
+            Id = conv.Id,
+            Title = conv.Title,
+            Language = conv.Language,
+            CreatedAtUtc = conv.CreatedAtUtc,
+            UpdatedAtUtc = conv.UpdatedAtUtc,
+            Messages = conv.Messages
+                .OrderBy(m => m.CreatedAtUtc)
+                .ThenBy(m => m.Id)
+                .TakeLast(40)
+                .Select(m => new AiProStoredMessageDto
+                {
+                    Id = m.Id,
+                    Role = m.Role,
+                    Text = m.Text,
+                    Topic = m.Topic,
+                    DataSource = m.DataSource,
+                    IsLiveData = m.IsLiveData,
+                    AttachmentName = m.AttachmentName,
+                    Feedback = m.Feedback,
+                    CreatedAtUtc = m.CreatedAtUtc,
+                    Highlights = DeserializeOrDefault<List<AiProMetricHighlightDto>>(m.HighlightsJson) ?? new(),
+                    Actions = DeserializeOrDefault<List<AiProChatActionDto>>(m.ActionsJson) ?? new(),
+                    PendingAction = DeserializeOrDefault<AiProPendingActionDto>(m.PendingActionJson),
+                    SuggestedFollowUps = DeserializeOrDefault<List<string>>(m.SuggestedFollowUpsJson) ?? new()
+                })
+                .ToList()
+        };
+    }
+
+    private static T? DeserializeOrDefault<T>(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return default;
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json, JsonOptions);
+        }
+        catch
+        {
+            return default;
+        }
+    }
+
+    // =========================================================================
+    // Multi-Tenancy & Ownership Query Scoping Helpers
+    // =========================================================================
+
+    private static IQueryable<T> ScopeSharedOrTenant<T>(
+        IQueryable<T> query,
+        FinanceCallerScope scope,
+        System.Linq.Expressions.Expression<Func<T, string?>> tenantSelector)
+    {
+        if (!scope.IsAuthenticated) return query;
+        var param = tenantSelector.Parameters[0];
+        var body = tenantSelector.Body;
+        var nullConst = System.Linq.Expressions.Expression.Constant(null, typeof(string));
+        var isNullExpr = System.Linq.Expressions.Expression.Equal(body, nullConst);
+
+        System.Linq.Expressions.Expression predicateBody;
+        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+        {
+            var tidConst = System.Linq.Expressions.Expression.Constant(scope.TenantId, typeof(string));
+            var matchesTid = System.Linq.Expressions.Expression.Equal(body, tidConst);
+            predicateBody = System.Linq.Expressions.Expression.OrElse(isNullExpr, matchesTid);
+        }
+        else
+        {
+            predicateBody = isNullExpr;
+        }
+
+        var lambda = System.Linq.Expressions.Expression.Lambda<Func<T, bool>>(predicateBody, param);
+        return query.Where(lambda);
+    }
+
+    private static IQueryable<Farmer> ScopeFarmers(IQueryable<Farmer> query, FinanceCallerScope scope)
+    {
+        if (!scope.IsAuthenticated) return query;
+        query = !string.IsNullOrWhiteSpace(scope.TenantId)
+            ? query.Where(f => f.TenantId == scope.TenantId)
+            : query.Where(f => f.TenantId == null);
+
+        if (scope.RequiresOwnerFilter)
+        {
+            if (scope.UserId.HasValue && scope.FarmerId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                var fid = scope.FarmerId.Value;
+                query = query.Where(f => f.OwnerUserId == u || f.Id == fid);
+            }
+            else if (scope.UserId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                query = query.Where(f => f.OwnerUserId == u);
+            }
+            else if (scope.FarmerId.HasValue)
+            {
+                var fid = scope.FarmerId.Value;
+                query = query.Where(f => f.Id == fid);
+            }
+            else
+            {
+                query = query.Where(_ => false);
+            }
+        }
+        return query;
+    }
+
+    private static IQueryable<Farm> ScopeFarms(IQueryable<Farm> query, FinanceCallerScope scope)
+    {
+        if (!scope.IsAuthenticated) return query;
+        query = !string.IsNullOrWhiteSpace(scope.TenantId)
+            ? query.Where(f => f.TenantId == scope.TenantId)
+            : query.Where(f => f.TenantId == null);
+
+        if (scope.RequiresOwnerFilter)
+        {
+            if (scope.UserId.HasValue && scope.FarmerId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                var fid = scope.FarmerId.Value;
+                query = query.Where(f => f.OwnerUserId == u || f.FarmerId == fid);
+            }
+            else if (scope.UserId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                query = query.Where(f => f.OwnerUserId == u);
+            }
+            else if (scope.FarmerId.HasValue)
+            {
+                var fid = scope.FarmerId.Value;
+                query = query.Where(f => f.FarmerId == fid);
+            }
+            else
+            {
+                query = query.Where(_ => false);
+            }
+        }
+        return query;
+    }
+
+    private static IQueryable<CropSeason> ScopeCropSeasons(IQueryable<CropSeason> query, FinanceCallerScope scope)
+    {
+        if (!scope.IsAuthenticated) return query;
+        query = !string.IsNullOrWhiteSpace(scope.TenantId)
+            ? query.Where(s => s.Farm != null && s.Farm.TenantId == scope.TenantId)
+            : query.Where(s => s.Farm != null && s.Farm.TenantId == null);
+
+        if (scope.RequiresOwnerFilter)
+        {
+            if (scope.UserId.HasValue && scope.FarmerId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                var fid = scope.FarmerId.Value;
+                query = query.Where(s => s.Farm != null && (s.Farm.OwnerUserId == u || s.Farm.FarmerId == fid));
+            }
+            else if (scope.UserId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                query = query.Where(s => s.Farm != null && s.Farm.OwnerUserId == u);
+            }
+            else if (scope.FarmerId.HasValue)
+            {
+                var fid = scope.FarmerId.Value;
+                query = query.Where(s => s.Farm != null && s.Farm.FarmerId == fid);
+            }
+            else
+            {
+                query = query.Where(_ => false);
+            }
+        }
+        return query;
+    }
+
+    private static IQueryable<FarmLandDetail> ScopeFarmLandDetails(IQueryable<FarmLandDetail> query, FinanceCallerScope scope)
+    {
+        if (!scope.IsAuthenticated) return query;
+        query = !string.IsNullOrWhiteSpace(scope.TenantId)
+            ? query.Where(l => l.Farm != null && l.Farm.TenantId == scope.TenantId)
+            : query.Where(l => l.Farm != null && l.Farm.TenantId == null);
+
+        if (scope.RequiresOwnerFilter)
+        {
+            if (scope.UserId.HasValue && scope.FarmerId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                var fid = scope.FarmerId.Value;
+                query = query.Where(l => l.Farm != null && (l.Farm.OwnerUserId == u || l.Farm.FarmerId == fid));
+            }
+            else if (scope.UserId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                query = query.Where(l => l.Farm != null && l.Farm.OwnerUserId == u);
+            }
+            else if (scope.FarmerId.HasValue)
+            {
+                var fid = scope.FarmerId.Value;
+                query = query.Where(l => l.Farm != null && l.Farm.FarmerId == fid);
+            }
+            else
+            {
+                query = query.Where(_ => false);
+            }
+        }
+        return query;
+    }
+
+    private static IQueryable<Loan> ScopeLoans(IQueryable<Loan> query, FinanceCallerScope scope)
+    {
+        if (!scope.IsAuthenticated) return query;
+        query = !string.IsNullOrWhiteSpace(scope.TenantId)
+            ? query.Where(l => l.TenantId == scope.TenantId)
+            : query.Where(l => l.TenantId == null);
+
+        if (scope.RequiresOwnerFilter)
+        {
+            if (scope.UserId.HasValue && scope.FarmerId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                var fid = scope.FarmerId.Value;
+                query = query.Where(l => l.OwnerUserId == u || l.FarmerId == fid);
+            }
+            else if (scope.UserId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                query = query.Where(l => l.OwnerUserId == u);
+            }
+            else if (scope.FarmerId.HasValue)
+            {
+                var fid = scope.FarmerId.Value;
+                query = query.Where(l => l.FarmerId == fid);
+            }
+            else
+            {
+                query = query.Where(_ => false);
+            }
+        }
+        return query;
+    }
+
+    private static IQueryable<ExpenseTransaction> ScopeExpenses(IQueryable<ExpenseTransaction> query, FinanceCallerScope scope)
+    {
+        if (!scope.IsAuthenticated) return query;
+        query = !string.IsNullOrWhiteSpace(scope.TenantId)
+            ? query.Where(e => e.TenantId == scope.TenantId)
+            : query.Where(e => e.TenantId == null);
+
+        if (scope.RequiresOwnerFilter)
+        {
+            if (scope.UserId.HasValue && scope.FarmerId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                var fid = scope.FarmerId.Value;
+                query = query.Where(e => e.OwnerUserId == u || e.FarmerId == fid);
+            }
+            else if (scope.UserId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                query = query.Where(e => e.OwnerUserId == u);
+            }
+            else if (scope.FarmerId.HasValue)
+            {
+                var fid = scope.FarmerId.Value;
+                query = query.Where(e => e.FarmerId == fid);
+            }
+            else
+            {
+                query = query.Where(_ => false);
+            }
+        }
+        return query;
+    }
+
+    private static IQueryable<Purchase> ScopePurchases(IQueryable<Purchase> query, FinanceCallerScope scope)
+    {
+        if (!scope.IsAuthenticated) return query;
+        query = !string.IsNullOrWhiteSpace(scope.TenantId)
+            ? query.Where(p => p.TenantId == scope.TenantId)
+            : query.Where(p => p.TenantId == null);
+
+        if (scope.RequiresOwnerFilter)
+        {
+            if (scope.UserId.HasValue && scope.FarmerId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                var fid = scope.FarmerId.Value;
+                query = query.Where(p => p.OwnerUserId == u || p.FarmerId == fid);
+            }
+            else if (scope.UserId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                query = query.Where(p => p.OwnerUserId == u);
+            }
+            else if (scope.FarmerId.HasValue)
+            {
+                var fid = scope.FarmerId.Value;
+                query = query.Where(p => p.FarmerId == fid);
+            }
+            else
+            {
+                query = query.Where(_ => false);
+            }
+        }
+        return query;
+    }
+
+    private static IQueryable<Supplier> ScopeSuppliers(IQueryable<Supplier> query, FinanceCallerScope scope)
+    {
+        if (!scope.IsAuthenticated) return query;
+        query = !string.IsNullOrWhiteSpace(scope.TenantId)
+            ? query.Where(s => s.TenantId == scope.TenantId)
+            : query.Where(s => s.TenantId == null);
+
+        if (scope.RequiresOwnerFilter)
+        {
+            if (scope.UserId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                query = query.Where(s => s.OwnerUserId == u);
+            }
+            else
+            {
+                query = query.Where(_ => false);
+            }
+        }
+        return query;
+    }
+
+    private static IQueryable<Buyer> ScopeBuyers(IQueryable<Buyer> query, FinanceCallerScope scope)
+    {
+        if (!scope.IsAuthenticated) return query;
+        query = !string.IsNullOrWhiteSpace(scope.TenantId)
+            ? query.Where(b => b.TenantId == scope.TenantId)
+            : query.Where(b => b.TenantId == null);
+
+        if (scope.RequiresOwnerFilter)
+        {
+            if (scope.UserId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                query = query.Where(b => b.OwnerUserId == u);
+            }
+            else
+            {
+                query = query.Where(_ => false);
+            }
+        }
+        return query;
+    }
+
+    private static IQueryable<Machinery> ScopeMachinery(IQueryable<Machinery> query, FinanceCallerScope scope)
+    {
+        if (!scope.IsAuthenticated) return query;
+        query = !string.IsNullOrWhiteSpace(scope.TenantId)
+            ? query.Where(m => m.TenantId == scope.TenantId)
+            : query.Where(m => m.TenantId == null);
+
+        if (scope.RequiresOwnerFilter)
+        {
+            if (scope.UserId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                query = query.Where(m => m.OwnerUserId == u);
+            }
+            else
+            {
+                query = query.Where(_ => false);
+            }
+        }
+        return query;
+    }
+
+    private static IQueryable<Labour> ScopeLabours(IQueryable<Labour> query, FinanceCallerScope scope)
+    {
+        if (!scope.IsAuthenticated) return query;
+        query = !string.IsNullOrWhiteSpace(scope.TenantId)
+            ? query.Where(l => l.TenantId == scope.TenantId)
+            : query.Where(l => l.TenantId == null);
+
+        if (scope.RequiresOwnerFilter)
+        {
+            if (scope.UserId.HasValue)
+            {
+                var u = scope.UserId.Value;
+                query = query.Where(l => l.OwnerUserId == u);
+            }
+            else
+            {
+                query = query.Where(_ => false);
+            }
+        }
+        return query;
+    }
+
+    private static IQueryable<AiProConversation> ScopeConversations(
+        IQueryable<AiProConversation> query,
+        FinanceCallerScope scope)
+    {
+        query = query.Where(c => !c.IsDeleted);
+        if (!scope.IsAuthenticated) return query;
+
+        query = !string.IsNullOrWhiteSpace(scope.TenantId)
+            ? query.Where(c => c.TenantId == scope.TenantId)
+            : query.Where(c => c.TenantId == null);
+
+        if (scope.UserId.HasValue)
+        {
+            var uid = scope.UserId.Value;
+            query = query.Where(c => c.UserId == uid);
+        }
+        else
+        {
+            query = query.Where(_ => false);
+        }
+
+        return query;
+    }
+
+    // =========================================================================
+    // External LLM Enrichment (OpenAI-Compatible & Google Gemini)
+    // =========================================================================
+
+    private string? ResolveLlmApiKey()
+        => _configuration["AiPro:ApiKey"] ?? Environment.GetEnvironmentVariable("AGRIMAN_AIPRO_API_KEY");
+
     private async Task<string?> TryExternalLlmAsync(
         string prompt,
         string language,
@@ -537,12 +1228,13 @@ public class AiProService : IAiProService
         int totalFarms,
         CancellationToken cancellationToken)
     {
-        var apiKey = _configuration["AiPro:ApiKey"] ?? Environment.GetEnvironmentVariable("AGRIMAN_AIPRO_API_KEY");
+        var apiKey = ResolveLlmApiKey();
         if (string.IsNullOrWhiteSpace(apiKey))
         {
             return null;
         }
 
+        var provider = (_configuration["AiPro:Provider"] ?? "OpenAI").Trim();
         var endpoint = _configuration["AiPro:Endpoint"] ?? "https://api.openai.com/v1/chat/completions";
         var model = _configuration["AiPro:Model"] ?? "gpt-4o-mini";
 
@@ -591,38 +1283,92 @@ public class AiProService : IAiProService
             }
         };
 
-        var messages = new List<object>
-        {
-            new
-            {
-                role = "system",
-                content =
-                    $"You are AGRIMAN AI Pro, the live farm financial & agricultural assistant for AGRIMAN. " +
-                    $"Respond in {(language == "te" ? "Telugu (te-IN) with clear INR ₹ formatting" : "clear concise English with INR ₹ formatting")}. " +
-                    $"ALWAYS ground numbers strictly in this live database snapshot (never invent data): " +
-                    JsonSerializer.Serialize(contextSnapshot)
-            }
-        };
-
-        if (history != null)
-        {
-            foreach (var h in history.TakeLast(6))
-            {
-                if (string.IsNullOrWhiteSpace(h.Text)) continue;
-                var role = string.Equals(h.Role, "assistant", StringComparison.OrdinalIgnoreCase) ? "assistant" : "user";
-                messages.Add(new { role, content = h.Text });
-            }
-        }
+        var systemPrompt =
+            $"You are AGRIMAN AI Pro, the live farm financial & agricultural assistant for AGRIMAN. " +
+            $"Respond in {(language == "te" ? "Telugu (te-IN) with clear INR ₹ formatting" : "clear concise English with INR ₹ formatting")}. " +
+            $"ALWAYS ground numbers strictly in this live database snapshot (never invent data): " +
+            JsonSerializer.Serialize(contextSnapshot);
 
         var userContent = string.IsNullOrWhiteSpace(attachmentName)
             ? prompt
             : $"{prompt}\n[User attached file: {attachmentName}]";
-        messages.Add(new { role = "user", content = userContent });
 
         try
         {
             var client = _httpClientFactory.CreateClient();
             client.Timeout = TimeSpan.FromSeconds(15);
+
+            var isGemini = provider.Equals("Gemini", StringComparison.OrdinalIgnoreCase)
+                || endpoint.Contains("generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase);
+
+            if (isGemini)
+            {
+                var geminiModel = string.IsNullOrWhiteSpace(model) || model.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase)
+                    ? "gemini-2.0-flash"
+                    : model;
+                var geminiUrl = endpoint.Contains("generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase)
+                    ? endpoint
+                    : $"https://generativelanguage.googleapis.com/v1beta/models/{geminiModel}:generateContent";
+
+                var contents = new List<object>();
+                if (history != null)
+                {
+                    foreach (var h in history.TakeLast(6))
+                    {
+                        if (string.IsNullOrWhiteSpace(h.Text)) continue;
+                        var role = string.Equals(h.Role, "assistant", StringComparison.OrdinalIgnoreCase) ? "model" : "user";
+                        contents.Add(new { role, parts = new[] { new { text = h.Text } } });
+                    }
+                }
+                contents.Add(new { role = "user", parts = new[] { new { text = userContent } } });
+
+                using var geminiReq = new HttpRequestMessage(HttpMethod.Post, geminiUrl);
+                geminiReq.Headers.Add("x-goog-api-key", apiKey.Trim());
+                geminiReq.Content = new StringContent(
+                    JsonSerializer.Serialize(new
+                    {
+                        systemInstruction = new { parts = new[] { new { text = systemPrompt } } },
+                        contents,
+                        generationConfig = new { temperature = 0.25 }
+                    }),
+                    Encoding.UTF8,
+                    "application/json");
+
+                using var geminiResp = await client.SendAsync(geminiReq, cancellationToken);
+                if (!geminiResp.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning("AiPro Gemini LLM returned status {StatusCode}; falling back to live database engine.", geminiResp.StatusCode);
+                    return null;
+                }
+
+                var geminiJson = await geminiResp.Content.ReadAsStringAsync(cancellationToken);
+                using var geminiDoc = JsonDocument.Parse(geminiJson);
+                var geminiReply = geminiDoc.RootElement
+                    .GetProperty("candidates")[0]
+                    .GetProperty("content")
+                    .GetProperty("parts")[0]
+                    .GetProperty("text")
+                    .GetString();
+
+                return string.IsNullOrWhiteSpace(geminiReply) ? null : geminiReply.Trim();
+            }
+
+            var messages = new List<object>
+            {
+                new { role = "system", content = systemPrompt }
+            };
+
+            if (history != null)
+            {
+                foreach (var h in history.TakeLast(6))
+                {
+                    if (string.IsNullOrWhiteSpace(h.Text)) continue;
+                    var role = string.Equals(h.Role, "assistant", StringComparison.OrdinalIgnoreCase) ? "assistant" : "user";
+                    messages.Add(new { role, content = h.Text });
+                }
+            }
+            messages.Add(new { role = "user", content = userContent });
+
             using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
             req.Content = new StringContent(
@@ -654,16 +1400,146 @@ public class AiProService : IAiProService
         }
     }
 
-    private static string DetectTopic(string prompt, IEnumerable<string> knownCrops)
+    // =========================================================================
+    // Action Intent Parsing, Topic Detection, Highlights & Follow-Ups
+    // =========================================================================
+
+    public static AiProPendingActionDto? ParseChatActionIntent(string prompt, IEnumerable<string>? knownCrops = null)
+    {
+        var raw = (prompt ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(raw)) return null;
+
+        var lower = raw.ToLowerInvariant();
+        var isActionVerb = Regex.IsMatch(lower, @"\b(add|record|log|create|register|enter|save|generate|open)\b|నమోదు|జోడించ");
+        var todayIso = DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        if (Regex.IsMatch(lower, @"\b(expense|spend)\b|ఖర్చు") && isActionVerb)
+        {
+            var amountMatch = Regex.Match(raw, @"(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)", RegexOptions.IgnoreCase);
+            var amount = amountMatch.Success && decimal.TryParse(amountMatch.Groups[1].Value, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed)
+                ? parsed
+                : 0m;
+
+            var categories = new[] { "Seeds", "Fertilizers", "Labour", "Fuel", "Repairs" };
+            var matchedCat = categories.FirstOrDefault(c => lower.Contains(c.TrimEnd('s').ToLowerInvariant()))
+                ?? (Regex.IsMatch(lower, @"diesel|petrol") ? "Fuel"
+                    : Regex.IsMatch(lower, @"pesticid|spray") ? "Seeds"
+                    : null);
+
+            var cropPool = new List<string> { "Cotton", "Paddy", "Rice", "Chilli", "Groundnut", "Maize", "Corn", "Tomato", "Sugarcane" };
+            if (knownCrops != null)
+            {
+                cropPool.AddRange(knownCrops.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Split('(')[0].Trim()));
+            }
+            var matchedCrop = cropPool.Distinct(StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault(c => lower.Contains(c.ToLowerInvariant()));
+
+            if (amount > 0m)
+            {
+                var category = matchedCat ?? "Fertilizers";
+                var mode = Regex.IsMatch(lower, @"\bupi\b") ? "UPI"
+                    : Regex.IsMatch(lower, @"\bbank\b") ? "Bank Transfer"
+                    : "Cash";
+
+                return new AiProPendingActionDto
+                {
+                    WorkflowKey = "expense",
+                    ReadyToSave = true,
+                    Summary = $"Add Expense: {category} — {FormatInr(amount)}{(matchedCrop != null ? $" ({matchedCrop})" : "")} on {todayIso}",
+                    Values = new Dictionary<string, string>
+                    {
+                        ["category"] = category,
+                        ["amount"] = amount.ToString("0.##", CultureInfo.InvariantCulture),
+                        ["date"] = todayIso,
+                        ["crop"] = matchedCrop ?? string.Empty,
+                        ["mode"] = mode,
+                        ["notes"] = raw
+                    }
+                };
+            }
+
+            return new AiProPendingActionDto { WorkflowKey = "expense", ReadyToSave = false };
+        }
+
+        if (Regex.IsMatch(lower, @"\bincome\b|ఆదాయం") && isActionVerb)
+        {
+            var amountMatch = Regex.Match(raw, @"(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)", RegexOptions.IgnoreCase);
+            var amount = amountMatch.Success && decimal.TryParse(amountMatch.Groups[1].Value, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed)
+                ? parsed
+                : 0m;
+
+            if (amount > 0m)
+            {
+                var sourceText = Regex.Replace(raw, @"\b(add|record|log|create|enter|save|income|for|of|rs\.?|inr|upi|cash|bank|transfer)\b", "", RegexOptions.IgnoreCase);
+                sourceText = Regex.Replace(sourceText, @"(?:₹)?\s*\d+(?:\.\d+)?", "").Trim();
+                if (string.IsNullOrWhiteSpace(sourceText)) sourceText = "Crop Sales (via AI Pro Chat)";
+
+                var mode = Regex.IsMatch(lower, @"\bupi\b") ? "UPI"
+                    : Regex.IsMatch(lower, @"\bcash\b") ? "Cash"
+                    : "Bank Transfer";
+
+                return new AiProPendingActionDto
+                {
+                    WorkflowKey = "income",
+                    ReadyToSave = true,
+                    Summary = $"Add Income: {sourceText} — {FormatInr(amount)} on {todayIso}",
+                    Values = new Dictionary<string, string>
+                    {
+                        ["source"] = sourceText,
+                        ["amount"] = amount.ToString("0.##", CultureInfo.InvariantCulture),
+                        ["date"] = todayIso,
+                        ["mode"] = mode
+                    }
+                };
+            }
+
+            return new AiProPendingActionDto { WorkflowKey = "income", ReadyToSave = false };
+        }
+
+        if (Regex.IsMatch(lower, @"\bfarmer\b|రైతు") && isActionVerb)
+            return new AiProPendingActionDto { WorkflowKey = "farmer", ReadyToSave = false };
+
+        if (Regex.IsMatch(lower, @"\bpurchase\b|కొనుగోలు") && isActionVerb)
+            return new AiProPendingActionDto { WorkflowKey = "purchase", ReadyToSave = false };
+
+        if (Regex.IsMatch(lower, @"\bsale\b|అమ్మకం") && isActionVerb)
+            return new AiProPendingActionDto { WorkflowKey = "sale", ReadyToSave = false };
+
+        if (Regex.IsMatch(lower, @"\breport\b|రిపోర్ట్") && Regex.IsMatch(lower, @"\b(generate|create|download|export|open|view|show)\b|రిపోర్ట్"))
+            return new AiProPendingActionDto { WorkflowKey = "report", ReadyToSave = false };
+
+        return null;
+    }
+
+    private static string DetectTopic(
+        string prompt,
+        IEnumerable<string> knownCrops,
+        AiProPendingActionDto? actionIntent)
     {
         var lower = (prompt ?? string.Empty).Trim().ToLowerInvariant();
         if (string.IsNullOrEmpty(lower)) return "overview";
 
-        if (Regex.IsMatch(lower, @"^(hi|hello|hey|namaste|good morning|good afternoon|good evening|హలో|నమస్తే)(\s+guys|\s+team|\s+all|\s+agriman)?[!.\s]*$"))
+        if (Regex.IsMatch(lower, @"^(hi|hello|hey|namaste|good morning|good afternoon|good evening|హలో|నమస్తే)(\s+guys|\s+team|\s+all|\s+agriman|\s+bot|\s+ai)?[!.\s]*$"))
             return "greeting";
+
+        if (Regex.IsMatch(lower, @"^(thanks|thank you|ok|okay|nice|great|cool|thnx|ధన్యవాదాలు)[!.\s]*$"))
+            return "thanks";
+
+        if (Regex.IsMatch(lower, @"\b(help|what can you do|capabilities|features|how to use|commands)\b|సహాయం|ఏమి చేయగలవు"))
+            return "help";
+
+        if (actionIntent != null)
+            return "action";
 
         if (knownCrops.Any(c => !string.IsNullOrWhiteSpace(c) && lower.Contains(c.Split('(')[0].Trim().ToLowerInvariant())))
             return "profitability";
+
+        if (Regex.IsMatch(lower, @"farmer|farmers|రైతు|రైతులు"))
+            return "farmers";
+
+        if (Regex.IsMatch(lower, @"farms\b|my farm|farm area|farm list|acres|land|ఫామ్|భూమి") &&
+            !Regex.IsMatch(lower, @"overview|summary|profit|income|expense|stock|sales"))
+            return "farms";
 
         if (Regex.IsMatch(lower, @"roi|profit/acre|cost/acre|income/acre|cost/kg|selling price|profitability|లాభం|ఎకరా"))
             return "profitability";
@@ -671,7 +1547,10 @@ public class AiProService : IAiProService
         if (Regex.IsMatch(lower, @"pest|disease|leaf|folder|whitefly|bollworm|armyworm|spray|పురుగు|తెగులు"))
             return "pest";
 
-        if (Regex.IsMatch(lower, @"stock|inventory|urea|dap|reorder|warehouse|godown|purchase|స్టాక్|నిల్వ"))
+        if (Regex.IsMatch(lower, @"purchase|purchases|supplier|suppliers|dealer|vendor|కొనుగోలు"))
+            return "purchases";
+
+        if (Regex.IsMatch(lower, @"stock|inventory|urea|dap|reorder|warehouse|godown|product|స్టాక్|నిల్వ"))
             return "inventory";
 
         if (Regex.IsMatch(lower, @"sale|sales|buyer|customer|receivable|mandi|collection|అమ్మకా|బకాయి"))
@@ -680,24 +1559,106 @@ public class AiProService : IAiProService
         if (Regex.IsMatch(lower, @"labour|labor|worker|wage|attendance|machinery|tractor|diesel|కూలీ|యంత్ర"))
             return "operations";
 
-        if (Regex.IsMatch(lower, @"income|expense|profit|loss|loan|emi|cash|finance|bank|p&l|ఆదాయం|ఖర్చు|రుణ"))
+        if (Regex.IsMatch(lower, @"loan|loans|emi|borrowing|credit|రుణ"))
+            return "loans";
+
+        if (Regex.IsMatch(lower, @"expense|expenses|spending|cost|ఖర్చు") && !Regex.IsMatch(lower, @"income|profit"))
+            return "expenses";
+
+        if (Regex.IsMatch(lower, @"report|reports|p&l|cash flow|రిపోర్ట్"))
+            return "reports";
+
+        if (Regex.IsMatch(lower, @"income|profit|loss|cash|finance|bank|revenue|ఆదాయం|ఆర్థిక"))
             return "finance";
 
-        if (Regex.IsMatch(lower, @"crop|kharif|rabi|variety|soil|irrigat|sowing|harvest|పంట|ఖరీఫ్|రబీ"))
+        if (Regex.IsMatch(lower, @"crop|crops|kharif|rabi|variety|soil|irrigat|sowing|harvest|పంట|ఖరీఫ్|రబీ"))
             return "crop";
 
         return "overview";
+    }
+
+    private static List<AiProChatActionDto> BuildChatActions(string topic, AiProPendingActionDto? actionIntent)
+    {
+        if (actionIntent != null)
+        {
+            var label = actionIntent.WorkflowKey switch
+            {
+                "income" => "Open Add Income Form",
+                "expense" => "Open Add Expense Form",
+                "farmer" => "Open Register Farmer Form",
+                "purchase" => "Open Record Purchase Form",
+                "sale" => "Open Record Sale Form",
+                "report" => "Open Report Generator",
+                _ => "Open Action Form"
+            };
+
+            return new()
+            {
+                new() { Type = "navigate", Target = "actions", WorkflowKey = actionIntent.WorkflowKey, Label = label }
+            };
+        }
+
+        return topic switch
+        {
+            "profitability" or "crop" or "farmers" or "farms" => new()
+            {
+                new() { Type = "navigate", Target = "intelligence", SubTab = "agri", Label = "Open Crop Intelligence" }
+            },
+            "finance" or "expenses" or "loans" => new()
+            {
+                new() { Type = "navigate", Target = "intelligence", SubTab = "finance", Label = "Open Financial Charts" },
+                new()
+                {
+                    Type = "navigate",
+                    Target = "actions",
+                    WorkflowKey = topic == "expenses" ? "expense" : "income",
+                    Label = topic == "expenses" ? "Add Expense" : "Add Income"
+                }
+            },
+            "inventory" or "purchases" => new()
+            {
+                new() { Type = "navigate", Target = "intelligence", SubTab = "inventory", Label = "Open Inventory Alerts" },
+                new() { Type = "navigate", Target = "actions", WorkflowKey = "purchase", Label = "Record Purchase" }
+            },
+            "sales" => new()
+            {
+                new() { Type = "navigate", Target = "intelligence", SubTab = "sales", Label = "Open Sales & Receivables" },
+                new() { Type = "navigate", Target = "actions", WorkflowKey = "sale", Label = "Record Sale" }
+            },
+            "reports" => new()
+            {
+                new() { Type = "navigate", Target = "actions", WorkflowKey = "report", Label = "Open Report Generator" }
+            },
+            _ => new()
+            {
+                new() { Type = "navigate", Target = "intelligence", SubTab = "agri", Label = "Open Intelligence Dashboard" }
+            }
+        };
     }
 
     private static List<AiProMetricHighlightDto> BuildHighlights(
         string topic,
         AiProIntelligenceResponse intel,
         ProfitAndLossReportDto pnl,
-        ReceivablesReportSummaryDto receivables)
+        ReceivablesReportSummaryDto receivables,
+        int totalFarmers,
+        int totalFarms)
     {
         return topic switch
         {
-            "inventory" => new()
+            "farmers" or "farms" => new()
+            {
+                new() { Label = "Farmers", Value = totalFarmers.ToString(IndianCulture), Tone = "neutral" },
+                new() { Label = "Farms", Value = totalFarms.ToString(IndianCulture), Tone = "neutral" },
+                new() { Label = "Cultivated Area", Value = $"{intel.Agricultural.TotalCultivatedAcres:0.##} Acres", Tone = "positive" }
+            },
+            "loans" => new()
+            {
+                new() { Label = "Active Loans", Value = intel.Financial.ActiveLoansCount.ToString(IndianCulture), Tone = "neutral" },
+                new() { Label = "Outstanding Principal", Value = FormatInr(intel.Financial.OutstandingLoans), Tone = intel.Financial.OutstandingLoans > 0 ? "warning" : "positive" },
+                new() { Label = "Net Profit", Value = FormatInr(pnl.NetProfit), Tone = pnl.NetProfit >= 0 ? "positive" : "warning" }
+            },
+            "inventory" or "purchases" => new()
             {
                 new() { Label = "Tracked Products", Value = intel.Inventory.TrackedProducts.ToString(IndianCulture), Tone = "neutral" },
                 new() { Label = "Low Stock Alerts", Value = intel.Inventory.LowStockCount.ToString(IndianCulture), Tone = intel.Inventory.LowStockCount > 0 ? "warning" : "positive" },
@@ -735,7 +1696,11 @@ public class AiProService : IAiProService
         {
             return topic switch
             {
-                "inventory" => new() { "మొత్తం ఆదాయం మరియు ఖర్చులు చూపండి", $"{topCrop} పంట లాభం ఎంత?", "బాకీ ఉన్న అమ్మకాలు (Receivables) చూపండి" },
+                "help" => new() { "ఎంత మంది రైతులు ఉన్నారు?", "పంటల లాభాలు & ROI చూపండి", "అమ్మకాలు & బకాయిలు చూపండి" },
+                "farmers" or "farms" => new() { "పంటల లాభాలు & ROI చూపండి", "మొత్తం ఆదాయం మరియు ఖర్చులు చూపండి", "రైతును నమోదు చేయండి" },
+                "loans" => new() { "మొత్తం ఆదాయం మరియు ఖర్చులు చూపండి", "బాకీ ఉన్న అమ్మకాలు (Receivables) చూపండి", $"{topCrop} పంట లాభం ఎంత?" },
+                "expenses" => new() { "add expense Fertilizer 4500", $"{topCrop} పంట లాభం ఎంత?", "మొత్తం ఆదాయం మరియు ఖర్చులు చూపండి" },
+                "inventory" or "purchases" => new() { "మొత్తం ఆదాయం మరియు ఖర్చులు చూపండి", $"{topCrop} పంట లాభం ఎంత?", "బాకీ ఉన్న అమ్మకాలు (Receivables) చూపండి" },
                 "sales" => new() { $"{topCrop} ROI % ఎంత?", "తక్కువ స్టాక్ ఉన్న వస్తువులు ఏవి?", "నగదు ప్రవాహం (Cash Flow) చూపండి" },
                 _ => new() { $"{topCrop} పంట లాభ నష్టాల వివరాలు", "తక్కువ స్టాక్ ఉన్న వస్తువులు ఏవి?", "పెండింగ్ బకాయిలు (Receivables) ఎంత?" }
             };
@@ -743,9 +1708,18 @@ public class AiProService : IAiProService
 
         return topic switch
         {
+            "help" => new() { "How many farmers do we have?", "Show crop profitability & ROI", "Show loans summary" },
+            "action" => new() { "Give me a live farm overview", "Summarize farm income vs expenses" },
+            "farmers" => new() { "List registered farms", "Show crop profitability & ROI", "Register a farmer" },
+            "farms" => new() { "How many farmers do we have?", "Show crop profitability & ROI" },
+            "loans" => new() { "Summarize farm income vs expenses", "Summarize sales & pending receivables" },
+            "expenses" => new() { "add expense Fertilizer 4500", $"Show {topCrop} profitability & ROI", "Summarize farm income vs expenses" },
+            "purchases" => new() { "Which inventory items are low in stock?", "Record Purchase" },
+            "operations" => new() { "Show expenses breakdown", $"Show {topCrop} profitability & ROI" },
+            "reports" => new() { "Open Report Generator", $"Show {topCrop} profitability & ROI" },
             "inventory" => new() { "Summarize farm income vs expenses", $"Show {topCrop} profitability & ROI", "Show pending buyer receivables" },
             "sales" => new() { $"Show {topCrop} profitability & ROI", "Which inventory items are low in stock?", "Show net profit & cash flow" },
-            _ => new() { $"Show {topCrop} profitability, cost/acre & ROI", "Which inventory items are low in stock?", "Summarize sales & pending receivables" }
+            _ => new() { $"Show {topCrop} profitability, cost/acre & ROI", "How many farmers do we have?", "Which inventory items are low in stock?" }
         };
     }
 
@@ -755,13 +1729,18 @@ public class AiProService : IAiProService
         int variantIndex,
         string? attachmentName,
         string topic,
+        AiProPendingActionDto? actionIntent,
         AiProIntelligenceResponse intel,
         CropProfitabilityOverviewDto cropOverview,
         ProfitAndLossReportDto pnl,
         CashFlowReportDto cashFlow,
         ReceivablesReportSummaryDto receivables,
-        int totalFarmers,
-        int totalFarms,
+        List<Farmer> farmers,
+        List<Farm> farms,
+        List<Loan> activeLoans,
+        List<ExpenseTransaction>? scopedExpenses,
+        List<Purchase>? scopedPurchases,
+        List<Supplier>? scopedSuppliers,
         int totalMachinery,
         int totalWorkers)
     {
@@ -776,6 +1755,147 @@ public class AiProService : IAiProService
             .Where(c => c.TotalIncome > 0m || c.TotalExpenses > 0m || c.AreaAcres > 0m)
             .ToList();
 
+        if (topic == "thanks")
+        {
+            return prefix + (lang == "te"
+                ? "మీకు ఎల్లప్పుడూ సహాయం చేయడానికి సిద్ధంగా ఉన్నాను! పంటలు, ఆదాయం, ఖర్చులు లేదా స్టాక్ గురించి ఏదైనా అడగండి."
+                : "You're welcome! Ask anytime about crops, farmers, income, expenses, loans, inventory, or quick actions like \"add expense Fertilizer 4500\".");
+        }
+
+        if (topic == "help")
+        {
+            return prefix + (lang == "te"
+                ? "నేను AGRIMAN AI Pro Chatbot. మీ లైవ్ డేటాతో ఇవి చేయగలను:\n" +
+                  "• ఫామ్, రైతులు & పంటల వివరాలు (Cotton, Paddy, Chilli P&L & ROI)\n" +
+                  "• ఆదాయం, ఖర్చులు, రుణాలు & సేల్స్ బకాయిలు\n" +
+                  "• లో-స్టాక్ అలర్ట్స్, కొనుగోళ్లు & సప్లయర్స్\n" +
+                  "• డైరెక్ట్ చాట్ యాక్షన్స్: ఉదా. \"add expense Fertilizer 4500\""
+                : "I'm your live AGRIMAN AI Pro Chatbot! Here's what I can do right here in chat:\n" +
+                  "• Farm & People: farmers list, farms & cultivated acres\n" +
+                  "• Crops & P&L: profitability, cost/acre, profit/acre, ROI %\n" +
+                  "• Finance: live income, expenses breakdown, loans & reports\n" +
+                  "• Inventory & Sales: low stock alerts, suppliers, buyers & receivables\n" +
+                  "• Direct Chat Actions: type \"add expense Fertilizer 4500\" or \"add income Cotton Sales 50000\" to save directly!");
+        }
+
+        if (topic == "action" && actionIntent != null)
+        {
+            if (actionIntent.ReadyToSave)
+            {
+                return prefix + (lang == "te"
+                    ? $"మీ వివరాలను సిద్ధం చేశాను:\n• {actionIntent.Summary}\nక్రింద ఉన్న \"Confirm & Save\" బటన్ నొక్కితే AGRIMAN డేటాబేస్ లో సేవ్ అవుతుంది."
+                    : $"Ready to save this to your live AGRIMAN database:\n• {actionIntent.Summary}\nClick \"Confirm & Save to AGRIMAN\" below, or open the full form to edit more fields.");
+            }
+
+            var example = actionIntent.WorkflowKey switch
+            {
+                "expense" => "add expense Fertilizer 4500 Cotton",
+                "income" => "add income Cotton Sales 50000",
+                "farmer" => "Click \"Open Register Farmer Form\" below",
+                "purchase" => "Click \"Open Record Purchase Form\" below",
+                "sale" => "Click \"Open Record Sale Form\" below",
+                "report" => "Click \"Open Report Generator\" below",
+                _ => "Open Action Centre"
+            };
+
+            return prefix + (lang == "te"
+                ? $"{actionIntent.WorkflowKey} నమోదు చేయడానికి క్రింది ఫారమ్ బటన్ నొక్కండి, లేదా చాట్ లో ఇలా టైప్ చేయండి:\n• \"{example}\""
+                : $"You can open the guided \"{actionIntent.WorkflowKey}\" workflow directly using the button below, or type it in chat like:\n• \"{example}\"");
+        }
+
+        if (topic == "farmers")
+        {
+            var farmerLines = farmers.Take(8).Select(f =>
+            {
+                var village = !string.IsNullOrWhiteSpace(f.Village) ? f.Village : (!string.IsNullOrWhiteSpace(f.District) ? f.District : "—");
+                var landText = f.TotalLand > 0m ? $", {f.TotalLand:0.##} Acres" : string.Empty;
+                return $"• {f.FarmerName} ({village}{landText})";
+            }).ToList();
+
+            var body = farmerLines.Count > 0
+                ? string.Join("\n", farmerLines)
+                : (lang == "te" ? "• రైతుల వివరాలు ఇంకా లేవు." : "• No farmer records found yet.");
+
+            return prefix + (lang == "te"
+                ? $"లైవ్ రైతుల వివరాలు: మొత్తం {farmers.Count} మంది రైతులు నమోదయ్యారు.\n{body}"
+                : $"Live Farmers Registry: {farmers.Count} registered farmer(s) across {farms.Count} farm(s):\n{body}");
+        }
+
+        if (topic == "farms")
+        {
+            var farmLines = farms.Take(8).Select(f =>
+            {
+                var loc = !string.IsNullOrWhiteSpace(f.Village) ? f.Village : f.District;
+                var area = f.LandDetails?.Sum(l => l.LandArea) ?? 0m;
+                var locPart = !string.IsNullOrWhiteSpace(loc) ? $" ({loc})" : string.Empty;
+                var areaPart = area > 0m ? $" — {area:0.##} Acres" : string.Empty;
+                return $"• {f.FarmName}{locPart}{areaPart}";
+            }).ToList();
+
+            var body = farmLines.Count > 0
+                ? string.Join("\n", farmLines)
+                : (lang == "te" ? "• ఫామ్స్ వివరాలు ఇంకా లేవు." : "• No farm records found yet.");
+
+            return prefix + (lang == "te"
+                ? $"లైవ్ ఫామ్స్ వివరాలు ({farms.Count} ఫామ్స్, సాగు భూమి {intel.Agricultural.TotalCultivatedAcres:0.##} ఎకరాలు):\n{body}"
+                : $"Live Farms Summary ({farms.Count} farm(s), {intel.Agricultural.TotalCultivatedAcres:0.##} cultivated acres):\n{body}");
+        }
+
+        if (topic == "loans")
+        {
+            var loanLines = activeLoans.Take(5)
+                .Select(l => $"• {l.BankLender} ({l.LoanType}): Outstanding {FormatInr(l.OutstandingPrincipal)} | EMI {FormatInr(l.EmiAmount)} ({l.Status})")
+                .ToList();
+            var loanBody = loanLines.Count > 0 ? "\n" + string.Join("\n", loanLines) : string.Empty;
+
+            return prefix + (lang == "te"
+                ? $"లైవ్ రుణాల (Loans) సారాంశం:\n• బాకీ ఉన్న మొత్తం రుణం: {FormatInr(intel.Financial.OutstandingLoans)}\n• యాక్టివ్ రుణాలు: {intel.Financial.ActiveLoansCount}\n• మొత్తం నికర లాభం: {FormatInr(pnl.NetProfit)}{loanBody}"
+                : $"Live Loans Summary:\n• Outstanding Loan Principal: {FormatInr(intel.Financial.OutstandingLoans)}\n• Active Loans: {intel.Financial.ActiveLoansCount}\n• Current Net Profit: {FormatInr(pnl.NetProfit)} ({pnl.ProfitMarginPercent:0.#}% margin){loanBody}");
+        }
+
+        if (topic == "expenses")
+        {
+            var rows = scopedExpenses ?? new List<ExpenseTransaction>();
+            var catLines = rows
+                .GroupBy(e => string.IsNullOrWhiteSpace(e.ExpenseCategory) ? "Other" : e.ExpenseCategory, StringComparer.OrdinalIgnoreCase)
+                .Select(g => new { Category = g.Key, Total = g.Sum(x => x.Amount) })
+                .OrderByDescending(x => x.Total)
+                .Take(6)
+                .Select(x => $"• {x.Category}: {FormatInr(x.Total)}")
+                .ToList();
+
+            var body = catLines.Count > 0
+                ? string.Join("\n", catLines)
+                : (lang == "te" ? "• ఇటీవలి ఖర్చులు లేవు." : "• No expense transactions recorded yet.");
+
+            return prefix + (lang == "te"
+                ? $"లైవ్ ఖర్చుల సారాంశం (మొత్తం {FormatInr(pnl.TotalExpenses)}):\n{body}"
+                : $"Live Expenses Breakdown (Total: {FormatInr(pnl.TotalExpenses)} across {rows.Count} entries):\n{body}");
+        }
+
+        if (topic == "purchases")
+        {
+            var purchases = scopedPurchases ?? new List<Purchase>();
+            var suppliers = scopedSuppliers ?? new List<Supplier>();
+            var supNames = suppliers
+                .Take(5)
+                .Select(s => !string.IsNullOrEmpty(s.SupplierName) ? s.SupplierName : s.Name)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .ToList();
+            var supSummary = supNames.Count > 0 ? $" — {string.Join(", ", supNames)}" : string.Empty;
+
+            return prefix + (lang == "te"
+                ? $"లైవ్ కొనుగోళ్లు & సప్లయర్స్:\n• మొత్తం కొనుగోళ్లు: {FormatInr(intel.Inventory.TotalPurchases)} ({purchases.Count} బిల్లులు)\n• నమోదైన సప్లయర్స్: {suppliers.Count}{supSummary}"
+                : $"Live Purchases & Suppliers:\n• Total Purchases: {FormatInr(intel.Inventory.TotalPurchases)} ({purchases.Count} order(s))\n• Registered Suppliers: {suppliers.Count}{supSummary}");
+        }
+
+        if (topic == "reports")
+        {
+            return prefix + (lang == "te"
+                ? $"లైవ్ రిపోర్ట్ సారాంశం:\n• P&L: ఆదాయం {FormatInr(pnl.TotalRevenue)} − ఖర్చులు {FormatInr(pnl.TotalExpenses)} = నికర లాభం {FormatInr(pnl.NetProfit)}\n• నగదు ప్రవాహం: {FormatInr(cashFlow.NetCashFlow)} | స్టాక్ విలువ: {FormatInr(intel.Inventory.StockValue)} | రావాల్సిన బకాయిలు: {FormatInr(receivables.TotalOutstanding)}"
+                : $"Live AGRIMAN Report Snapshot:\n• Profit & Loss: Income {FormatInr(pnl.TotalRevenue)} − Expenses {FormatInr(pnl.TotalExpenses)} = Net Profit {FormatInr(pnl.NetProfit)} ({pnl.ProfitMarginPercent:0.#}% margin)\n• Cash Flow: Inflow {FormatInr(cashFlow.TotalCashInflow)} vs Outflow {FormatInr(cashFlow.TotalCashOutflow)} → Net {FormatInr(cashFlow.NetCashFlow)}\n• Crop P&L: {intel.Agricultural.TotalCrops} tracked crops across {intel.Agricultural.TotalCultivatedAcres:0.##} acres\n• Receivables: {FormatInr(receivables.TotalOutstanding)} pending | Stock Value: {FormatInr(intel.Inventory.StockValue)}");
+        }
+
         if (topic == "greeting" || topic == "overview")
         {
             var topCrop = topActiveCrops.FirstOrDefault();
@@ -783,7 +1903,7 @@ public class AiProService : IAiProService
             {
                 return prefix +
                     $"నమస్తే! నేను AGRIMAN AI Pro (Live Farm Data). మీ ప్రస్తుత ఫామ్ సారాంశం:\n" +
-                    $"• ఫామ్స్ & రైతులు: {totalFarms} ఫామ్స్, {totalFarmers} మంది రైతులు, {intel.Agricultural.TotalCrops} పంటలు ({intel.Agricultural.TotalCultivatedAcres:0.##} ఎకరాలు)\n" +
+                    $"• ఫామ్స్ & రైతులు: {farms.Count} ఫామ్స్, {farmers.Count} మంది రైతులు, {intel.Agricultural.TotalCrops} పంటలు ({intel.Agricultural.TotalCultivatedAcres:0.##} ఎకరాలు)\n" +
                     $"• ఆదాయం vs ఖర్చులు: ఆదాయం {FormatInr(pnl.TotalRevenue)} | ఖర్చులు {FormatInr(pnl.TotalExpenses)} | నికర లాభం {FormatInr(pnl.NetProfit)} ({pnl.ProfitMarginPercent:0.#}%)\n" +
                     $"• అమ్మకాలు & బకాయిలు: అమ్మకాలు {FormatInr(intel.Sales.TotalSales)} | రావాల్సిన బకాయిలు {FormatInr(receivables.TotalOutstanding)}\n" +
                     $"• స్టాక్ అలర్ట్స్: {intel.Inventory.LowStockCount} వస్తువులు రీఆర్డర్ స్థాయి కంటే తక్కువగా ఉన్నాయి" +
@@ -793,7 +1913,7 @@ public class AiProService : IAiProService
             if (variantIndex % 2 == 1)
             {
                 return prefix +
-                    $"Hello! Here is your live AGRIMAN operational snapshot across {totalFarms} farms and {totalFarmers} farmers:\n" +
+                    $"Hello! Here is your live AGRIMAN operational snapshot across {farms.Count} farms and {farmers.Count} farmers:\n" +
                     $"• Net Profit: {FormatInr(pnl.NetProfit)} ({pnl.ProfitMarginPercent:0.#}% margin) from {FormatInr(pnl.TotalRevenue)} income and {FormatInr(pnl.TotalExpenses)} expenses\n" +
                     $"• Net Cash Flow: {FormatInr(cashFlow.NetCashFlow)} | Active Loans: {intel.Financial.ActiveLoansCount} ({FormatInr(intel.Financial.OutstandingLoans)} outstanding)\n" +
                     $"• Sales & Receivables: {intel.Sales.TotalOrders} orders totaling {FormatInr(intel.Sales.TotalSales)} ({FormatInr(receivables.TotalOutstanding)} pending)\n" +
@@ -801,12 +1921,12 @@ public class AiProService : IAiProService
             }
 
             return prefix +
-                $"Hello! AGRIMAN AI Pro is connected to your live database ({totalFarms} farms, {totalFarmers} farmers, {intel.Agricultural.TotalCrops} crops):\n" +
+                $"Hello! AGRIMAN AI Pro is connected to your live database ({farms.Count} farms, {farmers.Count} farmers, {intel.Agricultural.TotalCrops} crops):\n" +
                 $"• Financial Summary: Income {FormatInr(pnl.TotalRevenue)} | Expenses {FormatInr(pnl.TotalExpenses)} | Net Profit {FormatInr(pnl.NetProfit)}\n" +
                 $"• Sales & Collections: {FormatInr(intel.Sales.TotalSales)} sales across {intel.Sales.TotalOrders} orders ({FormatInr(receivables.TotalOutstanding)} receivables pending)\n" +
                 $"• Inventory Alerts: {intel.Inventory.LowStockCount} item(s) need restocking (Stock value {FormatInr(intel.Inventory.StockValue)})" +
                 (topCrop != null ? $"\n• Top Crop: {topCrop.Crop} — Net Profit {FormatInr(topCrop.NetProfit)}, ROI {topCrop.Metrics.RoiPercent:0.##}%." : "") +
-                "\nAsk about any crop (like Cotton or Paddy), expenses, low stock, loans, or receivables!";
+                "\nAsk about any crop (like Cotton or Paddy), expenses, low stock, loans, or receivables — or type \"add expense Fertilizer 4500\"!";
         }
 
         if (topic == "profitability" || topic == "crop")
