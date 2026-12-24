@@ -26,7 +26,7 @@ function getInitialWelcome(language = 'en') {
 
 function loadFabMessages() {
   try {
-    const raw = sessionStorage.getItem(FAB_STORAGE_KEY)
+    const raw = localStorage.getItem(FAB_STORAGE_KEY) || sessionStorage.getItem(FAB_STORAGE_KEY)
     if (!raw) return getInitialWelcome('en')
     const parsed = JSON.parse(raw)
     if (Array.isArray(parsed) && parsed.length > 0) {
@@ -52,7 +52,7 @@ export default function FloatingAiAssistant({ onOpenWorkspace }) {
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(FAB_STORAGE_KEY, JSON.stringify(messages.slice(-30)))
+      localStorage.setItem(FAB_STORAGE_KEY, JSON.stringify(messages.slice(-30)))
     } catch {
       // ignore storage errors
     }
