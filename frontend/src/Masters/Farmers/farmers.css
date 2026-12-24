@@ -712,20 +712,50 @@
 }
 
 .fm-rental-pin-status {
-  font-size: 9.5px;
-  line-height: 1.3;
+  font-size: 10.5px;
+  line-height: 1.35;
+  margin-top: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .fm-rental-pin-status.is-loading {
+  color: #475569;
+}
+
+.fm-rental-pin-status.is-hint {
   color: #64748b;
 }
 
-.fm-rental-pin-status.is-choice {
+.fm-rental-pin-status.is-success {
+  color: #15803d;
+}
+
+.fm-rental-pin-status.is-choice,
+.fm-rental-pin-status.is-confirm {
   color: #92400e;
 }
 
 .fm-rental-pin-status.is-error {
   color: #b91c1c;
+}
+
+.fm-rental-pin-action {
+  border: 1px solid currentColor;
+  background: #ffffff;
+  color: inherit;
+  border-radius: 4px;
+  padding: 1px 7px;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1.4;
+}
+
+.fm-rental-pin-action:hover {
+  background: #f8fafc;
 }
 
 .fm-rental-modal .fm-field input:not(.fm-rental-file-input):not(.fm-phone-number),
