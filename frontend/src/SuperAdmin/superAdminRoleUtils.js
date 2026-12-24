@@ -71,11 +71,13 @@ export function isAuthorizedSuperAdminEditorRole(roleName) {
   return isSuperAdminRole(roleName) || isAdministratorRole(roleName)
 }
 
-export function canCurrentUserManageRoles(isLive, sessionInfo) {
+export function canCurrentUserManageRoles(isLive, sessionInfo, hasServerSuperAdminAccess = false) {
   if (!isLive) return false
   if (isAuthorizedSuperAdminEditorRole(sessionInfo?.rawRole)) return true
   const perms = Array.isArray(sessionInfo?.permissions) ? sessionInfo.permissions : []
-  return perms.some((p) => String(p || '').trim().toLowerCase() === 'roles.manage')
+  if (perms.some((p) => String(p || '').trim().toLowerCase() === 'roles.manage')) return true
+  if (!sessionInfo?.rawRole && hasServerSuperAdminAccess) return true
+  return false
 }
 
 export function isProtectedSystemRole(roleName) {
@@ -84,12 +86,19 @@ export function isProtectedSystemRole(roleName) {
   return isSuperAdminRole(roleName) || isAdministratorRole(roleName)
 }
 
-export function canEditRoleMetadata(roleName, canManageRoles) {
-  return Boolean(canManageRoles) && Boolean(roleName) && !isSystemRole(roleName)
+export function canEditRoleMetadata(roleOrName, canManageRoles) {
+  if (!canManageRoles || !roleOrName) return false
+  const roleName = typeof roleOrName === 'string' ? roleOrName : roleOrName?.name
+  if (!roleName || isSystemRole(roleName)) return false
+  if (typeof roleOrName === 'object' && roleOrName?.id !== undefined && roleOrName?.id !== null) {
+    return Number(roleOrName.id) > 0
+  }
+  return true
 }
 
 export function canDeleteCustomRole(role, canManageRoles) {
   if (!canManageRoles || !role?.name || isSystemRole(role.name)) return false
+  if (role?.id !== undefined && role?.id !== null && !(Number(role.id) > 0)) return false
   return (Number(role.userCount) || 0) === 0
 }
 
@@ -155,15 +164,39 @@ function decodeJwtPayload(token) {
   }
 }
 
+function extractStringItem(item) {
+  if (!item) return ''
+  if (typeof item === 'string') return item.trim()
+  if (typeof item === 'object') {
+    return String(item.name || item.role || item.roleName || '').trim()
+  }
+  return String(item).trim()
+}
+
 function normalizeStringList(candidate) {
   if (!candidate) return []
   if (Array.isArray(candidate)) {
-    return candidate.map((item) => String(item || '').trim()).filter(Boolean)
+    return candidate.map(extractStringItem).filter(Boolean)
   }
   if (typeof candidate === 'string' && candidate.trim()) {
-    return [candidate.trim()]
+    return candidate
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
   }
   return []
+}
+
+function extractClaimsMatching(claims, suffixKeys) {
+  if (!claims || typeof claims !== 'object') return []
+  const results = []
+  Object.entries(claims).forEach(([key, val]) => {
+    const lowerKey = key.toLowerCase()
+    if (suffixKeys.some((suffix) => lowerKey === suffix || lowerKey.endsWith(`/${suffix}`))) {
+      results.push(...normalizeStringList(val))
+    }
+  })
+  return results
 }
 
 function pickPrimarySessionRole(roles) {
@@ -184,17 +217,14 @@ export function getCurrentSuperAdminSessionInfo() {
     const token = window.sessionStorage?.getItem('agriman_sa_access_token')
     const claims = token ? decodeJwtPayload(token) : null
 
-    const claimPermissions = claims
-      ? [
-          ...normalizeStringList(claims?.permission),
-          ...normalizeStringList(claims?.permissions),
-        ]
-      : []
+    const claimPermissions = extractClaimsMatching(claims, ['permission', 'permissions'])
 
     if (rawUser) {
       const parsedUser = JSON.parse(rawUser)
       const userRoles = [
         ...normalizeStringList(parsedUser?.roles),
+        ...normalizeStringList(parsedUser?.userRoles),
+        ...normalizeStringList(parsedUser?.roleNames),
         ...normalizeStringList(parsedUser?.role),
         ...normalizeStringList(parsedUser?.roleName),
       ]
@@ -214,11 +244,7 @@ export function getCurrentSuperAdminSessionInfo() {
     }
 
     if (token) {
-      const claimRoles = [
-        ...normalizeStringList(claims?.role),
-        ...normalizeStringList(claims?.roles),
-        ...normalizeStringList(claims?.['http://schemas.microsoft.com/ws/2008/06/identity/claims/role']),
-      ]
+      const claimRoles = extractClaimsMatching(claims, ['role', 'roles'])
       const chosen = pickPrimarySessionRole(claimRoles)
       if (chosen) {
         return {

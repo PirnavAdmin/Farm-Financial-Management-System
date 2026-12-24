@@ -4,6 +4,7 @@ using AgriMan.Api.Data;
 using AgriMan.Api.Services;
 using AgriMan.Expenses.Api.Data;
 using Agriman.Machinery.Api.Data;
+using AgriMan.Unified.Api.Data.SuperAdmin;
 using AgriMan.Unified.Api.DTOs.SuperAdmin;
 using AgriMan.Unified.Api.Models.SuperAdmin;
 using FarmManagementApi.Data;
@@ -34,7 +35,9 @@ public class SuperAdminModulesController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetModules(CancellationToken cancellationToken)
+    public async Task<IActionResult> GetModules(
+        [FromQuery] int? companyId = null,
+        CancellationToken cancellationToken = default)
     {
         var modules = await _context.PlatformModules
             .AsNoTracking()
@@ -42,24 +45,27 @@ public class SuperAdminModulesController : ControllerBase
             .ThenBy(m => m.Id)
             .ToListAsync(cancellationToken);
 
-        var companyModuleCounts = await _context.CompanyModules
+        var companies = await _context.TenantCompanies
             .AsNoTracking()
-            .Where(cm => cm.IsEnabled)
-            .GroupBy(cm => cm.ModuleKey.ToLower())
-            .Select(g => new { Key = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.Key, x => x.Count, StringComparer.OrdinalIgnoreCase, cancellationToken);
+            .Where(c => !c.IsDeleted)
+            .OrderBy(c => c.Code)
+            .Select(c => new { c.Id, c.Code, c.Name, c.Status })
+            .ToListAsync(cancellationToken);
 
-        var items = modules.Select(m => new SuperAdminModuleDto
+        if (companyId.HasValue && !companies.Any(c => c.Id == companyId.Value))
         {
-            Key = m.Key,
-            Name = m.Name,
-            Description = m.Description ?? string.Empty,
-            Enabled = m.IsEnabled,
-            SortOrder = m.SortOrder,
-            Tenants = companyModuleCounts.TryGetValue(m.Key, out var cnt) ? cnt : 0,
-            UpdatedAt = m.UpdatedAt
-        }).ToList();
+            return NotFound(new { message = $"Company with ID {companyId.Value} was not found." });
+        }
 
+        var companyModules = await _context.CompanyModules
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+
+        var cmLookup = companyModules
+            .GroupBy(cm => $"{cm.CompanyId}:{cm.ModuleKey.ToLowerInvariant()}", StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().IsEnabled, StringComparer.OrdinalIgnoreCase);
+
+        var items = modules.Select(m => BuildModuleDto(m, companies, cmLookup, companyId)).ToList();
         return Ok(items);
     }
 
@@ -78,6 +84,17 @@ public class SuperAdminModulesController : ControllerBase
             return NotFound(new { message = $"Platform module '{key}' not found." });
         }
 
+        if (SuperAdminModuleCatalog.IsProtectedModule(module.Key) && !request.Enabled)
+        {
+            return BadRequest(new
+            {
+                message = $"Core module '{module.Name}' is protected by system policy and cannot be disabled globally."
+            });
+        }
+
+        var previousStatus = module.IsEnabled ? "Enabled" : "Disabled";
+        var updatedStatus = request.Enabled ? "Enabled" : "Disabled";
+
         module.IsEnabled = request.Enabled;
         module.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync(cancellationToken);
@@ -90,22 +107,80 @@ public class SuperAdminModulesController : ControllerBase
             "UPDATE",
             "PlatformModule",
             module.Key,
-            $"{(request.Enabled ? "Enabled" : "Disabled")} platform module '{module.Name}'.",
+            $"Scope: Global Platform | Module: {module.Name} | Status: {previousStatus} -> {updatedStatus} | Result: Success",
             ip);
 
-        var tenantCount = await _context.CompanyModules
-            .CountAsync(cm => cm.IsEnabled && cm.ModuleKey.ToLower() == normKey, cancellationToken);
+        var companies = await _context.TenantCompanies
+            .AsNoTracking()
+            .Where(c => !c.IsDeleted)
+            .OrderBy(c => c.Code)
+            .Select(c => new { c.Id, c.Code, c.Name, c.Status })
+            .ToListAsync(cancellationToken);
 
-        return Ok(new SuperAdminModuleDto
+        var companyModules = await _context.CompanyModules
+            .AsNoTracking()
+            .Where(cm => cm.ModuleKey.ToLower() == normKey)
+            .ToListAsync(cancellationToken);
+
+        var cmLookup = companyModules
+            .GroupBy(cm => $"{cm.CompanyId}:{cm.ModuleKey.ToLowerInvariant()}", StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().IsEnabled, StringComparer.OrdinalIgnoreCase);
+
+        return Ok(BuildModuleDto(module, companies, cmLookup, companyId: null));
+    }
+
+    private static SuperAdminModuleDto BuildModuleDto<TCompany>(
+        PlatformModule module,
+        IEnumerable<TCompany> companies,
+        IReadOnlyDictionary<string, bool> cmLookup,
+        int? companyId)
+    {
+        var def = SuperAdminModuleCatalog.GetDefinition(module.Key);
+        var keyLower = module.Key.ToLowerInvariant();
+        var companyList = companies.Select(c =>
+        {
+            dynamic dyn = c!;
+            int cid = dyn.Id;
+            string code = dyn.Code;
+            string name = dyn.Name;
+            string status = dyn.Status;
+            bool assigned = cmLookup.TryGetValue($"{cid}:{keyLower}", out var explicitEnabled)
+                ? explicitEnabled
+                : module.IsEnabled;
+            return new ModuleCompanyAccessDto
+            {
+                CompanyId = cid,
+                Code = code,
+                Name = name,
+                Status = status,
+                Assigned = assigned,
+                EffectiveEnabled = module.IsEnabled && assigned
+            };
+        }).ToList();
+
+        var effectiveCount = module.IsEnabled ? companyList.Count(c => c.EffectiveEnabled) : 0;
+        var selectedCompany = companyId.HasValue
+            ? companyList.FirstOrDefault(c => c.CompanyId == companyId.Value)
+            : null;
+
+        return new SuperAdminModuleDto
         {
             Key = module.Key,
             Name = module.Name,
             Description = module.Description ?? string.Empty,
             Enabled = module.IsEnabled,
+            Tenants = effectiveCount,
+            TotalCompanies = companyList.Count,
+            CompanyAssigned = selectedCompany?.Assigned,
+            CompanyEnabled = selectedCompany?.EffectiveEnabled,
+            IsProtected = SuperAdminModuleCatalog.IsProtectedModule(module.Key),
             SortOrder = module.SortOrder,
-            Tenants = tenantCount,
-            UpdatedAt = module.UpdatedAt
-        });
+            UpdatedAt = module.UpdatedAt,
+            Submodules = def?.Submodules.ToList() ?? new List<string>(),
+            Dependencies = def?.Dependencies.ToList() ?? new List<string>(),
+            Dependents = def?.Dependents.ToList() ?? new List<string>(),
+            AssignedCompanies = companyList
+        };
     }
 }
 

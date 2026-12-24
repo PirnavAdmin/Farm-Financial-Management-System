@@ -165,6 +165,7 @@ public class SuperAdminUsersController : ControllerBase
             MobileNumber = request.Mobile.Trim(),
             AltContact = string.IsNullOrWhiteSpace(request.AltContact) ? null : request.AltContact.Trim(),
             PasswordHash = _passwordHasher.HashPassword(rawPassword),
+            CompanyId = matchedCompany?.Id,
             TenantId = matchedCompany?.TenantId,
             IsActive = !request.Status.Equals("Inactive", StringComparison.OrdinalIgnoreCase),
             CreatedAt = DateTime.UtcNow
@@ -413,6 +414,10 @@ public class SuperAdminUsersController : ControllerBase
         {
             companiesByTenant.TryGetValue(u.TenantId, out company);
         }
+        if (company == null && u.CompanyId.HasValue)
+        {
+            company = companiesByTenant.Values.FirstOrDefault(c => c.Id == u.CompanyId.Value);
+        }
 
         var roleName = u.UserRoles
             .Select(ur => ur.Role?.Name)
@@ -422,8 +427,8 @@ public class SuperAdminUsersController : ControllerBase
         {
             Id = u.Id,
             UserCode = u.UserCode,
-            AccountType = company != null ? "Company" : "Individual",
-            CompanyId = company?.Id,
+            AccountType = company != null && !company.Type.Equals("Individual", StringComparison.OrdinalIgnoreCase) ? "Company" : "Individual",
+            CompanyId = company?.Id ?? u.CompanyId,
             TenantId = u.TenantId,
             CompanyName = company?.Name ?? "Individual (Personal)",
             Name = u.Name,

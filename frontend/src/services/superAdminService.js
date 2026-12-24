@@ -4,6 +4,14 @@ const isDev = Boolean(import.meta.env?.DEV)
 const rawBaseUrl = isDev ? '' : (import.meta.env?.VITE_API_BASE_URL || 'https://lubricate-movable-dawdler.ngrok-free.dev')
 const BASE_URL = rawBaseUrl.replace(/\/+$/, '')
 
+export const SA_ACCESS_TOKEN_KEY = 'agriman_sa_access_token'
+export const SA_REFRESH_TOKEN_KEY = 'agriman_sa_refresh_token'
+export const SA_USER_KEY = 'agriman_sa_user'
+export const SA_SESSION_EXPIRED_EVENT = 'agriman:sa-session-expired'
+export const SA_TOKEN_REFRESHED_EVENT = 'agriman:sa-token-refreshed'
+
+const TOKEN_REFRESH_BUFFER_MS = 30 * 1000
+
 const saApi = axios.create({
   baseURL: BASE_URL,
   timeout: 20000,
@@ -14,52 +22,274 @@ const saApi = axios.create({
   },
 })
 
-saApi.interceptors.request.use((config) => {
+function readSessionValue(key) {
   try {
-    const token = typeof window !== 'undefined' ? window.sessionStorage?.getItem('agriman_sa_access_token') : null
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`
-    }
+    if (typeof window === 'undefined') return ''
+    const raw = window.sessionStorage?.getItem(key)
+    const trimmed = typeof raw === 'string' ? raw.trim() : ''
+    if (!trimmed || trimmed === 'null' || trimmed === 'undefined') return ''
+    return trimmed
+  } catch {
+    return ''
+  }
+}
+
+export function getSuperAdminToken() {
+  return readSessionValue(SA_ACCESS_TOKEN_KEY)
+}
+
+export function getSuperAdminRefreshToken() {
+  return readSessionValue(SA_REFRESH_TOKEN_KEY)
+}
+
+export function hasSuperAdminToken() {
+  return Boolean(getSuperAdminToken() || getSuperAdminRefreshToken())
+}
+
+export function clearSuperAdminSession() {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return
+    window.sessionStorage.removeItem(SA_ACCESS_TOKEN_KEY)
+    window.sessionStorage.removeItem(SA_REFRESH_TOKEN_KEY)
+    window.sessionStorage.removeItem(SA_USER_KEY)
+    window.sessionStorage.removeItem('agriman_sa_dev_bypass')
+    window.sessionStorage.removeItem('agriman_sa_preview_mode')
   } catch {
     // ignore storage errors
+  }
+}
+
+export function parseJwtPayload(token) {
+  try {
+    const parts = String(token || '').split('.')
+    if (parts.length < 2) return null
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')
+    return JSON.parse(atob(padded))
+  } catch {
+    return null
+  }
+}
+
+export function isSuperAdminTokenExpiredOrExpiring(token, bufferMs = TOKEN_REFRESH_BUFFER_MS) {
+  if (!token) return true
+  const payload = parseJwtPayload(token)
+  if (!payload || typeof payload.exp !== 'number') return false
+  return Date.now() >= payload.exp * 1000 - bufferMs
+}
+
+function notifySessionExpired(message = 'Your Super Admin session has expired. Please sign in again.') {
+  clearSuperAdminSession()
+  try {
+    if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
+      window.dispatchEvent(
+        new CustomEvent(SA_SESSION_EXPIRED_EVENT, {
+          detail: { message },
+        })
+      )
+    }
+  } catch {
+    // ignore event dispatch errors in non-browser runtimes
+  }
+}
+
+let refreshInFlight = null
+
+export async function refreshSuperAdminSession() {
+  if (refreshInFlight) return refreshInFlight
+
+  refreshInFlight = (async () => {
+    const refreshToken = getSuperAdminRefreshToken()
+    if (!refreshToken) {
+      const err = new Error('Your Super Admin session has expired. Please sign in again.')
+      err.status = 401
+      notifySessionExpired(err.message)
+      throw err
+    }
+
+    try {
+      const res = await axios.post(
+        `${BASE_URL}/api/v1/auth/refresh-token`,
+        { refreshToken },
+        {
+          timeout: 20000,
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'ngrok-skip-browser-warning': 'true',
+          },
+        }
+      )
+
+      const payload = res?.data?.data ?? res?.data ?? {}
+      const rawAccess = payload.accessToken || payload.token || payload.jwtToken
+      const nextAccess = typeof rawAccess === 'string' ? rawAccess.trim() : ''
+      const rawNextRefresh = payload.refreshToken
+      const nextRefresh = typeof rawNextRefresh === 'string' ? rawNextRefresh.trim() : ''
+      const nextUser = payload.user || null
+
+      if (!nextAccess) {
+        const missingErr = new Error('Session refresh did not return a valid access token. Please sign in again.')
+        missingErr.status = 401
+        notifySessionExpired(missingErr.message)
+        throw missingErr
+      }
+
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        window.sessionStorage.removeItem('agriman_sa_dev_bypass')
+        window.sessionStorage.removeItem('agriman_sa_preview_mode')
+        window.sessionStorage.setItem(SA_ACCESS_TOKEN_KEY, nextAccess)
+        if (nextRefresh) {
+          window.sessionStorage.setItem(SA_REFRESH_TOKEN_KEY, nextRefresh)
+        }
+        if (nextUser) {
+          window.sessionStorage.setItem(SA_USER_KEY, JSON.stringify(nextUser))
+        }
+      }
+
+      try {
+        if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
+          window.dispatchEvent(
+            new CustomEvent(SA_TOKEN_REFRESHED_EVENT, {
+              detail: { user: nextUser },
+            })
+          )
+        }
+      } catch {
+        // ignore event dispatch errors
+      }
+
+      return nextAccess
+    } catch (err) {
+      const status = err?.response?.status
+      if (status === 400 || status === 401 || status === 403) {
+        const msg =
+          err?.response?.data?.message ||
+          'Your Super Admin session has expired. Please sign in again.'
+        err.friendlyMessage = msg
+        notifySessionExpired(msg)
+      }
+      throw err
+    } finally {
+      refreshInFlight = null
+    }
+  })()
+
+  return refreshInFlight
+}
+
+export async function ensureValidSuperAdminToken() {
+  const token = getSuperAdminToken()
+  const refreshToken = getSuperAdminRefreshToken()
+  if (!token && !refreshToken) return ''
+  if (token && !isSuperAdminTokenExpiredOrExpiring(token)) return token
+  if (!refreshToken) return token
+  return refreshSuperAdminSession()
+}
+
+saApi.interceptors.request.use(async (config) => {
+  if (config?._skipAutoRefresh) {
+    const token = getSuperAdminToken()
+    if (token) {
+      config.headers = config.headers || {}
+      config.headers.Authorization = `Bearer ${token}`
+    }
+    return config
+  }
+
+  let token = getSuperAdminToken()
+  const refreshToken = getSuperAdminRefreshToken()
+
+  if ((!token || isSuperAdminTokenExpiredOrExpiring(token)) && refreshToken) {
+    token = await refreshSuperAdminSession()
+  }
+
+  if (token) {
+    config.headers = config.headers || {}
+    config.headers.Authorization = `Bearer ${token}`
   }
   return config
 })
 
+function buildFriendlyApiError(error) {
+  const data = error?.response?.data
+  let friendly = 'Unable to complete the request.'
+  if (data?.errors && typeof data.errors === 'object') {
+    friendly = Object.values(data.errors).flat().join(' ') || data.title || friendly
+  } else if (typeof data === 'string' && data.trim()) {
+    friendly = data
+  } else if (data?.message) {
+    friendly = data.message
+  } else if (data?.title) {
+    friendly = data.title
+  } else if (error?.response?.status === 401) {
+    friendly = 'Your Super Admin session has expired. Please sign in again.'
+  } else if (error?.response?.status === 403) {
+    friendly = 'Access denied. Super Admin privileges are required.'
+  } else if (error?.friendlyMessage) {
+    friendly = error.friendlyMessage
+  } else if (error?.message) {
+    friendly = error.message
+  }
+  error.friendlyMessage = friendly
+  return error
+}
+
 saApi.interceptors.response.use(
   (response) => response,
-  (error) => {
-    const data = error?.response?.data
-    let friendly = 'Unable to complete the request.'
-    if (data?.errors && typeof data.errors === 'object') {
-      friendly = Object.values(data.errors).flat().join(' ') || data.title || friendly
-    } else if (typeof data === 'string' && data.trim()) {
-      friendly = data
-    } else if (data?.message) {
-      friendly = data.message
-    } else if (data?.title) {
-      friendly = data.title
-    } else if (error?.response?.status === 401) {
-      friendly = 'Your Super Admin session has expired. Please sign in again.'
-    } else if (error?.response?.status === 403) {
-      friendly = 'Access denied. Super Admin privileges are required.'
-    } else if (error?.message) {
-      friendly = error.message
+  async (error) => {
+    const originalRequest = error?.config
+    const status = error?.response?.status
+
+    if (
+      status === 401 &&
+      originalRequest &&
+      !originalRequest._retriedAfterRefresh &&
+      !originalRequest._skipAutoRefresh
+    ) {
+      const refreshToken = getSuperAdminRefreshToken()
+      if (refreshToken) {
+        originalRequest._retriedAfterRefresh = true
+        try {
+          const freshToken = await refreshSuperAdminSession()
+          originalRequest.headers = {
+            ...(originalRequest.headers || {}),
+            Authorization: `Bearer ${freshToken}`,
+          }
+          return saApi(originalRequest)
+        } catch (refreshError) {
+          return Promise.reject(buildFriendlyApiError(refreshError))
+        }
+      } else if (getSuperAdminToken()) {
+        notifySessionExpired('Your Super Admin session has expired. Please sign in again.')
+      }
     }
-    error.friendlyMessage = friendly
-    return Promise.reject(error)
+
+    return Promise.reject(buildFriendlyApiError(error))
   }
 )
 
-export function hasSuperAdminToken() {
-  try {
-    return Boolean(typeof window !== 'undefined' && window.sessionStorage?.getItem('agriman_sa_access_token'))
-  } catch {
-    return false
-  }
-}
+export { saApi }
 
 export const superAdminService = {
+  // Auth session management
+  ensureValidSession: () => ensureValidSuperAdminToken(),
+  refreshSession: () => refreshSuperAdminSession(),
+  logout: async () => {
+    const refreshToken = getSuperAdminRefreshToken()
+    const accessToken = getSuperAdminToken()
+    if (!accessToken && !refreshToken) return
+    try {
+      await saApi.post(
+        '/api/v1/auth/logout',
+        refreshToken ? { refreshToken } : {},
+        { _skipAutoRefresh: true }
+      )
+    } catch {
+      // Best-effort revocation; local session still clears
+    }
+  },
+
   // Dashboard
   getDashboard: async () => (await saApi.get('/api/v1/super-admin/dashboard')).data,
 
@@ -103,7 +333,10 @@ export const superAdminService = {
     })).data,
 
   // Modules
-  getModules: async () => (await saApi.get('/api/v1/super-admin/modules')).data,
+  getModules: async (companyId = null) =>
+    (await saApi.get('/api/v1/super-admin/modules', {
+      params: companyId ? { companyId } : {},
+    })).data,
   toggleModule: async (key, enabled) =>
     (await saApi.patch(`/api/v1/super-admin/modules/${encodeURIComponent(key)}`, { enabled })).data,
 

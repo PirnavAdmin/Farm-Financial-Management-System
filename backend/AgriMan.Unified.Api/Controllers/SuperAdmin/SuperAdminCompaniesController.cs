@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using AgriMan.Api.Data;
 using AgriMan.Api.Models;
 using AgriMan.Api.Services;
+using AgriMan.Unified.Api.Data.SuperAdmin;
 using AgriMan.Unified.Api.DTOs.SuperAdmin;
 using AgriMan.Unified.Api.Models.SuperAdmin;
 using Microsoft.AspNetCore.Authorization;
@@ -21,8 +22,41 @@ public class SuperAdminCompaniesController : ControllerBase
     {
         "Pending Approval",
         "Active",
+        "Inactive",
         "Suspended"
     };
+
+    private static bool IsCompanyOrganizationType(string? rawType)
+    {
+        if (string.IsNullOrWhiteSpace(rawType)) return false;
+        var t = rawType.Trim();
+        return t.Equals("Organization", StringComparison.OrdinalIgnoreCase)
+            || t.Equals("Company", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsValidEmailFormat(string? email)
+    {
+        if (string.IsNullOrWhiteSpace(email)) return false;
+        try
+        {
+            var addr = new global::System.Net.Mail.MailAddress(email.Trim());
+            return string.Equals(addr.Address, email.Trim(), StringComparison.OrdinalIgnoreCase)
+                && addr.Host.Contains('.');
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string DigitsOnly(string? value) =>
+        string.IsNullOrEmpty(value) ? string.Empty : new string(value.Where(char.IsDigit).ToArray());
+
+    private static bool IsValidPhoneFormat(string? phone)
+    {
+        var digits = DigitsOnly(phone);
+        return digits.Length >= 10 && digits.Length <= 15;
+    }
 
     private readonly ApplicationDbContext _context;
     private readonly IPasswordHasher _passwordHasher;
@@ -55,13 +89,27 @@ public class SuperAdminCompaniesController : ControllerBase
         if (!string.IsNullOrWhiteSpace(status) && !status.Equals("All", StringComparison.OrdinalIgnoreCase))
         {
             var normStatus = status.Trim().ToLower();
-            query = query.Where(c => c.Status.ToLower() == normStatus);
+            if (normStatus == "inactive_or_suspended")
+            {
+                query = query.Where(c => c.Status.ToLower() == "inactive" || c.Status.ToLower() == "suspended");
+            }
+            else
+            {
+                query = query.Where(c => c.Status.ToLower() == normStatus);
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(type) && !type.Equals("All", StringComparison.OrdinalIgnoreCase))
         {
             var normType = type.Trim().ToLower();
-            query = query.Where(c => c.Type.ToLower() == normType);
+            if (normType == "company" || normType == "organization")
+            {
+                query = query.Where(c => c.Type.ToLower() == "organization" || c.Type.ToLower() == "company");
+            }
+            else
+            {
+                query = query.Where(c => c.Type.ToLower() == normType);
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -75,6 +123,39 @@ public class SuperAdminCompaniesController : ControllerBase
                 c.Phone.ToLower().Contains(s));
         }
 
+        var allCompanySummaries = await _context.TenantCompanies
+            .AsNoTracking()
+            .Select(c => new { c.Id, c.Status, c.OwnerUserId })
+            .ToListAsync(cancellationToken);
+
+        var farmOwnerRoleIds = await _context.Roles
+            .AsNoTracking()
+            .Where(r => r.Name.ToLower() == "farm owner")
+            .Select(r => r.Id)
+            .ToListAsync(cancellationToken);
+
+        var farmOwnerUserCount = farmOwnerRoleIds.Count > 0
+            ? await _context.UserRoles
+                .AsNoTracking()
+                .Where(ur => farmOwnerRoleIds.Contains(ur.RoleId) && ur.User != null && !ur.User.IsDeleted)
+                .Select(ur => ur.UserId)
+                .Distinct()
+                .CountAsync(cancellationToken)
+            : allCompanySummaries.Count(c => c.OwnerUserId.HasValue);
+
+        var summary = new SuperAdminCompaniesSummaryDto
+        {
+            TotalRegisteredAccounts = allCompanySummaries.Count,
+            ActiveAccounts = allCompanySummaries.Count(c => c.Status.Equals("Active", StringComparison.OrdinalIgnoreCase)),
+            InactiveAccounts = allCompanySummaries.Count(c => c.Status.Equals("Inactive", StringComparison.OrdinalIgnoreCase)),
+            SuspendedAccounts = allCompanySummaries.Count(c => c.Status.Equals("Suspended", StringComparison.OrdinalIgnoreCase)),
+            InactiveOrSuspendedAccounts = allCompanySummaries.Count(c =>
+                c.Status.Equals("Inactive", StringComparison.OrdinalIgnoreCase) ||
+                c.Status.Equals("Suspended", StringComparison.OrdinalIgnoreCase)),
+            PendingApprovalAccounts = allCompanySummaries.Count(c => c.Status.Equals("Pending Approval", StringComparison.OrdinalIgnoreCase)),
+            TotalFarmOwners = farmOwnerUserCount
+        };
+
         var totalCount = await query.CountAsync(cancellationToken);
         var companies = await query
             .OrderByDescending(c => c.RegistrationDate)
@@ -84,21 +165,56 @@ public class SuperAdminCompaniesController : ControllerBase
             .ToListAsync(cancellationToken);
 
         var tenantIds = companies.Select(c => c.TenantId).ToList();
-        var userCounts = await _context.Users
-            .AsNoTracking()
-            .Where(u => u.TenantId != null && tenantIds.Contains(u.TenantId))
-            .GroupBy(u => u.TenantId!)
-            .Select(g => new { TenantId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.TenantId, x => x.Count, StringComparer.OrdinalIgnoreCase, cancellationToken);
+        var companyIds = companies.Select(c => c.Id).ToList();
 
-        var items = companies.Select(c => MapCompany(c, userCounts.TryGetValue(c.TenantId, out var cnt) ? cnt : 0)).ToList();
+        var tenantUsers = await _context.Users
+            .AsNoTracking()
+            .Where(u => (u.TenantId != null && tenantIds.Contains(u.TenantId)) ||
+                        (u.CompanyId.HasValue && companyIds.Contains(u.CompanyId.Value)))
+            .Select(u => new { u.Id, u.TenantId, u.CompanyId })
+            .ToListAsync(cancellationToken);
+
+        var userCountsByCompanyId = companies.ToDictionary(
+            c => c.Id,
+            c => tenantUsers.Count(u =>
+                u.CompanyId == c.Id ||
+                (!string.IsNullOrWhiteSpace(u.TenantId) &&
+                 u.TenantId.Equals(c.TenantId, StringComparison.OrdinalIgnoreCase))));
+
+        var globallyEnabledKeys = await _context.PlatformModules
+            .AsNoTracking()
+            .Where(m => m.IsEnabled)
+            .Select(m => m.Key)
+            .ToListAsync(cancellationToken);
+        var globalEnabledSet = new HashSet<string>(globallyEnabledKeys, StringComparer.OrdinalIgnoreCase);
+
+        var companyModuleRows = await _context.CompanyModules
+            .AsNoTracking()
+            .Where(cm => companyIds.Contains(cm.CompanyId))
+            .Select(cm => new { cm.CompanyId, cm.ModuleKey, cm.IsEnabled })
+            .ToListAsync(cancellationToken);
+
+        var enabledModCounts = companyIds.ToDictionary(
+            cid => cid,
+            cid =>
+            {
+                var rows = companyModuleRows.Where(cm => cm.CompanyId == cid).ToList();
+                if (rows.Count == 0) return globalEnabledSet.Count;
+                return rows.Count(r => r.IsEnabled && globalEnabledSet.Contains(r.ModuleKey));
+            });
+
+        var items = companies.Select(c => MapCompany(
+            c,
+            userCountsByCompanyId.TryGetValue(c.Id, out var cnt) ? cnt : 0,
+            enabledModCounts.TryGetValue(c.Id, out var mcnt) ? mcnt : globalEnabledSet.Count)).ToList();
 
         return Ok(new SuperAdminPagedResultDto<SuperAdminCompanyDto>
         {
             Items = items,
             TotalCount = totalCount,
             Page = page,
-            PageSize = pageSize
+            PageSize = pageSize,
+            Summary = summary
         });
     }
 
@@ -117,13 +233,24 @@ public class SuperAdminCompaniesController : ControllerBase
 
         var userCount = await _context.Users
             .AsNoTracking()
-            .CountAsync(u => u.TenantId == company.TenantId, cancellationToken);
+            .CountAsync(u => u.CompanyId == company.Id || u.TenantId == company.TenantId, cancellationToken);
 
-        var dto = MapCompany(company, userCount);
-        dto.EnabledModuleKeys = company.CompanyModules
-            .Where(cm => cm.IsEnabled)
-            .Select(cm => cm.ModuleKey)
-            .ToList();
+        var globalEnabledKeys = await _context.PlatformModules
+            .AsNoTracking()
+            .Where(m => m.IsEnabled)
+            .Select(m => m.Key)
+            .ToListAsync(cancellationToken);
+        var globalSet = new HashSet<string>(globalEnabledKeys, StringComparer.OrdinalIgnoreCase);
+
+        var effectiveKeys = company.CompanyModules.Count == 0
+            ? globalEnabledKeys
+            : company.CompanyModules
+                .Where(cm => cm.IsEnabled && globalSet.Contains(cm.ModuleKey))
+                .Select(cm => cm.ModuleKey)
+                .ToList();
+
+        var dto = MapCompany(company, userCount, effectiveKeys.Count);
+        dto.EnabledModuleKeys = effectiveKeys;
 
         return Ok(dto);
     }
@@ -136,7 +263,14 @@ public class SuperAdminCompaniesController : ControllerBase
             return BadRequest(ModelState);
         }
 
-        var isIndividual = request.RegistrationType.Equals("individual", StringComparison.OrdinalIgnoreCase);
+        var normRegType = request.RegistrationType?.Trim() ?? string.Empty;
+        if (!normRegType.Equals("individual", StringComparison.OrdinalIgnoreCase) &&
+            !normRegType.Equals("company", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new { message = "RegistrationType must be 'individual' or 'company'." });
+        }
+
+        var isIndividual = normRegType.Equals("individual", StringComparison.OrdinalIgnoreCase);
 
         string companyName;
         string companyType;
@@ -180,17 +314,61 @@ public class SuperAdminCompaniesController : ControllerBase
             regNumber = string.IsNullOrWhiteSpace(request.Company.RegistrationNumber) ? null : request.Company.RegistrationNumber.Trim();
             companyEmail = request.Company.Email.Trim();
             companyPhone = request.Company.Phone.Trim();
+            altContact = string.IsNullOrWhiteSpace(request.Owner.AltContact) ? null : request.Owner.AltContact.Trim();
             address = request.Company.Address.Trim();
+            photoName = string.IsNullOrWhiteSpace(request.Owner.PhotoName) ? null : request.Owner.PhotoName.Trim();
             ownerName = request.Owner.Name.Trim();
             ownerEmail = request.Owner.Email.Trim();
             ownerMobile = request.Owner.Mobile.Trim();
             suppliedPassword = request.Owner.Password;
         }
 
+        if (!IsValidEmailFormat(companyEmail) || !IsValidEmailFormat(ownerEmail))
+        {
+            return BadRequest(new { message = "Please enter a valid email address." });
+        }
+
+        if (!IsValidPhoneFormat(companyPhone) || !IsValidPhoneFormat(ownerMobile))
+        {
+            return BadRequest(new { message = "Please enter a valid 10-to-15 digit contact/mobile number." });
+        }
+
+        if (string.IsNullOrWhiteSpace(address) || address.Length < 5)
+        {
+            return BadRequest(new { message = "Complete address details are required." });
+        }
+
         var normOwnerEmail = ownerEmail.ToLower();
+        var normCompanyEmail = companyEmail.ToLower();
         if (await _context.Users.IgnoreQueryFilters().AnyAsync(u => u.Email.ToLower() == normOwnerEmail, cancellationToken))
         {
             return Conflict(new { message = $"A user account with email '{ownerEmail}' already exists." });
+        }
+
+        if (await _context.TenantCompanies.IgnoreQueryFilters().AnyAsync(c => !c.IsDeleted && c.Email.ToLower() == normCompanyEmail, cancellationToken))
+        {
+            return Conflict(new { message = $"A company account with email '{companyEmail}' already exists." });
+        }
+
+        var cleanOwnerDigits = DigitsOnly(ownerMobile);
+        var existingUserPhones = await _context.Users.IgnoreQueryFilters()
+            .Where(u => u.MobileNumber != null && !u.IsDeleted)
+            .Select(u => u.MobileNumber!)
+            .ToListAsync(cancellationToken);
+        if (existingUserPhones.Any(p => DigitsOnly(p) == cleanOwnerDigits))
+        {
+            return Conflict(new { message = $"A user account with mobile number '{ownerMobile}' already exists." });
+        }
+
+        if (!string.IsNullOrWhiteSpace(regNumber))
+        {
+            var normReg = regNumber.ToLower();
+            var dupReg = await _context.TenantCompanies.IgnoreQueryFilters()
+                .AnyAsync(c => !c.IsDeleted && c.RegistrationNumber != null && c.RegistrationNumber.ToLower() == normReg, cancellationToken);
+            if (dupReg)
+            {
+                return Conflict(new { message = $"A company with registration number '{regNumber}' is already registered." });
+            }
         }
 
         var farmOwnerRole = await _context.Roles
@@ -202,6 +380,10 @@ public class SuperAdminCompaniesController : ControllerBase
                 message = "The 'Farm Owner' role is not configured yet. Restart the API to run role seeding."
             });
         }
+
+        await using var transaction = _context.Database.IsRelational()
+            ? await _context.Database.BeginTransactionAsync(cancellationToken)
+            : null;
 
         var code = await GenerateNextCompanyCodeAsync(cancellationToken);
         var tenantId = $"tenant-{code.ToLowerInvariant()}-{Guid.NewGuid().ToString("N")[..8]}";
@@ -255,6 +437,9 @@ public class SuperAdminCompaniesController : ControllerBase
         _context.TenantCompanies.Add(company);
         await _context.SaveChangesAsync(cancellationToken);
 
+        ownerUser.CompanyId = company.Id;
+        await _context.SaveChangesAsync(cancellationToken);
+
         // Enable all globally enabled platform modules for the new company
         var enabledModules = await _context.PlatformModules
             .AsNoTracking()
@@ -274,16 +459,22 @@ public class SuperAdminCompaniesController : ControllerBase
             await _context.SaveChangesAsync(cancellationToken);
         }
 
+        if (transaction != null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        var displayRegType = IsCompanyOrganizationType(company.Type) ? "Company" : "Individual";
         await _auditService.LogActionAsync(
             actorId,
             actorName,
             "CREATE",
             "TenantCompany",
             company.Code,
-            $"Onboarded {company.Type} company '{company.Name}' ({company.Code}) with primary Farm Owner '{ownerUser.Name}'.",
+            $"Company ID: {company.Code} | Name: {company.Name} | Type: {displayRegType} | Primary Owner: {ownerUser.Name} | Status: {company.Status} | Default Modules: {enabledModules.Count} | Result: Success",
             ip);
 
-        var companyDto = MapCompany(company, 1);
+        var companyDto = MapCompany(company, 1, enabledModules.Count);
         companyDto.EnabledModuleKeys = enabledModules;
 
         return StatusCode(StatusCodes.Status201Created, new CreateCompanyResultDto
@@ -325,34 +516,85 @@ public class SuperAdminCompaniesController : ControllerBase
             return NotFound(new { message = "Company not found." });
         }
 
-        company.Name = request.Name.Trim();
+        var nextEmail = request.Email.Trim();
+        var nextPhone = request.Phone.Trim();
+        var nextRegNumber = string.IsNullOrWhiteSpace(request.RegistrationNumber) ? null : request.RegistrationNumber.Trim();
+
+        if (!IsValidEmailFormat(nextEmail))
+        {
+            return BadRequest(new { message = "Please enter a valid email address." });
+        }
+
+        if (!IsValidPhoneFormat(nextPhone))
+        {
+            return BadRequest(new { message = "Please enter a valid 10-to-15 digit contact number." });
+        }
+
         if (!string.IsNullOrWhiteSpace(request.Type))
         {
-            company.Type = request.Type.Trim();
+            var currentIsOrg = IsCompanyOrganizationType(company.Type);
+            var incomingIsOrg = IsCompanyOrganizationType(request.Type);
+            if (currentIsOrg != incomingIsOrg)
+            {
+                return BadRequest(new { message = "Registration type cannot be changed after account creation." });
+            }
         }
-        company.RegistrationNumber = string.IsNullOrWhiteSpace(request.RegistrationNumber) ? null : request.RegistrationNumber.Trim();
+
+        var normEmail = nextEmail.ToLower();
+        if (await _context.TenantCompanies.IgnoreQueryFilters().AnyAsync(c => c.Id != id && !c.IsDeleted && c.Email.ToLower() == normEmail, cancellationToken))
+        {
+            return Conflict(new { message = $"Another company account is already using email '{nextEmail}'." });
+        }
+
+        if (!string.IsNullOrWhiteSpace(nextRegNumber))
+        {
+            var normReg = nextRegNumber.ToLower();
+            if (await _context.TenantCompanies.IgnoreQueryFilters().AnyAsync(c => c.Id != id && !c.IsDeleted && c.RegistrationNumber != null && c.RegistrationNumber.ToLower() == normReg, cancellationToken))
+            {
+                return Conflict(new { message = $"Another company account is already using registration number '{nextRegNumber}'." });
+            }
+        }
+
+        var prevName = company.Name;
+        var prevEmail = company.Email;
+        var prevPhone = company.Phone;
+
+        company.Name = request.Name.Trim();
+        company.RegistrationNumber = nextRegNumber;
         company.OwnerName = request.OwnerName.Trim();
-        company.Email = request.Email.Trim();
-        company.Phone = request.Phone.Trim();
+        company.Email = nextEmail;
+        company.Phone = nextPhone;
         company.AltContact = string.IsNullOrWhiteSpace(request.AltContact) ? null : request.AltContact.Trim();
         company.Address = request.Address.Trim();
         company.UpdatedAt = DateTime.UtcNow;
+
+        if (company.OwnerUserId.HasValue)
+        {
+            var ownerUser = await _context.Users.FirstOrDefaultAsync(u => u.Id == company.OwnerUserId.Value, cancellationToken);
+            if (ownerUser != null)
+            {
+                ownerUser.Name = company.OwnerName;
+                ownerUser.AltContact = company.AltContact;
+            }
+        }
 
         await _context.SaveChangesAsync(cancellationToken);
 
         var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
         var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+        var displayType = IsCompanyOrganizationType(company.Type) ? "Company" : "Individual";
         await _auditService.LogActionAsync(
             actorId,
             actorName,
             "UPDATE",
             "TenantCompany",
             company.Code,
-            $"Updated company '{company.Name}' ({company.Code}).",
+            $"Company ID: {company.Code} | Type: {displayType} | Name: '{prevName}' -> '{company.Name}' | Email: '{prevEmail}' -> '{company.Email}' | Phone: '{prevPhone}' -> '{company.Phone}' | Result: Success",
             ip);
 
-        var userCount = await _context.Users.CountAsync(u => u.TenantId == company.TenantId, cancellationToken);
-        return Ok(MapCompany(company, userCount));
+        var userCount = await _context.Users.CountAsync(u => u.CompanyId == company.Id || u.TenantId == company.TenantId, cancellationToken);
+        var enabledModCount = await GetEnabledModuleCountForCompanyAsync(company.Id, cancellationToken);
+        return Ok(MapCompany(company, userCount, enabledModCount));
     }
 
     [HttpPatch("{id:int}/status")]
@@ -360,7 +602,7 @@ public class SuperAdminCompaniesController : ControllerBase
     {
         if (!ModelState.IsValid || !ValidStatuses.Contains(request.Status.Trim()))
         {
-            return BadRequest(new { message = "Status must be one of: Pending Approval, Active, Suspended." });
+            return BadRequest(new { message = "Status must be one of: Pending Approval, Active, Inactive, Suspended." });
         }
 
         var company = await _context.TenantCompanies.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
@@ -384,11 +626,11 @@ public class SuperAdminCompaniesController : ControllerBase
             company.ApprovedByUserId ??= actorId;
         }
 
-        // Revoke active refresh tokens for all users of a suspended company
-        if (normalizedStatus == "Suspended")
+        // Revoke active refresh tokens for all users of an inactive or suspended company
+        if (normalizedStatus is "Suspended" or "Inactive")
         {
             var tenantUserIds = await _context.Users
-                .Where(u => u.TenantId == company.TenantId)
+                .Where(u => u.CompanyId == company.Id || u.TenantId == company.TenantId)
                 .Select(u => u.Id)
                 .ToListAsync(cancellationToken);
 
@@ -403,17 +645,27 @@ public class SuperAdminCompaniesController : ControllerBase
 
         await _context.SaveChangesAsync(cancellationToken);
 
+        var auditAction = normalizedStatus switch
+        {
+            "Suspended" => "SUSPEND",
+            "Inactive" => "DEACTIVATE",
+            "Active" => previousStatus == "Pending Approval" ? "APPROVE" : "ACTIVATE",
+            _ => "UPDATE"
+        };
+        var displayType = IsCompanyOrganizationType(company.Type) ? "Company" : "Individual";
+
         await _auditService.LogActionAsync(
             actorId,
             actorName,
-            normalizedStatus == "Suspended" ? "SUSPEND" : (normalizedStatus == "Active" ? "APPROVE" : "UPDATE"),
+            auditAction,
             "TenantCompany",
             company.Code,
-            $"Changed company '{company.Name}' ({company.Code}) status from '{previousStatus}' to '{normalizedStatus}'.",
+            $"Company ID: {company.Code} | Name: {company.Name} | Type: {displayType} | Status: {previousStatus} -> {normalizedStatus} | Result: Success",
             ip);
 
-        var userCount = await _context.Users.CountAsync(u => u.TenantId == company.TenantId, cancellationToken);
-        return Ok(MapCompany(company, userCount));
+        var userCount = await _context.Users.CountAsync(u => u.CompanyId == company.Id || u.TenantId == company.TenantId, cancellationToken);
+        var enabledModCount = await GetEnabledModuleCountForCompanyAsync(company.Id, cancellationToken);
+        return Ok(MapCompany(company, userCount, enabledModCount));
     }
 
     [HttpDelete("{id:int}")]
@@ -428,17 +680,32 @@ public class SuperAdminCompaniesController : ControllerBase
         company.IsDeleted = true;
         company.Status = "Suspended";
         company.UpdatedAt = DateTime.UtcNow;
+
+        var tenantUserIds = await _context.Users
+            .Where(u => u.CompanyId == company.Id || u.TenantId == company.TenantId)
+            .Select(u => u.Id)
+            .ToListAsync(cancellationToken);
+
+        if (tenantUserIds.Count > 0)
+        {
+            var tokens = await _context.RefreshTokens
+                .Where(rt => tenantUserIds.Contains(rt.UserId) && !rt.IsRevoked)
+                .ToListAsync(cancellationToken);
+            foreach (var t in tokens) t.IsRevoked = true;
+        }
+
         await _context.SaveChangesAsync(cancellationToken);
 
         var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
         var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+        var displayType = IsCompanyOrganizationType(company.Type) ? "Company" : "Individual";
         await _auditService.LogActionAsync(
             actorId,
             actorName,
             "DELETE",
             "TenantCompany",
             company.Code,
-            $"Archived company '{company.Name}' ({company.Code}).",
+            $"Company ID: {company.Code} | Name: {company.Name} | Type: {displayType} | Action: Archived / Soft Deleted | Result: Success",
             ip);
 
         return NoContent();
@@ -456,7 +723,7 @@ public class SuperAdminCompaniesController : ControllerBase
         var users = await _context.Users
             .AsNoTracking()
             .Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
-            .Where(u => u.TenantId == company.TenantId)
+            .Where(u => u.CompanyId == company.Id || u.TenantId == company.TenantId)
             .OrderByDescending(u => u.CreatedAt)
             .ToListAsync(cancellationToken);
 
@@ -500,21 +767,42 @@ public class SuperAdminCompaniesController : ControllerBase
         }
 
         var normKey = moduleKey.Trim();
-        var exists = await _context.PlatformModules.AnyAsync(m => m.Key.ToLower() == normKey.ToLower(), cancellationToken);
-        if (!exists)
+        var platformModule = await _context.PlatformModules
+            .FirstOrDefaultAsync(m => m.Key.ToLower() == normKey.ToLower(), cancellationToken);
+        if (platformModule == null)
         {
             return NotFound(new { message = $"Module '{normKey}' does not exist." });
         }
 
+        if (SuperAdminModuleCatalog.IsProtectedModule(platformModule.Key) && !request.IsEnabled)
+        {
+            return BadRequest(new
+            {
+                message = $"Core module '{platformModule.Name}' is protected by system policy and cannot be disabled for companies."
+            });
+        }
+
+        if (!platformModule.IsEnabled && request.IsEnabled)
+        {
+            return BadRequest(new
+            {
+                message = $"Module '{platformModule.Name}' is currently disabled platform-wide. Enable it globally before granting company access."
+            });
+        }
+
         var entry = await _context.CompanyModules
             .FirstOrDefaultAsync(cm => cm.CompanyId == id && cm.ModuleKey.ToLower() == normKey.ToLower(), cancellationToken);
+
+        var previousEnabled = entry?.IsEnabled ?? platformModule.IsEnabled;
+        var previousStatus = previousEnabled ? "Enabled" : "Disabled";
+        var updatedStatus = request.IsEnabled ? "Enabled" : "Disabled";
 
         if (entry == null)
         {
             entry = new CompanyModule
             {
                 CompanyId = id,
-                ModuleKey = normKey,
+                ModuleKey = platformModule.Key,
                 IsEnabled = request.IsEnabled,
                 UpdatedAt = DateTime.UtcNow
             };
@@ -535,11 +823,20 @@ public class SuperAdminCompaniesController : ControllerBase
             actorName,
             "UPDATE",
             "CompanyModule",
-            $"{company.Code}:{normKey}",
-            $"{(request.IsEnabled ? "Enabled" : "Disabled")} module '{normKey}' for company '{company.Name}'.",
+            $"{company.Code}:{platformModule.Key}",
+            $"Scope: Company {company.Name} ({company.Code}) | Module: {platformModule.Name} | Status: {previousStatus} -> {updatedStatus} | Result: Success",
             ip);
 
-        return Ok(new { companyId = id, moduleKey = normKey, isEnabled = request.IsEnabled });
+        return Ok(new
+        {
+            companyId = id,
+            moduleKey = platformModule.Key,
+            name = platformModule.Name,
+            isEnabled = request.IsEnabled,
+            globalEnabled = platformModule.IsEnabled,
+            effectiveEnabled = platformModule.IsEnabled && request.IsEnabled,
+            updatedAt = entry.UpdatedAt
+        });
     }
 
     private async Task<string> GenerateNextCompanyCodeAsync(CancellationToken cancellationToken)
@@ -578,7 +875,25 @@ public class SuperAdminCompaniesController : ControllerBase
         return $"Agri@{Convert.ToBase64String(bytes).Replace("+", "x").Replace("/", "y")[..10]}";
     }
 
-    private static SuperAdminCompanyDto MapCompany(TenantCompany c, int userCount) => new()
+    private async Task<int> GetEnabledModuleCountForCompanyAsync(int companyId, CancellationToken cancellationToken)
+    {
+        var globalEnabledKeys = await _context.PlatformModules
+            .AsNoTracking()
+            .Where(m => m.IsEnabled)
+            .Select(m => m.Key)
+            .ToListAsync(cancellationToken);
+        var globalSet = new HashSet<string>(globalEnabledKeys, StringComparer.OrdinalIgnoreCase);
+
+        var companyRows = await _context.CompanyModules
+            .AsNoTracking()
+            .Where(cm => cm.CompanyId == companyId)
+            .ToListAsync(cancellationToken);
+
+        if (companyRows.Count == 0) return globalSet.Count;
+        return companyRows.Count(cm => cm.IsEnabled && globalSet.Contains(cm.ModuleKey));
+    }
+
+    private static SuperAdminCompanyDto MapCompany(TenantCompany c, int userCount, int enabledModuleCount = 0) => new()
     {
         Id = c.Id,
         Code = c.Code,
@@ -597,6 +912,7 @@ public class SuperAdminCompaniesController : ControllerBase
         Status = c.Status,
         StatusReason = c.StatusReason,
         ApprovedAt = c.ApprovedAt,
-        UserCount = userCount
+        UserCount = userCount,
+        EnabledModuleCount = enabledModuleCount
     };
 }

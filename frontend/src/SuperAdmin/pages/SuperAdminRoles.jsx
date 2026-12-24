@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
   Layers,
@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import ConfirmActionModal from '../components/ConfirmActionModal.jsx'
 import RoleFormModal from '../components/RoleFormModal.jsx'
+import SaveToast from '../../components/SaveToast.jsx'
 import superAdminService, { hasSuperAdminToken } from '../../services/superAdminService.js'
 import { PERMISSION_MODULES } from '../data/superAdminDemoData.js'
 import {
@@ -79,7 +80,6 @@ function chooseSelectedRole(names, preferredRole) {
 export default function SuperAdminRoles() {
   const isLive = hasSuperAdminToken()
   const sessionInfo = getCurrentSuperAdminSessionInfo()
-  const canManageRoles = canCurrentUserManageRoles(isLive, sessionInfo)
 
   const [modules, setModules] = useState([])
   const [rolesList, setRolesList] = useState([])
@@ -93,19 +93,34 @@ export default function SuperAdminRoles() {
   const [hasLoaded, setHasLoaded] = useState(false)
   const [loadError, setLoadError] = useState('')
 
+  const canManageRoles = canCurrentUserManageRoles(isLive, sessionInfo, hasLoaded)
+
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
   const cardTabRefs = useRef({})
+  const permissionsPanelRef = useRef(null)
+  const selectionSyncSeqRef = useRef(0)
+  const dirtyDuringSyncRef = useRef(false)
 
   const [pendingAction, setPendingAction] = useState(null) // { type: 'switch' | 'refresh', targetRole?: string }
   const [roleModalState, setRoleModalState] = useState(null) // { mode: 'create' | 'edit', role?: object }
   const [modalSubmitting, setModalSubmitting] = useState(false)
-  const [modalError, setModalError] = useState('')
   const [roleToDelete, setRoleToDelete] = useState(null)
   const [deletingRole, setDeletingRole] = useState(false)
-  const [feedback, setFeedback] = useState(null) // { type: 'success' | 'error' | 'info', text: string }
+  const [toast, setToast] = useState(null)
+  const toastSeqRef = useRef(0)
 
-  const applyNormalizedData = useCallback((res, preferredRole) => {
+  const showToast = ({ variant = 'success', title, message = '' }) => {
+    toastSeqRef.current += 1
+    setToast({
+      id: toastSeqRef.current,
+      variant,
+      title,
+      message,
+    })
+  }
+
+  const applyNormalizedData = (res, preferredRole) => {
     const { serverModules, names, metaMap, matrixMap, list } = normalizeRolesResponse(res)
     const nextSelected = chooseSelectedRole(names, preferredRole)
     setModules(serverModules)
@@ -117,29 +132,26 @@ export default function SuperAdminRoles() {
     setDraftPerms(cloneRolePermissions(matrixMap[nextSelected] || {}, serverModules))
     setHasLoaded(true)
     setLoadError('')
-  }, [])
+  }
 
-  const reloadRoles = useCallback(
-    async ({ preferredRole, preserveFeedback = false } = {}) => {
-      if (!isLive) return
-      setLoading(true)
-      setLoadError('')
-      if (!preserveFeedback) {
-        setFeedback(null)
+  const reloadRoles = async ({ preferredRole, notifyOnSuccess = false } = {}) => {
+    if (!isLive) return
+    setLoading(true)
+    setLoadError('')
+    try {
+      const res = await superAdminService.getRoles()
+      applyNormalizedData(res, preferredRole)
+      if (notifyOnSuccess) {
+        showToast({ variant: 'success', title: 'Roles refreshed successfully!' })
       }
-      try {
-        const res = await superAdminService.getRoles()
-        applyNormalizedData(res, preferredRole)
-      } catch (err) {
-        const msg = err?.friendlyMessage || err?.message || 'Could not load roles from server.'
-        setLoadError(msg)
-        setFeedback({ type: 'error', text: msg })
-      } finally {
-        setLoading(false)
-      }
-    },
-    [applyNormalizedData, isLive]
-  )
+    } catch (err) {
+      const msg = err?.friendlyMessage || err?.message || 'Could not load roles from server.'
+      setLoadError(msg)
+      showToast({ variant: 'error', title: 'Failed to load roles', message: msg })
+    } finally {
+      setLoading(false)
+    }
+  }
 
   useEffect(() => {
     if (!isLive) return undefined
@@ -148,12 +160,28 @@ export default function SuperAdminRoles() {
       try {
         const res = await superAdminService.getRoles()
         if (!active) return
-        applyNormalizedData(res)
+        const { serverModules, names, metaMap, matrixMap, list } = normalizeRolesResponse(res)
+        const nextSelected = chooseSelectedRole(names)
+        setModules(serverModules)
+        setRolesList(list)
+        setRoleNames(names)
+        setRoleMetaMap(metaMap)
+        setSavedMatrix(matrixMap)
+        setSelectedRole(nextSelected)
+        setDraftPerms(cloneRolePermissions(matrixMap[nextSelected] || {}, serverModules))
+        setHasLoaded(true)
+        setLoadError('')
       } catch (err) {
         if (!active) return
         const msg = err?.friendlyMessage || err?.message || 'Could not load roles from server.'
         setLoadError(msg)
-        setFeedback({ type: 'error', text: msg })
+        toastSeqRef.current += 1
+        setToast({
+          id: toastSeqRef.current,
+          variant: 'error',
+          title: 'Failed to load roles',
+          message: msg,
+        })
       } finally {
         if (active) setLoading(false)
       }
@@ -161,7 +189,7 @@ export default function SuperAdminRoles() {
     return () => {
       active = false
     }
-  }, [applyNormalizedData, isLive])
+  }, [isLive])
 
   const kpis = useMemo(
     () =>
@@ -219,19 +247,61 @@ export default function SuperAdminRoles() {
     return !areRolePermissionsEqual(draftPerms, savedRolePerms, modules)
   }, [draftPerms, isReadOnlyRole, modules, savedRolePerms, selectedRole])
 
-  const applyRoleSelection = (nextRole) => {
-    setSelectedRole(nextRole)
-    setDraftPerms(cloneRolePermissions(savedMatrix[nextRole] || {}, modules))
-    setFeedback(null)
+  const scrollToPermissionsPanel = () => {
+    if (typeof window === 'undefined') return
+    window.requestAnimationFrame(() => {
+      permissionsPanelRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      })
+    })
   }
 
-  const requestRoleSwitch = (nextRole) => {
-    if (!nextRole || nextRole === selectedRole || saving || loading) return
+  const syncSelectedRoleFromServer = async (targetRole) => {
+    if (!isLive || !targetRole) return
+    const reqSeq = ++selectionSyncSeqRef.current
+    try {
+      const res = await superAdminService.getRoles()
+      if (selectionSyncSeqRef.current !== reqSeq) return
+      const { serverModules, names, metaMap, matrixMap, list } = normalizeRolesResponse(res)
+      setModules(serverModules)
+      setRolesList(list)
+      setRoleNames(names)
+      setRoleMetaMap(metaMap)
+      setSavedMatrix(matrixMap)
+      setHasLoaded(true)
+      setLoadError('')
+      if (!dirtyDuringSyncRef.current && names.includes(targetRole)) {
+        setDraftPerms(cloneRolePermissions(matrixMap[targetRole] || {}, serverModules))
+      }
+    } catch {
+      // Keep currently loaded role permissions if background refresh fails
+    }
+  }
+
+  const applyRoleSelection = (nextRole, { scrollToTable = false } = {}) => {
+    dirtyDuringSyncRef.current = false
+    setSelectedRole(nextRole)
+    setDraftPerms(cloneRolePermissions(savedMatrix[nextRole] || {}, modules))
+    if (scrollToTable) {
+      scrollToPermissionsPanel()
+    }
+    syncSelectedRoleFromServer(nextRole)
+  }
+
+  const requestRoleSwitch = (nextRole, { scrollToTable = true } = {}) => {
+    if (!nextRole || saving || loading) return
+    if (nextRole === selectedRole) {
+      if (scrollToTable) {
+        scrollToPermissionsPanel()
+      }
+      return
+    }
     if (hasUnsavedChanges) {
       setPendingAction({ type: 'switch', targetRole: nextRole })
       return
     }
-    applyRoleSelection(nextRole)
+    applyRoleSelection(nextRole, { scrollToTable })
   }
 
   const requestRefresh = () => {
@@ -240,7 +310,7 @@ export default function SuperAdminRoles() {
       setPendingAction({ type: 'refresh', targetRole: selectedRole })
       return
     }
-    reloadRoles({ preferredRole: selectedRole })
+    reloadRoles({ preferredRole: selectedRole, notifyOnSuccess: true })
   }
 
   const handleConfirmPendingAction = () => {
@@ -248,11 +318,12 @@ export default function SuperAdminRoles() {
     const currentAction = pendingAction
     setPendingAction(null)
     if (currentAction.type === 'switch' && currentAction.targetRole) {
-      applyRoleSelection(currentAction.targetRole)
+      showToast({ variant: 'warning', title: 'Unsaved changes discarded.' })
+      applyRoleSelection(currentAction.targetRole, { scrollToTable: true })
       return
     }
     if (currentAction.type === 'refresh') {
-      reloadRoles({ preferredRole: selectedRole })
+      reloadRoles({ preferredRole: selectedRole, notifyOnSuccess: true })
     }
   }
 
@@ -272,12 +343,13 @@ export default function SuperAdminRoles() {
     e.preventDefault()
     const nextRole = roleNames[targetIdx]
     cardTabRefs.current[nextRole]?.focus()
-    requestRoleSwitch(nextRole)
+    requestRoleSwitch(nextRole, { scrollToTable: true })
   }
 
   const handleToggleCell = (moduleKey, actionKey) => {
     if (isReadOnlyRole || saving) return
     if (!isModuleActionApplicable(moduleKey, actionKey)) return
+    dirtyDuringSyncRef.current = true
     setDraftPerms((prev) => ({
       ...prev,
       [moduleKey]: {
@@ -285,25 +357,19 @@ export default function SuperAdminRoles() {
         [actionKey]: !prev?.[moduleKey]?.[actionKey],
       },
     }))
-    if (feedback?.type === 'success' || feedback?.type === 'info') {
-      setFeedback(null)
-    }
   }
 
   const handleDiscard = () => {
     if (saving || !selectedRole) return
+    dirtyDuringSyncRef.current = false
     setDraftPerms(cloneRolePermissions(savedRolePerms, modules))
-    setFeedback({
-      type: 'info',
-      text: `Discarded unsaved permission changes for ${selectedRoleDisplay}.`,
-    })
+    showToast({ variant: 'warning', title: 'Unsaved changes discarded.' })
   }
 
   const handleSavePermissions = async () => {
     if (isReadOnlyRole || !hasUnsavedChanges || !selectedRole || savingRef.current) return
     savingRef.current = true
     setSaving(true)
-    setFeedback(null)
 
     const payloadPermissions = sanitizePermissionsForSave(draftPerms, savedRolePerms, modules)
 
@@ -318,14 +384,12 @@ export default function SuperAdminRoles() {
         prev.map((r) => (r.name === selectedRole ? { ...r, permissions: committed } : r))
       )
       setDraftPerms(cloneRolePermissions(committed, modules))
-      setFeedback({
-        type: 'success',
-        text: `Saved permission changes for ${selectedRoleDisplay}.`,
-      })
+      showToast({ variant: 'success', title: 'Permissions saved successfully!' })
     } catch (err) {
-      setFeedback({
-        type: 'error',
-        text:
+      showToast({
+        variant: 'error',
+        title: 'Failed to save permissions',
+        message:
           err?.friendlyMessage ||
           err?.message ||
           `Failed to save permissions for ${selectedRoleDisplay}. Your unsaved changes have been retained.`,
@@ -338,20 +402,17 @@ export default function SuperAdminRoles() {
 
   const openCreateRoleModal = () => {
     if (!canManageRoles) return
-    setModalError('')
     setRoleModalState({ mode: 'create', role: null })
   }
 
   const openEditRoleModal = (role) => {
-    if (!canEditRoleMetadata(role?.name, canManageRoles)) return
-    setModalError('')
+    if (!canEditRoleMetadata(role, canManageRoles)) return
     setRoleModalState({ mode: 'edit', role })
   }
 
   const handleRoleFormSubmit = async ({ name, description, isActive, permissions }) => {
     if (!roleModalState || modalSubmitting) return
     setModalSubmitting(true)
-    setModalError('')
 
     try {
       if (roleModalState.mode === 'create') {
@@ -368,34 +429,40 @@ export default function SuperAdminRoles() {
             const payloadPerms = sanitizePermissionsForSave(permissions, emptySaved, modules)
             await superAdminService.replaceRolePermissions(createdName, payloadPerms)
           } catch (permErr) {
-            permissionWarning = ` Role was created, but saving initial permissions failed: ${permErr?.friendlyMessage || permErr?.message || 'Unknown error'}.`
+            permissionWarning = permErr?.friendlyMessage || permErr?.message || 'Initial permissions failed to save.'
           }
         }
         setRoleModalState(null)
-        await reloadRoles({ preferredRole: createdName, preserveFeedback: true })
-        setFeedback({
-          type: permissionWarning ? 'info' : 'success',
-          text: `Role "${createdName}" created successfully.${permissionWarning}`,
-        })
+        await reloadRoles({ preferredRole: createdName })
+        if (permissionWarning) {
+          showToast({
+            variant: 'warning',
+            title: 'Role created with partial changes',
+            message: `Role "${createdName}" created, but initial permissions failed: ${permissionWarning}`,
+          })
+        } else {
+          showToast({ variant: 'success', title: 'Role created successfully!' })
+        }
       } else {
         const targetRole = roleModalState.role
         const updated = await superAdminService.updateRole(targetRole.id, {
           name,
-          description: description || null,
+          description: description ?? '',
           isActive,
         })
         const nextName = updated?.name || name
         const preferred =
           selectedRole === targetRole.name ? nextName : selectedRole || nextName
         setRoleModalState(null)
-        await reloadRoles({ preferredRole: preferred, preserveFeedback: true })
-        setFeedback({
-          type: 'success',
-          text: `Updated role "${nextName}".`,
-        })
+        await reloadRoles({ preferredRole: preferred })
+        showToast({ variant: 'success', title: 'Role updated successfully!' })
       }
     } catch (err) {
-      setModalError(err?.friendlyMessage || err?.message || 'Failed to save role.')
+      showToast({
+        variant: 'error',
+        title: roleModalState.mode === 'create' ? 'Failed to create role' : 'Failed to update role',
+        message: err?.friendlyMessage || err?.message || 'Failed to save role.',
+      })
     } finally {
       setModalSubmitting(false)
     }
@@ -404,7 +471,6 @@ export default function SuperAdminRoles() {
   const handleConfirmDeleteRole = async () => {
     if (!roleToDelete || deletingRole) return
     setDeletingRole(true)
-    setFeedback(null)
 
     const target = roleToDelete
     try {
@@ -412,16 +478,14 @@ export default function SuperAdminRoles() {
       setRoleToDelete(null)
       const fallbackRole =
         selectedRole === target.name ? undefined : selectedRole
-      await reloadRoles({ preferredRole: fallbackRole, preserveFeedback: true })
-      setFeedback({
-        type: 'success',
-        text: `Deleted role "${formatRoleDisplayName(target.name)}".`,
-      })
+      await reloadRoles({ preferredRole: fallbackRole })
+      showToast({ variant: 'success', title: 'Role deleted successfully!' })
     } catch (err) {
       setRoleToDelete(null)
-      setFeedback({
-        type: 'error',
-        text:
+      showToast({
+        variant: 'error',
+        title: 'Failed to delete role',
+        message:
           err?.friendlyMessage ||
           err?.message ||
           `Failed to delete role "${formatRoleDisplayName(target.name)}".`,
@@ -467,23 +531,6 @@ export default function SuperAdminRoles() {
           )}
         </div>
       </div>
-
-      {feedback && (
-        <div
-          className={`sa-feedback-banner ${feedback.type === 'error' ? 'error' : feedback.type === 'info' ? 'info' : ''}`}
-          role={feedback.type === 'error' ? 'alert' : 'status'}
-        >
-          <span>{feedback.text}</span>
-          <button
-            type="button"
-            className="sa-feedback-close"
-            onClick={() => setFeedback(null)}
-            aria-label="Dismiss message"
-          >
-            <X size={15} aria-hidden="true" />
-          </button>
-        </div>
-      )}
 
       <div className="sa-kpi-grid sa-roles-kpi-grid" aria-label="Roles and permissions summary">
         <div className="sa-kpi-card">
@@ -586,7 +633,7 @@ export default function SuperAdminRoles() {
                 const isSelected = selectedRole === role.name
                 const displayName = formatRoleDisplayName(role.name)
                 const roleType = getRoleTypeLabel(role.name)
-                const editableMeta = canEditRoleMetadata(role.name, canManageRoles)
+                const editableMeta = canEditRoleMetadata(role, canManageRoles)
                 const deletable = canDeleteCustomRole(role, canManageRoles)
                 const descriptionText = getRoleDescription(role.name, role.description)
 
@@ -594,6 +641,7 @@ export default function SuperAdminRoles() {
                   <div
                     key={role.id || role.name}
                     className={`sa-role-card${isSelected ? ' active' : ''}${role.isActive ? '' : ' inactive'}`}
+                    onClick={() => requestRoleSwitch(role.name)}
                   >
                     <button
                       ref={(el) => {
@@ -607,7 +655,10 @@ export default function SuperAdminRoles() {
                       aria-controls="sa-role-permissions-panel"
                       tabIndex={isSelected ? 0 : -1}
                       className="sa-role-card-select"
-                      onClick={() => requestRoleSwitch(role.name)}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        requestRoleSwitch(role.name)
+                      }}
                       onKeyDown={(e) => handleCardTabKeyDown(e, idx)}
                     >
                       <div className="sa-role-card-top">
@@ -649,7 +700,10 @@ export default function SuperAdminRoles() {
                           <button
                             type="button"
                             className="sa-icon-btn"
-                            onClick={() => openEditRoleModal(role)}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              openEditRoleModal(role)
+                            }}
                             aria-label={`Edit ${displayName}`}
                             title={`Edit ${displayName}`}
                             disabled={loading || saving || modalSubmitting || deletingRole}
@@ -659,7 +713,8 @@ export default function SuperAdminRoles() {
                           <button
                             type="button"
                             className="sa-icon-btn danger"
-                            onClick={() => {
+                            onClick={(e) => {
+                              e.stopPropagation()
                               if (!deletable) return
                               setRoleToDelete(role)
                             }}
@@ -690,8 +745,9 @@ export default function SuperAdminRoles() {
 
       {selectedRole && hasLoaded && (
         <section
+          ref={permissionsPanelRef}
           id="sa-role-permissions-panel"
-          className="sa-card"
+          className="sa-card sa-roles-permissions-card"
           role="tabpanel"
           aria-labelledby={
             roleNames.includes(selectedRole)
@@ -879,7 +935,6 @@ export default function SuperAdminRoles() {
           modules={modules}
           existingNames={roleNames}
           submitting={modalSubmitting}
-          submitError={modalError}
           onSubmit={handleRoleFormSubmit}
           onClose={() => {
             if (!modalSubmitting) setRoleModalState(null)
@@ -916,6 +971,12 @@ export default function SuperAdminRoles() {
           }}
         />
       )}
+
+      <SaveToast
+        toast={toast}
+        onDismiss={() => setToast(null)}
+        duration={3500}
+      />
     </div>
   )
 }

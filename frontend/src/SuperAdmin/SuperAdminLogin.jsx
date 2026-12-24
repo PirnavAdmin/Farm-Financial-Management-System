@@ -3,16 +3,62 @@ import { AlertCircle, ArrowLeft, ArrowRight, Eye, EyeOff, Lock, Mail } from 'luc
 import { authRequest } from '../auth.js'
 import './superAdmin.css'
 
-const ALLOWED_ADMIN_ROLES = ['superadmin', 'super admin', 'administrator']
+const ALLOWED_ADMIN_ROLES = ['superadmin', 'super admin', 'administrator', 'admin']
 
-function extractUserRoles(user) {
-  if (!user) return []
-  if (Array.isArray(user.roles)) return user.roles.map((r) => String(r || '').trim())
-  if (user.role) return [String(user.role).trim()]
+function normalizeRoleEntries(candidate) {
+  if (!candidate) return []
+  if (Array.isArray(candidate)) {
+    return candidate
+      .map((item) => {
+        if (!item) return ''
+        if (typeof item === 'string') return item.trim()
+        if (typeof item === 'object') return String(item.name || item.role || item.roleName || '').trim()
+        return String(item).trim()
+      })
+      .filter(Boolean)
+  }
+  if (typeof candidate === 'string' && candidate.trim()) {
+    return candidate.split(',').map((s) => s.trim()).filter(Boolean)
+  }
   return []
 }
 
-export default function SuperAdminLogin({ onLogin, onDirectAccess, onBackToHome }) {
+function decodeJwtRoleClaims(token) {
+  try {
+    const parts = String(token || '').split('.')
+    if (parts.length < 2) return []
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')
+    const claims = JSON.parse(atob(padded))
+    const collected = []
+    Object.entries(claims || {}).forEach(([k, v]) => {
+      const lower = k.toLowerCase()
+      if (lower === 'role' || lower === 'roles' || lower.endsWith('/role') || lower.endsWith('/roles')) {
+        collected.push(...normalizeRoleEntries(v))
+      }
+    })
+    return collected
+  } catch {
+    return []
+  }
+}
+
+function extractUserRoles(user, token) {
+  const fromUser = user
+    ? [
+        ...normalizeRoleEntries(user.roles),
+        ...normalizeRoleEntries(user.userRoles),
+        ...normalizeRoleEntries(user.roleNames),
+        ...normalizeRoleEntries(user.role),
+        ...normalizeRoleEntries(user.roleName),
+        ...normalizeRoleEntries(user.primaryRole),
+      ]
+    : []
+  if (fromUser.length > 0) return fromUser
+  return decodeJwtRoleClaims(token)
+}
+
+export default function SuperAdminLogin({ onLogin, onDirectAccess, onBackToHome, sessionNotice = '' }) {
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -42,7 +88,7 @@ export default function SuperAdminLogin({ onLogin, onDirectAccess, onBackToHome 
         },
       })
 
-      const token =
+      const rawToken =
         result.accessToken ||
         result.access_token ||
         result.token ||
@@ -50,6 +96,7 @@ export default function SuperAdminLogin({ onLogin, onDirectAccess, onBackToHome 
         result.data?.accessToken ||
         result.data?.access_token ||
         result.data?.token
+      const token = typeof rawToken === 'string' ? rawToken.trim() : ''
       const refreshToken =
         result.refreshToken ||
         result.refresh_token ||
@@ -62,7 +109,7 @@ export default function SuperAdminLogin({ onLogin, onDirectAccess, onBackToHome 
         return
       }
 
-      const roles = extractUserRoles(user)
+      const roles = extractUserRoles(user, token)
       const isAuthorizedAdmin = roles.some((role) =>
         ALLOWED_ADMIN_ROLES.includes(role.toLowerCase())
       )
@@ -71,7 +118,8 @@ export default function SuperAdminLogin({ onLogin, onDirectAccess, onBackToHome 
         return
       }
 
-      onLogin?.({ user, token, refreshToken })
+      const normalizedUser = user || (roles.length > 0 ? { roles } : null)
+      onLogin?.({ user: normalizedUser, token, refreshToken })
     } catch (err) {
       setError(err?.message || 'Unable to sign in. Please check your credentials and try again.')
     } finally {
@@ -95,14 +143,14 @@ export default function SuperAdminLogin({ onLogin, onDirectAccess, onBackToHome 
           Sign in with your Administrator or Super Admin credentials to continue.
         </p>
 
-        {error && (
+        {(error || sessionNotice) && (
           <div
             className="sa-preview-alert"
             role="alert"
             style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#b91c1c' }}
           >
             <AlertCircle size={17} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
-            <span>{error}</span>
+            <span>{error || sessionNotice}</span>
           </div>
         )}
 

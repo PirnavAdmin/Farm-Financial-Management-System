@@ -1,7 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, Building2, Camera, Check, Upload, User, X } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Building2,
+  Camera,
+  Check,
+  Pencil,
+  ShieldCheck,
+  Upload,
+  User,
+  X,
+} from 'lucide-react'
 import CameraCaptureModal from './CameraCaptureModal.jsx'
-import { hasSuperAdminToken } from '../../services/superAdminService.js'
+import superAdminService, { hasSuperAdminToken } from '../../services/superAdminService.js'
+import {
+  clearCompanyRegistrationDraft,
+  isValidEmail,
+  isValidMobile,
+  isValidPinCode,
+  loadCompanyRegistrationDraft,
+  saveCompanyRegistrationDraft,
+  validatePhotoFile,
+} from '../superAdminCompanyUtils.js'
 
 const INDIVIDUAL_STEPS = [
   { num: 1, label: 'Farm Owner Profile' },
@@ -41,21 +61,35 @@ function formatFullAddress(addr) {
 function usePinLookup(pinCode, onFill) {
   const [status, setStatus] = useState({ state: 'idle', text: '' }) // idle | loading | ok | err
   const [postOffices, setPostOffices] = useState([])
+  const latestPinRef = useRef('')
+  const onFillRef = useRef(onFill)
+
+  useEffect(() => {
+    onFillRef.current = onFill
+  }, [onFill])
 
   useEffect(() => {
     const clean = String(pinCode || '').replace(/\D/g, '')
-    if (clean.length < 6) {
-      setStatus({ state: 'idle', text: clean.length > 0 ? 'Enter 6-digit PIN code' : '' })
-      setPostOffices([])
-      return undefined
-    }
-    if (clean.length !== 6) return undefined
+    latestPinRef.current = clean
 
     let cancelled = false
-    setStatus({ state: 'loading', text: 'Looking up PIN code...' })
+    if (clean.length < 6) {
+      queueMicrotask(() => {
+        if (cancelled || latestPinRef.current !== clean) return
+        setStatus({ state: 'idle', text: clean.length > 0 ? 'Enter 6-digit PIN code' : '' })
+        setPostOffices([])
+      })
+      return () => {
+        cancelled = true
+      }
+    }
+
+    queueMicrotask(() => {
+      if (cancelled || latestPinRef.current !== clean) return
+      setStatus({ state: 'loading', text: 'Looking up PIN code...' })
+    })
 
     const lookupPin = async () => {
-      // 1. Same-origin Vite proxy avoids browser CORS block on api.postalpincode.in
       const url = import.meta.env?.DEV
         ? `/pincode-api/pincode/${clean}`
         : `https://api.postalpincode.in/pincode/${clean}`
@@ -80,7 +114,6 @@ function usePinLookup(pinCode, onFill) {
         // Fall through to CORS-enabled Zippopotam fallback
       }
 
-      // 2. Fallback: CORS-enabled Zippopotam API for Indian PIN codes
       const zRes = await fetch(`https://api.zippopotam.us/in/${clean}`)
       if (!zRes.ok) throw new Error('PIN not found')
       const zData = await zRes.json()
@@ -99,9 +132,9 @@ function usePinLookup(pinCode, onFill) {
 
     lookupPin()
       .then((result) => {
-        if (cancelled) return
+        if (cancelled || latestPinRef.current !== clean) return
         setPostOffices(result.names)
-        onFill({
+        onFillRef.current?.({
           village: result.village,
           mandal: result.mandal,
           district: result.district,
@@ -110,8 +143,8 @@ function usePinLookup(pinCode, onFill) {
         setStatus({ state: 'ok', text: `Auto-filled (${result.district}, ${result.state})` })
       })
       .catch(() => {
-        if (cancelled) return
-        setStatus({ state: 'err', text: 'PIN code not found — enter manually.' })
+        if (cancelled || latestPinRef.current !== clean) return
+        setStatus({ state: 'err', text: 'PIN code not found — enter fields manually.' })
         setPostOffices([])
       })
 
@@ -124,7 +157,9 @@ function usePinLookup(pinCode, onFill) {
 }
 
 function DetailedAddressFields({ prefix, addr, onChange, errors, status, postOffices }) {
-  const listId = `${prefix}-village-options`
+  const [manualVillageMode, setManualVillageMode] = useState(false)
+  const showDropdown = postOffices.length > 1 && !manualVillageMode
+
   return (
     <>
       <div className="sa-section-label">
@@ -145,14 +180,17 @@ function DetailedAddressFields({ prefix, addr, onChange, errors, status, postOff
             inputMode="numeric"
             maxLength={6}
             value={addr.pinCode}
-            onChange={(e) => onChange({ pinCode: e.target.value.replace(/\D/g, '').slice(0, 6) })}
+            onChange={(e) => {
+              setManualVillageMode(false)
+              onChange({ pinCode: e.target.value.replace(/\D/g, '').slice(0, 6) })
+            }}
             placeholder="6-digit PIN"
           />
           {errors[`${prefix}Pin`] && <span className="sa-field-error">{errors[`${prefix}Pin`]}</span>}
         </div>
 
         <div className="sa-field-compact sa-field-span-2">
-          <label htmlFor={`${prefix}-street`}>House / Street / Landmark</label>
+          <label htmlFor={`${prefix}-street`}>House / Street / Landmark (Optional)</label>
           <input
             id={`${prefix}-street`}
             type="text"
@@ -163,27 +201,44 @@ function DetailedAddressFields({ prefix, addr, onChange, errors, status, postOff
         </div>
 
         <div className="sa-field-compact">
-          <label htmlFor={`${prefix}-village`}>Village / Area *</label>
-          <input
-            id={`${prefix}-village`}
-            type="text"
-            list={postOffices.length > 0 ? listId : undefined}
-            value={addr.village}
-            onChange={(e) => onChange({ village: e.target.value })}
-            placeholder="Auto-filled from PIN"
-          />
-          {postOffices.length > 0 && (
-            <datalist id={listId}>
+          <div className="sa-mod-inline-label-row">
+            <label htmlFor={`${prefix}-village`}>Village / Area *</label>
+            {postOffices.length > 1 && (
+              <button
+                type="button"
+                className="sa-mod-link-btn"
+                onClick={() => setManualVillageMode((v) => !v)}
+              >
+                {manualVillageMode ? 'Choose from postal list' : 'Enter manually'}
+              </button>
+            )}
+          </div>
+          {showDropdown ? (
+            <select
+              id={`${prefix}-village`}
+              value={postOffices.includes(addr.village) ? addr.village : postOffices[0]}
+              onChange={(e) => onChange({ village: e.target.value })}
+            >
               {postOffices.map((name) => (
-                <option key={name} value={name} />
+                <option key={name} value={name}>
+                  {name}
+                </option>
               ))}
-            </datalist>
+            </select>
+          ) : (
+            <input
+              id={`${prefix}-village`}
+              type="text"
+              value={addr.village}
+              onChange={(e) => onChange({ village: e.target.value })}
+              placeholder="Auto-filled from PIN or enter manually"
+            />
           )}
           {errors[`${prefix}Village`] && <span className="sa-field-error">{errors[`${prefix}Village`]}</span>}
         </div>
 
         <div className="sa-field-compact">
-          <label htmlFor={`${prefix}-mandal`}>Mandal / Taluk</label>
+          <label htmlFor={`${prefix}-mandal`}>Mandal / Taluk (Optional)</label>
           <input
             id={`${prefix}-mandal`}
             type="text"
@@ -221,38 +276,16 @@ function DetailedAddressFields({ prefix, addr, onChange, errors, status, postOff
   )
 }
 
-export default function AddCompanyWizard({ onClose, onConfirm }) {
-  const isLive = hasSuperAdminToken()
-  const [registrationType, setRegistrationType] = useState('individual')
-  const [step, setStep] = useState(1)
-
-  const [individual, setIndividual] = useState({
-    name: '',
-    email: '',
-    mobile: '',
-    altContact: '',
-    photoName: '',
-    photoPreviewUrl: '',
-    ...emptyAddress(),
-  })
-
-  const [company, setCompany] = useState({
-    name: '',
-    registrationNumber: '',
-    email: '',
-    phone: '',
-    ...emptyAddress(),
-  })
-
-  const [owner, setOwner] = useState({
-    name: '',
-    email: '',
-    mobile: '',
-  })
-
-  const [errors, setErrors] = useState({})
+function PhotoSelector({
+  buttonId,
+  photoName,
+  photoPreviewUrl,
+  photoError,
+  onSelectFile,
+  onOpenCamera,
+  onRemove,
+}) {
   const [showPhotoMenu, setShowPhotoMenu] = useState(false)
-  const [showCameraModal, setShowCameraModal] = useState(false)
   const fileInputRef = useRef(null)
   const photoMenuRef = useRef(null)
 
@@ -273,6 +306,187 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
       window.removeEventListener('keydown', handleEsc)
     }
   }, [showPhotoMenu])
+
+  return (
+    <div className="sa-field-compact sa-field-span-2">
+      <label htmlFor={buttonId}>Profile Photo (Optional — local preview only; file name saved)</label>
+      <div className="sa-photo-row">
+        {photoPreviewUrl && (
+          <img src={photoPreviewUrl} alt="Selected preview" className="sa-photo-preview" />
+        )}
+        <div className="sa-photo-picker" ref={photoMenuRef}>
+          <button
+            id={buttonId}
+            type="button"
+            className="sa-btn-secondary"
+            style={{ height: 36 }}
+            onClick={() => setShowPhotoMenu((open) => !open)}
+          >
+            <Upload size={14} aria-hidden="true" />
+            <span>{photoName ? 'Replace Photo' : 'Choose File / Camera'}</span>
+          </button>
+
+          {showPhotoMenu && (
+            <div className="sa-photo-menu" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setShowPhotoMenu(false)
+                  fileInputRef.current?.click()
+                }}
+              >
+                <Upload size={14} aria-hidden="true" />
+                <span>Upload from Device</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setShowPhotoMenu(false)
+                  onOpenCamera()
+                }}
+              >
+                <Camera size={14} aria-hidden="true" />
+                <span>Take Photo (Camera)</span>
+              </button>
+            </div>
+          )}
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (file) onSelectFile(file)
+            }}
+            style={{ display: 'none' }}
+            tabIndex={-1}
+          />
+
+          {photoName && (
+            <>
+              <span
+                className="sa-activity-meta"
+                style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                title={photoName}
+              >
+                {photoName}
+              </span>
+              <button
+                type="button"
+                className="sa-btn-secondary sa-btn-sm"
+                onClick={onRemove}
+                aria-label="Remove photo"
+              >
+                <X size={13} aria-hidden="true" />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+      {photoError && <span className="sa-field-error">{photoError}</span>}
+    </div>
+  )
+}
+
+export default function AddCompanyWizard({
+  onClose,
+  onConfirm,
+  submitting = false,
+  submitError = '',
+  onClearSubmitError,
+}) {
+  const isLive = hasSuperAdminToken()
+  const [initialDraft] = useState(() => loadCompanyRegistrationDraft())
+  const [registrationType, setRegistrationType] = useState(
+    () => initialDraft?.registrationType || 'individual'
+  )
+  const [step, setStep] = useState(() => initialDraft?.step || 1)
+
+  const [individual, setIndividual] = useState(() => ({
+    name: '',
+    email: '',
+    mobile: '',
+    altContact: '',
+    photoName: '',
+    ...emptyAddress(),
+    ...(initialDraft?.individual || {}),
+    photoPreviewUrl: '',
+  }))
+
+  const [company, setCompany] = useState(() => ({
+    name: '',
+    registrationNumber: '',
+    email: '',
+    phone: '',
+    ...emptyAddress(),
+    ...(initialDraft?.company || {}),
+  }))
+
+  const [owner, setOwner] = useState(() => ({
+    name: '',
+    email: '',
+    mobile: '',
+    altContact: '',
+    photoName: '',
+    ...(initialDraft?.owner || {}),
+    photoPreviewUrl: '',
+  }))
+
+  const [errors, setErrors] = useState({})
+  const [photoError, setPhotoError] = useState('')
+  const [cameraTarget, setCameraTarget] = useState('') // '' | 'individual' | 'owner'
+  const [platformMeta, setPlatformMeta] = useState({
+    requireApproval: true,
+    enabledModules: null,
+  })
+  const submittingRef = useRef(false)
+
+  useEffect(() => {
+    saveCompanyRegistrationDraft({
+      registrationType,
+      step,
+      individual,
+      company,
+      owner,
+    })
+  }, [registrationType, step, individual, company, owner])
+
+  const handleExplicitClose = () => {
+    if (submitting) return
+    clearCompanyRegistrationDraft()
+    onClose?.()
+  }
+
+  useEffect(() => {
+    if (!isLive) return undefined
+    let active = true
+    ;(async () => {
+      try {
+        const [settingsRes, modulesRes] = await Promise.all([
+          superAdminService.getSettings(),
+          superAdminService.getModules(),
+        ])
+        if (!active) return
+        const modList = Array.isArray(modulesRes) ? modulesRes : []
+        const enabledNames = modList
+          .filter((m) => m.enabled ?? m.isEnabled)
+          .map((m) => m.name || m.key)
+        setPlatformMeta({
+          requireApproval: settingsRes?.requireCompanyApproval !== false,
+          enabledModules: enabledNames,
+        })
+      } catch {
+        // Non-blocking review metadata
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [isLive])
 
   const indLookup = usePinLookup(individual.pinCode, (filled) => {
     setIndividual((p) => ({
@@ -296,84 +510,124 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
 
   useEffect(() => {
     return () => {
-      if (individual.photoPreviewUrl) {
-        URL.revokeObjectURL(individual.photoPreviewUrl)
-      }
+      if (individual.photoPreviewUrl) URL.revokeObjectURL(individual.photoPreviewUrl)
     }
   }, [individual.photoPreviewUrl])
+
+  useEffect(() => {
+    return () => {
+      if (owner.photoPreviewUrl) URL.revokeObjectURL(owner.photoPreviewUrl)
+    }
+  }, [owner.photoPreviewUrl])
 
   const steps = registrationType === 'individual' ? INDIVIDUAL_STEPS : COMPANY_STEPS
   const finalStep = steps.length
 
   const handleTypeChange = (nextType) => {
-    if (nextType === registrationType) return
+    if (nextType === registrationType || submitting) return
+    onClearSubmitError?.()
     setRegistrationType(nextType)
     setStep(1)
     setErrors({})
+    setPhotoError('')
   }
 
-  const handlePhotoChange = (e) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    if (individual.photoPreviewUrl) {
-      URL.revokeObjectURL(individual.photoPreviewUrl)
+  const applyPhotoFile = (target, file) => {
+    const check = validatePhotoFile(file)
+    if (!check.valid) {
+      setPhotoError(check.message)
+      return
     }
+    setPhotoError('')
     const previewUrl = URL.createObjectURL(file)
-    setIndividual((p) => ({ ...p, photoName: file.name, photoPreviewUrl: previewUrl }))
-    e.target.value = ''
+    if (target === 'individual') {
+      if (individual.photoPreviewUrl) URL.revokeObjectURL(individual.photoPreviewUrl)
+      setIndividual((p) => ({ ...p, photoName: file.name, photoPreviewUrl: previewUrl }))
+    } else {
+      if (owner.photoPreviewUrl) URL.revokeObjectURL(owner.photoPreviewUrl)
+      setOwner((p) => ({ ...p, photoName: file.name, photoPreviewUrl: previewUrl }))
+    }
   }
 
   const handleCameraCapture = ({ name, previewUrl }) => {
-    if (individual.photoPreviewUrl) {
-      URL.revokeObjectURL(individual.photoPreviewUrl)
+    setPhotoError('')
+    if (cameraTarget === 'owner') {
+      if (owner.photoPreviewUrl) URL.revokeObjectURL(owner.photoPreviewUrl)
+      setOwner((p) => ({ ...p, photoName: name, photoPreviewUrl: previewUrl }))
+    } else {
+      if (individual.photoPreviewUrl) URL.revokeObjectURL(individual.photoPreviewUrl)
+      setIndividual((p) => ({ ...p, photoName: name, photoPreviewUrl: previewUrl }))
     }
-    setIndividual((p) => ({ ...p, photoName: name, photoPreviewUrl: previewUrl }))
-    setShowCameraModal(false)
+    setCameraTarget('')
   }
 
-  const handleRemovePhoto = () => {
-    if (individual.photoPreviewUrl) {
-      URL.revokeObjectURL(individual.photoPreviewUrl)
+  const handleRemovePhoto = (target) => {
+    setPhotoError('')
+    if (target === 'owner') {
+      if (owner.photoPreviewUrl) URL.revokeObjectURL(owner.photoPreviewUrl)
+      setOwner((p) => ({ ...p, photoName: '', photoPreviewUrl: '' }))
+    } else {
+      if (individual.photoPreviewUrl) URL.revokeObjectURL(individual.photoPreviewUrl)
+      setIndividual((p) => ({ ...p, photoName: '', photoPreviewUrl: '' }))
     }
-    setIndividual((p) => ({ ...p, photoName: '', photoPreviewUrl: '' }))
   }
 
   const validateIndividualStep1 = () => {
     const next = {}
-    if (!individual.name.trim()) next.indName = 'Required.'
-    if (!individual.email.trim()) next.indEmail = 'Required.'
-    if (!individual.mobile.trim()) next.indMobile = 'Required.'
-    if (!individual.pinCode.trim() || individual.pinCode.length !== 6) next.indPin = 'Enter 6-digit PIN.'
-    if (!individual.village.trim()) next.indVillage = 'Required.'
-    if (!individual.district.trim()) next.indDistrict = 'Required.'
-    if (!individual.state.trim()) next.indState = 'Required.'
+    if (!individual.name.trim()) next.indName = 'Farm Owner Name is required.'
+    if (!individual.email.trim()) next.indEmail = 'Email Address is required.'
+    else if (!isValidEmail(individual.email)) next.indEmail = 'Enter a valid email address.'
+
+    if (!individual.mobile.trim()) next.indMobile = 'Mobile Number is required.'
+    else if (!isValidMobile(individual.mobile)) next.indMobile = 'Enter a valid 10–15 digit mobile number.'
+
+    if (individual.altContact.trim() && !isValidMobile(individual.altContact)) {
+      next.indAlt = 'Enter a valid 10–15 digit contact number.'
+    }
+
+    if (!isValidPinCode(individual.pinCode)) next.indPin = 'Enter a valid 6-digit PIN code.'
+    if (!individual.village.trim()) next.indVillage = 'Village / Area is required.'
+    if (!individual.district.trim()) next.indDistrict = 'District is required.'
+    if (!individual.state.trim()) next.indState = 'State is required.'
     setErrors(next)
     return Object.keys(next).length === 0
   }
 
   const validateCompanyStep1 = () => {
     const next = {}
-    if (!company.name.trim()) next.companyName = 'Required.'
-    if (!company.email.trim()) next.companyEmail = 'Required.'
-    if (!company.phone.trim()) next.companyPhone = 'Required.'
-    if (!company.pinCode.trim() || company.pinCode.length !== 6) next.cmpPin = 'Enter 6-digit PIN.'
-    if (!company.village.trim()) next.cmpVillage = 'Required.'
-    if (!company.district.trim()) next.cmpDistrict = 'Required.'
-    if (!company.state.trim()) next.cmpState = 'Required.'
+    if (!company.name.trim()) next.companyName = 'Company Name is required.'
+    if (!company.email.trim()) next.companyEmail = 'Company Email is required.'
+    else if (!isValidEmail(company.email)) next.companyEmail = 'Enter a valid email address.'
+
+    if (!company.phone.trim()) next.companyPhone = 'Contact Number is required.'
+    else if (!isValidMobile(company.phone)) next.companyPhone = 'Enter a valid 10–15 digit phone number.'
+
+    if (!isValidPinCode(company.pinCode)) next.cmpPin = 'Enter a valid 6-digit PIN code.'
+    if (!company.village.trim()) next.cmpVillage = 'Village / Area is required.'
+    if (!company.district.trim()) next.cmpDistrict = 'District is required.'
+    if (!company.state.trim()) next.cmpState = 'State is required.'
     setErrors(next)
     return Object.keys(next).length === 0
   }
 
   const validateCompanyStep2 = () => {
     const next = {}
-    if (!owner.name.trim()) next.ownerName = 'Required.'
-    if (!owner.email.trim()) next.ownerEmail = 'Required.'
-    if (!owner.mobile.trim()) next.ownerMobile = 'Required.'
+    if (!owner.name.trim()) next.ownerName = 'Farm Owner Full Name is required.'
+    if (!owner.email.trim()) next.ownerEmail = 'Email Address is required.'
+    else if (!isValidEmail(owner.email)) next.ownerEmail = 'Enter a valid email address.'
+
+    if (!owner.mobile.trim()) next.ownerMobile = 'Mobile Number is required.'
+    else if (!isValidMobile(owner.mobile)) next.ownerMobile = 'Enter a valid 10–15 digit mobile number.'
+
+    if (owner.altContact.trim() && !isValidMobile(owner.altContact)) {
+      next.ownerAlt = 'Enter a valid 10–15 digit contact number.'
+    }
     setErrors(next)
     return Object.keys(next).length === 0
   }
 
   const handleNext = () => {
+    onClearSubmitError?.()
     if (registrationType === 'individual') {
       if (step === 1 && validateIndividualStep1()) setStep(2)
     } else {
@@ -382,46 +636,75 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
     }
   }
 
-  const handleConfirm = () => {
-    if (registrationType === 'individual') {
-      onConfirm({
-        registrationType: 'individual',
-        individual: {
-          name: individual.name.trim(),
-          email: individual.email.trim(),
-          mobile: individual.mobile.trim(),
-          address: formatFullAddress(individual),
-          altContact: individual.altContact.trim(),
-          photoName: individual.photoName,
-        },
-      })
-    } else {
-      onConfirm({
-        registrationType: 'company',
-        company: {
-          name: company.name.trim(),
-          registrationNumber: company.registrationNumber.trim(),
-          email: company.email.trim(),
-          phone: company.phone.trim(),
-          address: formatFullAddress(company),
-        },
-        owner: {
-          name: owner.name.trim(),
-          email: owner.email.trim(),
-          mobile: owner.mobile.trim(),
-        },
-      })
+  const handleConfirm = async () => {
+    if (submitting || submittingRef.current) return
+    const valid =
+      registrationType === 'individual'
+        ? validateIndividualStep1()
+        : validateCompanyStep1() && validateCompanyStep2()
+    if (!valid) return
+
+    submittingRef.current = true
+    try {
+      if (registrationType === 'individual') {
+        await onConfirm({
+          registrationType: 'individual',
+          individual: {
+            name: individual.name.trim(),
+            email: individual.email.trim(),
+            mobile: individual.mobile.trim(),
+            address: formatFullAddress(individual),
+            altContact: individual.altContact.trim() || null,
+            photoName: individual.photoName || null,
+          },
+        })
+      } else {
+        await onConfirm({
+          registrationType: 'company',
+          company: {
+            name: company.name.trim(),
+            registrationNumber: company.registrationNumber.trim() || null,
+            email: company.email.trim(),
+            phone: company.phone.trim(),
+            address: formatFullAddress(company),
+          },
+          owner: {
+            name: owner.name.trim(),
+            email: owner.email.trim(),
+            mobile: owner.mobile.trim(),
+            altContact: owner.altContact.trim() || null,
+            photoName: owner.photoName || null,
+          },
+        })
+      }
+    } finally {
+      submittingRef.current = false
     }
   }
 
+  const initialActivationLabel = platformMeta.requireApproval
+    ? 'Pending Approval (Default platform policy)'
+    : 'Active immediately'
+
   return (
-    <div className="sa-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div
+      className="sa-modal-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !submitting) handleExplicitClose()
+      }}
+    >
       <div className="sa-modal sa-modal-wide" role="dialog" aria-modal="true" aria-labelledby="sa-wizard-title">
         <div className="sa-modal-header sa-wizard-header">
           <h3 id="sa-wizard-title">
             {registrationType === 'individual' ? 'Add Individual Farm Owner' : 'Add Company'}
           </h3>
-          <button type="button" className="sa-btn-secondary sa-btn-sm" onClick={onClose} aria-label="Close">
+          <button
+            type="button"
+            className="sa-btn-secondary sa-btn-sm"
+            onClick={handleExplicitClose}
+            disabled={submitting}
+            aria-label="Close"
+          >
             <X size={15} aria-hidden="true" />
           </button>
         </div>
@@ -442,43 +725,45 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
 
         <div className="sa-modal-body sa-modal-body-scroll">
           {step === 1 && (
-            <div className="sa-type-section" style={{ marginBottom: 12 }}>
-              <p className="sa-type-heading" style={{ marginBottom: 6 }}>Select Registration Type</p>
+            <div className="sa-type-section" style={{ marginBottom: 14 }}>
+              <p className="sa-type-heading" style={{ marginBottom: 8 }}>Select Registration Type</p>
               <div className="sa-type-cards" role="radiogroup" aria-label="Select Registration Type">
-                <label className={`sa-type-card${registrationType === 'individual' ? ' selected' : ''}`} style={{ padding: '9px 12px' }}>
+                <label className={`sa-type-card${registrationType === 'individual' ? ' selected' : ''}`}>
                   <input
                     type="radio"
                     name="registrationType"
                     value="individual"
                     checked={registrationType === 'individual'}
                     onChange={() => handleTypeChange('individual')}
+                    disabled={submitting}
                   />
                   <div>
                     <div className="sa-type-card-title">
-                      <User size={14} aria-hidden="true" />
+                      <User size={15} aria-hidden="true" />
                       <span>Individual</span>
                     </div>
                     <div className="sa-type-card-desc">
-                      Farm Owner managing their AGRIMAN account personally.
+                      A Farm Owner managing their AGRIMAN account personally.
                     </div>
                   </div>
                 </label>
 
-                <label className={`sa-type-card${registrationType === 'company' ? ' selected' : ''}`} style={{ padding: '9px 12px' }}>
+                <label className={`sa-type-card${registrationType === 'company' ? ' selected' : ''}`}>
                   <input
                     type="radio"
                     name="registrationType"
                     value="company"
                     checked={registrationType === 'company'}
                     onChange={() => handleTypeChange('company')}
+                    disabled={submitting}
                   />
                   <div>
                     <div className="sa-type-card-title">
-                      <Building2 size={14} aria-hidden="true" />
+                      <Building2 size={15} aria-hidden="true" />
                       <span>Company</span>
                     </div>
                     <div className="sa-type-card-desc">
-                      Organization with company details and a primary Farm Owner.
+                      An organization with company details and a primary Farm Owner.
                     </div>
                   </div>
                 </label>
@@ -532,79 +817,18 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
                     onChange={(e) => setIndividual((p) => ({ ...p, altContact: e.target.value }))}
                     placeholder="Backup number"
                   />
+                  {errors.indAlt && <span className="sa-field-error">{errors.indAlt}</span>}
                 </div>
-                <div className="sa-field-compact sa-field-span-2">
-                  <label htmlFor="ind-photo-btn">Profile Photo (Optional — preview only)</label>
-                  <div className="sa-photo-row">
-                    {individual.photoPreviewUrl && (
-                      <img src={individual.photoPreviewUrl} alt="Selected preview" className="sa-photo-preview" />
-                    )}
-                    <div className="sa-photo-picker" ref={photoMenuRef}>
-                      <button
-                        id="ind-photo-btn"
-                        type="button"
-                        className="sa-btn-secondary"
-                        style={{ height: 36 }}
-                        onClick={() => setShowPhotoMenu((open) => !open)}
-                      >
-                        <Upload size={14} aria-hidden="true" />
-                        <span>{individual.photoName ? 'Change Photo' : 'Choose File / Camera'}</span>
-                      </button>
 
-                      {showPhotoMenu && (
-                        <div className="sa-photo-menu" role="menu">
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setShowPhotoMenu(false)
-                              fileInputRef.current?.click()
-                            }}
-                          >
-                            <Upload size={14} aria-hidden="true" />
-                            <span>Upload from Device</span>
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setShowPhotoMenu(false)
-                              setShowCameraModal(true)
-                            }}
-                          >
-                            <Camera size={14} aria-hidden="true" />
-                            <span>Take Photo (Camera)</span>
-                          </button>
-                        </div>
-                      )}
-
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/*"
-                        onChange={handlePhotoChange}
-                        style={{ display: 'none' }}
-                        tabIndex={-1}
-                      />
-
-                      {individual.photoName && (
-                        <>
-                          <span className="sa-activity-meta" style={{ maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {individual.photoName}
-                          </span>
-                          <button
-                            type="button"
-                            className="sa-btn-secondary sa-btn-sm"
-                            onClick={handleRemovePhoto}
-                            aria-label="Remove photo"
-                          >
-                            <X size={13} aria-hidden="true" />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                <PhotoSelector
+                  buttonId="ind-photo-btn"
+                  photoName={individual.photoName}
+                  photoPreviewUrl={individual.photoPreviewUrl}
+                  photoError={photoError}
+                  onSelectFile={(file) => applyPhotoFile('individual', file)}
+                  onOpenCamera={() => setCameraTarget('individual')}
+                  onRemove={() => handleRemovePhoto('individual')}
+                />
               </div>
 
               <DetailedAddressFields
@@ -621,18 +845,13 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
           {/* ---------- INDIVIDUAL: Step 2 (Review) ---------- */}
           {registrationType === 'individual' && step === 2 && (
             <>
-              {!isLive && (
-                <div className="sa-notice-inline">
-                  Preview Mode: Confirming adds this Individual Farm Owner to the sample list only. No live account is created.
-                </div>
-              )}
-              <div className="sa-detail-grid">
+              <div className="sa-detail-grid" style={{ marginBottom: 14 }}>
                 <div className="sa-detail-item">
                   <span className="sa-detail-label">Registration Type</span>
                   <span className="sa-detail-value">Individual</span>
                 </div>
                 <div className="sa-detail-item">
-                  <span className="sa-detail-label">Account Role</span>
+                  <span className="sa-detail-label">Assigned Role</span>
                   <span className="sa-detail-value">Farm Owner (Primary Admin)</span>
                 </div>
                 <div className="sa-detail-item">
@@ -651,6 +870,18 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
                   <span className="sa-detail-label">Alternative Contact</span>
                   <span className="sa-detail-value">{individual.altContact || '—'}</span>
                 </div>
+                <div className="sa-detail-item">
+                  <span className="sa-detail-label">Initial Account Status</span>
+                  <span className="sa-detail-value">{initialActivationLabel}</span>
+                </div>
+                <div className="sa-detail-item">
+                  <span className="sa-detail-label">Default Module Configuration</span>
+                  <span className="sa-detail-value">
+                    {Array.isArray(platformMeta.enabledModules)
+                      ? `${platformMeta.enabledModules.length} globally enabled modules`
+                      : 'All active platform modules'}
+                  </span>
+                </div>
                 <div className="sa-detail-item full">
                   <span className="sa-detail-label">Full Address</span>
                   <span className="sa-detail-value">{formatFullAddress(individual)}</span>
@@ -662,6 +893,15 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
                   </div>
                 )}
               </div>
+              <button
+                type="button"
+                className="sa-btn-secondary sa-btn-sm"
+                onClick={() => setStep(1)}
+                disabled={submitting}
+              >
+                <Pencil size={13} aria-hidden="true" />
+                <span>Edit Details</span>
+              </button>
             </>
           )}
 
@@ -681,7 +921,7 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
                   {errors.companyName && <span className="sa-field-error">{errors.companyName}</span>}
                 </div>
                 <div className="sa-field-compact">
-                  <label htmlFor="cw-regno">Company Registration No (Optional)</label>
+                  <label htmlFor="cw-regno">Company Registration No / CIN (Optional)</label>
                   <input
                     id="cw-regno"
                     type="text"
@@ -729,11 +969,12 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
           {registrationType === 'company' && step === 2 && (
             <>
               <div className="sa-notice-inline">
-                The primary <strong>Farm Owner</strong> manages this company&apos;s AGRIMAN account. Password setup will be enabled once live backend registration is connected.
+                <ShieldCheck size={14} aria-hidden="true" style={{ verticalAlign: -2, marginRight: 6 }} />
+                The primary <strong>Farm Owner</strong> manages this company&apos;s AGRIMAN account. Platform-level Super Admin roles cannot be assigned during onboarding.
               </div>
-              <div className="sa-form-grid-compact">
-                <div className="sa-field-compact sa-field-span-3">
-                  <label htmlFor="ow-name">Farm Owner Name *</label>
+              <div className="sa-form-grid-3">
+                <div className="sa-field-compact">
+                  <label htmlFor="ow-name">Farm Owner Full Name *</label>
                   <input
                     id="ow-name"
                     type="text"
@@ -744,7 +985,7 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
                   {errors.ownerName && <span className="sa-field-error">{errors.ownerName}</span>}
                 </div>
                 <div className="sa-field-compact">
-                  <label htmlFor="ow-email">Farm Owner Email *</label>
+                  <label htmlFor="ow-email">Email Address *</label>
                   <input
                     id="ow-email"
                     type="email"
@@ -755,7 +996,7 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
                   {errors.ownerEmail && <span className="sa-field-error">{errors.ownerEmail}</span>}
                 </div>
                 <div className="sa-field-compact">
-                  <label htmlFor="ow-mobile">Farm Owner Mobile Number *</label>
+                  <label htmlFor="ow-mobile">Mobile Number *</label>
                   <input
                     id="ow-mobile"
                     type="tel"
@@ -765,6 +1006,27 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
                   />
                   {errors.ownerMobile && <span className="sa-field-error">{errors.ownerMobile}</span>}
                 </div>
+                <div className="sa-field-compact">
+                  <label htmlFor="ow-alt">Alternative Contact (Optional)</label>
+                  <input
+                    id="ow-alt"
+                    type="tel"
+                    value={owner.altContact}
+                    onChange={(e) => setOwner((p) => ({ ...p, altContact: e.target.value }))}
+                    placeholder="Backup contact number"
+                  />
+                  {errors.ownerAlt && <span className="sa-field-error">{errors.ownerAlt}</span>}
+                </div>
+
+                <PhotoSelector
+                  buttonId="ow-photo-btn"
+                  photoName={owner.photoName}
+                  photoPreviewUrl={owner.photoPreviewUrl}
+                  photoError={photoError}
+                  onSelectFile={(file) => applyPhotoFile('owner', file)}
+                  onOpenCamera={() => setCameraTarget('owner')}
+                  onRemove={() => handleRemovePhoto('owner')}
+                />
               </div>
             </>
           )}
@@ -772,23 +1034,29 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
           {/* ---------- COMPANY: Step 3 (Review) ---------- */}
           {registrationType === 'company' && step === 3 && (
             <>
-              {!isLive && (
-                <div className="sa-notice-inline">
-                  Preview Mode: Confirming adds this Company and its primary Farm Owner to the sample list only. No live account is created.
-                </div>
-              )}
-              <h4 style={{ margin: '0 0 10px', fontSize: 13.5, color: 'var(--sa-accent)' }}>Company Details</h4>
+              <div className="sa-mod-review-head">
+                <h4 style={{ margin: 0, fontSize: 13.5, color: 'var(--sa-accent)' }}>Company Information &amp; Address</h4>
+                <button
+                  type="button"
+                  className="sa-btn-secondary sa-btn-sm"
+                  onClick={() => setStep(1)}
+                  disabled={submitting}
+                >
+                  <Pencil size={12} aria-hidden="true" />
+                  <span>Edit Details</span>
+                </button>
+              </div>
               <div className="sa-detail-grid" style={{ marginBottom: 16 }}>
                 <div className="sa-detail-item">
                   <span className="sa-detail-label">Registration Type</span>
-                  <span className="sa-detail-value">Company (Organization)</span>
+                  <span className="sa-detail-value">Company</span>
                 </div>
                 <div className="sa-detail-item">
                   <span className="sa-detail-label">Company Name</span>
                   <span className="sa-detail-value">{company.name}</span>
                 </div>
                 <div className="sa-detail-item">
-                  <span className="sa-detail-label">Registration Number</span>
+                  <span className="sa-detail-label">Registration Number / CIN</span>
                   <span className="sa-detail-value">{company.registrationNumber || '—'}</span>
                 </div>
                 <div className="sa-detail-item">
@@ -799,13 +1067,28 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
                   <span className="sa-detail-label">Contact Number</span>
                   <span className="sa-detail-value">{company.phone}</span>
                 </div>
+                <div className="sa-detail-item">
+                  <span className="sa-detail-label">Account Activation Status</span>
+                  <span className="sa-detail-value">{initialActivationLabel}</span>
+                </div>
                 <div className="sa-detail-item full">
                   <span className="sa-detail-label">Company Address</span>
                   <span className="sa-detail-value">{formatFullAddress(company)}</span>
                 </div>
               </div>
 
-              <h4 style={{ margin: '0 0 10px', fontSize: 13.5, color: 'var(--sa-accent)' }}>Primary Farm Owner</h4>
+              <div className="sa-mod-review-head">
+                <h4 style={{ margin: 0, fontSize: 13.5, color: 'var(--sa-accent)' }}>Primary Farm Owner &amp; Initial Modules</h4>
+                <button
+                  type="button"
+                  className="sa-btn-secondary sa-btn-sm"
+                  onClick={() => setStep(2)}
+                  disabled={submitting}
+                >
+                  <Pencil size={12} aria-hidden="true" />
+                  <span>Edit Owner</span>
+                </button>
+              </div>
               <div className="sa-detail-grid">
                 <div className="sa-detail-item">
                   <span className="sa-detail-label">Farm Owner Name</span>
@@ -820,44 +1103,82 @@ export default function AddCompanyWizard({ onClose, onConfirm }) {
                   <span className="sa-detail-value">{owner.mobile}</span>
                 </div>
                 <div className="sa-detail-item">
-                  <span className="sa-detail-label">Account Role</span>
+                  <span className="sa-detail-label">Alternative Contact</span>
+                  <span className="sa-detail-value">{owner.altContact || '—'}</span>
+                </div>
+                <div className="sa-detail-item">
+                  <span className="sa-detail-label">Assigned Role</span>
                   <span className="sa-detail-value">Farm Owner (Primary Admin)</span>
+                </div>
+                <div className="sa-detail-item">
+                  <span className="sa-detail-label">Initial Module Summary</span>
+                  <span className="sa-detail-value">
+                    {Array.isArray(platformMeta.enabledModules)
+                      ? `${platformMeta.enabledModules.length} enabled modules (${platformMeta.enabledModules.slice(0, 4).join(', ')}${platformMeta.enabledModules.length > 4 ? '…' : ''})`
+                      : 'All globally enabled platform modules'}
+                  </span>
                 </div>
               </div>
             </>
+          )}
+
+          {submitError && (
+            <div className="sa-feedback-banner error" role="alert" style={{ marginTop: 14, marginBottom: 0 }}>
+              <span>{submitError}</span>
+              {onClearSubmitError && (
+                <button
+                  type="button"
+                  className="sa-feedback-close"
+                  onClick={onClearSubmitError}
+                  aria-label="Dismiss error"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              )}
+            </div>
           )}
         </div>
 
         <div className="sa-modal-footer sa-wizard-footer">
           {step === 1 ? (
-            <button type="button" className="sa-btn-secondary" onClick={onClose}>
+            <button type="button" className="sa-btn-secondary" onClick={handleExplicitClose} disabled={submitting}>
               Cancel
             </button>
           ) : (
-            <button type="button" className="sa-btn-secondary" onClick={() => setStep((s) => s - 1)}>
+            <button
+              type="button"
+              className="sa-btn-secondary"
+              onClick={() => setStep((s) => s - 1)}
+              disabled={submitting}
+            >
               <ArrowLeft size={14} aria-hidden="true" />
               <span>Back</span>
             </button>
           )}
 
           {step < finalStep ? (
-            <button type="button" className="sa-btn-accent" onClick={handleNext}>
+            <button type="button" className="sa-btn-accent" onClick={handleNext} disabled={submitting}>
               <span>Next</span>
               <ArrowRight size={14} aria-hidden="true" />
             </button>
           ) : (
-            <button type="button" className="sa-btn-accent" onClick={handleConfirm}>
+            <button
+              type="button"
+              className="sa-btn-accent"
+              onClick={handleConfirm}
+              disabled={submitting || !isLive}
+            >
               <Check size={14} aria-hidden="true" />
-              <span>{isLive ? 'Confirm' : 'Confirm (Preview)'}</span>
+              <span>{submitting ? 'Saving...' : 'Confirm Registration'}</span>
             </button>
           )}
         </div>
       </div>
 
-      {showCameraModal && (
+      {cameraTarget && (
         <CameraCaptureModal
           onCapture={handleCameraCapture}
-          onClose={() => setShowCameraModal(false)}
+          onClose={() => setCameraTarget('')}
         />
       )}
     </div>

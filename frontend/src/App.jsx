@@ -56,6 +56,17 @@ import {
 } from './routes.js'
 import SuperAdminLogin from './SuperAdmin/SuperAdminLogin.jsx'
 import SuperAdminPortal from './SuperAdmin/SuperAdminPortal.jsx'
+import {
+  SA_SESSION_EXPIRED_EVENT,
+  clearSuperAdminSession,
+  hasSuperAdminToken,
+  superAdminService,
+} from './services/superAdminService.js'
+import { clearCompanyRegistrationDraft } from './SuperAdmin/superAdminCompanyUtils.js'
+import {
+  filterSidebarMenuByEnabledModules,
+  getModuleKeyForScreen,
+} from './SuperAdmin/superAdminModuleUtils.js'
 import FloatingAiAssistant from './AIPro/FloatingAiAssistant.jsx'
 import AiProWorkspace from './AIPro/AiProWorkspace.jsx'
 
@@ -151,11 +162,25 @@ class ModuleErrorBoundary extends Component {
   }
 }
 
+function readStoredEnabledModules() {
+  try {
+    const raw =
+      localStorage.getItem('agriman_enabled_modules') ||
+      sessionStorage.getItem('agriman_enabled_modules')
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
 function App() {
   const { t } = useLocalization()
   const [loggedIn, setLoggedIn] = useState(() => {
     return Boolean(localStorage.getItem('agriman_access_token') || sessionStorage.getItem('agriman_access_token'))
   })
+  const [enabledModules, setEnabledModules] = useState(readStoredEnabledModules)
   const [userEmail, setUserEmail] = useState(() => {
     return localStorage.getItem('agriman_user_email') || sessionStorage.getItem('agriman_user_email') || 'User'
   })
@@ -178,13 +203,15 @@ function App() {
   const [saLoggedIn, setSaLoggedIn] = useState(() => {
     try {
       return Boolean(
-        sessionStorage.getItem('agriman_sa_access_token') ||
+        hasSuperAdminToken() ||
         (import.meta.env?.DEV && sessionStorage.getItem('agriman_sa_dev_bypass') === '1')
       )
     } catch {
       return false
     }
   })
+  const [saSessionNotice, setSaSessionNotice] = useState('')
+  const saReturnScreenRef = useRef('')
   const [saRouteMode, setSaRouteMode] = useState(() => {
     return (
       initialRoute.kind === 'super-admin-public' ||
@@ -339,27 +366,48 @@ function App() {
   }, [saActive, saLoggedIn, syncUrl])
 
   const handleSaLogin = useCallback(({ user, token, refreshToken }) => {
+    const cleanToken = typeof token === 'string' ? token.trim() : ''
+    if (!cleanToken) return
     try {
-      sessionStorage.setItem('agriman_sa_access_token', token)
-      if (refreshToken) sessionStorage.setItem('agriman_sa_refresh_token', refreshToken)
-      if (user) sessionStorage.setItem('agriman_sa_user', JSON.stringify(user))
+      sessionStorage.removeItem('agriman_sa_dev_bypass')
+      sessionStorage.removeItem('agriman_sa_preview_mode')
+      sessionStorage.setItem('agriman_sa_access_token', cleanToken)
+      if (refreshToken) {
+        sessionStorage.setItem('agriman_sa_refresh_token', refreshToken)
+      } else {
+        sessionStorage.removeItem('agriman_sa_refresh_token')
+      }
+      if (user) {
+        sessionStorage.setItem('agriman_sa_user', JSON.stringify(user))
+      } else {
+        sessionStorage.removeItem('agriman_sa_user')
+      }
     } catch {
       // ignore storage errors
     }
+    const resumeScreen = saReturnScreenRef.current
+    saReturnScreenRef.current = ''
+    const nextSaActive = resumeScreen || 'SA_Dashboard'
+    setSaSessionNotice('')
     setSaLoggedIn(true)
     setSaRouteMode(true)
-    setSaActive('SA_Dashboard')
-    syncUrl('/super-admin/dashboard', { replace: true })
+    setSaActive(nextSaActive)
+    syncUrl(getPathForSuperAdminScreen(nextSaActive), { replace: true })
     window.scrollTo(0, 0)
   }, [syncUrl])
 
   const handleSaDirectAccess = useCallback(() => {
     if (!import.meta.env?.DEV) return
     try {
+      sessionStorage.removeItem('agriman_sa_access_token')
+      sessionStorage.removeItem('agriman_sa_refresh_token')
+      sessionStorage.removeItem('agriman_sa_user')
       sessionStorage.setItem('agriman_sa_dev_bypass', '1')
     } catch {
       // ignore storage errors
     }
+    saReturnScreenRef.current = ''
+    setSaSessionNotice('')
     setSaLoggedIn(true)
     setSaRouteMode(true)
     setSaActive('SA_Dashboard')
@@ -368,21 +416,52 @@ function App() {
   }, [syncUrl])
 
   const handleSaLogout = useCallback(() => {
-    try {
-      sessionStorage.removeItem('agriman_sa_access_token')
-      sessionStorage.removeItem('agriman_sa_refresh_token')
-      sessionStorage.removeItem('agriman_sa_user')
-      sessionStorage.removeItem('agriman_sa_dev_bypass')
-      sessionStorage.removeItem('agriman_sa_preview_mode')
-    } catch {
-      // ignore storage errors
-    }
+    saReturnScreenRef.current = ''
+    superAdminService.logout()
+    clearSuperAdminSession()
+    clearCompanyRegistrationDraft()
+    setSaSessionNotice('')
     setSaLoggedIn(false)
     setSaRouteMode(true)
     setSaActive('SA_Dashboard')
     syncUrl(SUPER_ADMIN_PUBLIC_ROUTE, { replace: true })
     window.scrollTo(0, 0)
   }, [syncUrl])
+
+  useEffect(() => {
+    const handleSaExpired = (event) => {
+      const msg =
+        event?.detail?.message || 'Your Super Admin session has expired. Please sign in again.'
+      const resolvedCurrent = resolveLocationState(window.location.pathname, window.location.hash)
+      if (resolvedCurrent.kind === 'super-admin') {
+        saReturnScreenRef.current = resolvedCurrent.active
+      }
+      clearSuperAdminSession()
+      setSaSessionNotice(msg)
+      setSaLoggedIn(false)
+      setSaRouteMode(true)
+      syncUrl(SUPER_ADMIN_PUBLIC_ROUTE, { replace: true })
+      window.scrollTo(0, 0)
+    }
+    window.addEventListener(SA_SESSION_EXPIRED_EVENT, handleSaExpired)
+    return () => window.removeEventListener(SA_SESSION_EXPIRED_EVENT, handleSaExpired)
+  }, [syncUrl])
+
+  useEffect(() => {
+    if (!saRouteMode || !saLoggedIn || !hasSuperAdminToken()) return undefined
+    let active = true
+    ;(async () => {
+      try {
+        await superAdminService.ensureValidSession()
+      } catch {
+        // Handled cleanly by SA_SESSION_EXPIRED_EVENT on auth failure; transient network errors stay in-place
+      }
+      if (!active) return
+    })()
+    return () => {
+      active = false
+    }
+  }, [saRouteMode, saLoggedIn])
 
   const handleSelectSaScreen = useCallback((activeKey) => {
     const targetPath = getPathForSuperAdminScreen(activeKey)
@@ -488,14 +567,21 @@ function App() {
         const displayName = user.fullName || user.name || user.email || user.phoneNumber || storage.getItem('agriman_user_email') || 'User'
         const email = user.email || user.Email || storage.getItem('agriman_account_email') || ''
         const role = user.role || storage.getItem('agriman_user_role') || 'User'
+        const nextEnabledModules = Array.isArray(user.enabledModules) ? user.enabledModules : null
         storage.setItem('agriman_user_email', displayName)
         storage.setItem('agriman_user_name', displayName)
         if (email) storage.setItem('agriman_account_email', email)
         storage.setItem('agriman_user_role', role)
+        if (nextEnabledModules) {
+          storage.setItem('agriman_enabled_modules', JSON.stringify(nextEnabledModules))
+        } else {
+          storage.removeItem('agriman_enabled_modules')
+        }
         setUserEmail(displayName)
         setAccountEmail(email)
         setUserName(displayName)
         setUserRole(role)
+        setEnabledModules(nextEnabledModules)
         setLoggedIn(true)
       } catch (requestError) {
         if (!mounted) return
@@ -507,12 +593,14 @@ function App() {
             currentStorage.removeItem('agriman_user_name')
             currentStorage.removeItem('agriman_account_email')
             currentStorage.removeItem('agriman_user_role')
+            currentStorage.removeItem('agriman_enabled_modules')
           }
           setLoggedIn(false)
           setUserEmail('User')
           setAccountEmail('')
           setUserName('User')
           setUserRole('User')
+          setEnabledModules(null)
         }
       }
     }
@@ -615,6 +703,7 @@ function App() {
     const displayName = user.fullName || user.name || user.email || user.phoneNumber || identifier || 'User'
     const email = user.email || user.Email || identifier || ''
     const role = user.role || 'User'
+    const nextEnabledModules = Array.isArray(user?.enabledModules) ? user.enabledModules : null
     for (const currentStorage of [localStorage, sessionStorage]) {
       currentStorage.removeItem('agriman_access_token')
       currentStorage.removeItem('agriman_refresh_token')
@@ -622,6 +711,7 @@ function App() {
       currentStorage.removeItem('agriman_user_name')
       currentStorage.removeItem('agriman_account_email')
       currentStorage.removeItem('agriman_user_role')
+      currentStorage.removeItem('agriman_enabled_modules')
     }
     storage.setItem('agriman_access_token', token)
     if (refreshToken) storage.setItem('agriman_refresh_token', refreshToken)
@@ -629,10 +719,14 @@ function App() {
     storage.setItem('agriman_user_name', user.fullName || user.name || displayName)
     if (email) storage.setItem('agriman_account_email', email)
     storage.setItem('agriman_user_role', role)
+    if (nextEnabledModules) {
+      storage.setItem('agriman_enabled_modules', JSON.stringify(nextEnabledModules))
+    }
     setUserEmail(displayName)
     setAccountEmail(email)
     setUserName(user.fullName || user.name || displayName)
     setUserRole(role)
+    setEnabledModules(nextEnabledModules)
     setActive('Dashboard')
     setExpanded({})
     syncUrl('/dashboard', { replace: true })
@@ -651,11 +745,13 @@ function App() {
       storage.removeItem('agriman_user_name')
       storage.removeItem('agriman_account_email')
       storage.removeItem('agriman_user_role')
+      storage.removeItem('agriman_enabled_modules')
     }
     setUserEmail('User')
     setAccountEmail('')
     setUserName('User')
     setUserRole('User')
+    setEnabledModules(null)
     syncUrl(PUBLIC_ROUTES.login, { replace: true })
   }
 
@@ -713,11 +809,13 @@ function App() {
           onLogin={handleSaLogin}
           onDirectAccess={import.meta.env?.DEV ? handleSaDirectAccess : undefined}
           onBackToHome={handleBackFromSuperAdmin}
+          sessionNotice={saSessionNotice}
         />
       )
     }
     return (
       <SuperAdminPortal
+        key={hasSuperAdminToken() ? 'sa-live' : 'sa-preview'}
         active={saActive}
         onSelectScreen={handleSelectSaScreen}
         onExitPreview={handleSaLogout}
@@ -748,6 +846,17 @@ function App() {
     )
   }
 
+  const visibleMenuGroups = filterSidebarMenuByEnabledModules(
+    defaultSidebarMenuGroups,
+    enabledModules
+  )
+  const activeModuleKey = getModuleKeyForScreen(active)
+  const isActiveModuleBlocked = Boolean(
+    activeModuleKey &&
+      Array.isArray(enabledModules) &&
+      !enabledModules.some((m) => String(m || '').toLowerCase() === activeModuleKey.toLowerCase())
+  )
+
   return (
     <InventoryProvider>
       <div className={`app-shell${active === 'Dashboard' ? ' dashboard-shell' : ''}`}>
@@ -760,6 +869,7 @@ function App() {
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
         notificationCount={unreadNotifCount}
+        menuGroups={visibleMenuGroups}
       />
 
       <main ref={mainContentRef} className={`main-content${headerHidden ? ' header-is-hidden' : ''}`}>
@@ -777,7 +887,26 @@ function App() {
         />
 
         <ModuleErrorBoundary active={active} footerText={t('Built for the people who grow our future.')}>
-        {active === 'Farmers' ? (
+        {isActiveModuleBlocked ? (
+          <section className="page-content">
+            <div className="module-view-container">
+              <div className="welcome-card">
+                <div className="welcome-copy">
+                  <span className="welcome-tag">MODULE ACCESS RESTRICTED</span>
+                  <h2>{active} is currently unavailable</h2>
+                  <p>
+                    This module has been disabled for your company or platform-wide by a Super Admin.
+                    Existing historical records remain preserved.
+                  </p>
+                  <button type="button" className="primary-button" onClick={() => selectItem('Dashboard')}>
+                    Return to Dashboard <span>→</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <footer className="page-footer">© 2026 Agriman <span>{t('Built for the people who grow our future.')}</span></footer>
+          </section>
+        ) : active === 'Farmers' ? (
           <section className="page-content">
             <Farmers profileEmail={accountEmail} profileName={userName} />
             <footer className="page-footer">© 2026 Agriman <span>{t('Built for the people who grow our future.')}</span></footer>

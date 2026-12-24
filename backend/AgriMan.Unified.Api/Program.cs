@@ -982,6 +982,7 @@ app.MapGet("/health", () => Results.Ok(new
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<AgriMan.Unified.Api.Services.SuperAdmin.ModuleAccessMiddleware>();
 
 app.MapControllers();
 app.MapHub<NotificationsHub>("/hubs/notifications");

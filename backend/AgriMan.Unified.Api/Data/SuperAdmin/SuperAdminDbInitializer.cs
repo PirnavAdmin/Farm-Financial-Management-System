@@ -167,6 +167,46 @@ public static class SuperAdminDbInitializer
             await context.SaveChangesAsync();
         }
 
+        // Backfill missing company-module rows for pre-existing companies using current platform defaults
+        // without altering any explicit existing company overrides.
+        var allCompanies = await context.TenantCompanies
+            .Select(c => c.Id)
+            .ToListAsync();
+        if (allCompanies.Count > 0)
+        {
+            var platformMods = await context.PlatformModules.AsNoTracking().ToListAsync();
+            var existingPairs = (await context.CompanyModules
+                .AsNoTracking()
+                .Select(cm => new { cm.CompanyId, Key = cm.ModuleKey.ToLower() })
+                .ToListAsync())
+                .Select(x => $"{x.CompanyId}:{x.Key}")
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var missingCompanyModules = new List<CompanyModule>();
+            foreach (var cid in allCompanies)
+            {
+                foreach (var pm in platformMods)
+                {
+                    if (!existingPairs.Contains($"{cid}:{pm.Key.ToLower()}"))
+                    {
+                        missingCompanyModules.Add(new CompanyModule
+                        {
+                            CompanyId = cid,
+                            ModuleKey = pm.Key,
+                            IsEnabled = pm.IsEnabled,
+                            UpdatedAt = DateTime.UtcNow
+                        });
+                    }
+                }
+            }
+
+            if (missingCompanyModules.Count > 0)
+            {
+                context.CompanyModules.AddRange(missingCompanyModules);
+                await context.SaveChangesAsync();
+            }
+        }
+
         // 4. Seed platform integrations
         var defaultIntegrations = new[]
         {

@@ -5,6 +5,7 @@ using AgriMan.Api.Data;
 using AgriMan.Api.DTOs;
 using AgriMan.Api.Models;
 using AgriMan.Api.Services;
+using AgriMan.Unified.Api.Data.SuperAdmin;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -256,7 +257,7 @@ namespace AgriMan.Api.Controllers
                 r.Equals("Administrator", StringComparison.OrdinalIgnoreCase) ||
                 r.Equals("Admin", StringComparison.OrdinalIgnoreCase));
 
-            if (!isPlatformAdmin && userCompany != null && userCompany.Status.Equals("Suspended", StringComparison.OrdinalIgnoreCase))
+            if (!isPlatformAdmin && userCompany != null && !userCompany.Status.Equals("Active", StringComparison.OrdinalIgnoreCase))
             {
                 await RecordLoginHistoryAsync(
                     user.Id,
@@ -266,14 +267,14 @@ namespace AgriMan.Api.Controllers
                     ip,
                     userAgent,
                     request.RememberMe,
-                    $"Company '{userCompany.Name}' ({userCompany.Code}) is suspended.",
+                    $"Company '{userCompany.Name}' ({userCompany.Code}) is {userCompany.Status}.",
                     user.TenantId,
                     userCompany.Name,
                     statusOverride: "Blocked");
                 return StatusCode(StatusCodes.Status403Forbidden, new AuthResponseDto
                 {
                     Success = false,
-                    Message = "Your company account is currently suspended. Please contact AGRIMAN support."
+                    Message = $"Your company account is currently {userCompany.Status}. Please contact AGRIMAN support."
                 });
             }
 
@@ -285,6 +286,8 @@ namespace AgriMan.Api.Controllers
 
             var (token, expiresAt) = _tokenService.GenerateAccessToken(user, roles, request.RememberMe);
             var refreshToken = await IssueRefreshTokenAsync(user.Id, request.RememberMe);
+            var userInfo = BuildUserInfo(user, roles, permissions);
+            userInfo.EnabledModules = await SuperAdminModuleCatalog.GetEffectiveEnabledModulesAsync(_context, user);
 
             return Ok(new AuthResponseDto
             {
@@ -294,7 +297,7 @@ namespace AgriMan.Api.Controllers
                 AccessToken = token,
                 RefreshToken = refreshToken,
                 ExpiresAt = expiresAt,
-                User = BuildUserInfo(user, roles, permissions)
+                User = userInfo
             });
         }
 
@@ -348,15 +351,50 @@ namespace AgriMan.Api.Controllers
                 });
             }
 
+            var user = storedToken.User;
+            var roles = user.UserRoles.Select(ur => ur.Role.Name).Distinct().ToList();
+            var isPlatformAdmin = roles.Any(r =>
+                r.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
+                r.Equals("Super Admin", StringComparison.OrdinalIgnoreCase) ||
+                r.Equals("Administrator", StringComparison.OrdinalIgnoreCase) ||
+                r.Equals("Admin", StringComparison.OrdinalIgnoreCase));
+
+            if (!isPlatformAdmin)
+            {
+                AgriMan.Unified.Api.Models.SuperAdmin.TenantCompany? company = null;
+                if (user.CompanyId.HasValue)
+                {
+                    company = await _context.TenantCompanies.AsNoTracking()
+                        .FirstOrDefaultAsync(c => c.Id == user.CompanyId.Value);
+                }
+                else if (!string.IsNullOrWhiteSpace(user.TenantId))
+                {
+                    var tid = user.TenantId.Trim();
+                    company = await _context.TenantCompanies.AsNoTracking()
+                        .FirstOrDefaultAsync(c => c.TenantId == tid || c.Code == tid);
+                }
+                if (company != null && !company.Status.Equals("Active", StringComparison.OrdinalIgnoreCase))
+                {
+                    storedToken.IsRevoked = true;
+                    storedToken.RevokedAt = DateTime.UtcNow;
+                    await _context.SaveChangesAsync();
+                    return StatusCode(StatusCodes.Status403Forbidden, new AuthResponseDto
+                    {
+                        Success = false,
+                        Message = $"Your company account is currently {company.Status}. Please contact AGRIMAN support."
+                    });
+                }
+            }
+
             // Rotate refresh token preserving original RememberMe flag and TokenFamilyId
             storedToken.IsRevoked = true;
             storedToken.RevokedAt = DateTime.UtcNow;
-            var user = storedToken.User;
-            var roles = user.UserRoles.Select(ur => ur.Role.Name).Distinct().ToList();
             var permissions = GetEffectivePermissions(user);
 
             var (accessToken, expiresAt) = _tokenService.GenerateAccessToken(user, roles, rememberMe: storedToken.RememberMe);
             var newRefreshToken = await IssueRefreshTokenAsync(user.Id, storedToken.RememberMe, storedToken.TokenFamilyId);
+            var userInfo = BuildUserInfo(user, roles, permissions);
+            userInfo.EnabledModules = await SuperAdminModuleCatalog.GetEffectiveEnabledModulesAsync(_context, user);
 
             return Ok(new AuthResponseDto
             {
@@ -366,7 +404,7 @@ namespace AgriMan.Api.Controllers
                 AccessToken = accessToken,
                 RefreshToken = newRefreshToken,
                 ExpiresAt = expiresAt,
-                User = BuildUserInfo(user, roles, permissions)
+                User = userInfo
             });
         }
 
@@ -462,6 +500,7 @@ namespace AgriMan.Api.Controllers
             var roles = user.UserRoles.Where(ur => ur.Role != null).Select(ur => ur.Role.Name).Distinct().ToList();
             var permissions = GetEffectivePermissions(user);
             var userInfo = BuildUserInfo(user, roles, permissions);
+            userInfo.EnabledModules = await SuperAdminModuleCatalog.GetEffectiveEnabledModulesAsync(_context, user);
 
             return Ok(new AuthResponseDto
             {

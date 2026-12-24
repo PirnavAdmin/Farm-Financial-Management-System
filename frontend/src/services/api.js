@@ -19,6 +19,7 @@ export const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
+  if (config?.skipAuthHeader) return config;
   const token = typeof window !== 'undefined'
     ? (window.localStorage?.getItem('agriman_access_token') || window.sessionStorage?.getItem('agriman_access_token'))
     : null;

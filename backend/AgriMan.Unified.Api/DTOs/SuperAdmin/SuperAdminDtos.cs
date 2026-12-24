@@ -49,8 +49,20 @@ public class SuperAdminCompanyDto
     public string Status { get; set; } = "Pending Approval";
     public string? StatusReason { get; set; }
     public int UserCount { get; set; }
+    public int EnabledModuleCount { get; set; }
     public DateTime? ApprovedAt { get; set; }
     public List<string>? EnabledModuleKeys { get; set; }
+}
+
+public class SuperAdminCompaniesSummaryDto
+{
+    public int TotalRegisteredAccounts { get; set; }
+    public int ActiveAccounts { get; set; }
+    public int InactiveOrSuspendedAccounts { get; set; }
+    public int InactiveAccounts { get; set; }
+    public int SuspendedAccounts { get; set; }
+    public int PendingApprovalAccounts { get; set; }
+    public int TotalFarmOwners { get; set; }
 }
 
 public class IndividualOnboardingDto
@@ -105,6 +117,12 @@ public class OwnerOnboardingDto
 
     [Required, MaxLength(30)]
     public string Mobile { get; set; } = string.Empty;
+
+    [MaxLength(30)]
+    public string? AltContact { get; set; }
+
+    [MaxLength(255)]
+    public string? PhotoName { get; set; }
 
     [MinLength(6)]
     public string? Password { get; set; }
@@ -293,6 +311,16 @@ public class UpdateRolePermissionsMatrixDto
 
 // ─── Modules ─────────────────────────────────────────────────────────────────
 
+public class ModuleCompanyAccessDto
+{
+    public int CompanyId { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public bool Assigned { get; set; }
+    public bool EffectiveEnabled { get; set; }
+}
+
 public class SuperAdminModuleDto
 {
     public string Key { get; set; } = string.Empty;
@@ -300,8 +328,16 @@ public class SuperAdminModuleDto
     public string Description { get; set; } = string.Empty;
     public bool Enabled { get; set; }
     public int Tenants { get; set; }
+    public int TotalCompanies { get; set; }
+    public bool? CompanyAssigned { get; set; }
+    public bool? CompanyEnabled { get; set; }
+    public bool IsProtected { get; set; }
     public int SortOrder { get; set; }
     public DateTime? UpdatedAt { get; set; }
+    public List<string> Submodules { get; set; } = new();
+    public List<string> Dependencies { get; set; } = new();
+    public List<string> Dependents { get; set; } = new();
+    public List<ModuleCompanyAccessDto> AssignedCompanies { get; set; } = new();
 }
 
 public class TogglePlatformModuleRequestDto
@@ -413,6 +449,7 @@ public class SuperAdminPagedResultDto<T>
     public int TotalCount { get; set; }
     public int Page { get; set; }
     public int PageSize { get; set; }
+    public SuperAdminCompaniesSummaryDto? Summary { get; set; }
 }
 
 // ─── Platform Settings ───────────────────────────────────────────────────────

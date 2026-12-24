@@ -8,10 +8,12 @@ import ConfirmActionModal from '../components/ConfirmActionModal.jsx'
 import { USER_ROLES } from '../data/superAdminDemoData.js'
 import { useSuperAdminPreview } from '../SuperAdminPreviewContext.jsx'
 
-export default function SuperAdminUsers() {
+export default function SuperAdminUsers({ initialCompanyId = 'All' }) {
   const { isLive, loading, apiError, companies, users, addUser, updateUser, toggleUserStatus } = useSuperAdminPreview()
   const [search, setSearch] = useState('')
-  const [companyFilter, setCompanyFilter] = useState('All')
+  const [companyFilter, setCompanyFilter] = useState(() =>
+    initialCompanyId ? String(initialCompanyId) : 'All'
+  )
   const [roleFilter, setRoleFilter] = useState('All')
   const [statusFilter, setStatusFilter] = useState('All')
   const [showAddModal, setShowAddModal] = useState(false)

@@ -26,7 +26,15 @@ export async function authRequest(endpoint, { method = 'POST', body, accessToken
             ? { email: identifier, ...(body?.resetToken || body?.token ? { resetToken: body.resetToken || body.token } : { otp: body?.otp }), newPassword: body?.newPassword, confirmPassword: body?.confirmPassword }
             : body
   try {
-    const response = await api.request({ baseURL: BUSINESS_API_BASE_URL, url: route, method, data: requestBody, headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined })
+    const isPublicAuth = endpoint !== 'me' && endpoint !== 'login-history'
+    const response = await api.request({
+      baseURL: BUSINESS_API_BASE_URL,
+      url: route,
+      method,
+      data: requestBody,
+      skipAuthHeader: isPublicAuth && !accessToken,
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+    })
     const result = response.data
     if (result?.success === false) throw new Error(result.message || 'The authentication request failed.')
     return result?.data ?? result
