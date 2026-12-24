@@ -192,6 +192,24 @@ export async function listIncomeFarmers() {
   return list(response.data, 'Farmers').map((row) => ({ id: row.farmerId ?? row.id, name: row.farmerName ?? row.name ?? '' })).filter((row) => row.id != null && row.name)
 }
 
+export async function listIncomeTenants() {
+  try {
+    const response = await api.get('/api/RentalLands')
+    const rows = list(response.data, 'RentalLands')
+    return rows
+      .map((row) => ({
+        id: row.id ?? row.rentalLandId,
+        farmerId: row.farmerId ?? row.FarmerId ?? null,
+        name: String(row.tenantName ?? row.TenantName ?? '').trim(),
+        surveyNumber: row.surveyNumber ?? row.SurveyNumber ?? '',
+        status: row.status ?? row.Status ?? '',
+      }))
+      .filter((row) => row.name && row.farmerId != null)
+  } catch {
+    return []
+  }
+}
+
 export async function listIncomeFarms() {
   try {
     const response = await api.get('/api/Farms')
@@ -261,15 +279,21 @@ export function buildIncomePayload(values, categories, farmers, existing = null)
   }
   if (!category) throw new Error('Select an income type provided by the category API.')
 
-  // Resolve farmer
+  // Resolve farmer (supports both direct Farmer records and Tenant/Receiver entries linked to a farmerId)
   let farmerId = null
+  let selectedTenantName = ''
   const farmerText = values.farmer?.trim() || ''
   if (farmerText) {
     if (existing?.farmer === farmerText && existing.farmerId != null) farmerId = existing.farmerId
     else {
       const matches = farmers.filter((farmer) => `${farmer.name} (#${farmer.id})` === farmerText || String(farmer.id) === farmerText || farmer.name === farmerText)
-      if (matches.length > 1) throw new Error('Choose a farmer from the API list. Use the name with its ID if names repeat.')
-      if (matches.length === 1) farmerId = matches[0].id
+      const uniqueIds = [...new Set(matches.map((m) => m.id))]
+      if (uniqueIds.length > 1) throw new Error('Choose a farmer or tenant from the API list. Use the name with its ID if names repeat.')
+      if (uniqueIds.length === 1) {
+        farmerId = uniqueIds[0]
+        const tenantMatch = matches.find((m) => m.isTenant)
+        if (tenantMatch) selectedTenantName = tenantMatch.name
+      }
     }
   }
 
@@ -319,6 +343,7 @@ export function buildIncomePayload(values, categories, farmers, existing = null)
     Inv: values.invoiceNo,
     Parcel: values.fieldParcel,
     Desc: values.description,
+    Tenant: selectedTenantName || undefined,
   })
 
   // Ensure categoryId passed to backend is valid (if category was virtual standard category, use existing or 1)

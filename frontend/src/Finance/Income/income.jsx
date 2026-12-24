@@ -16,6 +16,7 @@ import {
   listIncomeCategories,
   listIncomeFarmers,
   listIncomeFarms,
+  listIncomeTenants,
   listIncomeCrops,
   recordIncomePayment,
   updateIncome,
@@ -1234,6 +1235,7 @@ export default function Income() {
   const [records, setRecords] = useState([])
   const [categories, setCategories] = useState([])
   const [farmers, setFarmers] = useState([])
+  const [tenants, setTenants] = useState([])
   const [farms, setFarms] = useState([])
   const [crops, setCrops] = useState([])
   const safeRecords = useMemo(() => (Array.isArray(records) ? records : []), [records])
@@ -1335,15 +1337,17 @@ export default function Income() {
     Promise.allSettled([
       listIncomeCategories(),
       listIncomeFarmers(),
+      listIncomeTenants(),
       listIncomeFarms(),
       listIncomeCrops(),
       listIncomeBuyers(),
       listIncomeBankAccounts(),
       listIncomeCashAccounts(),
-    ]).then(([typesRes, farmersRes, farmsRes, cropsRes, buyersRes, banksRes, cashesRes]) => {
+    ]).then(([typesRes, farmersRes, tenantsRes, farmsRes, cropsRes, buyersRes, banksRes, cashesRes]) => {
       if (!active) return
       if (typesRes.status === 'fulfilled') setCategories(typesRes.value)
       if (farmersRes.status === 'fulfilled') setFarmers(farmersRes.value)
+      if (tenantsRes.status === 'fulfilled') setTenants(tenantsRes.value)
       if (farmsRes.status === 'fulfilled') setFarms(farmsRes.value)
       if (cropsRes.status === 'fulfilled') setCrops(cropsRes.value)
       if (buyersRes.status === 'fulfilled') setBuyers(buyersRes.value)
@@ -1352,6 +1356,16 @@ export default function Income() {
     })
     return () => { active = false }
   }, [])
+
+  const operatorLookupList = useMemo(() => {
+    const tenantEntries = tenants.map((tn) => ({
+      id: tn.farmerId,
+      rentalId: tn.id,
+      name: tn.name,
+      isTenant: true,
+    }))
+    return [...tenantEntries, ...farmers]
+  }, [tenants, farmers])
 
   // Debounce search input (300ms)
   useEffect(() => {
@@ -1612,12 +1626,12 @@ export default function Income() {
     try {
       const recordPayload = toRecordValues(formValues)
       if (screen === 'edit' && selectedRecord) {
-        await updateIncome(selectedRecord.id, recordPayload, categories, farmers, selectedRecord)
+        await updateIncome(selectedRecord.id, recordPayload, categories, operatorLookupList, selectedRecord)
         setDataVersion(v => v + 1)
         await loadData()
         returnToList(t('Income record updated successfully.'))
       } else {
-        await createIncome(recordPayload, categories, farmers)
+        await createIncome(recordPayload, categories, operatorLookupList)
         setDataVersion(v => v + 1)
         await loadData()
         returnToList(t('Income record registered successfully.'))
@@ -2430,25 +2444,42 @@ export default function Income() {
                   {/* STEP 2: AGRICULTURAL INFORMATION */}
                   {formStep === 2 && (
                     <div className="income-form-grid">
-                      <FormField label={t('Farmer / Operator')} name="farmer" hint={t('Registered grower or manager')}>
+                      <FormField label={t('Tenant / Receiver (Farmer)')} name="farmer" hint={t('Select a tenant/receiver from Rental Lands or a registered farmer')}>
                         <select
                           id="farmer"
                           name="farmer"
                           value={formValues.farmer}
                           onChange={updateField}
                         >
-                          <option value="">{t('Select farmer')}</option>
-                          {farmers.map((f) => {
-                            const hasDuplicateName = farmers.filter((other) => other.name === f.name).length > 1
-                            const val = hasDuplicateName ? `${f.name} (#${f.id})` : f.name
-                            return (
-                              <option key={f.id} value={val}>
-                                {hasDuplicateName ? `${f.name} (#${f.id})` : f.name}
-                              </option>
-                            )
-                          })}
+                          <option value="">{t('Select tenant / farmer')}</option>
+                          {tenants.length > 0 && (
+                            <optgroup label={t('Tenants / Receivers')}>
+                              {tenants.map((tn) => {
+                                const hasDup = tenants.filter((other) => other.name === tn.name).length > 1
+                                const val = hasDup ? `${tn.name} (#${tn.farmerId})` : tn.name
+                                return (
+                                  <option key={`tenant-${tn.id ?? `${tn.name}-${tn.farmerId}`}`} value={val}>
+                                    {val}
+                                  </option>
+                                )
+                              })}
+                            </optgroup>
+                          )}
+                          {farmers.length > 0 && (
+                            <optgroup label={t('Registered Farmers / Owners')}>
+                              {farmers.map((f) => {
+                                const hasDuplicateName = farmers.filter((other) => other.name === f.name).length > 1
+                                const val = hasDuplicateName ? `${f.name} (#${f.id})` : f.name
+                                return (
+                                  <option key={`farmer-${f.id}`} value={val}>
+                                    {val}
+                                  </option>
+                                )
+                              })}
+                            </optgroup>
+                          )}
                           {formValues.farmer &&
-                            !farmers.some((f) => f.name === formValues.farmer || `${f.name} (#${f.id})` === formValues.farmer) && (
+                            !operatorLookupList.some((f) => f.name === formValues.farmer || `${f.name} (#${f.id})` === formValues.farmer) && (
                               <option value={formValues.farmer}>{formValues.farmer}</option>
                             )}
                         </select>
