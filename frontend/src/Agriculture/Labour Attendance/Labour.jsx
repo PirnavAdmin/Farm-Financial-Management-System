@@ -6,8 +6,10 @@ import ComboInput from '../../Sales/ComboInput.jsx';
 import {
   formatDateDDMMYYYY,
   formatDateInputYYYYMMDD,
-  compareCalendarDates
+  compareCalendarDates,
+  parseCalendarDate
 } from '../../utils/cropSeasonTimeline';
+import WorkDateInput from './WorkDateInput.jsx';
 import { useLocalization } from '../../LocalizationContext.jsx';
 import './labour.css';
 
@@ -786,6 +788,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     const errors = {};
     if (!attendanceForm.date) {
       errors.date = 'Work date is required.';
+    } else if (!parseCalendarDate(attendanceForm.date)) {
+      errors.date = 'Please enter a valid work date in DD-MM-YYYY format.';
     }
     if (!attendanceForm.labourId) {
       errors.labourId = 'Please select a labourer.';
@@ -1467,11 +1471,16 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
               </div>
               <div className="lb-daily-sheet-actions">
                 <button type="button" className="lb-daily-nav" onClick={() => setAttendanceDateFilter((d) => shiftDateByDays(d || getTodayDate(), -1))}>‹</button>
-                <input
-                  type="date"
+                <WorkDateInput
+                  wrapClassName="lb-daily-date-wrap"
                   className="lb-daily-date"
+                  ariaLabel={t('Filter attendance by work date (DD-MM-YYYY)')}
                   value={attendanceDateFilter || getTodayDate()}
-                  onChange={(e) => setAttendanceDateFilter(e.target.value)}
+                  onChange={(next) => {
+                    if (!next || parseCalendarDate(next)) {
+                      setAttendanceDateFilter(next);
+                    }
+                  }}
                 />
                 <button type="button" className="lb-daily-nav" onClick={() => setAttendanceDateFilter((d) => shiftDateByDays(d || getTodayDate(), 1))}>›</button>
                 <button type="button" className="lb-daily-today" onClick={() => setAttendanceDateFilter(getTodayDate())}>Today</button>
@@ -2176,13 +2185,17 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   </div>
                   <div className="lb-field">
                     <label>{t('Work Date')} <span className="lb-req">*</span></label>
-                    <input
-                      type="date"
+                    <WorkDateInput
                       className={attendanceFormErrors.date ? 'lb-input-invalid' : ''}
+                      ariaLabel={t('Work Date')}
                       value={attendanceForm.date}
-                      onChange={(e) => handleAttendanceChange('date', e.target.value)}
+                      onChange={(val) => handleAttendanceChange('date', val)}
                     />
-                    <span className="lb-field-hint">Selected date: {formatDateDDMMYYYY(attendanceForm.date)}</span>
+                    <span className="lb-field-hint">
+                      {parseCalendarDate(attendanceForm.date)
+                        ? `Selected date: ${formatDateDDMMYYYY(attendanceForm.date)}`
+                        : 'Format: DD-MM-YYYY (e.g. 01-12-2026)'}
+                    </span>
                     {attendanceFormErrors.date && <span className="lb-field-error">{attendanceFormErrors.date}</span>}
                   </div>
                 </div>

@@ -9,6 +9,8 @@ import {
 } from 'recharts';
 import { labourService } from '../services/labourService';
 import { cropService } from '../services/cropService';
+import WorkDateInput from '../Agriculture/Labour Attendance/WorkDateInput.jsx';
+import { formatDateDDMMYYYY, parseCalendarDate } from '../utils/cropSeasonTimeline';
 import api, { BUSINESS_API_BASE_URL } from '../services/api';
 import { extractDocumentText, parseImportedDocument } from '../services/documentImportService';
 import {
@@ -275,6 +277,10 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
       setLabourSheetMessage('Please select a work date.')
       return
     }
+    if (!parseCalendarDate(labourSheet.date)) {
+      setLabourSheetMessage('Please enter a valid work date in DD-MM-YYYY format.')
+      return
+    }
     if (!labourSheet.labourId) {
       setLabourSheetMessage('Please select a labourer.')
       return
@@ -306,7 +312,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
       })
       await fetchDashboardData()
       setLabourSheet(current => ({ ...current, labourId: '', unitsWorked: 1 }))
-      setLabourSheetMessage(`Saved for ${labourSheet.date} (₹ ${totalAmount.toLocaleString('en-IN')}). Added to Labour Attendance.`)
+      setLabourSheetMessage(`Saved for ${formatDateDDMMYYYY(labourSheet.date)} (₹ ${totalAmount.toLocaleString('en-IN')}). Added to Labour Attendance.`)
     } catch (saveError) {
       setLabourSheetMessage(saveError.message || 'Could not save the labour update.')
     } finally {
@@ -1054,7 +1060,7 @@ export default function Dashboard({ onNavigate, userName, profileEmail }) {
               <section className="dashboard-labour-sheet" aria-label="Daily labour update">
                 <div className="dashboard-card-heading"><div><h3>Daily Labour Update</h3><p>Record attendance for Labour Management</p></div></div>
                 <div className="dashboard-labour-grid">
-                  <label>Date<input type="date" value={labourSheet.date} onChange={event => handleLabourSheetChange('date', event.target.value)} /></label>
+                  <label>Date<WorkDateInput value={labourSheet.date} onChange={val => handleLabourSheetChange('date', val)} /></label>
                   <label>Labourer<select value={labourSheet.labourId} onChange={event => handleLabourSheetChange('labourId', event.target.value)}><option value="">Select labourer</option>{labourOptions.map(labour => <option key={labour.id} value={labour.id}>{labour.labourName}</option>)}</select></label>
                   <label>Work Type<select value={labourSheet.workType} onChange={event => handleLabourSheetChange('workType', event.target.value)}>{workTypeOptions.map(workType => <option key={workType.id} value={workType.workTypeName}>{workType.workTypeName}</option>)}</select></label>
                   <label>Units / Days<input type="number" min="0.01" step="0.01" value={labourSheet.unitsWorked} onChange={event => handleLabourSheetChange('unitsWorked', event.target.value)} /></label>

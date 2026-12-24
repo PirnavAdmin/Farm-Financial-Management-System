@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -66,12 +67,179 @@ public class AiProService : IAiProService
         _logger = logger;
     }
 
+    private const int MaxImageBytes = 10 * 1024 * 1024; // 10 MB decoded
+
+    private static readonly HashSet<string> AllowedImageMimeTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "image/jpeg",
+        "image/png",
+        "image/webp"
+    };
+
+    private static readonly Regex DataUrlRegex = new(
+        @"^data:(?<mime>[^;,]+);base64,(?<data>.+)$",
+        RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.IgnoreCase);
+
+    public sealed record NormalizedImageAttachment(
+        bool HasImage,
+        bool IsValid,
+        string? Error,
+        string? MimeType,
+        string? Base64Data);
+
+    private sealed record ExternalLlmResult(
+        string? Reply,
+        string? FallbackReason);
+
+    public static NormalizedImageAttachment ValidateAndNormalizeImageAttachment(
+        string? attachmentData,
+        string? attachmentMimeType,
+        string? attachmentName)
+    {
+        if (string.IsNullOrWhiteSpace(attachmentData))
+        {
+            return new NormalizedImageAttachment(false, true, null, null, null);
+        }
+
+        var raw = attachmentData.Trim();
+        string? extractedMime = null;
+
+        var dataUrlMatch = DataUrlRegex.Match(raw);
+        if (dataUrlMatch.Success)
+        {
+            extractedMime = dataUrlMatch.Groups["mime"].Value.Trim().ToLowerInvariant();
+            raw = dataUrlMatch.Groups["data"].Value;
+        }
+        else if (raw.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            return new NormalizedImageAttachment(
+                true,
+                false,
+                "Attachment data URL must use base64 encoding (e.g., data:image/jpeg;base64,...).",
+                null,
+                null);
+        }
+
+        raw = Regex.Replace(raw, @"\s+", string.Empty);
+        if (raw.Length == 0)
+        {
+            return new NormalizedImageAttachment(true, false, "Attachment image data is empty.", null, null);
+        }
+
+        var mimeType = FirstNonEmpty(attachmentMimeType, extractedMime, InferImageMimeTypeFromFileName(attachmentName))
+            ?.ToLowerInvariant()
+            ?? "image/jpeg";
+
+        if (mimeType == "image/jpg")
+        {
+            mimeType = "image/jpeg";
+        }
+
+        if (!AllowedImageMimeTypes.Contains(mimeType))
+        {
+            return new NormalizedImageAttachment(
+                true,
+                false,
+                $"Unsupported image MIME type '{mimeType}'. Allowed types: JPEG, JPG, PNG, WebP.",
+                null,
+                null);
+        }
+
+        var estimatedBytes = (raw.Length / 4) * 3;
+        if (estimatedBytes > MaxImageBytes + 3)
+        {
+            return new NormalizedImageAttachment(
+                true,
+                false,
+                "Attached image exceeds the 10 MB limit. Please upload a smaller photo.",
+                null,
+                null);
+        }
+
+        var buffer = new byte[Math.Max(1, estimatedBytes + 4)];
+        if (!Convert.TryFromBase64String(raw, buffer, out var bytesWritten))
+        {
+            return new NormalizedImageAttachment(
+                true,
+                false,
+                "Attachment image data is not valid base64.",
+                null,
+                null);
+        }
+
+        if (bytesWritten == 0)
+        {
+            return new NormalizedImageAttachment(true, false, "Attached image contains no data.", null, null);
+        }
+
+        if (bytesWritten > MaxImageBytes)
+        {
+            return new NormalizedImageAttachment(
+                true,
+                false,
+                "Attached image exceeds the 10 MB limit. Please upload a smaller photo.",
+                null,
+                null);
+        }
+
+        if (!HasValidImageSignature(buffer.AsSpan(0, bytesWritten), mimeType))
+        {
+            return new NormalizedImageAttachment(
+                true,
+                false,
+                $"Attachment content does not match a valid {mimeType} image signature.",
+                null,
+                null);
+        }
+
+        return new NormalizedImageAttachment(true, true, null, mimeType, raw);
+    }
+
+    private static bool HasValidImageSignature(ReadOnlySpan<byte> bytes, string mimeType)
+    {
+        return mimeType switch
+        {
+            "image/jpeg" => bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF,
+            "image/png" => bytes.Length >= 8 &&
+                           bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47 &&
+                           bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A,
+            "image/webp" => bytes.Length >= 12 &&
+                            bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46 &&
+                            bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50,
+            _ => false
+        };
+    }
+
+    private static string? InferImageMimeTypeFromFileName(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName)) return null;
+        return Path.GetExtension(fileName).ToLowerInvariant() switch
+        {
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".png" => "image/png",
+            ".webp" => "image/webp",
+            _ => null
+        };
+    }
+
+    private static string? FirstNonEmpty(params string?[] values)
+    {
+        foreach (var value in values)
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                return value.Trim();
+            }
+        }
+        return null;
+    }
+
     public AiProStatusResponse GetStatus()
     {
         var apiKey = ResolveLlmApiKey();
         var llmConfigured = !string.IsNullOrWhiteSpace(apiKey);
         var provider = llmConfigured
-            ? (_configuration["AiPro:Provider"] ?? "OpenAI")
+            ? (FirstNonEmpty(_configuration["AiPro:Provider"]) ?? "Gemini")
             : "LiveDatabaseEngine";
 
         return new AiProStatusResponse
@@ -80,11 +248,13 @@ public class AiProService : IAiProService
             Mode = "Live",
             Database = "agriman_db",
             SupportsTelugu = true,
+            SupportsVision = true,
             LlmConfigured = llmConfigured,
             LlmProvider = provider,
             Features = new List<string>
             {
                 "chat",
+                "vision",
                 "intelligence",
                 "action-lookups",
                 "inline-actions",
@@ -100,11 +270,28 @@ public class AiProService : IAiProService
         AiProChatRequest request,
         CancellationToken cancellationToken = default)
     {
+        var attachment = ValidateAndNormalizeImageAttachment(
+            request.AttachmentData,
+            request.AttachmentMimeType,
+            request.AttachmentName);
+
+        if (!attachment.IsValid)
+        {
+            throw new ArgumentException(attachment.Error ?? "Invalid image attachment.", nameof(request));
+        }
+
         var prompt = (request.Message ?? string.Empty).Trim();
         var hasTeluguChars = Regex.IsMatch(prompt, @"[\u0C00-\u0C7F]");
         var lang = hasTeluguChars || string.Equals(request.Language, "te", StringComparison.OrdinalIgnoreCase)
             ? "te"
             : "en";
+
+        if (string.IsNullOrWhiteSpace(prompt) && attachment.HasImage)
+        {
+            prompt = lang == "te"
+                ? "ఈ అటాచ్ చేసిన పంట/పురుగు ఫోటోను పరిశీలించి సమస్య మరియు నివారణ చర్యలను సూచండి."
+                : "Analyze this attached pest/crop photo, identify visible symptoms or issues, and suggest recommended management steps.";
+        }
 
         var scope = FinanceScopeResolver.FromHttpContext(_httpContextAccessor);
         var intelligence = await GetIntelligenceAsync(cancellationToken);
@@ -138,6 +325,10 @@ public class AiProService : IAiProService
 
         var actionIntent = ParseChatActionIntent(prompt, cropProfitability.Crops.Select(c => c.Crop));
         var topic = DetectTopic(prompt, cropProfitability.Crops.Select(c => c.Crop), actionIntent);
+        if (attachment.HasImage && (topic == "overview" || topic == "greeting"))
+        {
+            topic = "pest";
+        }
 
         List<ExpenseTransaction>? scopedExpenses = null;
         if (topic == "expenses")
@@ -162,14 +353,15 @@ public class AiProService : IAiProService
         var followUps = BuildSuggestedFollowUps(topic, lang, cropProfitability.Crops);
         var pendingAction = actionIntent is { ReadyToSave: true } ? actionIntent : null;
 
-        // Optional external LLM enrichment when AiPro:ApiKey is configured (skip for direct action cards/greetings/thanks)
-        string? llmReply = null;
-        if (topic != "action" && topic != "thanks")
+        // Optional external multimodal LLM enrichment when AiPro:ApiKey (or env var) is configured
+        var llmResult = new ExternalLlmResult(null, null);
+        if (attachment.HasImage || (topic != "action" && topic != "thanks"))
         {
-            llmReply = await TryExternalLlmAsync(
+            llmResult = await TryExternalLlmAsync(
                 prompt,
                 lang,
                 request.AttachmentName,
+                attachment,
                 request.History,
                 intelligence,
                 cropProfitability,
@@ -180,8 +372,8 @@ public class AiProService : IAiProService
                 cancellationToken);
         }
 
-        var replyText = !string.IsNullOrWhiteSpace(llmReply)
-            ? llmReply
+        var replyText = !string.IsNullOrWhiteSpace(llmResult.Reply)
+            ? llmResult.Reply
             : BuildDeterministicLiveReply(
                 prompt,
                 lang,
@@ -201,10 +393,11 @@ public class AiProService : IAiProService
                 scopedPurchases,
                 scopedSuppliers,
                 totalMachinery,
-                totalWorkers);
+                totalWorkers)
+                + BuildVisionFallbackNotice(attachment, llmResult.FallbackReason, lang);
 
-        var dataSource = !string.IsNullOrWhiteSpace(llmReply)
-            ? "ai-grounded-live-database"
+        var dataSource = !string.IsNullOrWhiteSpace(llmResult.Reply)
+            ? (attachment.HasImage ? "ai-vision-grounded-live-database" : "ai-grounded-live-database")
             : "live-database";
 
         var response = new AiProChatResponse
@@ -1212,13 +1405,101 @@ public class AiProService : IAiProService
     // External LLM Enrichment (OpenAI-Compatible & Google Gemini)
     // =========================================================================
 
-    private string? ResolveLlmApiKey()
-        => _configuration["AiPro:ApiKey"] ?? Environment.GetEnvironmentVariable("AGRIMAN_AIPRO_API_KEY");
+    private bool ShouldUseOpenAiCompatible(out string? configuredEndpoint, out string? configuredModel)
+    {
+        var configuredProvider = FirstNonEmpty(_configuration["AiPro:Provider"]);
+        configuredEndpoint = FirstNonEmpty(_configuration["AiPro:Endpoint"]);
+        configuredModel = FirstNonEmpty(_configuration["AiPro:Model"]);
 
-    private async Task<string?> TryExternalLlmAsync(
+        return (configuredEndpoint != null &&
+                (configuredEndpoint.Contains("/chat/completions", StringComparison.OrdinalIgnoreCase) ||
+                 configuredEndpoint.Contains("/openai/", StringComparison.OrdinalIgnoreCase))) ||
+               (string.Equals(configuredProvider, "openai", StringComparison.OrdinalIgnoreCase) &&
+                (configuredEndpoint == null || !configuredEndpoint.Contains("generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private string? ResolveLlmApiKey()
+    {
+        var useOpenAi = ShouldUseOpenAiCompatible(out _, out _);
+        return useOpenAi
+            ? FirstNonEmpty(
+                _configuration["AiPro:ApiKey"],
+                Environment.GetEnvironmentVariable("AGRIMAN_AIPRO_API_KEY"),
+                Environment.GetEnvironmentVariable("OPENAI_API_KEY"))
+            : FirstNonEmpty(
+                _configuration["AiPro:ApiKey"],
+                Environment.GetEnvironmentVariable("AGRIMAN_AIPRO_API_KEY"),
+                Environment.GetEnvironmentVariable("GEMINI_API_KEY"));
+    }
+
+    private static string ResolveGeminiEndpoint(string? configuredEndpoint, string model)
+    {
+        if (string.IsNullOrWhiteSpace(configuredEndpoint))
+        {
+            return $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent";
+        }
+
+        var trimmed = configuredEndpoint.Trim().TrimEnd('/');
+        if (trimmed.Contains(":generateContent", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Contains(":streamGenerateContent", StringComparison.OrdinalIgnoreCase))
+        {
+            return trimmed;
+        }
+
+        if (trimmed.EndsWith("/models", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"{trimmed}/{Uri.EscapeDataString(model)}:generateContent";
+        }
+
+        return $"{trimmed}/models/{Uri.EscapeDataString(model)}:generateContent";
+    }
+
+    private static bool IsInvalidApiKeyResponse(HttpStatusCode statusCode, string responseBody)
+    {
+        if (statusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            return true;
+        }
+
+        return statusCode == HttpStatusCode.BadRequest &&
+               (responseBody.Contains("API_KEY_INVALID", StringComparison.OrdinalIgnoreCase) ||
+                responseBody.Contains("invalid_api_key", StringComparison.OrdinalIgnoreCase) ||
+                responseBody.Contains("API key not valid", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string BuildVisionFallbackNotice(
+        NormalizedImageAttachment attachment,
+        string? fallbackReason,
+        string lang)
+    {
+        if (!attachment.HasImage)
+        {
+            return string.Empty;
+        }
+
+        var typeLabel = string.IsNullOrWhiteSpace(attachment.MimeType) ? "image" : attachment.MimeType;
+        return fallbackReason switch
+        {
+            "invalid_api_key" => lang == "te"
+                ? $"\n\nగమనిక: మీ ఫోటో ({typeLabel}) అందింది, కానీ కాన్ఫిగర్ చేసిన AI API కీ చెల్లనిది లేదా అనుమతి లేదు. దయచేసి `appsettings.Local.json` లేదా ఎన్విరాన్‌మెంట్ వేరియబుల్‌లోని `AiPro:ApiKey` ను తనిఖీ చేయండి."
+                : $"\n\nNote: Your photo ({typeLabel}) was received, but the configured AI API key was rejected by the provider. Please verify `AiPro:ApiKey` in `appsettings.Local.json` or your environment variable.",
+            "timeout" => lang == "te"
+                ? $"\n\nగమనిక: మీ ఫోటో ({typeLabel}) అందింది, కానీ AI విజన్ విశ్లేషణ టైమ్‌అవుట్ అయ్యింది. దయచేసి కాసేపటి తర్వాత మళ్లీ ప్రయత్నించండి."
+                : $"\n\nNote: Your photo ({typeLabel}) was received, but the AI vision request timed out. Please try again shortly.",
+            "provider_error" => lang == "te"
+                ? $"\n\nగమనిక: మీ ఫోటో ({typeLabel}) అందింది, కానీ ప్రస్తుతం AI విజన్ సేవ అందుబాటులో లేదు. ప్రస్తుతం మీ పంటలకు సంబంధించిన సాధారణ సూచనలు చూపబడుతున్నాయి."
+                : $"\n\nNote: Your photo ({typeLabel}) was received, but the AI vision provider returned an error. Showing live database guidance in the meantime.",
+            _ => lang == "te"
+                ? $"\n\nగమనిక: మీ ఫోటో ({typeLabel}) అందింది, కానీ ప్రత్యక్ష AI ఫోటో విశ్లేషణకు `AiPro:ApiKey` (ఉదా. Gemini API కీ) ను `appsettings.Local.json` లేదా `AGRIMAN_AIPRO_API_KEY` / `GEMINI_API_KEY` ఎన్విరాన్‌మెంట్ వేరియబుల్‌లో సెట్ చేయాలి. ప్రస్తుతం మీ పంటలకు సంబంధించిన సాధారణ సూచనలు చూపబడుతున్నాయి."
+                : $"\n\nNote: Your photo ({typeLabel}) was received, but live AI visual inspection requires configuring `AiPro:ApiKey` (e.g., a Gemini API key) in `appsettings.Local.json` or via the `AGRIMAN_AIPRO_API_KEY` / `GEMINI_API_KEY` environment variable. Showing live database guidance in the meantime."
+        };
+    }
+
+    private async Task<ExternalLlmResult> TryExternalLlmAsync(
         string prompt,
         string language,
         string? attachmentName,
+        NormalizedImageAttachment attachment,
         List<AiProChatHistoryItemDto>? history,
         AiProIntelligenceResponse intelligence,
         CropProfitabilityOverviewDto cropProfitability,
@@ -1228,15 +1509,28 @@ public class AiProService : IAiProService
         int totalFarms,
         CancellationToken cancellationToken)
     {
+        var useOpenAiCompatible = ShouldUseOpenAiCompatible(out var configuredEndpoint, out var configuredModel);
+        var configuredProvider = FirstNonEmpty(_configuration["AiPro:Provider"]);
         var apiKey = ResolveLlmApiKey();
-        if (string.IsNullOrWhiteSpace(apiKey))
+
+        if (string.IsNullOrWhiteSpace(apiKey) &&
+            !useOpenAiCompatible &&
+            configuredEndpoint == null &&
+            configuredProvider == null)
         {
-            return null;
+            var openAiKey = FirstNonEmpty(Environment.GetEnvironmentVariable("OPENAI_API_KEY"));
+            if (!string.IsNullOrWhiteSpace(openAiKey))
+            {
+                apiKey = openAiKey;
+                useOpenAiCompatible = true;
+            }
         }
 
-        var provider = (_configuration["AiPro:Provider"] ?? "OpenAI").Trim();
-        var endpoint = _configuration["AiPro:Endpoint"] ?? "https://api.openai.com/v1/chat/completions";
-        var model = _configuration["AiPro:Model"] ?? "gpt-4o-mini";
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            _logger.LogInformation("AiPro external LLM key is not configured; using live database fallback.");
+            return new ExternalLlmResult(null, "missing_api_key");
+        }
 
         var contextSnapshot = new
         {
@@ -1283,51 +1577,92 @@ public class AiProService : IAiProService
             }
         };
 
+        var visionInstructions = attachment.HasImage
+            ? " An agricultural photo is attached. Carefully inspect the image and organize your response with these sections (when applicable): " +
+              "1) Crop identification (where possible), " +
+              "2) Plant disease identification, " +
+              "3) Pest identification, " +
+              "4) Visible symptoms and damage analysis, " +
+              "5) Possible causes, " +
+              "6) Recommended treatment and preventive measures, " +
+              "7) Organic and chemical treatment suggestions with appropriate safety precautions (PPE, dosage label compliance, pre-harvest interval, avoiding pollinator harm). " +
+              "If the image is blurry, poorly lit, too far away, or does not clearly show a plant/pest, state clearly that a confident diagnosis cannot be made and ask for a clearer close-up photo or local agronomist confirmation."
+            : string.Empty;
+
         var systemPrompt =
             $"You are AGRIMAN AI Pro, the live farm financial & agricultural assistant for AGRIMAN. " +
             $"Respond in {(language == "te" ? "Telugu (te-IN) with clear INR ₹ formatting" : "clear concise English with INR ₹ formatting")}. " +
             $"ALWAYS ground numbers strictly in this live database snapshot (never invent data): " +
-            JsonSerializer.Serialize(contextSnapshot);
+            JsonSerializer.Serialize(contextSnapshot) +
+            visionInstructions;
 
-        var userContent = string.IsNullOrWhiteSpace(attachmentName)
+        var userText = string.IsNullOrWhiteSpace(attachmentName)
             ? prompt
             : $"{prompt}\n[User attached file: {attachmentName}]";
 
         try
         {
             var client = _httpClientFactory.CreateClient();
-            client.Timeout = TimeSpan.FromSeconds(15);
+            client.Timeout = attachment.HasImage ? TimeSpan.FromSeconds(45) : TimeSpan.FromSeconds(20);
 
-            var isGemini = provider.Equals("Gemini", StringComparison.OrdinalIgnoreCase)
-                || endpoint.Contains("generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase);
-
-            if (isGemini)
+            if (!useOpenAiCompatible)
             {
-                var geminiModel = string.IsNullOrWhiteSpace(model) || model.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase)
-                    ? "gemini-2.0-flash"
-                    : model;
-                var geminiUrl = endpoint.Contains("generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase)
-                    ? endpoint
-                    : $"https://generativelanguage.googleapis.com/v1beta/models/{geminiModel}:generateContent";
+                var geminiModel = string.IsNullOrWhiteSpace(configuredModel) ||
+                                  configuredModel.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase)
+                    ? "gemini-3.5-flash-lite"
+                    : configuredModel;
+                var geminiUrl = ResolveGeminiEndpoint(configuredEndpoint, geminiModel);
 
-                var contents = new List<object>();
+                var normalizedHistory = new List<(string Role, string Text)>();
                 if (history != null)
                 {
                     foreach (var h in history.TakeLast(6))
                     {
                         if (string.IsNullOrWhiteSpace(h.Text)) continue;
                         var role = string.Equals(h.Role, "assistant", StringComparison.OrdinalIgnoreCase) ? "model" : "user";
-                        contents.Add(new { role, parts = new[] { new { text = h.Text } } });
+                        if (normalizedHistory.Count == 0 && role != "user") continue;
+                        if (normalizedHistory.Count > 0 && normalizedHistory[^1].Role == role)
+                        {
+                            var prev = normalizedHistory[^1];
+                            normalizedHistory[^1] = (prev.Role, $"{prev.Text}\n{h.Text.Trim()}");
+                        }
+                        else
+                        {
+                            normalizedHistory.Add((role, h.Text.Trim()));
+                        }
+                    }
+                    if (normalizedHistory.Count > 0 && normalizedHistory[^1].Role == "user")
+                    {
+                        normalizedHistory.RemoveAt(normalizedHistory.Count - 1);
                     }
                 }
-                contents.Add(new { role = "user", parts = new[] { new { text = userContent } } });
+
+                var contents = new List<object>();
+                foreach (var (role, text) in normalizedHistory)
+                {
+                    contents.Add(new { role, parts = new object[] { new { text } } });
+                }
+
+                var userParts = new List<object> { new { text = userText } };
+                if (attachment.HasImage && attachment.IsValid && !string.IsNullOrWhiteSpace(attachment.Base64Data))
+                {
+                    userParts.Add(new
+                    {
+                        inline_data = new
+                        {
+                            mime_type = attachment.MimeType ?? "image/jpeg",
+                            data = attachment.Base64Data
+                        }
+                    });
+                }
+                contents.Add(new { role = "user", parts = userParts });
 
                 using var geminiReq = new HttpRequestMessage(HttpMethod.Post, geminiUrl);
                 geminiReq.Headers.Add("x-goog-api-key", apiKey.Trim());
                 geminiReq.Content = new StringContent(
                     JsonSerializer.Serialize(new
                     {
-                        systemInstruction = new { parts = new[] { new { text = systemPrompt } } },
+                        systemInstruction = new { parts = new object[] { new { text = systemPrompt } } },
                         contents,
                         generationConfig = new { temperature = 0.25 }
                     }),
@@ -1335,23 +1670,59 @@ public class AiProService : IAiProService
                     "application/json");
 
                 using var geminiResp = await client.SendAsync(geminiReq, cancellationToken);
+                var geminiJson = await geminiResp.Content.ReadAsStringAsync(cancellationToken);
                 if (!geminiResp.IsSuccessStatusCode)
                 {
-                    _logger.LogWarning("AiPro Gemini LLM returned status {StatusCode}; falling back to live database engine.", geminiResp.StatusCode);
-                    return null;
+                    var isBadKey = IsInvalidApiKeyResponse(geminiResp.StatusCode, geminiJson);
+                    _logger.LogWarning(
+                        "AiPro Gemini LLM returned status {StatusCode} (invalidKey={InvalidKey}, hasImage={HasImage}); falling back to live database engine.",
+                        geminiResp.StatusCode,
+                        isBadKey,
+                        attachment.HasImage);
+                    return new ExternalLlmResult(null, isBadKey ? "invalid_api_key" : "provider_error");
                 }
 
-                var geminiJson = await geminiResp.Content.ReadAsStringAsync(cancellationToken);
                 using var geminiDoc = JsonDocument.Parse(geminiJson);
-                var geminiReply = geminiDoc.RootElement
-                    .GetProperty("candidates")[0]
-                    .GetProperty("content")
-                    .GetProperty("parts")[0]
-                    .GetProperty("text")
-                    .GetString();
+                if (!geminiDoc.RootElement.TryGetProperty("candidates", out var candidates) ||
+                    candidates.ValueKind != JsonValueKind.Array ||
+                    candidates.GetArrayLength() == 0)
+                {
+                    _logger.LogWarning("AiPro Gemini LLM returned no candidates; falling back to live database engine.");
+                    return new ExternalLlmResult(null, "provider_error");
+                }
 
-                return string.IsNullOrWhiteSpace(geminiReply) ? null : geminiReply.Trim();
+                if (!candidates[0].TryGetProperty("content", out var content) ||
+                    !content.TryGetProperty("parts", out var parts) ||
+                    parts.ValueKind != JsonValueKind.Array)
+                {
+                    return new ExternalLlmResult(null, "provider_error");
+                }
+
+                var textSegments = new List<string>();
+                foreach (var part in parts.EnumerateArray())
+                {
+                    if (part.TryGetProperty("thought", out var thoughtProp) && thoughtProp.ValueKind == JsonValueKind.True)
+                    {
+                        continue;
+                    }
+                    if (part.TryGetProperty("text", out var textProp) && textProp.ValueKind == JsonValueKind.String)
+                    {
+                        var segment = textProp.GetString();
+                        if (!string.IsNullOrWhiteSpace(segment))
+                        {
+                            textSegments.Add(segment.Trim());
+                        }
+                    }
+                }
+
+                var geminiReply = string.Join("\n", textSegments).Trim();
+                return string.IsNullOrWhiteSpace(geminiReply)
+                    ? new ExternalLlmResult(null, "provider_error")
+                    : new ExternalLlmResult(geminiReply, null);
             }
+
+            var endpoint = configuredEndpoint ?? "https://api.openai.com/v1/chat/completions";
+            var model = configuredModel ?? "gpt-4o-mini";
 
             var messages = new List<object>
             {
@@ -1367,6 +1738,22 @@ public class AiProService : IAiProService
                     messages.Add(new { role, content = h.Text });
                 }
             }
+
+            object userContent = attachment.HasImage && attachment.IsValid && !string.IsNullOrWhiteSpace(attachment.Base64Data)
+                ? new object[]
+                {
+                    new { type = "text", text = userText },
+                    new
+                    {
+                        type = "image_url",
+                        image_url = new
+                        {
+                            url = $"data:{attachment.MimeType ?? "image/jpeg"};base64,{attachment.Base64Data}"
+                        }
+                    }
+                }
+                : userText;
+
             messages.Add(new { role = "user", content = userContent });
 
             using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
@@ -1377,13 +1764,18 @@ public class AiProService : IAiProService
                 "application/json");
 
             using var resp = await client.SendAsync(req, cancellationToken);
+            var json = await resp.Content.ReadAsStringAsync(cancellationToken);
             if (!resp.IsSuccessStatusCode)
             {
-                _logger.LogWarning("AiPro external LLM returned status {StatusCode}; falling back to live database engine.", resp.StatusCode);
-                return null;
+                var isBadKey = IsInvalidApiKeyResponse(resp.StatusCode, json);
+                _logger.LogWarning(
+                    "AiPro external LLM returned status {StatusCode} (invalidKey={InvalidKey}, hasImage={HasImage}); falling back to live database engine.",
+                    resp.StatusCode,
+                    isBadKey,
+                    attachment.HasImage);
+                return new ExternalLlmResult(null, isBadKey ? "invalid_api_key" : "provider_error");
             }
 
-            var json = await resp.Content.ReadAsStringAsync(cancellationToken);
             using var doc = JsonDocument.Parse(json);
             var reply = doc.RootElement
                 .GetProperty("choices")[0]
@@ -1391,12 +1783,23 @@ public class AiProService : IAiProService
                 .GetProperty("content")
                 .GetString();
 
-            return string.IsNullOrWhiteSpace(reply) ? null : reply.Trim();
+            return string.IsNullOrWhiteSpace(reply)
+                ? new ExternalLlmResult(null, "provider_error")
+                : new ExternalLlmResult(reply.Trim(), null);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.LogWarning("AiPro external LLM request timed out (hasImage={HasImage}); falling back to live database engine.", attachment.HasImage);
+            return new ExternalLlmResult(null, "timeout");
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "AiPro external LLM call failed; falling back to live database engine.");
-            return null;
+            _logger.LogWarning(ex, "AiPro external LLM call failed (hasImage={HasImage}); falling back to live database engine.", attachment.HasImage);
+            return new ExternalLlmResult(null, "provider_error");
         }
     }
 

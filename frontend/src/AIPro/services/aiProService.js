@@ -146,9 +146,90 @@ export function parseChatActionIntent(prompt) {
   return null
 }
 
-function detectTopic(prompt, crops = []) {
+function resolveRequestedLanguage(message, fallbackLanguage = 'en') {
+  const text = String(message || '')
+  if (/[\u0C00-\u0C7F]|\b(telugu|తెలుగు)\b/i.test(text)) return 'te'
+  if (/\b(in english|english)\b/i.test(text)) return 'en'
+  return fallbackLanguage
+}
+
+function isAdvisoryQuestion(lower, hasAttachment = false) {
+  const hasQuestionCue = /\b(suggest|recommend|recommendation|advice|tips|guide|best|which|what|how to|when to|schedule|improve|control|prevent|reduce|increase|manage|use|spray|treat|treatment|cure|remedy|solution|identify|diagnose|in telugu)\b|సూచించ|సలహా|ఎలా|ఏ పంట|ఏ మందు/i.test(lower)
+  const hasDataLookupCue = /\b(my|show|list|pnl|p&l|roi|balance|status|report|total|how much|add|record|create|enter|log)\b|నా\s|మొత్తం/i.test(lower)
+  const hasAgronomyTopic = /\b(winter|rabi|summer|zaid|kharif|monsoon|crop|crops|variety|seed|seeds|product|products|pesticide|pesticides|herbicide|fungicide|insecticide|chemical|medicine|fertilizer|urea|dap|mop|potash|npk|soil|irrigat|water|drip|pest|disease|whitefly|bollworm|armyworm|caterpillar|worm|larva|thrips|blight|fungus|spray|harvest|storage|mandi|selling)\b|పంట|రబీ|ఖరీఫ్|ఎరువు|నీరు|పురుగు|తెగులు/i.test(lower)
+  if (hasAttachment && (hasQuestionCue || hasAgronomyTopic || !lower)) return true
+  return (hasQuestionCue && hasAgronomyTopic && !hasDataLookupCue) || /\b(suggest|recommend)\b.*\b(crop|crops|product|products|winter|rabi|summer|kharif)\b/i.test(lower)
+}
+
+function buildAdvisoryReply(prompt, language, intel, attachmentName = null) {
+  const lower = String(prompt || '').toLowerCase()
+
+  if (attachmentName && /use|spray|treat|cure|remedy|pest|worm|caterpillar|insect|leaf|spot|blight|disease|suggest|what|identify|diagnose|analyze/i.test(lower)) {
+    return language === 'te'
+      ? `మీరు పెట్టిన ఫోటో (${attachmentName}) కోసం సులభమైన సలహాలు:\n• ఆకు లేదా కాయ తినే పురుగులు (గొంగళి పురుగు): ఎకరానికి 80–100 గ్రాముల Emamectin Benzoate 5% SG లేదా 3 మి.లీ/లీటర్ వేప నూనె (Neem Oil) పిచికారీ చేయండి.\n• రసం పీల్చే పురుగులు (తెల్లదోమ / పేనుబంక): Imidacloprid 17.8% SL లేదా Thiamethoxam 25% WG వాడండి, పొలంలో పసుపు జిగురు అట్టలు పెట్టండి.\n• ఆకు మచ్చలు / కుళ్ళు తెగులు: Mancozeb 75% WP (లీటర్ నీటికి 2 గ్రాములు) పిచికారీ చేయండి.`
+      : `Simple Care Guide for your photo (${attachmentName}):\n• Leaf or Pod Worms (Caterpillars): Spray Emamectin Benzoate 5% SG (80–100 g/acre) or Neem Oil (3 ml/litre of water) in the morning or evening.\n• Small Sap-Sucking Insects (Whitefly / Thrips): Use Yellow sticky traps and spray Imidacloprid 17.8% SL or Thiamethoxam 25% WG.\n• Leaf Spots or Fungus: Spray Mancozeb 75% WP (2 g/litre of water).`
+  }
+
+  if (/product|products|pesticide|pesticides|herbicide|fungicide|insecticide|chemical|medicine/i.test(lower)) {
+    if (/paddy|rice|వరి/i.test(lower)) {
+      return language === 'te'
+        ? `వరి పంటకు అవసరమైన ముఖ్యమైన మందులు & ఎరువులు:\n• విత్తనాలు: BPT 5204 (సాంబ మసూరి), MTU 1010, స్వర్ణ (MTU 7029).\n• ఎరువులు: నాట్లు వేసేటప్పుడు DAP + పొటాష్, తర్వాత 3 సార్లుగా యూరియా మరియు ఎకరానికి 10 కిలోల జింక్ సల్ఫేట్.\n• కలుపు మందు: Pretilachlor 50% EC లేదా Bispyribac Sodium 10% SC.\n• పురుగు & తెగులు మందులు: మొవ్వు పురుగుకు Chlorantraniliprole, దోమపోటుకు Pymetrozine, అగ్గితెగులుకు Tricyclazole.`
+        : `Simple Products Guide for Paddy (Rice):\n• Seeds: BPT 5204 (Samba Mahsuri), MTU 1010, Swarna.\n• Fertilizers: DAP + Potash at planting, Urea in 3 small doses, plus Zinc Sulphate (10 kg/acre).\n• Weed Control: Pretilachlor (early) or Bispyribac Sodium (after weeds appear).\n• Pest & Disease: Chlorantraniliprole for stem borer, Pymetrozine for hoppers, Tricyclazole for leaf blast.`
+    }
+    if (/cotton|పత్తి/i.test(lower)) {
+      return language === 'te'
+        ? `పత్తి పంటకు అవసరమైన మందులు & ఎరువులు:\n• విత్తనాలు: BT Cotton-2 హైబ్రిడ్ విత్తనాలు.\n• ఎరువులు: DAP + యూరియా + మెగ్నీషియం సల్ఫేట్.\n• రసం పీల్చే పురుగులకు: Imidacloprid 17.8% SL లేదా Thiamethoxam 25% WG, పసుపు జిగురు అట్టలు.\n• కాయతొలుచు పురుగుకు: Emamectin Benzoate 5% SG లేదా Spinosad 45% SC.`
+        : `Simple Products Guide for Cotton:\n• Seeds: BT Cotton-2 hybrid seeds.\n• Fertilizers: DAP, split Urea, and Magnesium Sulphate + Boron spray at flowering.\n• Sucking Pests: Imidacloprid or Thiamethoxam + Yellow sticky traps.\n• Bollworms: Emamectin Benzoate 5% SG or Spinosad 45% SC.`
+    }
+    return language === 'te'
+      ? `పంటలకు సాధారణంగా వాడే ముఖ్యమైన పురుగుమందులు & ఎరువులు:\n• గొంగళి పురుగులకు: Emamectin Benzoate 5% SG, Chlorantraniliprole, లేదా వేప నూనె (Neem Oil 1500 ppm).\n• రసం పీల్చే పురుగులకు (తెల్లదోమ, తామర పురుగు): Imidacloprid 17.8% SL లేదా Thiamethoxam 25% WG.\n• శిలీంధ్ర / ఆకు మచ్చ తెగుళ్లకు: Mancozeb 75% WP లేదా Copper Oxychloride.\n• ఎరువులు: DAP, యూరియా (46% N), పొటాష్ (MOP), మరియు జింక్ సల్ఫేట్.`
+      : `Essential Farm Products (Easy Guide):\n• For Worms & Caterpillars: Emamectin Benzoate 5% SG, Chlorantraniliprole, or Neem Oil (1500 ppm).\n• For Whitefly, Thrips & Aphids: Imidacloprid 17.8% SL or Thiamethoxam 25% WG.\n• For Leaf Spot & Fungus: Mancozeb 75% WP or Copper Oxychloride.\n• Basic Fertilizers: DAP, Urea (46% N), Potash (MOP), and Zinc Sulphate.`
+  }
+
+  if (/winter|rabi|cold|november|december|january|రబీ|చలికాలం/i.test(lower)) {
+    return language === 'te'
+      ? `చలికాలం (రబీ సీజన్) కోసం మంచి పంటలు:\n• శనగ (JG-11): 95–105 రోజులు, తక్కువ నీటితో మంచి దిగుబడి వస్తుంది.\n• మొక్కజొన్న (Pioneer 3396): 105–115 రోజులు, మార్కెట్ డిమాండ్ బాగుంటుంది.\n• వేరుశనగ (TAG-24): 105–115 రోజులు, ఎర్ర నేలలకు చాలా మంచిది.\n• కూరగాయలు (టమాటో, ఉల్లిపాయ, బంగాళదుంప): 85–120 రోజుల్లో త్వరగా ఆదాయం వస్తుంది.`
+      : `Best Crops for Winter (Rabi Season):\n• Bengal Gram (JG-11): Ready in 95–105 days, needs very little water, sells well.\n• Maize / Corn (Pioneer 3396): Ready in 105–115 days, good market demand.\n• Groundnut (TAG-24): Ready in 105–115 days, great for light/red soils.\n• Vegetables (Tomato, Onion, Potato): Ready in 85–120 days for quick cash.`
+  }
+
+  if (/summer|zaid|hot|march|april|may|వేసవి/i.test(lower)) {
+    return language === 'te'
+      ? `వేసవి కాలం కోసం మంచి పంటలు:\n• పెసర (Green Gram): 60–65 రోజులు, తక్కువ నీటితో పండుతుంది.\n• మినుము (Black Gram): 70–75 రోజులు, మంచి ధర వస్తుంది.\n• నువ్వులు (Sesame): 80–90 రోజులు, ఎండను తట్టుకుంటాయి.\n• బెండకాయ లేదా పుచ్చకాయ: డ్రిప్ నీరు ఉంటే 60–80 రోజుల్లో మంచి ఆదాయం.`
+      : `Best Crops for Summer:\n• Green Gram (Moong): Ready in 60–65 days, needs little water.\n• Black Gram (Urad): Ready in 70–75 days, steady market price.\n• Sesame (Til): Ready in 80–90 days, handles heat well.\n• Okra (Bhendi) or Watermelon: Ready in 60–80 days if drip water is available.`
+  }
+
+  if (/kharif|monsoon|rainy|june|july|ఖరీఫ్|వర్షాకాలం/i.test(lower)) {
+    return language === 'te'
+      ? `వర్షాకాలం (ఖరీఫ్) కోసం మంచి పంటలు:\n• వరి (BPT 5204 / MTU 1010): 135–145 రోజులు, నీటి వసతి ఉన్న నేలలకు మంచిది.\n• పత్తి (BT Cotton): 150–165 రోజులు, నల్ల నేలలకు ఉత్తమం.\n• సోయాబీన్ లేదా వేరుశనగ: 95–110 రోజులు, వర్షాధార నేలలకు అనుకూలం.\n• పసుపు: 210–240 రోజులు, మంచి ధర వచ్చే పంట.`
+      : `Best Crops for Monsoon (Kharif Season):\n• Paddy / Rice (BPT 5204 / MTU 1010): 135–145 days, best with good water supply.\n• Cotton (BT Cotton): 150–165 days, suits black cotton soils.\n• Soybean or Groundnut: 95–110 days, good for rain-fed farms.\n• Turmeric: 210–240 days, high-value spice crop.`
+  }
+
+  if (/fertilizer|urea|dap|mop|potash|npk|soil|nutrient|manure|compost|ఎరువు|నేల/i.test(lower)) {
+    return language === 'te'
+      ? `ఎరువులు & నేల సంరక్షణ చిట్కాలు:\n• విత్తే సమయంలో: పశువుల ఎరువు (ఎకరానికి 4–5 టన్నులు) + DAP మరియు పొటాష్ వేయండి.\n• యూరియాను ఒకేసారి వేయకండి: 3 చిన్న భాగాలుగా విడగొట్టి వేస్తే పంటకు బాగా పడుతుంది.\n• వరి & మొక్కజొన్నకు జింక్ సల్ఫేట్ (10 కిలోలు/ఎకరం) వేయండి.`
+      : `Simple Fertilizer & Soil Tips:\n• At Sowing: Mix farmyard manure (4–5 tons/acre) with DAP and Potash in the soil.\n• Split Urea: Never put all Urea at once — split it into 3 small doses so the crop absorbs it better.\n• Micronutrients: Add Zinc Sulphate (10 kg/acre) for Paddy and Maize.`
+  }
+
+  if (/irrigat|water|drip|sprinkler|moisture|నీరు/i.test(lower)) {
+    return language === 'te'
+      ? `నీటి యాజమాన్య చిట్కాలు:\n• పూత మరియు గింజ కట్టే దశలో పంటకు నీరు తప్పకుండా ఉండాలి.\n• వరి పొలంలో ఎప్పుడూ నీరు నిల్వ ఉంచకుండా, తడి ఆరిన తర్వాత మళ్ళీ నీరు పెడితే 20% నీరు ఆదా అవుతుంది మరియు దోమపోటు తగ్గుతుంది.\n• కూరగాయలు, పత్తి, మిర్చి పంటలకు డ్రిప్ వాడితే నీరు తక్కువ ఖర్చవుతుంది.`
+      : `Simple Water & Irrigation Tips:\n• Never skip water when the crop is flowering or forming grains/fruits.\n• In Paddy, let excess water dry slightly before re-irrigating to save 20% water and reduce pests.\n• Use drip irrigation for Cotton, Chilli, and Vegetables to save water and cut weeds.`
+  }
+
+  if (/pest|disease|whitefly|bollworm|armyworm|thrips|blight|spray|పురుగు|తెగులు/i.test(lower)) {
+    return language === 'te'
+      ? `పురుగులు & తెగుళ్ల నివారణ (సులభ పద్ధతి):\n• ముందుగా ఎకరానికి 5–8 పసుపు/నీలం జిగురు అట్టలు లేదా లింగాకర్షక బుట్టలు పెట్టండి.\n• ప్రారంభ దశలో వేప నూనె (Neem Oil 1500 ppm) పిచికారీ చేయండి.\n• పురుగు ఎక్కువగా ఉంటే ఉదయం లేదా సాయంత్రం చల్లటి వేళల్లో తగిన మందు పిచికారీ చేయండి.`
+      : `Simple Pest & Disease Control:\n• Put up 5–8 yellow/blue sticky traps or pheromone traps per acre to catch insects early.\n• Start with Neem Oil (1500 ppm) spray when pests first appear.\n• Spray medicines only in the cool morning or evening hours.`
+  }
+
+  return language === 'te'
+    ? `సాధారణ వ్యవసాయ సూచనలు:\n• మీ దగ్గర ఉన్న నీటి వసతికి తగ్గట్టుగా పంట కాలాన్ని (65–145 రోజులు) ఎంచుకోండి.\n• విత్తనాలు, ఎరువుల ఖర్చును ముందుగానే లెక్కించుకుని, మార్కెట్ ధర చూసి పంట అమ్మండి.`
+    : `Simple Farm Planning Tips:\n• Pick a crop duration (65–145 days) that matches your water supply.\n• Buy seeds and fertilizers before peak season and check mandi prices before selling.`
+}
+
+function detectTopic(prompt, crops = [], hasAttachment = false) {
   const lower = String(prompt || '').trim().toLowerCase()
-  if (!lower) return 'overview'
+  if (!lower && !hasAttachment) return 'overview'
   if (/^(hi|hello|hey|namaste|good morning|good afternoon|good evening|హలో|నమస్తే)(\s+guys|\s+team|\s+all|\s+agriman|\s+bot|\s+ai)?[!.\s]*$/i.test(lower)) {
     return 'greeting'
   }
@@ -161,6 +242,9 @@ function detectTopic(prompt, crops = []) {
   const actionIntent = parseChatActionIntent(prompt)
   if (actionIntent) {
     return 'action'
+  }
+  if (isAdvisoryQuestion(lower, hasAttachment)) {
+    return 'advisory'
   }
   if (crops.some((c) => c?.crop && lower.includes(String(c.crop).split('(')[0].trim().toLowerCase()))) {
     return 'profitability'
@@ -416,6 +500,7 @@ async function buildLiveIntelligenceFromExistingApis() {
 }
 
 async function buildLiveChatFromExistingApis({ message, language = 'en', attachmentName, variantIndex = 0 }) {
+  language = resolveRequestedLanguage(message, language)
   const [intel, cropProfRes, farmersRes, farmsRes] = await Promise.all([
     buildLiveIntelligenceFromExistingApis(),
     safeGet('/api/crop-profitability'),
@@ -427,7 +512,7 @@ async function buildLiveChatFromExistingApis({ message, language = 'en', attachm
   const farmers = extractRows(farmersRes)
   const farms = extractRows(farmsRes)
   const actionIntent = parseChatActionIntent(message)
-  const topic = detectTopic(message, crops)
+  const topic = detectTopic(message, crops, Boolean(attachmentName))
   const lower = String(message || '').toLowerCase()
   const prefix = attachmentName ? `[Attached: ${attachmentName}] ` : ''
 
@@ -557,6 +642,9 @@ async function buildLiveChatFromExistingApis({ message, language = 'en', attachm
       reply = `${prefix}Hello! AGRIMAN AI Pro is connected to your live farm data (${farms.length} farm(s), ${farmers.length} farmer(s), ${intel.agricultural.totalCrops} crops):\n• Financial Summary: Income ${formatInr(intel.financial.totalIncome)} | Expenses ${formatInr(intel.financial.totalExpenses)} | Net Profit ${formatInr(intel.financial.netProfit)}\n• Sales & Receivables: ${formatInr(intel.sales.totalSales)} total sales (${formatInr(intel.sales.pendingReceivables)} pending)\n• Inventory Alerts: ${intel.inventory.lowStockCount} low-stock item(s) (Stock value ${formatInr(intel.inventory.stockValue)})` +
         (topCrop ? `\n• Top Crop: ${topCrop.crop} — Net Profit ${formatInr(topCrop.netProfit)}, ROI ${topCrop.metrics?.roiPercent ?? 0}%.` : '')
     }
+  } else if (topic === 'advisory') {
+    reply = buildAdvisoryReply(message, language, intel, attachmentName)
+    suggestedFollowUps = ['Suggest fertilizer & soil tips', 'Suggest best crops for winter']
   } else if (topic === 'profitability' || topic === 'crop') {
     const matched = crops.find((c) => lower.includes(String(c.crop || '').split('(')[0].trim().toLowerCase()))
     if (matched) {
@@ -593,8 +681,8 @@ async function buildLiveChatFromExistingApis({ message, language = 'en', attachm
     isLiveData: true,
     language,
     generatedAtUtc: new Date().toISOString(),
-    highlights,
-    actions: buildChatActionsForTopic(topic, actionIntent),
+    highlights: topic === 'advisory' ? [] : highlights,
+    actions: topic === 'advisory' ? [] : buildChatActionsForTopic(topic, actionIntent),
     pendingAction,
     suggestedFollowUps,
   }
@@ -616,18 +704,46 @@ function enrichResponseWithChatCapabilities(message, response) {
 }
 
 export const aiProService = {
-  async sendChatMessage({ message, language = 'en', conversationId, attachmentName, variantIndex = 0, history = [], persistHistory = true, signal }) {
+  async sendChatMessage({
+    message,
+    language = 'en',
+    conversationId,
+    attachmentName,
+    attachmentData,
+    attachmentMimeType,
+    variantIndex = 0,
+    history = [],
+    persistHistory = true,
+    signal,
+  }) {
+    const effectiveLang = resolveRequestedLanguage(message, language)
     const actionIntent = parseChatActionIntent(message)
-    const localTopic = detectTopic(message)
+    const localTopic = detectTopic(message, [], Boolean(attachmentName))
     const canTryAiPro = await shouldTryAiProBackend()
 
     if (canTryAiPro) {
       try {
-        const res = await api.post(
-          '/api/ai-pro/chat',
-          { message, language, conversationId, attachmentName, variantIndex, persistHistory, history },
-          { signal }
-        )
+        const payload = { message, language: effectiveLang, conversationId, attachmentName, variantIndex, persistHistory, history }
+        if (attachmentData) {
+          payload.attachmentData = attachmentData
+          if (attachmentMimeType) {
+            payload.attachmentMimeType = attachmentMimeType
+          }
+        }
+        const res = await api.post('/api/ai-pro/chat', payload, { signal })
+        const backendTopic = String(res.data?.topic || '').toLowerCase()
+        if (localTopic === 'advisory' && backendTopic !== 'advisory') {
+          const advisoryFallback = await buildLiveChatFromExistingApis({ message, language: effectiveLang, attachmentName, variantIndex })
+          return {
+            ...res.data,
+            reply: advisoryFallback.reply,
+            topic: 'advisory',
+            highlights: [],
+            actions: [],
+            pendingAction: null,
+            suggestedFollowUps: advisoryFallback.suggestedFollowUps,
+          }
+        }
         return enrichResponseWithChatCapabilities(message, res.data)
       } catch (err) {
         if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {

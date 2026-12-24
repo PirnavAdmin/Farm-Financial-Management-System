@@ -55,7 +55,10 @@ function loadSavedConversations() {
         messages: Array.isArray(conv.messages)
           ? conv.messages
               .filter((m) => !String(m?.text || '').includes('Demo Response'))
-              .map((m) => ({ ...m, imageUrl: null })) // blob URLs don't survive reload
+              .map((m) => ({
+                ...m,
+                imageUrl: typeof m?.imageUrl === 'string' && m.imageUrl.startsWith('data:') ? m.imageUrl : null,
+              }))
           : [],
       }))
       return cleaned.some((c) => c.messages.length > 0) ? cleaned : getDefaultConversations()
@@ -73,7 +76,16 @@ export default function AiProWorkspace() {
   const [actionWorkflowKey, setActionWorkflowKey] = useState(() => initialIntent?.workflowKey || 'income')
   const [executingActionId, setExecutingActionId] = useState(null)
   const [conversations, setConversations] = useState(loadSavedConversations)
-  const [activeId, setActiveId] = useState(() => loadSavedConversations()[0]?.id || null)
+  const [activeId, setActiveId] = useState(() => {
+    try {
+      const savedActive = localStorage.getItem('agriman_aipro_active_conv_v2')
+      const list = loadSavedConversations()
+      if (savedActive && list.some((c) => c.id === savedActive)) return savedActive
+      return list[0]?.id || null
+    } catch {
+      return loadSavedConversations()[0]?.id || null
+    }
+  })
   const [input, setInput] = useState('')
   const [language, setLanguage] = useState('en')
   const [isGenerating, setIsGenerating] = useState(false)
@@ -93,8 +105,30 @@ export default function AiProWorkspace() {
     aiProService.getConversations(20)
       .then((serverConvs) => {
         if (!active || !Array.isArray(serverConvs) || serverConvs.length === 0) return
-        setConversations(serverConvs)
-        setActiveId((curr) => (serverConvs.some((c) => c.id === curr) ? curr : serverConvs[0].id))
+        setConversations((prevLocal) => {
+          const localById = new Map(prevLocal.map((c) => [c.id, c]))
+          const mergedServer = serverConvs.map((sc) => {
+            const localMatch = localById.get(sc.id)
+            if (!localMatch) return sc
+            const localMsgs = localMatch.messages || []
+            const serverMsgs = sc.messages || []
+            // Preserve local messages if local has more or has saved data-URL images
+            const mergedMsgs = serverMsgs.length >= localMsgs.length
+              ? serverMsgs.map((sm, idx) => ({
+                  ...sm,
+                  imageUrl: sm.imageUrl || localMsgs[idx]?.imageUrl || null,
+                }))
+              : localMsgs
+            return { ...sc, messages: mergedMsgs }
+          })
+          const serverIds = new Set(serverConvs.map((c) => c.id))
+          const localOnly = prevLocal.filter(
+            (c) => !serverIds.has(c.id) && Array.isArray(c.messages) && c.messages.length > 0
+          )
+          const combined = [...localOnly, ...mergedServer]
+          setActiveId((curr) => (combined.some((c) => c.id === curr) ? curr : combined[0]?.id || null))
+          return combined
+        })
       })
       .catch(() => {})
     return () => {
@@ -104,13 +138,34 @@ export default function AiProWorkspace() {
 
   useEffect(() => {
     try {
-      const serializable = conversations.slice(0, 20).map((conv) => ({
-        ...conv,
-        messages: (conv.messages || []).slice(-40).map(({ imageUrl: _imageUrl, ...rest }) => rest),
-      }))
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(serializable))
+      if (activeId) localStorage.setItem('agriman_aipro_active_conv_v2', activeId)
+      else localStorage.removeItem('agriman_aipro_active_conv_v2')
     } catch {
-      // ignore storage quota errors
+      // ignore storage errors
+    }
+  }, [activeId])
+
+  useEffect(() => {
+    const serialize = (convs, keepImages = true) =>
+      convs.slice(0, 20).map((conv) => ({
+        ...conv,
+        messages: (conv.messages || []).slice(-40).map((msg) => {
+          const { imageUrl, ...rest } = msg
+          const persistableImage =
+            keepImages && typeof imageUrl === 'string' && imageUrl.startsWith('data:')
+              ? imageUrl
+              : null
+          return persistableImage ? { ...rest, imageUrl: persistableImage } : rest
+        }),
+      }))
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(serialize(conversations, true)))
+    } catch {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(serialize(conversations, false)))
+      } catch {
+        // ignore storage quota errors
+      }
     }
   }, [conversations])
 
@@ -169,6 +224,47 @@ export default function AiProWorkspace() {
     setActiveId(null)
   }
 
+  const fileToCompressedDataUrl = (file) =>
+    new Promise((resolve) => {
+      if (!file) {
+        resolve(null)
+        return
+      }
+      const reader = new FileReader()
+      reader.onload = () => {
+        const rawUrl = typeof reader.result === 'string' ? reader.result : null
+        if (!rawUrl) {
+          resolve(null)
+          return
+        }
+        const img = new Image()
+        img.onload = () => {
+          try {
+            const maxDim = 720
+            const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1))
+            const w = Math.max(1, Math.round((img.width || 1) * scale))
+            const h = Math.max(1, Math.round((img.height || 1) * scale))
+            const canvas = document.createElement('canvas')
+            canvas.width = w
+            canvas.height = h
+            const ctx = canvas.getContext('2d')
+            if (!ctx) {
+              resolve(rawUrl)
+              return
+            }
+            ctx.drawImage(img, 0, 0, w, h)
+            resolve(canvas.toDataURL('image/jpeg', 0.78))
+          } catch {
+            resolve(rawUrl)
+          }
+        }
+        img.onerror = () => resolve(rawUrl)
+        img.src = rawUrl
+      }
+      reader.onerror = () => resolve(null)
+      reader.readAsDataURL(file)
+    })
+
   const sendMessage = async (overrideText) => {
     const rawText = typeof overrideText === 'string' ? overrideText : input
     const cleanText = rawText.trim()
@@ -177,12 +273,21 @@ export default function AiProWorkspace() {
     const targetId = ensureConversation()
     const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     const currentAttachment = attachment
+    let resolvedDataUrl = currentAttachment?.data || currentAttachment?.dataUrl || null
+    if (!resolvedDataUrl && currentAttachment?.readPromise) {
+      try {
+        resolvedDataUrl = await currentAttachment.readPromise
+      } catch {
+        resolvedDataUrl = null
+      }
+    }
+
     const userMsg = {
       id: `u-${Date.now()}`,
       role: 'user',
       text: cleanText || `[Attached: ${currentAttachment?.name}]`,
       timestamp: timeStr,
-      imageUrl: currentAttachment?.previewUrl || null,
+      imageUrl: resolvedDataUrl || currentAttachment?.previewUrl || null,
       imageName: currentAttachment?.name || null,
     }
 
@@ -215,11 +320,23 @@ export default function AiProWorkspace() {
     abortRef.current = controller
 
     try {
+      let attachmentData = currentAttachment?.data || null
+      let attachmentMimeType = currentAttachment?.mimeType || null
+      if (!attachmentData && currentAttachment?.readPromise) {
+        try {
+          attachmentData = await currentAttachment.readPromise
+        } catch {
+          attachmentData = null
+        }
+      }
+
       const res = await aiProService.sendChatMessage({
         message: cleanText || `Analyze attached image ${currentAttachment?.name || ''}`,
         language,
         conversationId: targetId,
         attachmentName: currentAttachment?.name || null,
+        attachmentData,
+        attachmentMimeType,
         variantIndex: 0,
         history: historySnapshot,
         signal: controller.signal,
@@ -431,8 +548,98 @@ export default function AiProWorkspace() {
   }
 
   const handleAttachImage = (file) => {
+    if (!file) return
+    const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
+    const rawMime = String(file.type || '').toLowerCase()
+    const normalizedMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime
+    if (normalizedMime && !allowedTypes.includes(normalizedMime)) {
+      const targetId = ensureConversation()
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === targetId
+            ? {
+                ...c,
+                messages: [
+                  ...c.messages,
+                  {
+                    id: `a-img-err-${Date.now()}`,
+                    role: 'assistant',
+                    text: `Unsupported image type (${normalizedMime}). Please upload a JPEG, JPG, PNG, or WebP photo.`,
+                    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                    isLiveData: false,
+                    highlights: [],
+                    feedback: null,
+                  },
+                ],
+              }
+            : c
+        )
+      )
+      return
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      const targetId = ensureConversation()
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === targetId
+            ? {
+                ...c,
+                messages: [
+                  ...c.messages,
+                  {
+                    id: `a-img-err-${Date.now()}`,
+                    role: 'assistant',
+                    text: 'Image exceeds the 10 MB limit. Please upload a smaller crop or pest photo.',
+                    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                    isLiveData: false,
+                    highlights: [],
+                    feedback: null,
+                  },
+                ],
+              }
+            : c
+        )
+      )
+      return
+    }
+
     if (attachment?.previewUrl) URL.revokeObjectURL(attachment.previewUrl)
-    setAttachment({ name: file.name, previewUrl: URL.createObjectURL(file) })
+    const previewUrl = URL.createObjectURL(file)
+    const readPromise = fileToCompressedDataUrl(file)
+
+    const nextAttachment = {
+      name: file.name,
+      mimeType: 'image/jpeg',
+      data: null,
+      dataUrl: null,
+      previewUrl,
+      readPromise,
+    }
+    setAttachment(nextAttachment)
+    readPromise.then((compressed) => {
+      if (!compressed) return
+      setAttachment((prev) =>
+        prev && prev.previewUrl === previewUrl
+          ? { ...prev, data: compressed, dataUrl: compressed }
+          : prev
+      )
+    })
+
+    readPromise
+      .then((dataUrl) => {
+        setAttachment((curr) =>
+          curr && curr.previewUrl === previewUrl
+            ? { ...curr, data: dataUrl, readPromise: null }
+            : curr
+        )
+      })
+      .catch(() => {
+        setAttachment((curr) =>
+          curr && curr.previewUrl === previewUrl
+            ? { ...curr, readPromise: null }
+            : curr
+        )
+      })
   }
 
   const handleToggleMic = async () => {

@@ -170,7 +170,7 @@ const transformedSource = rawSource
   .replace("import api from './api';", 'const api = globalThis.__machineryTestApi;')
   .replaceAll('import.meta.env', '({ DEV: true })');
 
-const { machineryService, normalizeMachine, normalizeExpense, SEED_MACHINERY, DEFAULT_MACHINE_TYPES } = await import(
+const { machineryService, normalizeMachine, normalizeExpense, SEED_MACHINERY, DEFAULT_MACHINE_TYPES, isDroneType, getDefaultPhotoForType, SAMPLE_PHOTOS } = await import(
   `data:text/javascript;base64,${Buffer.from(transformedSource).toString('base64')}`
 );
 
@@ -315,8 +315,30 @@ async function runTests() {
   assert.strictEqual(deleteExpenseResult, true);
   console.log('✔ DELETE /api/machinery-expenses/{id} tested successfully');
 
-  // ── 17. Drone Spraying Machine support ───────────────────────────────────
-  assert.ok(DEFAULT_MACHINE_TYPES.includes('Drone Spraying Machine'), 'Drone machine type should be available');
+  // ── 17. Drone & Drone Spraying Machine support ───────────────────────────
+  assert.ok(DEFAULT_MACHINE_TYPES.includes('Drone'), 'Drone machine type should be available');
+  assert.ok(DEFAULT_MACHINE_TYPES.includes('Drone Spraying Machine'), 'Drone Spraying Machine type should remain available');
+  assert.strictEqual(isDroneType('Drone'), true);
+  assert.strictEqual(isDroneType('Drone Spraying Machine'), true);
+  assert.strictEqual(isDroneType('Tractor'), false);
+  assert.strictEqual(getDefaultPhotoForType('Drone'), SAMPLE_PHOTOS.drone);
+
+  const createdDrone = await machineryService.createMachine({
+    machineName: 'DJI Agras T30',
+    machineType: 'Drone',
+    serialNumber: 'DJI-T30-009',
+    tankCapacityLitres: 30,
+    batteryCapacity: '29000 mAh',
+    numberOfBatteries: 2,
+    purchaseDate: '2026-01-15',
+    purchaseCost: 420000,
+    status: 'Available'
+  });
+  assert.strictEqual(createdDrone.machineType, 'Drone');
+  assert.strictEqual(createdDrone.fuelType, 'Battery / Electric');
+  assert.strictEqual(createdDrone.rentalBasis, 'Acreage-based');
+  assert.strictEqual(createdDrone.photos[0], SAMPLE_PHOTOS.drone);
+
   const drone = normalizeMachine({
     id: 8,
     machineCode: 'MCH-008',
@@ -335,7 +357,7 @@ async function runTests() {
   assert.strictEqual(drone.tankCapacityLitres, 40);
   assert.strictEqual(drone.numberOfBatteries, 2);
   assert.strictEqual(drone.rentalBasis, 'Acreage-based');
-  console.log('✔ Drone Spraying Machine fields and acreage rental support verified');
+  console.log('✔ Drone and Drone Spraying Machine fields, defaults, and acreage rental support verified');
 
   console.log('\n🎉 ALL MACHINERY & OPERATING EXPENSE API ENDPOINTS VERIFIED SUCCESSFULLY! 🎉');
 }

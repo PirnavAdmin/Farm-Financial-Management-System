@@ -13,7 +13,6 @@ public class AiProChatHistoryItemDto
 
 public class AiProChatRequest
 {
-    [Required(ErrorMessage = "Message is required.")]
     [MaxLength(2000, ErrorMessage = "Message cannot exceed 2000 characters.")]
     public string Message { get; set; } = string.Empty;
 
@@ -25,6 +24,19 @@ public class AiProChatRequest
 
     [MaxLength(255)]
     public string? AttachmentName { get; set; }
+
+    /// <summary>
+    /// Base64-encoded image payload (raw base64 or data URL such as data:image/jpeg;base64,...).
+    /// Supported formats: JPEG, JPG, PNG, WebP. Maximum decoded size: 10 MB.
+    /// </summary>
+    [MaxLength(15_000_000, ErrorMessage = "Attachment image payload is too large.")]
+    public string? AttachmentData { get; set; }
+
+    /// <summary>
+    /// MIME type of the attached image (image/jpeg, image/jpg, image/png, image/webp).
+    /// </summary>
+    [MaxLength(100)]
+    public string? AttachmentMimeType { get; set; }
 
     public int VariantIndex { get; set; } = 0;
 
@@ -112,6 +124,7 @@ public class AiProStatusResponse
     public string Mode { get; set; } = "Live";
     public string Database { get; set; } = "agriman_db";
     public bool SupportsTelugu { get; set; } = true;
+    public bool SupportsVision { get; set; } = true;
     public bool LlmConfigured { get; set; }
     public string LlmProvider { get; set; } = "LiveDatabaseEngine";
     public List<string> Features { get; set; } = new();
