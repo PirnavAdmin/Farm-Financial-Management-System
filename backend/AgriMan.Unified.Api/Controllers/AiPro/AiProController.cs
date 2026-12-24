@@ -43,6 +43,7 @@ public class AiProController : ControllerBase
     /// to AGRIMAN AI Pro for live data-grounded responses, multimodal vision analysis, actions, and follow-ups.
     /// </summary>
     [HttpPost("chat")]
+    [RequestSizeLimit(20 * 1024 * 1024)]
     [ProducesResponseType(typeof(AiProChatResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<AiProChatResponse>> Chat(

@@ -1603,13 +1603,13 @@ public class AiProService : IAiProService
         try
         {
             var client = _httpClientFactory.CreateClient();
-            client.Timeout = attachment.HasImage ? TimeSpan.FromSeconds(30) : TimeSpan.FromSeconds(15);
+            client.Timeout = attachment.HasImage ? TimeSpan.FromSeconds(45) : TimeSpan.FromSeconds(20);
 
             if (!useOpenAiCompatible)
             {
                 var geminiModel = string.IsNullOrWhiteSpace(configuredModel) ||
                                   configuredModel.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase)
-                    ? "gemini-2.5-flash"
+                    ? "gemini-3.5-flash-lite"
                     : configuredModel;
                 var geminiUrl = ResolveGeminiEndpoint(configuredEndpoint, geminiModel);
 
@@ -1701,6 +1701,10 @@ public class AiProService : IAiProService
                 var textSegments = new List<string>();
                 foreach (var part in parts.EnumerateArray())
                 {
+                    if (part.TryGetProperty("thought", out var thoughtProp) && thoughtProp.ValueKind == JsonValueKind.True)
+                    {
+                        continue;
+                    }
                     if (part.TryGetProperty("text", out var textProp) && textProp.ValueKind == JsonValueKind.String)
                     {
                         var segment = textProp.GetString();
