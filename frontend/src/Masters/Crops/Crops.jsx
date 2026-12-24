@@ -34,9 +34,11 @@ import {
   getCropDurationText,
   getTimeRemainingInfo,
   compareCalendarDates,
+  parseCalendarDate,
   parseAmountValue,
   parseLeadingNumber
 } from '../../utils/cropSeasonTimeline';
+import WorkDateInput from '../../Agriculture/Labour Attendance/WorkDateInput.jsx';
 import { useLocalization } from '../../LocalizationContext.jsx';
 import ComboInput from '../../Sales/ComboInput.jsx';
 import './crops.css';
@@ -2081,21 +2083,27 @@ const resolveCropVarietyDefaults = (crop) => {
         }
         if (!seasonForm.sowingDate) {
           errors.sowingDate = 'Sowing date is required.';
+        } else if (!parseCalendarDate(seasonForm.sowingDate)) {
+          errors.sowingDate = 'Please enter a valid sowing date in DD-MM-YYYY format.';
         }
-        if (seasonForm.expectedHarvestDate && seasonForm.sowingDate) {
-          const cmp = compareCalendarDates(seasonForm.expectedHarvestDate, seasonForm.sowingDate);
-          if (cmp === null) {
-            errors.expectedHarvestDate = 'Please enter a valid expected harvest date.';
-          } else if (cmp < 0) {
-            errors.expectedHarvestDate = 'Expected harvest date cannot be earlier than sowing date.';
+        if (seasonForm.expectedHarvestDate) {
+          if (!parseCalendarDate(seasonForm.expectedHarvestDate)) {
+            errors.expectedHarvestDate = 'Please enter a valid expected harvest date in DD-MM-YYYY format.';
+          } else if (seasonForm.sowingDate && parseCalendarDate(seasonForm.sowingDate)) {
+            const cmp = compareCalendarDates(seasonForm.expectedHarvestDate, seasonForm.sowingDate);
+            if (cmp < 0) {
+              errors.expectedHarvestDate = 'Expected harvest date cannot be earlier than sowing date.';
+            }
           }
         }
-        if (seasonForm.actualHarvestDate && seasonForm.sowingDate) {
-          const cmp = compareCalendarDates(seasonForm.actualHarvestDate, seasonForm.sowingDate);
-          if (cmp === null) {
-            errors.actualHarvestDate = 'Please enter a valid actual harvest date.';
-          } else if (cmp < 0) {
-            errors.actualHarvestDate = 'Actual harvest date cannot be earlier than sowing date.';
+        if (seasonForm.actualHarvestDate) {
+          if (!parseCalendarDate(seasonForm.actualHarvestDate)) {
+            errors.actualHarvestDate = 'Please enter a valid actual harvest date in DD-MM-YYYY format.';
+          } else if (seasonForm.sowingDate && parseCalendarDate(seasonForm.sowingDate)) {
+            const cmp = compareCalendarDates(seasonForm.actualHarvestDate, seasonForm.sowingDate);
+            if (cmp < 0) {
+              errors.actualHarvestDate = 'Actual harvest date cannot be earlier than sowing date.';
+            }
           }
         }
         const areaNumber = parseLeadingNumber(seasonForm.area);
@@ -3546,12 +3554,12 @@ const resolveCropVarietyDefaults = (crop) => {
                 <div className="cr-row-3">
                   <div className="cr-field">
                     <label>{t('Sowing Date')} <span className="cr-req">*</span></label>
-                    <input
-                      type="date"
+                    <WorkDateInput
                       className={seasonFormErrors.sowingDate ? 'err' : ''}
+                      ariaLabel={t('Sowing Date')}
                       value={seasonForm.sowingDate}
-                      onChange={(e) => {
-                        setSeasonForm({ ...seasonForm, sowingDate: e.target.value });
+                      onChange={(val) => {
+                        setSeasonForm({ ...seasonForm, sowingDate: val });
                         setSeasonFormErrors((p) => ({
                           ...p,
                           sowingDate: null,
@@ -3564,12 +3572,12 @@ const resolveCropVarietyDefaults = (crop) => {
                   </div>
                   <div className="cr-field">
                     <label>{t('Expected Harvest Date')}</label>
-                    <input
-                      type="date"
+                    <WorkDateInput
                       className={seasonFormErrors.expectedHarvestDate ? 'err' : ''}
+                      ariaLabel={t('Expected Harvest Date')}
                       value={seasonForm.expectedHarvestDate}
-                      onChange={(e) => {
-                        setSeasonForm({ ...seasonForm, expectedHarvestDate: e.target.value });
+                      onChange={(val) => {
+                        setSeasonForm({ ...seasonForm, expectedHarvestDate: val });
                         if (seasonFormErrors.expectedHarvestDate) setSeasonFormErrors((p) => ({ ...p, expectedHarvestDate: null }));
                       }}
                     />
@@ -3577,12 +3585,12 @@ const resolveCropVarietyDefaults = (crop) => {
                   </div>
                   <div className="cr-field">
                     <label>{t('Actual Harvest Date')}</label>
-                    <input
-                      type="date"
+                    <WorkDateInput
                       className={seasonFormErrors.actualHarvestDate ? 'err' : ''}
+                      ariaLabel={t('Actual Harvest Date')}
                       value={seasonForm.actualHarvestDate || ''}
-                      onChange={(e) => {
-                        setSeasonForm({ ...seasonForm, actualHarvestDate: e.target.value });
+                      onChange={(val) => {
+                        setSeasonForm({ ...seasonForm, actualHarvestDate: val });
                         if (seasonFormErrors.actualHarvestDate) setSeasonFormErrors((p) => ({ ...p, actualHarvestDate: null }));
                       }}
                     />
