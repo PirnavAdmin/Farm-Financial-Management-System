@@ -424,6 +424,50 @@ public class AiProVisionTests : IDisposable
         Assert.Contains("returned an error", failureResponse.Reply, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task Scenario10_DefaultGeminiModelUses35FlashLiteAndSkipsThoughtParts()
+    {
+        var geminiResponse = JsonSerializer.Serialize(new
+        {
+            candidates = new[]
+            {
+                new
+                {
+                    content = new
+                    {
+                        parts = new object[]
+                        {
+                            new { thought = true, text = "Internal reasoning that should not leak." },
+                            new { text = "Detected mild leaf curl; scout for whitefly." }
+                        }
+                    }
+                }
+            }
+        });
+
+        var handler = new RecordingHttpHandler(HttpStatusCode.OK, geminiResponse);
+        var service = CreateService(new Dictionary<string, string?>
+        {
+            ["AiPro:Provider"] = "Gemini",
+            ["AiPro:Endpoint"] = "https://generativelanguage.googleapis.com/v1beta/models",
+            ["AiPro:ApiKey"] = "AQ.test-auth-key"
+        }, handler);
+
+        var response = await service.ChatAsync(new AiProChatRequest
+        {
+            Message = "Analyze this leaf",
+            PersistHistory = false,
+            AttachmentName = "leaf.png",
+            AttachmentMimeType = "image/png",
+            AttachmentData = SamplePngBase64
+        });
+
+        Assert.Equal("ai-vision-grounded-live-database", response.DataSource);
+        Assert.Contains("gemini-3.5-flash-lite:generateContent", handler.LastRequestUri!.ToString());
+        Assert.Equal("Detected mild leaf curl; scout for whitefly.", response.Reply);
+        Assert.DoesNotContain("Internal reasoning", response.Reply);
+    }
+
     private sealed class ThrowingHttpHandler : HttpMessageHandler
     {
         private readonly Exception _ex;
