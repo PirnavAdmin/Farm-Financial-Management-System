@@ -39,7 +39,8 @@ public class AiProController : ControllerBase
     }
 
     /// <summary>
-    /// Send a prompt to AGRIMAN AI Pro and receive a live data-grounded response with actions and follow-ups.
+    /// Send a text prompt and/or an agricultural image (JPEG, JPG, PNG, WebP up to 10 MB base64)
+    /// to AGRIMAN AI Pro for live data-grounded responses, multimodal vision analysis, actions, and follow-ups.
     /// </summary>
     [HttpPost("chat")]
     [ProducesResponseType(typeof(AiProChatResponse), StatusCodes.Status200OK)]
@@ -53,12 +54,25 @@ public class AiProController : ControllerBase
             return BadRequest(ModelState);
         }
 
-        if (string.IsNullOrWhiteSpace(request.Message))
+        var attachment = AiProService.ValidateAndNormalizeImageAttachment(
+            request.AttachmentData,
+            request.AttachmentMimeType,
+            request.AttachmentName);
+
+        if (!attachment.IsValid)
+        {
+            return BadRequest(new { message = attachment.Error ?? "Invalid image attachment." });
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Message) && !attachment.HasImage)
         {
             return BadRequest(new { message = "Message is required." });
         }
 
-        _logger.LogDebug("AI Pro chat request received ({Language})", request.Language);
+        _logger.LogDebug(
+            "AI Pro chat request received ({Language}, hasImage={HasImage})",
+            request.Language,
+            attachment.HasImage);
         var response = await _aiProService.ChatAsync(request, cancellationToken);
         return Ok(response);
     }

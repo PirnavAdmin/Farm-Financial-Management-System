@@ -235,3 +235,37 @@ test('getConversations, deleteConversation, and submitMessageFeedback wire clean
     api.delete = originalDelete
   }
 })
+
+test('sendChatMessage forwards attachmentData and attachmentMimeType to /api/ai-pro/chat', async () => {
+  const originalPost = api.post
+  let capturedPayload = null
+
+  api.post = async (url, payload) => {
+    assert.equal(url, '/api/ai-pro/chat')
+    capturedPayload = payload
+    return {
+      data: {
+        reply: 'Detected whitefly on Cotton leaf.',
+        topic: 'pest',
+        dataSource: 'ai-vision-grounded-live-database',
+        isLiveData: true,
+      },
+    }
+  }
+
+  try {
+    const res = await aiProService.sendChatMessage({
+      message: 'Identify this pest',
+      language: 'en',
+      attachmentName: 'leaf.png',
+      attachmentMimeType: 'image/png',
+      attachmentData: 'data:image/png;base64,iVBORw0KGgo=',
+    })
+    assert.equal(res.dataSource, 'ai-vision-grounded-live-database')
+    assert.equal(capturedPayload.attachmentName, 'leaf.png')
+    assert.equal(capturedPayload.attachmentMimeType, 'image/png')
+    assert.equal(capturedPayload.attachmentData, 'data:image/png;base64,iVBORw0KGgo=')
+  } finally {
+    api.post = originalPost
+  }
+})

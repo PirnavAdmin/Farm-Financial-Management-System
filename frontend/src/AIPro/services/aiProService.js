@@ -616,18 +616,32 @@ function enrichResponseWithChatCapabilities(message, response) {
 }
 
 export const aiProService = {
-  async sendChatMessage({ message, language = 'en', conversationId, attachmentName, variantIndex = 0, history = [], persistHistory = true, signal }) {
+  async sendChatMessage({
+    message,
+    language = 'en',
+    conversationId,
+    attachmentName,
+    attachmentData,
+    attachmentMimeType,
+    variantIndex = 0,
+    history = [],
+    persistHistory = true,
+    signal,
+  }) {
     const actionIntent = parseChatActionIntent(message)
     const localTopic = detectTopic(message)
     const canTryAiPro = await shouldTryAiProBackend()
 
     if (canTryAiPro) {
       try {
-        const res = await api.post(
-          '/api/ai-pro/chat',
-          { message, language, conversationId, attachmentName, variantIndex, persistHistory, history },
-          { signal }
-        )
+        const payload = { message, language, conversationId, attachmentName, variantIndex, persistHistory, history }
+        if (attachmentData) {
+          payload.attachmentData = attachmentData
+          if (attachmentMimeType) {
+            payload.attachmentMimeType = attachmentMimeType
+          }
+        }
+        const res = await api.post('/api/ai-pro/chat', payload, { signal })
         return enrichResponseWithChatCapabilities(message, res.data)
       } catch (err) {
         if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {

@@ -215,11 +215,23 @@ export default function AiProWorkspace() {
     abortRef.current = controller
 
     try {
+      let attachmentData = currentAttachment?.data || null
+      let attachmentMimeType = currentAttachment?.mimeType || null
+      if (!attachmentData && currentAttachment?.readPromise) {
+        try {
+          attachmentData = await currentAttachment.readPromise
+        } catch {
+          attachmentData = null
+        }
+      }
+
       const res = await aiProService.sendChatMessage({
         message: cleanText || `Analyze attached image ${currentAttachment?.name || ''}`,
         language,
         conversationId: targetId,
         attachmentName: currentAttachment?.name || null,
+        attachmentData,
+        attachmentMimeType,
         variantIndex: 0,
         history: historySnapshot,
         signal: controller.signal,
@@ -431,8 +443,94 @@ export default function AiProWorkspace() {
   }
 
   const handleAttachImage = (file) => {
+    if (!file) return
+    const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
+    const rawMime = String(file.type || '').toLowerCase()
+    const normalizedMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime
+    if (normalizedMime && !allowedTypes.includes(normalizedMime)) {
+      const targetId = ensureConversation()
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === targetId
+            ? {
+                ...c,
+                messages: [
+                  ...c.messages,
+                  {
+                    id: `a-img-err-${Date.now()}`,
+                    role: 'assistant',
+                    text: `Unsupported image type (${normalizedMime}). Please upload a JPEG, JPG, PNG, or WebP photo.`,
+                    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                    isLiveData: false,
+                    highlights: [],
+                    feedback: null,
+                  },
+                ],
+              }
+            : c
+        )
+      )
+      return
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      const targetId = ensureConversation()
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === targetId
+            ? {
+                ...c,
+                messages: [
+                  ...c.messages,
+                  {
+                    id: `a-img-err-${Date.now()}`,
+                    role: 'assistant',
+                    text: 'Image exceeds the 10 MB limit. Please upload a smaller crop or pest photo.',
+                    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                    isLiveData: false,
+                    highlights: [],
+                    feedback: null,
+                  },
+                ],
+              }
+            : c
+        )
+      )
+      return
+    }
+
     if (attachment?.previewUrl) URL.revokeObjectURL(attachment.previewUrl)
-    setAttachment({ name: file.name, previewUrl: URL.createObjectURL(file) })
+    const previewUrl = URL.createObjectURL(file)
+    const readPromise = new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null)
+      reader.onerror = () => reject(reader.error || new Error('Failed to read image file'))
+      reader.readAsDataURL(file)
+    })
+
+    const nextAttachment = {
+      name: file.name,
+      mimeType: normalizedMime || null,
+      data: null,
+      previewUrl,
+      readPromise,
+    }
+    setAttachment(nextAttachment)
+
+    readPromise
+      .then((dataUrl) => {
+        setAttachment((curr) =>
+          curr && curr.previewUrl === previewUrl
+            ? { ...curr, data: dataUrl, readPromise: null }
+            : curr
+        )
+      })
+      .catch(() => {
+        setAttachment((curr) =>
+          curr && curr.previewUrl === previewUrl
+            ? { ...curr, readPromise: null }
+            : curr
+        )
+      })
   }
 
   const handleToggleMic = async () => {

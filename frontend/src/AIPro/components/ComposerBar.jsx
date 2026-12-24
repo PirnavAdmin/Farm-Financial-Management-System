@@ -69,7 +69,7 @@ export default function ComposerBar({
         <input
           ref={fileRef}
           type="file"
-          accept="image/*"
+          accept="image/jpeg,image/png,image/webp"
           style={{ display: 'none' }}
           onChange={handleFile}
           tabIndex={-1}
