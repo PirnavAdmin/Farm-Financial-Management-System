@@ -50,6 +50,7 @@ export const DEFAULT_MACHINE_TYPES = [
   'Water Pump',
   'Irrigation Pump',
   // Aerial spraying
+  'Drone',
   'Drone Spraying Machine',
   // Other farm equipment
   'Baler',
@@ -91,6 +92,21 @@ export const EXPENSE_TYPES = [
   'Maintenance',
   'Other'
 ];
+
+// Helper to check if a machine type represents an agricultural drone
+export function isDroneType(machineType = '') {
+  return String(machineType || '').trim().toLowerCase().includes('drone');
+}
+
+// Helper to resolve the default sample photo for a machine type
+export function getDefaultPhotoForType(machineType = '') {
+  const t = String(machineType || '').toLowerCase();
+  if (t.includes('drone')) return SAMPLE_PHOTOS.drone;
+  if (t.includes('harvester')) return SAMPLE_PHOTOS.harvester;
+  if (t.includes('tiller')) return SAMPLE_PHOTOS.powerTiller;
+  if (t.includes('sprayer')) return SAMPLE_PHOTOS.sprayer;
+  return SAMPLE_PHOTOS.tractor;
+}
 
 // Helper to normalize legacy machine status values
 export function normalizeStatus(rawStatus) {
@@ -226,11 +242,7 @@ export function normalizeMachine(raw, index = 0) {
   } else if (raw.image) {
     photos = [raw.image];
   } else {
-    // Default appropriate sample photo
-    if (machineType.toLowerCase().includes('harvester')) photos = [SAMPLE_PHOTOS.harvester];
-    else if (machineType.toLowerCase().includes('tiller')) photos = [SAMPLE_PHOTOS.powerTiller];
-    else if (machineType.toLowerCase().includes('sprayer')) photos = [SAMPLE_PHOTOS.sprayer];
-    else photos = [SAMPLE_PHOTOS.tractor];
+    photos = [getDefaultPhotoForType(machineType)];
   }
 
   const seedMatch = SEED_MACHINERY.find(
@@ -1068,6 +1080,9 @@ export const machineryService = {
       list = list.filter((m) =>
         (m.machineName || '').toLowerCase().includes(term) ||
         (m.registrationNo || '').toLowerCase().includes(term) ||
+        (m.serialNumber || '').toLowerCase().includes(term) ||
+        (m.modelNumber || '').toLowerCase().includes(term) ||
+        (m.manufacturer || '').toLowerCase().includes(term) ||
         (m.machineCode || '').toLowerCase().includes(term) ||
         (m.machineType || '').toLowerCase().includes(term)
       );
@@ -1111,26 +1126,28 @@ export const machineryService = {
       currentValue: machineData.currentValue !== '' && machineData.currentValue !== undefined
         ? Number(machineData.currentValue)
         : Number(machineData.purchaseCost) || 0,
-      fuelType: machineData.fuelType || 'Diesel',
+      fuelType: machineData.fuelType || (isDroneType(machineData.machineType) ? 'Battery / Electric' : 'Diesel'),
       status: normalizeStatus(machineData.status || 'Available'),
-      photos: Array.isArray(machineData.photos) && machineData.photos.length > 0 ? machineData.photos : [SAMPLE_PHOTOS.tractor],
+      photos: Array.isArray(machineData.photos) && machineData.photos.length > 0
+        ? machineData.photos
+        : [getDefaultPhotoForType(machineData.machineType)],
       modelNumber: machineData.modelNumber ? machineData.modelNumber.trim() : '',
       manufacturer: machineData.manufacturer ? machineData.manufacturer.trim() : '',
       notes: machineData.notes ? machineData.notes.trim() : '',
       serialNumber: machineData.serialNumber ? machineData.serialNumber.trim() : '',
-      tankCapacityLitres: machineData.tankCapacityLitres !== '' && machineData.tankCapacityLitres !== undefined
+      tankCapacityLitres: machineData.tankCapacityLitres !== '' && machineData.tankCapacityLitres !== undefined && machineData.tankCapacityLitres !== null
         ? Number(machineData.tankCapacityLitres)
         : null,
       batteryCapacity: machineData.batteryCapacity ? machineData.batteryCapacity.trim() : '',
-      numberOfBatteries: machineData.numberOfBatteries !== '' && machineData.numberOfBatteries !== undefined
+      numberOfBatteries: machineData.numberOfBatteries !== '' && machineData.numberOfBatteries !== undefined && machineData.numberOfBatteries !== null
         ? Number(machineData.numberOfBatteries)
         : null,
-      warrantyExpiryDate: machineData.warrantyExpiryDate || '',
+      warrantyExpiryDate: machineData.warrantyExpiryDate || null,
       equipmentPhoto: machineData.equipmentPhoto || '',
       rentalRate: machineData.rentalRate !== undefined && machineData.rentalRate !== null && machineData.rentalRate !== ''
         ? Number(machineData.rentalRate)
         : null,
-      rentalBasis: machineData.rentalBasis || 'Hourly'
+      rentalBasis: machineData.rentalBasis || (isDroneType(machineData.machineType) ? 'Acreage-based' : 'Hourly')
     };
 
     let createdRecord = null;
@@ -1176,10 +1193,16 @@ export const machineryService = {
       manufacturer: machineData.manufacturer !== undefined ? machineData.manufacturer : existing.manufacturer,
       notes: machineData.notes !== undefined ? machineData.notes : existing.notes,
       serialNumber: machineData.serialNumber !== undefined ? machineData.serialNumber : existing.serialNumber,
-      tankCapacityLitres: machineData.tankCapacityLitres !== undefined ? machineData.tankCapacityLitres : existing.tankCapacityLitres,
+      tankCapacityLitres: machineData.tankCapacityLitres !== undefined
+        ? (machineData.tankCapacityLitres === '' || machineData.tankCapacityLitres === null ? null : Number(machineData.tankCapacityLitres))
+        : existing.tankCapacityLitres,
       batteryCapacity: machineData.batteryCapacity !== undefined ? machineData.batteryCapacity : existing.batteryCapacity,
-      numberOfBatteries: machineData.numberOfBatteries !== undefined ? machineData.numberOfBatteries : existing.numberOfBatteries,
-      warrantyExpiryDate: machineData.warrantyExpiryDate !== undefined ? machineData.warrantyExpiryDate : existing.warrantyExpiryDate,
+      numberOfBatteries: machineData.numberOfBatteries !== undefined
+        ? (machineData.numberOfBatteries === '' || machineData.numberOfBatteries === null ? null : Number(machineData.numberOfBatteries))
+        : existing.numberOfBatteries,
+      warrantyExpiryDate: machineData.warrantyExpiryDate !== undefined
+        ? (machineData.warrantyExpiryDate || null)
+        : (existing.warrantyExpiryDate || null),
       equipmentPhoto: machineData.equipmentPhoto !== undefined ? machineData.equipmentPhoto : existing.equipmentPhoto,
       rentalRate: machineData.rentalRate !== undefined ? machineData.rentalRate : existing.rentalRate,
       rentalBasis: machineData.rentalBasis !== undefined ? machineData.rentalBasis : existing.rentalBasis

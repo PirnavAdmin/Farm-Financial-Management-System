@@ -28,6 +28,7 @@ public class MachineryController : ControllerBase
         "Plough",
         "Seeder",
         "Sprayer",
+        "Drone",
         "Drone Spraying Machine",
         "Thresher",
         "Water Pump",

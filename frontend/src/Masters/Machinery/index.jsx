@@ -42,7 +42,9 @@ import {
   SAMPLE_PHOTOS,
   USAGE_BASES,
   EXPENSE_TYPES,
-  MACHINE_STATUSES
+  MACHINE_STATUSES,
+  isDroneType,
+  getDefaultPhotoForType
 } from '../../services/machineryService.js';
 import { farmerService } from '../../services/farmerService.js';
 import { supplierService } from '../../services/supplierService.js';
@@ -600,7 +602,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
     if (machineFormData.currentValue !== '' && (isNaN(Number(machineFormData.currentValue)) || Number(machineFormData.currentValue) < 0)) {
       errors.currentValue = 'Current value cannot be negative';
     }
-    if (machineFormData.machineType === 'Drone Spraying Machine') {
+    if (isDroneType(machineFormData.machineType)) {
       if (machineFormData.tankCapacityLitres !== '' && (isNaN(Number(machineFormData.tankCapacityLitres)) || Number(machineFormData.tankCapacityLitres) <= 0)) {
         errors.tankCapacityLitres = 'Tank capacity must be greater than 0 litres';
       }
@@ -639,7 +641,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
     return {
       machine,
       hasSavedRate,
-      usageBasis: machine?.rentalBasis || 'Hourly',
+      usageBasis: machine?.rentalBasis || (isDroneType(machine?.machineType) ? 'Acreage-based' : 'Hourly'),
       rate: hasSavedRate ? Number(machine.rentalRate) : ''
     };
   };
@@ -2669,8 +2671,8 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                         <td className="mch-td-type" data-label="Type & Reg No">
                           <div className="mch-stack-cell">
                             <span className="mch-type-tag">{m.machineType || 'Tractor'}</span>
-                            <span className={m.registrationNo ? 'mch-reg-text' : 'mch-unregistered'}>
-                              {m.registrationNo || '—'}
+                            <span className={m.registrationNo || m.serialNumber ? 'mch-reg-text' : 'mch-unregistered'}>
+                              {m.registrationNo || m.serialNumber || '—'}
                             </span>
                           </div>
                         </td>
@@ -2788,92 +2790,113 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
 
             <form className="mch-form" onSubmit={handleSaveMachine} noValidate>
               <div className="mch-modal-body">
-                <div className="mch-form-grid">
-                  {/* Machine Name */}
-                  <div className="mch-field">
-                    <label className="mch-label">{t('Machine Name')} <span className="mch-req">*</span></label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Mahindra 575 DI Tractor"
-                      value={machineFormData.machineName}
-                      onChange={(e) => {
-                        setMachineFormData({ ...machineFormData, machineName: e.target.value });
-                        if (machineFormErrors.machineName) setMachineFormErrors((p) => ({ ...p, machineName: null }));
-                      }}
-                      className={`mch-input ${machineFormErrors.machineName ? 'mch-input-invalid' : ''}`}
-                    />
-                    {machineFormErrors.machineName ? (
-                      <span className="mch-field-error"><AlertTriangle size={12} /> {machineFormErrors.machineName}</span>
-                    ) : (
-                      <span className="mch-field-hint">{t('Unique farm asset name or model')}</span>
-                    )}
-                  </div>
-
-                  {/* Machine Type */}
-                  <div className="mch-field">
-                    <div className="mch-label-row">
-                      <label className="mch-label">{t('Machine Type')} <span className="mch-req">*</span></label>
-                      <button
-                        type="button"
-                        className="mch-link-btn"
-                        onClick={() => setShowAddTypeInput(!showAddTypeInput)}
-                      >
-                        {showAddTypeInput ? t('Cancel') : `+ ${t('Add Custom Type')}`}
-                      </button>
-                    </div>
-
-                    {!showAddTypeInput ? (
-                      <div className="mch-select-wrap">
-                        <select
-                          className={`mch-select ${machineFormErrors.machineType ? 'mch-input-invalid' : ''}`}
-                          value={machineFormData.machineType}
-                          onChange={(e) => {
-                            setMachineFormData({ ...machineFormData, machineType: e.target.value });
-                            if (machineFormErrors.machineType) setMachineFormErrors((p) => ({ ...p, machineType: null }));
-                          }}
-                        >
-                          {machineTypes.map((type) => (
-                            <option key={type} value={type}>
-                              {t(type)}
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown size={14} className="mch-select-arrow" />
-                      </div>
-                    ) : (
-                      <div className="mch-custom-type-row">
+                {(() => {
+                  const isDroneForm = isDroneType(machineFormData.machineType);
+                  const samplePhotoValues = new Set(Object.values(SAMPLE_PHOTOS));
+                  return (
+                    <div className="mch-form-grid">
+                      {/* Machine Name */}
+                      <div className="mch-field">
+                        <label className="mch-label">{isDroneForm ? t('Drone Name / Model') : t('Machine Name')} <span className="mch-req">*</span></label>
                         <input
                           type="text"
-                          className="mch-input"
-                          placeholder="e.g. Laser Land Leveler"
-                          value={newCustomType}
-                          onChange={(e) => setNewCustomType(e.target.value)}
-                          autoFocus
+                          placeholder={isDroneForm ? 'e.g. DJI Agras T40 Drone' : 'e.g. Mahindra 575 DI Tractor'}
+                          value={machineFormData.machineName}
+                          onChange={(e) => {
+                            setMachineFormData({ ...machineFormData, machineName: e.target.value });
+                            if (machineFormErrors.machineName) setMachineFormErrors((p) => ({ ...p, machineName: null }));
+                          }}
+                          className={`mch-input ${machineFormErrors.machineName ? 'mch-input-invalid' : ''}`}
                         />
-                        <button type="button" className="mch-btn-primary" onClick={handleAddCustomType} style={{ padding: '0 14px', height: '42px', whiteSpace: 'nowrap' }}>
-                          {t('Add')}
-                        </button>
+                        {machineFormErrors.machineName ? (
+                          <span className="mch-field-error"><AlertTriangle size={12} /> {machineFormErrors.machineName}</span>
+                        ) : (
+                          <span className="mch-field-hint">{isDroneForm ? t('Drone name or model identifier') : t('Unique farm asset name or model')}</span>
+                        )}
                       </div>
-                    )}
-                    {machineFormErrors.machineType ? (
-                      <span className="mch-field-error"><AlertTriangle size={12} /> {machineFormErrors.machineType}</span>
-                    ) : (
-                      <span className="mch-field-hint">{t('Select agriculture machinery category')}</span>
-                    )}
-                  </div>
 
-                  {/* Registration Number */}
-                  <div className="mch-field">
-                    <label className="mch-label">{t('Registration Number')}</label>
-                    <input
-                      type="text"
-                      className="mch-input"
-                      placeholder="e.g. AP 16 CZ 4521"
-                      value={machineFormData.registrationNo}
-                      onChange={(e) => setMachineFormData({ ...machineFormData, registrationNo: e.target.value.toUpperCase() })}
-                    />
-                    <span className="mch-field-hint">{t('RTO registration or internal code')}</span>
-                  </div>
+                      {/* Machine Type */}
+                      <div className="mch-field">
+                        <div className="mch-label-row">
+                          <label className="mch-label">{t('Machine Type')} <span className="mch-req">*</span></label>
+                          <button
+                            type="button"
+                            className="mch-link-btn"
+                            onClick={() => setShowAddTypeInput(!showAddTypeInput)}
+                          >
+                            {showAddTypeInput ? t('Cancel') : `+ ${t('Add Custom Type')}`}
+                          </button>
+                        </div>
+
+                        {!showAddTypeInput ? (
+                          <div className="mch-select-wrap">
+                            <select
+                              className={`mch-select ${machineFormErrors.machineType ? 'mch-input-invalid' : ''}`}
+                              value={machineFormData.machineType}
+                              onChange={(e) => {
+                                const nextType = e.target.value;
+                                const nextIsDrone = isDroneType(nextType);
+                                setMachineFormData((prev) => {
+                                  const hasOnlySamplePhoto =
+                                    !prev.photos?.length ||
+                                    (prev.photos.length === 1 && samplePhotoValues.has(prev.photos[0]));
+                                  return {
+                                    ...prev,
+                                    machineType: nextType,
+                                    fuelType:
+                                      nextIsDrone && (prev.fuelType === 'Diesel' || prev.fuelType === 'PTO Driven')
+                                        ? 'Battery / Electric'
+                                        : prev.fuelType,
+                                    photos: hasOnlySamplePhoto ? [getDefaultPhotoForType(nextType)] : prev.photos
+                                  };
+                                });
+                                if (machineFormErrors.machineType) setMachineFormErrors((p) => ({ ...p, machineType: null }));
+                              }}
+                            >
+                              {machineTypes.map((type) => (
+                                <option key={type} value={type}>
+                                  {t(type)}
+                                </option>
+                              ))}
+                            </select>
+                            <ChevronDown size={14} className="mch-select-arrow" />
+                          </div>
+                        ) : (
+                          <div className="mch-custom-type-row">
+                            <input
+                              type="text"
+                              className="mch-input"
+                              placeholder="e.g. Laser Land Leveler"
+                              value={newCustomType}
+                              onChange={(e) => setNewCustomType(e.target.value)}
+                              autoFocus
+                            />
+                            <button type="button" className="mch-btn-primary" onClick={handleAddCustomType} style={{ padding: '0 14px', height: '42px', whiteSpace: 'nowrap' }}>
+                              {t('Add')}
+                            </button>
+                          </div>
+                        )}
+                        {machineFormErrors.machineType ? (
+                          <span className="mch-field-error"><AlertTriangle size={12} /> {machineFormErrors.machineType}</span>
+                        ) : (
+                          <span className="mch-field-hint">{t('Select agriculture machinery category')}</span>
+                        )}
+                      </div>
+
+                      {/* Registration Number (hidden for drones; drones use Drone Identifier / Serial No) */}
+                      {!isDroneForm && (
+                        <div className="mch-field">
+                          <label className="mch-label">{t('Registration Number')}</label>
+                          <input
+                            type="text"
+                            className="mch-input"
+                            placeholder="e.g. AP 16 CZ 4521"
+                            value={machineFormData.registrationNo}
+                            onChange={(e) => setMachineFormData({ ...machineFormData, registrationNo: e.target.value.toUpperCase() })}
+                          />
+                          <span className="mch-field-hint">{t('RTO registration or internal code')}</span>
+                        </div>
+                      )}
 
                   {/* Status */}
                   <div className="mch-field">
@@ -2927,7 +2950,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       </select>
                       <ChevronDown size={14} className="mch-select-arrow" />
                     </div>
-                    <span className="mch-field-hint">{t('Diesel, Petrol, Electric, PTO, Manual')}</span>
+                    <span className="mch-field-hint">{isDroneForm ? t('Battery / Electric, Hybrid, Solar') : t('Diesel, Petrol, Electric, PTO, Manual')}</span>
                   </div>
 
                   {/* Purchase Cost */}
@@ -2973,11 +2996,11 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     <input
                       type="text"
                       className="mch-input"
-                      placeholder="e.g. 575 DI (45 HP)"
+                      placeholder={isDroneForm ? 'e.g. Agras T40 (40L)' : 'e.g. 575 DI (45 HP)'}
                       value={machineFormData.modelNumber}
                       onChange={(e) => setMachineFormData({ ...machineFormData, modelNumber: e.target.value })}
                     />
-                    <span className="mch-field-hint">{t('Engine horsepower or implement model')}</span>
+                    <span className="mch-field-hint">{isDroneForm ? t('Drone model or payload specification') : t('Engine horsepower or implement model')}</span>
                   </div>
 
                   {/* Manufacturer */}
@@ -2986,17 +3009,17 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     <input
                       type="text"
                       className="mch-input"
-                      placeholder="e.g. Mahindra & Mahindra"
+                      placeholder={isDroneForm ? 'e.g. DJI Agriculture' : 'e.g. Mahindra & Mahindra'}
                       value={machineFormData.manufacturer}
                       onChange={(e) => setMachineFormData({ ...machineFormData, manufacturer: e.target.value })}
                     />
                     <span className="mch-field-hint">{t('OEM manufacturer or brand')}</span>
                   </div>
 
-                  {machineFormData.machineType === 'Drone Spraying Machine' && (
+                  {isDroneForm && (
                     <>
                       <div className="mch-field">
-                        <label className="mch-label">{t('Serial Number')}</label>
+                        <label className="mch-label">{t('Drone Identifier / Serial No')}</label>
                         <input
                           type="text"
                           className="mch-input"
@@ -3004,6 +3027,7 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                           value={machineFormData.serialNumber}
                           onChange={(e) => setMachineFormData({ ...machineFormData, serialNumber: e.target.value })}
                         />
+                        <span className="mch-field-hint">{t('UIN, registration ID, or serial number')}</span>
                       </div>
                       <div className="mch-field">
                         <label className="mch-label">{t('Tank Capacity (Litres)')}</label>
@@ -3104,7 +3128,9 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                       onChange={(e) => setMachineFormData({ ...machineFormData, notes: e.target.value })}
                     />
                   </div>
-                </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="mch-modal-footer">
@@ -3424,8 +3450,12 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   <span className="mch-detail-val">{t(viewingMachine.machineType)}</span>
                 </div>
                 <div>
-                  <span className="mch-detail-label">{t('Registration Number')}</span>
-                  <span className="mch-detail-val">{viewingMachine.registrationNo || t('Unregistered')}</span>
+                  <span className="mch-detail-label">{isDroneType(viewingMachine.machineType) ? t('Drone Identifier / Serial No') : t('Registration Number')}</span>
+                  <span className="mch-detail-val">
+                    {isDroneType(viewingMachine.machineType)
+                      ? (viewingMachine.serialNumber || viewingMachine.registrationNo || '—')
+                      : (viewingMachine.registrationNo || t('Unregistered'))}
+                  </span>
                 </div>
                 <div>
                   <span className="mch-detail-label">{t('Fuel / Power')}</span>
@@ -3453,12 +3483,8 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                   <span className="mch-detail-label">{t('Manufacturer')}</span>
                   <span className="mch-detail-val">{viewingMachine.manufacturer || 'OEM'}</span>
                 </div>
-                {viewingMachine.machineType === 'Drone Spraying Machine' && (
+                {isDroneType(viewingMachine.machineType) && (
                   <>
-                    <div>
-                      <span className="mch-detail-label">{t('Serial Number')}</span>
-                      <span className="mch-detail-val">{viewingMachine.serialNumber || '—'}</span>
-                    </div>
                     <div>
                       <span className="mch-detail-label">{t('Tank Capacity')}</span>
                       <span className="mch-detail-val">{viewingMachine.tankCapacityLitres != null ? `${viewingMachine.tankCapacityLitres} litres` : '—'}</span>
