@@ -1,5 +1,8 @@
+using System.Net;
 using System.Reflection;
 using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
 using AgriMan.Expenses.Api.Data;
 using AgriMan.Expenses.Api.Models;
 using AgriMan.Unified.Api.Controllers.AiPro;
@@ -8,10 +11,12 @@ using AgriMan.Unified.Api.Services.AiPro;
 using AgriMan.Unified.Api.Services.Crops;
 using Agriman.Machinery.Api.Data;
 using FarmManagementApi.Data;
+using FarmManagementApi.DTOs.Reports;
 using FarmManagementApi.Models;
 using FarmManagementApi.Services.Reports;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -22,6 +27,7 @@ using Xunit;
 
 namespace AgriMan.Unified.Api.Tests;
 
+[Collection("AiProEnvVars")]
 public class AiProServiceTests : IDisposable
 {
     private readonly FarmDbContext _farmDb;
@@ -58,7 +64,7 @@ public class AiProServiceTests : IDisposable
         _httpContextAccessor = new HttpContextAccessor();
 
         var reportsService = new ReportsService(_farmDb, _expenseDb, _salesDb, _machineryDb, _httpContextAccessor);
-        var cropProfitability = new CropProfitabilityService(_farmDb, _expenseDb, _salesDb, _machineryDb);
+        var cropProfitability = new CropProfitabilityService(_farmDb, _expenseDb, _salesDb, _machineryDb, _httpContextAccessor);
         var salesService = new SalesService(_salesDb, NullLogger<SalesService>.Instance, _httpContextAccessor);
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -311,7 +317,7 @@ public class AiProServiceTests : IDisposable
     }
 
     [Fact]
-    public void Controller_HasModule22TagAndProperAuthorization()
+    public async Task Controller_HasModule22TagAndProperAuthorization()
     {
         var controllerType = typeof(AiProController);
         Assert.NotNull(controllerType.GetCustomAttribute<AuthorizeAttribute>());
@@ -323,12 +329,166 @@ public class AiProServiceTests : IDisposable
         var statusMethod = controllerType.GetMethod(nameof(AiProController.GetStatus));
         Assert.NotNull(statusMethod?.GetCustomAttribute<AllowAnonymousAttribute>());
 
-        var status = _service.GetStatus();
+        var status = await _service.GetStatusAsync();
         Assert.Equal("Online", status.Status);
+        Assert.Equal("Live", status.Mode);
+        Assert.True(status.DatabaseConnected);
         Assert.True(status.SupportsTelugu);
         Assert.False(status.LlmConfigured);
         Assert.Contains("conversation-history", status.Features);
         Assert.Contains("inline-actions", status.Features);
+    }
+
+    [Fact]
+    public async Task GetStatusEndpoint_Returns503Degraded_WhenDatabasePingFails()
+    {
+        var controller = new AiProController(new DegradedStatusStubAiProService(), NullLogger<AiProController>.Instance);
+        var result = await controller.GetStatus(CancellationToken.None);
+
+        var objectResult = Assert.IsType<ObjectResult>(result.Result);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, objectResult.StatusCode);
+        var payload = Assert.IsType<AiProStatusResponse>(objectResult.Value);
+        Assert.Equal("Degraded", payload.Status);
+        Assert.Equal("Degraded", payload.Mode);
+        Assert.False(payload.DatabaseConnected);
+    }
+
+    [Fact]
+    public async Task OpenAiApiKeyEnvFallback_WorksEvenWhenGeminiConfiguredWithEmptyKey()
+    {
+        var prevAipro = Environment.GetEnvironmentVariable("AGRIMAN_AIPRO_API_KEY");
+        var prevGemini = Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+        var prevOpenAi = Environment.GetEnvironmentVariable("OPENAI_API_KEY");
+        Environment.SetEnvironmentVariable("AGRIMAN_AIPRO_API_KEY", null);
+        Environment.SetEnvironmentVariable("GEMINI_API_KEY", null);
+        Environment.SetEnvironmentVariable("OPENAI_API_KEY", "sk-test-openai-env");
+
+        try
+        {
+            var openAiBody = JsonSerializer.Serialize(new
+            {
+                choices = new[] { new { message = new { content = "OpenAI fallback reply." } } }
+            });
+            var handler = new RecordingHttpHandler(HttpStatusCode.OK, openAiBody);
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["AiPro:Provider"] = "Gemini",
+                    ["AiPro:Endpoint"] = "https://generativelanguage.googleapis.com/v1beta/models",
+                    ["AiPro:Model"] = "gemini-3.5-flash-lite",
+                    ["AiPro:ApiKey"] = ""
+                })
+                .Build();
+
+            var service = new AiProService(
+                _farmDb,
+                _expenseDb,
+                _salesDb,
+                _machineryDb,
+                new ReportsService(_farmDb, _expenseDb, _salesDb, _machineryDb, _httpContextAccessor),
+                new CropProfitabilityService(_farmDb, _expenseDb, _salesDb, _machineryDb, _httpContextAccessor),
+                new SalesService(_salesDb, NullLogger<SalesService>.Instance, _httpContextAccessor),
+                _httpContextAccessor,
+                new RecordingHttpClientFactory(handler),
+                config,
+                NullLogger<AiProService>.Instance);
+
+            var status = await service.GetStatusAsync();
+            Assert.True(status.LlmConfigured);
+            Assert.Equal("OpenAI", status.LlmProvider);
+
+            SetCaller(10, "tenant-a");
+            var chat = await service.ChatAsync(new AiProChatRequest
+            {
+                Message = "Give me a summary",
+                PersistHistory = false
+            });
+
+            Assert.Equal("ai-grounded-live-database", chat.DataSource);
+            Assert.Equal("OpenAI fallback reply.", chat.Reply);
+            Assert.DoesNotContain("sk-test-openai-env", chat.Reply);
+            Assert.Equal("https://api.openai.com/v1/chat/completions", handler.LastUri!.ToString());
+            Assert.Equal("Bearer sk-test-openai-env", handler.LastAuth);
+            Assert.Contains("\"model\":\"gpt-4o-mini\"", handler.LastBody);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AGRIMAN_AIPRO_API_KEY", prevAipro);
+            Environment.SetEnvironmentVariable("GEMINI_API_KEY", prevGemini);
+            Environment.SetEnvironmentVariable("OPENAI_API_KEY", prevOpenAi);
+        }
+    }
+
+    [Fact]
+    public async Task GetIntelligenceAsync_ReturnsNoHardcodedPestAdvisories_WhenNoCropMatches()
+    {
+        var dbKey = Guid.NewGuid().ToString("N");
+        using var farmDb = new FarmDbContext(new DbContextOptionsBuilder<FarmDbContext>().UseInMemoryDatabase($"aipro_nomatch_f_{dbKey}").Options);
+        using var expDb = new ExpenseDbContext(new DbContextOptionsBuilder<ExpenseDbContext>().UseInMemoryDatabase($"aipro_nomatch_e_{dbKey}").Options);
+        using var salesDb = new SalesDbContext(new DbContextOptionsBuilder<SalesDbContext>().UseInMemoryDatabase($"aipro_nomatch_s_{dbKey}").Options);
+        using var machDb = new MachineryDbContext(new DbContextOptionsBuilder<MachineryDbContext>().UseInMemoryDatabase($"aipro_nomatch_m_{dbKey}").Options);
+
+        farmDb.Crops.Add(new Crop { Id = 10, CropCode = "SUG-1", CropName = "Sugarcane", CropType = "Annual", DefaultUnit = "ton", Status = "Active", TenantId = "tenant-z" });
+        farmDb.SaveChanges();
+
+        var accessor = new HttpContextAccessor
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+                {
+                    new Claim(ClaimTypes.NameIdentifier, "99"),
+                    new Claim(ClaimTypes.Role, "Admin"),
+                    new Claim("TenantId", "tenant-z")
+                }, "TestAuth"))
+            }
+        };
+
+        var svc = new AiProService(
+            farmDb,
+            expDb,
+            salesDb,
+            machDb,
+            new ReportsService(farmDb, expDb, salesDb, machDb, accessor),
+            new CropProfitabilityService(farmDb, expDb, salesDb, machDb, accessor),
+            new SalesService(salesDb, NullLogger<SalesService>.Instance, accessor),
+            accessor,
+            new DummyHttpClientFactory(),
+            new ConfigurationBuilder().Build(),
+            NullLogger<AiProService>.Instance);
+
+        var intel = await svc.GetIntelligenceAsync();
+        Assert.Empty(intel.Agricultural.PestAdvisories);
+        Assert.Equal(0, intel.Agricultural.PestAdvisoriesCount);
+
+        var pestChat = await svc.ChatAsync(new AiProChatRequest { Message = "what pest spray should I use?", PersistHistory = false });
+        Assert.Equal("pest", pestChat.Topic);
+        Assert.Contains("No pest advisories match", pestChat.Reply);
+        Assert.DoesNotContain("Whitefly & Bollworm", pestChat.Reply);
+    }
+
+    [Fact]
+    public async Task GetIntelligenceAsync_SumsDuplicateCashFlowMonthsAndCategories_WithoutThrowing()
+    {
+        var stubReports = new DuplicateRowsReportsService();
+        var svc = new AiProService(
+            _farmDb,
+            _expenseDb,
+            _salesDb,
+            _machineryDb,
+            stubReports,
+            new CropProfitabilityService(_farmDb, _expenseDb, _salesDb, _machineryDb, _httpContextAccessor),
+            new SalesService(_salesDb, NullLogger<SalesService>.Instance, _httpContextAccessor),
+            _httpContextAccessor,
+            new DummyHttpClientFactory(),
+            new ConfigurationBuilder().Build(),
+            NullLogger<AiProService>.Instance);
+
+        SetCaller(10, "tenant-a");
+        var intel = await svc.GetIntelligenceAsync();
+
+        var mayPoint = Assert.Single(intel.Financial.MonthlyData);
+        Assert.Equal(4500m, mayPoint.CashFlow);
     }
 
     [Fact]
@@ -453,5 +613,107 @@ public class AiProServiceTests : IDisposable
     private sealed class DummyHttpClientFactory : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new();
+    }
+
+    private sealed class RecordingHttpHandler : HttpMessageHandler
+    {
+        private readonly HttpStatusCode _statusCode;
+        private readonly string _body;
+        public Uri? LastUri { get; private set; }
+        public string? LastAuth { get; private set; }
+        public string? LastBody { get; private set; }
+
+        public RecordingHttpHandler(HttpStatusCode statusCode, string body)
+        {
+            _statusCode = statusCode;
+            _body = body;
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            LastUri = request.RequestUri;
+            LastAuth = request.Headers.Authorization?.ToString();
+            LastBody = request.Content != null ? await request.Content.ReadAsStringAsync(cancellationToken) : null;
+            return new HttpResponseMessage(_statusCode) { Content = new StringContent(_body, Encoding.UTF8, "application/json") };
+        }
+    }
+
+    private sealed class RecordingHttpClientFactory : IHttpClientFactory
+    {
+        private readonly HttpMessageHandler _handler;
+        public RecordingHttpClientFactory(HttpMessageHandler handler) => _handler = handler;
+        public HttpClient CreateClient(string name) => new(_handler, disposeHandler: false);
+    }
+
+    private sealed class DegradedStatusStubAiProService : IAiProService
+    {
+        public Task<AiProStatusResponse> GetStatusAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new AiProStatusResponse { Status = "Degraded", Mode = "Degraded", DatabaseConnected = false, LlmConfigured = false });
+        public Task<AiProChatResponse> ChatAsync(AiProChatRequest request, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<AiProIntelligenceResponse> GetIntelligenceAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<AiProActionLookupsDto> GetActionLookupsAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<List<AiProConversationDto>> GetConversationsAsync(int limit = 20, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<AiProConversationDto?> GetConversationByIdAsync(string conversationId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<bool> DeleteConversationAsync(string conversationId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<int> ClearConversationsAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<bool> SetMessageFeedbackAsync(long messageId, string? feedback, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    }
+
+    private sealed class DuplicateRowsReportsService : IReportsService
+    {
+        public List<ReportCatalogItemDto> GetCatalog() => new();
+        public Task<ReportResponse<PeriodIncomeSummaryDto, PeriodIncomeRowDto>> GetDailyIncomeReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<ReportResponse<PeriodExpenseSummaryDto, PeriodExpenseRowDto>> GetDailyExpenseReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<ReportResponse<PeriodIncomeSummaryDto, PeriodIncomeRowDto>> GetMonthlyIncomeReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<ReportResponse<PeriodExpenseSummaryDto, PeriodExpenseRowDto>> GetMonthlyExpenseReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<ReportResponse<PeriodIncomeSummaryDto, PeriodIncomeRowDto>> GetAnnualIncomeReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<ReportResponse<PeriodExpenseSummaryDto, PeriodExpenseRowDto>> GetAnnualExpenseReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<ProfitAndLossReportDto> GetProfitAndLossReportAsync(ReportQueryParameters query) => Task.FromResult(new ProfitAndLossReportDto
+        {
+            MonthlyTrend = new List<MonthlyPnlRowDto>
+            {
+                new() { Year = 2026, Month = 5, MonthLabel = "May 2026", Revenue = 10000m, Expenses = 5500m, NetProfit = 4500m }
+            }
+        });
+        public Task<CashFlowReportDto> GetCashFlowReportAsync(ReportQueryParameters query) => Task.FromResult(new CashFlowReportDto
+        {
+            MonthlyCashFlow = new List<MonthlyCashFlowRowDto>
+            {
+                new() { Year = 2026, Month = 5, MonthLabel = "May 2026", NetCashFlow = 2000m },
+                new() { Year = 2026, Month = 5, MonthLabel = "May 2026", NetCashFlow = 2500m }
+            }
+        });
+        public Task<ReportResponse<ReceivablesReportSummaryDto, ReceivableRowDto>> GetReceivablesReportAsync(ReportQueryParameters query) => Task.FromResult(new ReportResponse<ReceivablesReportSummaryDto, ReceivableRowDto> { Summary = new ReceivablesReportSummaryDto() });
+        public Task<ReportResponse<PayablesReportSummaryDto, PayableRowDto>> GetPayablesReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<ReportResponse<CropIncomeSummaryDto, CropIncomeRowDto>> GetCropIncomeReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<ReportResponse<CropExpenseSummaryDto, CropExpenseRowDto>> GetCropExpenseReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<List<CropProfitRowDto>> GetCropProfitReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<List<FarmProfitRowDto>> GetFarmProfitReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<ReportResponse<SeasonProfitSummaryDto, SeasonProfitRowDto>> GetSeasonProfitReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<ReportResponse<AcreMetricSummaryDto, AcreCostRowDto>> GetAcreCostReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<ReportResponse<AcreMetricSummaryDto, AcreRevenueRowDto>> GetAcreRevenueReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<ReportResponse<YieldReportSummaryDto, YieldReportRowDto>> GetYieldReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<LabourCostReportDto> GetLabourCostReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<InputCostReportDto> GetInputCostReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<MachineryCostReportDto> GetMachineryCostReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<ReportResponse<StockReportSummaryDto, StockReportRowDto>> GetStockReportAsync(ReportQueryParameters query) => Task.FromResult(new ReportResponse<StockReportSummaryDto, StockReportRowDto> { Summary = new StockReportSummaryDto() });
+        public Task<ReportResponse<StockLedgerReportSummaryDto, StockLedgerReportRowDto>> GetStockLedgerReportAsync(ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<ReportResponse<PurchaseReportSummaryDto, PurchaseReportRowDto>> GetPurchaseReportAsync(ReportQueryParameters query) => Task.FromResult(new ReportResponse<PurchaseReportSummaryDto, PurchaseReportRowDto> { Summary = new PurchaseReportSummaryDto() });
+        public Task<ReportResponse<ConsumptionReportSummaryDto, ConsumptionReportRowDto>> GetConsumptionReportAsync(ReportQueryParameters query) => Task.FromResult(new ReportResponse<ConsumptionReportSummaryDto, ConsumptionReportRowDto>
+        {
+            Summary = new ConsumptionReportSummaryDto
+            {
+                ByCategory = new List<CategoryBreakdownDto>
+                {
+                    new() { Category = "Fertilizers", Amount = 1000m },
+                    new() { Category = "fertilizers", Amount = 500m }
+                }
+            }
+        });
+        public Task<ReportResponse<LowStockReportSummaryDto, LowStockReportRowDto>> GetLowStockReportAsync(ReportQueryParameters query) => Task.FromResult(new ReportResponse<LowStockReportSummaryDto, LowStockReportRowDto> { Summary = new LowStockReportSummaryDto() });
+        public Task<object> GetFilterOptionsAsync() => throw new NotImplementedException();
+        public Task<(string FileName, byte[] Content)?> ExportReportCsvAsync(string reportKey, ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<(string FileName, byte[] Content)?> ExportReportExcelAsync(string reportKey, ReportQueryParameters query) => throw new NotImplementedException();
+        public Task<(string FileName, byte[] Content)?> ExportReportPdfAsync(string reportKey, ReportQueryParameters query) => throw new NotImplementedException();
     }
 }

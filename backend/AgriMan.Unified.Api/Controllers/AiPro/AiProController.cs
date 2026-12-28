@@ -33,9 +33,13 @@ public class AiProController : ControllerBase
     [AllowAnonymous]
     [HttpGet("status")]
     [ProducesResponseType(typeof(AiProStatusResponse), StatusCodes.Status200OK)]
-    public ActionResult<AiProStatusResponse> GetStatus()
+    [ProducesResponseType(typeof(AiProStatusResponse), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<AiProStatusResponse>> GetStatus(CancellationToken cancellationToken)
     {
-        return Ok(_aiProService.GetStatus());
+        var status = await _aiProService.GetStatusAsync(cancellationToken);
+        return status.DatabaseConnected
+            ? Ok(status)
+            : StatusCode(StatusCodes.Status503ServiceUnavailable, status);
     }
 
     /// <summary>

@@ -234,19 +234,29 @@ public class AiProService : IAiProService
         return null;
     }
 
-    public AiProStatusResponse GetStatus()
+    public async Task<AiProStatusResponse> GetStatusAsync(CancellationToken cancellationToken = default)
     {
-        var apiKey = ResolveLlmApiKey();
-        var llmConfigured = !string.IsNullOrWhiteSpace(apiKey);
-        var provider = llmConfigured
-            ? (FirstNonEmpty(_configuration["AiPro:Provider"]) ?? "Gemini")
-            : "LiveDatabaseEngine";
+        bool dbConnected;
+        try
+        {
+            dbConnected = await _farmDb.Database.CanConnectAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "AI Pro status check failed to ping database.");
+            dbConnected = false;
+        }
+
+        var llmConfig = ResolveLlmConfiguration();
+        var llmConfigured = !string.IsNullOrWhiteSpace(llmConfig.ApiKey);
+        var provider = llmConfigured ? llmConfig.Provider : "LiveDatabaseEngine";
 
         return new AiProStatusResponse
         {
-            Status = "Online",
-            Mode = "Live",
+            Status = dbConnected ? "Online" : "Degraded",
+            Mode = dbConnected ? "Live" : "Degraded",
             Database = "agriman_db",
+            DatabaseConnected = dbConnected,
             SupportsTelugu = true,
             SupportsVision = true,
             LlmConfigured = llmConfigured,
@@ -500,7 +510,8 @@ public class AiProService : IAiProService
         var pestAdvisories = BuildPestAdvisories(cropPerformance.Select(c => c.Crop));
 
         var cashFlowByPeriod = cashFlow.MonthlyCashFlow
-            .ToDictionary(m => $"{m.Year}-{m.Month}", m => m.NetCashFlow);
+            .GroupBy(m => $"{m.Year}-{m.Month}")
+            .ToDictionary(g => g.Key, g => g.Sum(m => m.NetCashFlow));
 
         var monthlyFinance = pnl.MonthlyTrend
             .OrderBy(m => m.Year)
@@ -554,7 +565,8 @@ public class AiProService : IAiProService
         }
 
         var consumedByCategory = consumptionReport.Summary.ByCategory
-            .ToDictionary(c => c.Category, c => c.Amount, StringComparer.OrdinalIgnoreCase);
+            .GroupBy(c => string.IsNullOrWhiteSpace(c.Category) ? "General" : c.Category.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Sum(c => c.Amount), StringComparer.OrdinalIgnoreCase);
 
         var stockByCategory = stockReport.Rows
             .GroupBy(r => string.IsNullOrWhiteSpace(r.CategoryName) ? "General" : r.CategoryName)
@@ -1418,18 +1430,65 @@ public class AiProService : IAiProService
                 (configuredEndpoint == null || !configuredEndpoint.Contains("generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase)));
     }
 
-    private string? ResolveLlmApiKey()
+    private sealed record ResolvedLlmConfiguration(
+        string? ApiKey,
+        bool UseOpenAiCompatible,
+        string Provider,
+        string? ConfiguredEndpoint,
+        string? ConfiguredModel);
+
+    private ResolvedLlmConfiguration ResolveLlmConfiguration()
     {
-        var useOpenAi = ShouldUseOpenAiCompatible(out _, out _);
-        return useOpenAi
-            ? FirstNonEmpty(
+        var useOpenAi = ShouldUseOpenAiCompatible(out var configuredEndpoint, out var configuredModel);
+        var configuredProvider = FirstNonEmpty(_configuration["AiPro:Provider"]);
+
+        if (useOpenAi)
+        {
+            var openAiKey = FirstNonEmpty(
                 _configuration["AiPro:ApiKey"],
                 Environment.GetEnvironmentVariable("AGRIMAN_AIPRO_API_KEY"),
-                Environment.GetEnvironmentVariable("OPENAI_API_KEY"))
-            : FirstNonEmpty(
-                _configuration["AiPro:ApiKey"],
-                Environment.GetEnvironmentVariable("AGRIMAN_AIPRO_API_KEY"),
-                Environment.GetEnvironmentVariable("GEMINI_API_KEY"));
+                Environment.GetEnvironmentVariable("OPENAI_API_KEY"));
+
+            return new ResolvedLlmConfiguration(
+                openAiKey,
+                true,
+                configuredProvider ?? "OpenAI",
+                configuredEndpoint,
+                configuredModel);
+        }
+
+        var geminiKey = FirstNonEmpty(
+            _configuration["AiPro:ApiKey"],
+            Environment.GetEnvironmentVariable("AGRIMAN_AIPRO_API_KEY"),
+            Environment.GetEnvironmentVariable("GEMINI_API_KEY"));
+
+        if (!string.IsNullOrWhiteSpace(geminiKey))
+        {
+            return new ResolvedLlmConfiguration(
+                geminiKey,
+                false,
+                configuredProvider ?? "Gemini",
+                configuredEndpoint,
+                configuredModel);
+        }
+
+        var fallbackOpenAiKey = FirstNonEmpty(Environment.GetEnvironmentVariable("OPENAI_API_KEY"));
+        if (!string.IsNullOrWhiteSpace(fallbackOpenAiKey))
+        {
+            return new ResolvedLlmConfiguration(
+                fallbackOpenAiKey,
+                true,
+                "OpenAI",
+                configuredEndpoint,
+                configuredModel);
+        }
+
+        return new ResolvedLlmConfiguration(
+            null,
+            false,
+            configuredProvider ?? "Gemini",
+            configuredEndpoint,
+            configuredModel);
     }
 
     private static string ResolveGeminiEndpoint(string? configuredEndpoint, string model)
@@ -1490,8 +1549,8 @@ public class AiProService : IAiProService
                 ? $"\n\nగమనిక: మీ ఫోటో ({typeLabel}) అందింది, కానీ ప్రస్తుతం AI విజన్ సేవ అందుబాటులో లేదు. ప్రస్తుతం మీ పంటలకు సంబంధించిన సాధారణ సూచనలు చూపబడుతున్నాయి."
                 : $"\n\nNote: Your photo ({typeLabel}) was received, but the AI vision provider returned an error. Showing live database guidance in the meantime.",
             _ => lang == "te"
-                ? $"\n\nగమనిక: మీ ఫోటో ({typeLabel}) అందింది, కానీ ప్రత్యక్ష AI ఫోటో విశ్లేషణకు `AiPro:ApiKey` (ఉదా. Gemini API కీ) ను `appsettings.Local.json` లేదా `AGRIMAN_AIPRO_API_KEY` / `GEMINI_API_KEY` ఎన్విరాన్‌మెంట్ వేరియబుల్‌లో సెట్ చేయాలి. ప్రస్తుతం మీ పంటలకు సంబంధించిన సాధారణ సూచనలు చూపబడుతున్నాయి."
-                : $"\n\nNote: Your photo ({typeLabel}) was received, but live AI visual inspection requires configuring `AiPro:ApiKey` (e.g., a Gemini API key) in `appsettings.Local.json` or via the `AGRIMAN_AIPRO_API_KEY` / `GEMINI_API_KEY` environment variable. Showing live database guidance in the meantime."
+                ? $"\n\nగమనిక: మీ ఫోటో ({typeLabel}) అందింది, కానీ ప్రత్యక్ష AI ఫోటో విశ్లేషణకు `AiPro:ApiKey` ను `appsettings.Local.json` లో లేదా `AGRIMAN_AIPRO_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` ఎన్విరాన్‌మెంట్ వేరియబుల్‌లో సెట్ చేయాలి. ప్రస్తుతం మీ పంటలకు సంబంధించిన సాధారణ సూచనలు చూపబడుతున్నాయి."
+                : $"\n\nNote: Your photo ({typeLabel}) was received, but live AI visual inspection requires configuring `AiPro:ApiKey` in `appsettings.Local.json` or via the `AGRIMAN_AIPRO_API_KEY`, `OPENAI_API_KEY`, or `GEMINI_API_KEY` environment variable. Showing live database guidance in the meantime."
         };
     }
 
@@ -1509,22 +1568,11 @@ public class AiProService : IAiProService
         int totalFarms,
         CancellationToken cancellationToken)
     {
-        var useOpenAiCompatible = ShouldUseOpenAiCompatible(out var configuredEndpoint, out var configuredModel);
-        var configuredProvider = FirstNonEmpty(_configuration["AiPro:Provider"]);
-        var apiKey = ResolveLlmApiKey();
-
-        if (string.IsNullOrWhiteSpace(apiKey) &&
-            !useOpenAiCompatible &&
-            configuredEndpoint == null &&
-            configuredProvider == null)
-        {
-            var openAiKey = FirstNonEmpty(Environment.GetEnvironmentVariable("OPENAI_API_KEY"));
-            if (!string.IsNullOrWhiteSpace(openAiKey))
-            {
-                apiKey = openAiKey;
-                useOpenAiCompatible = true;
-            }
-        }
+        var llmConfig = ResolveLlmConfiguration();
+        var useOpenAiCompatible = llmConfig.UseOpenAiCompatible;
+        var configuredEndpoint = llmConfig.ConfiguredEndpoint;
+        var configuredModel = llmConfig.ConfiguredModel;
+        var apiKey = llmConfig.ApiKey;
 
         if (string.IsNullOrWhiteSpace(apiKey))
         {
@@ -1721,8 +1769,14 @@ public class AiProService : IAiProService
                     : new ExternalLlmResult(geminiReply, null);
             }
 
-            var endpoint = configuredEndpoint ?? "https://api.openai.com/v1/chat/completions";
-            var model = configuredModel ?? "gpt-4o-mini";
+            var endpoint = !string.IsNullOrWhiteSpace(configuredEndpoint) &&
+                           !configuredEndpoint.Contains("generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase)
+                ? configuredEndpoint
+                : "https://api.openai.com/v1/chat/completions";
+            var model = !string.IsNullOrWhiteSpace(configuredModel) &&
+                        !configuredModel.StartsWith("gemini-", StringComparison.OrdinalIgnoreCase)
+                ? configuredModel
+                : "gpt-4o-mini";
 
             var messages = new List<object>
             {
@@ -2431,9 +2485,15 @@ public class AiProService : IAiProService
         }
 
         // topic == "pest"
-        var pestLines = intel.Agricultural.PestAdvisories.Take(3)
+        var pestLines = intel.Agricultural.PestAdvisories
             .Select(p => $"• {p.Name} ({p.Crop}): {p.Signs} — {p.Action}")
             .ToList();
+        if (pestLines.Count == 0)
+        {
+            return prefix + (lang == "te"
+                ? $"మీ ప్రస్తుతం నమోదు చేసిన పంటలకు సరిపోయే సస్యరక్షణ (Pest Management) సూచనలు లేవు. ఖచ్చితమైన సూచనల కోసం పంట సీజన్లను జోడించండి లేదా ఆకు/పురుగు ఫోటోను అటాచ్ చేయండి.\n(స్టాక్ తనిఖీ: ప్రస్తుతం ఇన్వెంటరీ విలువ {FormatInr(intel.Inventory.StockValue)}.)"
+                : $"No pest advisories match your currently registered crops yet. Add active crop seasons or attach a clear crop/leaf photo for targeted guidance.\n• Current inventory value on hand: {FormatInr(intel.Inventory.StockValue)} ({intel.Inventory.LowStockCount} low-stock alert(s)).");
+        }
         return prefix + (lang == "te"
             ? $"మీ పంటలకు సంబంధించిన సస్యరక్షణ (Pest Management) సూచనలు:\n{string.Join("\n", pestLines)}\n(స్టాక్ తనిఖీ: ప్రస్తుతం ఇన్వెంటరీ విలువ {FormatInr(intel.Inventory.StockValue)}.)"
             : $"Pest & Crop Protection Advisory (matched to your active crops):\n{string.Join("\n", pestLines)}\n• Current inventory value on hand: {FormatInr(intel.Inventory.StockValue)} ({intel.Inventory.LowStockCount} low-stock alert(s)).");
@@ -2459,7 +2519,7 @@ public class AiProService : IAiProService
             .Where(a => cropSet.Any(c => c.Contains(a.Crop.Split('(')[0].Trim().ToLowerInvariant())))
             .ToList();
 
-        return matched.Count > 0 ? matched : all.Take(3).ToList();
+        return matched;
     }
 
     private static string FormatInr(decimal amount)

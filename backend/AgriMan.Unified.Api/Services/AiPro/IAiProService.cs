@@ -4,7 +4,8 @@ namespace AgriMan.Unified.Api.Services.AiPro;
 
 public interface IAiProService
 {
-    AiProStatusResponse GetStatus();
+    Task<AiProStatusResponse> GetStatusAsync(
+        CancellationToken cancellationToken = default);
 
     Task<AiProChatResponse> ChatAsync(
         AiProChatRequest request,

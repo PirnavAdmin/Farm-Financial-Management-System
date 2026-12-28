@@ -123,6 +123,7 @@ public class AiProStatusResponse
     public string Status { get; set; } = "Online";
     public string Mode { get; set; } = "Live";
     public string Database { get; set; } = "agriman_db";
+    public bool DatabaseConnected { get; set; }
     public bool SupportsTelugu { get; set; } = true;
     public bool SupportsVision { get; set; } = true;
     public bool LlmConfigured { get; set; }

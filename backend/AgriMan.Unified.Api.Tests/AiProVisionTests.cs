@@ -21,6 +21,7 @@ using Xunit;
 
 namespace AgriMan.Unified.Api.Tests;
 
+[Collection("AiProEnvVars")]
 public class AiProVisionTests : IDisposable
 {
     private static readonly string SamplePngBase64 =
@@ -75,7 +76,7 @@ public class AiProVisionTests : IDisposable
             _salesDb,
             _machineryDb,
             new ReportsService(_farmDb, _expenseDb, _salesDb, _machineryDb, _httpContextAccessor),
-            new CropProfitabilityService(_farmDb, _expenseDb, _salesDb, _machineryDb),
+            new CropProfitabilityService(_farmDb, _expenseDb, _salesDb, _machineryDb, _httpContextAccessor),
             new SalesService(_salesDb, NullLogger<SalesService>.Instance, _httpContextAccessor),
             _httpContextAccessor,
             new StubHttpClientFactory(handler),
