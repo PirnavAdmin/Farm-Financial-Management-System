@@ -213,8 +213,17 @@ saApi.interceptors.request.use(async (config) => {
 
 function buildFriendlyApiError(error) {
   const data = error?.response?.data
+  const headers = error?.response?.headers
   let friendly = 'Unable to complete the request.'
-  if (data?.errors && typeof data.errors === 'object') {
+  if (
+    headers?.['ngrok-error-code'] === 'ERR_NGROK_3200' ||
+    (typeof data === 'string' && data.includes('ERR_NGROK_3200'))
+  ) {
+    friendly =
+      'Backend API tunnel (lubricate-movable-dawdler.ngrok-free.dev) is currently offline (ERR_NGROK_3200). Please start or restart the backend server and ngrok tunnel.'
+  } else if (typeof data === 'string' && /^\s*(<!doctype|<html)/i.test(data)) {
+    friendly = `Backend API returned an unexpected HTTP ${error?.response?.status || ''} error page. Verify that the ASP.NET Core backend is running.`
+  } else if (data?.errors && typeof data.errors === 'object') {
     friendly = Object.values(data.errors).flat().join(' ') || data.title || friendly
   } else if (typeof data === 'string' && data.trim()) {
     friendly = data
@@ -312,6 +321,9 @@ export const superAdminService = {
   updateUser: async (id, payload) => (await saApi.put(`/api/v1/super-admin/users/${id}`, payload)).data,
   updateUserStatus: async (id, isActive) =>
     (await saApi.patch(`/api/v1/super-admin/users/${id}/status`, { isActive })).data,
+  getUserPermissions: async (id) => (await saApi.get(`/api/v1/users/${id}/permissions`)).data,
+  updateUserPermissions: async (id, permissions) =>
+    (await saApi.put(`/api/v1/users/${id}/permissions`, { permissions })).data,
   deleteUser: async (id) => saApi.delete(`/api/v1/super-admin/users/${id}`),
 
   // Roles & Permissions

@@ -64,9 +64,11 @@ import {
 } from './services/superAdminService.js'
 import { clearCompanyRegistrationDraft } from './SuperAdmin/superAdminCompanyUtils.js'
 import {
-  filterSidebarMenuByEnabledModules,
-  getModuleKeyForScreen,
-} from './SuperAdmin/superAdminModuleUtils.js'
+  extractUserPermissions,
+  extractUserRoles,
+  filterSidebarMenuByAccess,
+  getModuleAccessStatus,
+} from './utils/rbacUtils.js'
 import FloatingAiAssistant from './AIPro/FloatingAiAssistant.jsx'
 import AiProWorkspace from './AIPro/AiProWorkspace.jsx'
 
@@ -175,12 +177,43 @@ function readStoredEnabledModules() {
   }
 }
 
+function readStoredUserPermissions() {
+  try {
+    const raw =
+      localStorage.getItem('agriman_user_permissions') ||
+      sessionStorage.getItem('agriman_user_permissions')
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function readStoredUserRoles() {
+  try {
+    const raw =
+      localStorage.getItem('agriman_user_roles') ||
+      sessionStorage.getItem('agriman_user_roles')
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
 function App() {
   const { t } = useLocalization()
   const [loggedIn, setLoggedIn] = useState(() => {
     return Boolean(localStorage.getItem('agriman_access_token') || sessionStorage.getItem('agriman_access_token'))
   })
   const [enabledModules, setEnabledModules] = useState(readStoredEnabledModules)
+  const [userPermissions, setUserPermissions] = useState(readStoredUserPermissions)
+  const [userRoles, setUserRoles] = useState(readStoredUserRoles)
+  const [permissionsLoading, setPermissionsLoading] = useState(() => {
+    return Boolean(localStorage.getItem('agriman_access_token') || sessionStorage.getItem('agriman_access_token'))
+  })
   const [userEmail, setUserEmail] = useState(() => {
     return localStorage.getItem('agriman_user_email') || sessionStorage.getItem('agriman_user_email') || 'User'
   })
@@ -568,6 +601,8 @@ function App() {
         const email = user.email || user.Email || storage.getItem('agriman_account_email') || ''
         const role = user.role || storage.getItem('agriman_user_role') || 'User'
         const nextEnabledModules = Array.isArray(user.enabledModules) ? user.enabledModules : null
+        const nextPermissions = extractUserPermissions(user)
+        const nextRoles = extractUserRoles(user, role)
         storage.setItem('agriman_user_email', displayName)
         storage.setItem('agriman_user_name', displayName)
         if (email) storage.setItem('agriman_account_email', email)
@@ -577,14 +612,24 @@ function App() {
         } else {
           storage.removeItem('agriman_enabled_modules')
         }
+        if (nextPermissions) {
+          storage.setItem('agriman_user_permissions', JSON.stringify(nextPermissions))
+        } else {
+          storage.removeItem('agriman_user_permissions')
+        }
+        storage.setItem('agriman_user_roles', JSON.stringify(nextRoles))
         setUserEmail(displayName)
         setAccountEmail(email)
         setUserName(displayName)
         setUserRole(role)
+        setUserRoles(nextRoles)
         setEnabledModules(nextEnabledModules)
+        setUserPermissions(nextPermissions)
+        setPermissionsLoading(false)
         setLoggedIn(true)
       } catch (requestError) {
         if (!mounted) return
+        setPermissionsLoading(false)
         if (requestError.status === 401 || requestError.status === 400) {
           for (const currentStorage of [localStorage, sessionStorage]) {
             currentStorage.removeItem('agriman_access_token')
@@ -593,6 +638,8 @@ function App() {
             currentStorage.removeItem('agriman_user_name')
             currentStorage.removeItem('agriman_account_email')
             currentStorage.removeItem('agriman_user_role')
+            currentStorage.removeItem('agriman_user_roles')
+            currentStorage.removeItem('agriman_user_permissions')
             currentStorage.removeItem('agriman_enabled_modules')
           }
           setLoggedIn(false)
@@ -600,6 +647,8 @@ function App() {
           setAccountEmail('')
           setUserName('User')
           setUserRole('User')
+          setUserRoles([])
+          setUserPermissions(null)
           setEnabledModules(null)
         }
       }
@@ -704,6 +753,8 @@ function App() {
     const email = user.email || user.Email || identifier || ''
     const role = user.role || 'User'
     const nextEnabledModules = Array.isArray(user?.enabledModules) ? user.enabledModules : null
+    const nextPermissions = extractUserPermissions(user)
+    const nextRoles = extractUserRoles(user, role)
     for (const currentStorage of [localStorage, sessionStorage]) {
       currentStorage.removeItem('agriman_access_token')
       currentStorage.removeItem('agriman_refresh_token')
@@ -711,6 +762,8 @@ function App() {
       currentStorage.removeItem('agriman_user_name')
       currentStorage.removeItem('agriman_account_email')
       currentStorage.removeItem('agriman_user_role')
+      currentStorage.removeItem('agriman_user_roles')
+      currentStorage.removeItem('agriman_user_permissions')
       currentStorage.removeItem('agriman_enabled_modules')
     }
     storage.setItem('agriman_access_token', token)
@@ -719,14 +772,21 @@ function App() {
     storage.setItem('agriman_user_name', user.fullName || user.name || displayName)
     if (email) storage.setItem('agriman_account_email', email)
     storage.setItem('agriman_user_role', role)
+    storage.setItem('agriman_user_roles', JSON.stringify(nextRoles))
     if (nextEnabledModules) {
       storage.setItem('agriman_enabled_modules', JSON.stringify(nextEnabledModules))
+    }
+    if (nextPermissions) {
+      storage.setItem('agriman_user_permissions', JSON.stringify(nextPermissions))
     }
     setUserEmail(displayName)
     setAccountEmail(email)
     setUserName(user.fullName || user.name || displayName)
     setUserRole(role)
+    setUserRoles(nextRoles)
     setEnabledModules(nextEnabledModules)
+    setUserPermissions(nextPermissions)
+    setPermissionsLoading(false)
     setActive('Dashboard')
     setExpanded({})
     syncUrl('/dashboard', { replace: true })
@@ -745,13 +805,18 @@ function App() {
       storage.removeItem('agriman_user_name')
       storage.removeItem('agriman_account_email')
       storage.removeItem('agriman_user_role')
+      storage.removeItem('agriman_user_roles')
+      storage.removeItem('agriman_user_permissions')
       storage.removeItem('agriman_enabled_modules')
     }
     setUserEmail('User')
     setAccountEmail('')
     setUserName('User')
     setUserRole('User')
+    setUserRoles([])
+    setUserPermissions(null)
     setEnabledModules(null)
+    setPermissionsLoading(false)
     syncUrl(PUBLIC_ROUTES.login, { replace: true })
   }
 
@@ -846,16 +911,22 @@ function App() {
     )
   }
 
-  const visibleMenuGroups = filterSidebarMenuByEnabledModules(
-    defaultSidebarMenuGroups,
-    enabledModules
-  )
-  const activeModuleKey = getModuleKeyForScreen(active)
-  const isActiveModuleBlocked = Boolean(
-    activeModuleKey &&
-      Array.isArray(enabledModules) &&
-      !enabledModules.some((m) => String(m || '').toLowerCase() === activeModuleKey.toLowerCase())
-  )
+  const visibleMenuGroups = filterSidebarMenuByAccess(defaultSidebarMenuGroups, {
+    enabledModules,
+    userPermissions,
+    role: userRole,
+    roles: userRoles,
+    permissionsLoading,
+  })
+  const activeAccess = getModuleAccessStatus({
+    screenName: active,
+    enabledModules,
+    userPermissions,
+    role: userRole,
+    roles: userRoles,
+    permissionsLoading,
+  })
+  const isActiveModuleBlocked = !activeAccess.allowed
 
   return (
     <InventoryProvider>
@@ -892,15 +963,32 @@ function App() {
             <div className="module-view-container">
               <div className="welcome-card">
                 <div className="welcome-copy">
-                  <span className="welcome-tag">MODULE ACCESS RESTRICTED</span>
-                  <h2>{active} is currently unavailable</h2>
+                  <span className="welcome-tag">
+                    {activeAccess.reason === 'loading'
+                      ? 'CHECKING ACCESS'
+                      : activeAccess.reason === 'permission_denied'
+                        ? 'ACCESS DENIED'
+                        : 'MODULE ACCESS RESTRICTED'}
+                  </span>
+                  <h2>
+                    {activeAccess.reason === 'loading'
+                      ? 'Verifying your permissions...'
+                      : activeAccess.reason === 'permission_denied'
+                        ? `You do not have permission to view ${active}`
+                        : `${active} is currently unavailable`}
+                  </h2>
                   <p>
-                    This module has been disabled for your company or platform-wide by a Super Admin.
-                    Existing historical records remain preserved.
+                    {activeAccess.reason === 'loading'
+                      ? 'Please wait while we load your latest role and user permissions.'
+                      : activeAccess.reason === 'permission_denied'
+                        ? 'Your account does not have View access for this section. Contact your administrator if you need access.'
+                        : 'This module has been disabled for your company or platform-wide by a Super Admin. Existing historical records remain preserved.'}
                   </p>
-                  <button type="button" className="primary-button" onClick={() => selectItem('Dashboard')}>
-                    Return to Dashboard <span>→</span>
-                  </button>
+                  {activeAccess.reason !== 'loading' && (
+                    <button type="button" className="primary-button" onClick={() => selectItem('Dashboard')}>
+                      Return to Dashboard <span>→</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

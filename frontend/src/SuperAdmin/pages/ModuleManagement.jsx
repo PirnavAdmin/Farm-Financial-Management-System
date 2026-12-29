@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import ConfirmActionModal from '../components/ConfirmActionModal.jsx'
 import ModuleDetailModal from '../components/ModuleDetailModal.jsx'
+import SubmodulesDrawer from '../components/SubmodulesDrawer.jsx'
 import SaveToast from '../../components/SaveToast.jsx'
 import superAdminService, { hasSuperAdminToken } from '../../services/superAdminService.js'
 import {
@@ -33,6 +34,7 @@ import {
   isModuleEffectiveEnabled,
   mergeCompanyModuleState,
   normalizeModuleItem,
+  validateModuleToggle,
 } from '../superAdminModuleUtils.js'
 
 const MODULE_ICONS = {
@@ -81,10 +83,12 @@ export default function ModuleManagement({ initialCompanyId = '' }) {
   const [togglingKey, setTogglingKey] = useState('')
   const [confirmState, setConfirmState] = useState(null)
   const [detailModuleKey, setDetailModuleKey] = useState('')
+  const [submoduleDrawerKey, setSubmoduleDrawerKey] = useState('')
   const [toast, setToast] = useState(null)
 
   const togglingRef = useRef(false)
   const toastSeqRef = useRef(0)
+  const companyRequestSeqRef = useRef(0)
   const companyPickerRef = useRef(null)
   const companySearchInputRef = useRef(null)
 
@@ -280,23 +284,34 @@ export default function ModuleManagement({ initialCompanyId = '' }) {
     [modules, detailModuleKey]
   )
 
+  const activeSubmoduleDrawer = useMemo(
+    () => modules.find((m) => m.key === submoduleDrawerKey) || null,
+    [modules, submoduleDrawerKey]
+  )
+
   const handleSelectCompany = async (companyId) => {
     const nextId = String(companyId)
     setCompanyMenuOpen(false)
     setCompanyQuery('')
     if (nextId === String(selectedCompanyId)) return
 
-    setSelectedCompanyId(nextId)
+    companyRequestSeqRef.current += 1
+    const reqSeq = companyRequestSeqRef.current
     setSwitchingCompany(true)
     try {
       const nextModules = await loadCompanyModules(nextId)
+      if (reqSeq !== companyRequestSeqRef.current) return
+      setSelectedCompanyId(nextId)
       setModules(nextModules)
       setLoadError('')
     } catch (err) {
+      if (reqSeq !== companyRequestSeqRef.current) return
       const msg = err?.friendlyMessage || err?.message || 'Unable to load modules for selected company.'
       showToast({ variant: 'error', title: 'Failed to load company modules', message: msg })
     } finally {
-      setSwitchingCompany(false)
+      if (reqSeq === companyRequestSeqRef.current) {
+        setSwitchingCompany(false)
+      }
     }
   }
 
@@ -338,23 +353,21 @@ export default function ModuleManagement({ initialCompanyId = '' }) {
       }
     }
 
-    if (mod.isProtected) {
-      showToast({
-        variant: 'warning',
-        title: 'Protected core module',
-        message: `${mod.name} is required for AGRIMAN workspace access and cannot be disabled.`,
-      })
-      return
-    }
-
     const currentEffective = isModuleEffectiveEnabled(mod, Number(selectedCompany.id))
     const nextEnabled = !currentEffective
 
-    if (!mod.enabled && nextEnabled) {
+    const validation = validateModuleToggle({
+      mod,
+      nextEnabled,
+      scopeCompany: selectedCompany,
+      allModules: modules,
+    })
+
+    if (!validation.allowed) {
       showToast({
         variant: 'warning',
-        title: 'Globally disabled module',
-        message: `${mod.name} is disabled platform-wide and cannot be enabled at the company level.`,
+        title: validation.title || 'Action not allowed',
+        message: validation.message,
       })
       return
     }
@@ -382,9 +395,54 @@ export default function ModuleManagement({ initialCompanyId = '' }) {
     })
   }
 
+  const requestGlobalEnable = (mod) => {
+    if (!isLive || !mod || togglingRef.current || mod.enabled) return
+    setConfirmState({
+      scope: 'global',
+      mod,
+      nextEnabled: true,
+      scopeCompany: null,
+      dialog: buildModuleToggleConfirmation({
+        mod,
+        nextEnabled: true,
+        scopeCompany: null,
+        allModules: modules,
+      }),
+    })
+  }
+
   const handleConfirmToggle = async () => {
     if (!confirmState || togglingRef.current) return
-    const { mod, nextEnabled, scopeCompany } = confirmState
+    const { scope = 'company', mod, nextEnabled, scopeCompany } = confirmState
+
+    if (scope === 'global') {
+      const operationKey = `global:${mod.key}`
+      togglingRef.current = true
+      setTogglingKey(operationKey)
+      setConfirmState(null)
+
+      try {
+        await superAdminService.toggleModule(mod.key, nextEnabled)
+        await fetchAllForCompany(selectedCompanyId)
+        showToast({
+          variant: 'success',
+          title: 'Module enabled globally!',
+          message: `${mod.name} is now available platform-wide. You can configure access per company.`,
+        })
+      } catch (err) {
+        const msg = err?.friendlyMessage || err?.message || 'Could not update global module status.'
+        showToast({
+          variant: 'error',
+          title: 'Failed to enable module globally',
+          message: msg,
+        })
+      } finally {
+        togglingRef.current = false
+        setTogglingKey('')
+      }
+      return
+    }
+
     if (!scopeCompany?.id) return
 
     const operationKey = `${scopeCompany.id}:${mod.key}`
@@ -448,7 +506,11 @@ export default function ModuleManagement({ initialCompanyId = '' }) {
             </span>
           </div>
           <div className="sa-kpi-value" data-testid="kpi-total-companies">
-            {kpis.totalCompanies}
+            {kpis.status === 'loading' ? (
+              <span className="sa-kpi-skeleton" aria-label="Loading total companies" />
+            ) : (
+              kpis.totalCompanies
+            )}
           </div>
           <div className="sa-kpi-meta">Registered tenant companies</div>
         </div>
@@ -461,7 +523,11 @@ export default function ModuleManagement({ initialCompanyId = '' }) {
             </span>
           </div>
           <div className="sa-kpi-value" data-testid="kpi-total-modules">
-            {kpis.totalModules}
+            {kpis.status === 'loading' ? (
+              <span className="sa-kpi-skeleton" aria-label="Loading total modules" />
+            ) : (
+              kpis.totalModules
+            )}
           </div>
           <div className="sa-kpi-meta">Registered platform modules</div>
         </div>
@@ -474,7 +540,11 @@ export default function ModuleManagement({ initialCompanyId = '' }) {
             </span>
           </div>
           <div className="sa-kpi-value" data-testid="kpi-enabled-modules">
-            {kpis.enabledModules}
+            {kpis.status === 'loading' ? (
+              <span className="sa-kpi-skeleton" aria-label="Loading enabled modules" />
+            ) : (
+              kpis.enabledModules
+            )}
           </div>
           <div className="sa-kpi-meta">
             {selectedCompany ? `Active for ${selectedCompany.code}` : 'Select a company'}
@@ -489,7 +559,11 @@ export default function ModuleManagement({ initialCompanyId = '' }) {
             </span>
           </div>
           <div className="sa-kpi-value" data-testid="kpi-disabled-modules">
-            {kpis.disabledModules}
+            {kpis.status === 'loading' ? (
+              <span className="sa-kpi-skeleton" aria-label="Loading disabled modules" />
+            ) : (
+              kpis.disabledModules
+            )}
           </div>
           <div className="sa-kpi-meta">
             {selectedCompany ? `Restricted for ${selectedCompany.code}` : 'Select a company'}
@@ -497,7 +571,18 @@ export default function ModuleManagement({ initialCompanyId = '' }) {
         </div>
       </div>
 
-      {/* Searchable Select Company Bar */}
+      {isLive && loadError && hasLoaded && (
+        <div className="sa-feedback-banner error" role="alert">
+          <span>{loadError}</span>
+          <button type="button" className="sa-btn-secondary sa-btn-sm" onClick={handleRefresh}>
+            <RefreshCw size={13} aria-hidden="true" />
+            <span>Retry</span>
+          </button>
+        </div>
+      )}
+
+      {/* Searchable Select Company Bar (shown once live companies load or while switching) */}
+      {isLive && (hasLoaded || loading) && (
       <section className="sa-card sa-mod-company-bar" aria-label="Select Company">
         <div className="sa-mod-company-selector-row">
           <div className="sa-mod-company-picker-block" ref={companyPickerRef}>
@@ -606,8 +691,10 @@ export default function ModuleManagement({ initialCompanyId = '' }) {
           )}
         </div>
       </section>
+      )}
 
       {/* Aligned Module Access Heading, Search Modules Input, and All/Enabled/Disabled Filters */}
+      {isLive && (hasLoaded || loading) && (
       <section className="sa-mod-access-toolbar" aria-label="Module access filters">
         <div className="sa-mod-access-title-wrap">
           <h2 className="sa-mod-access-heading">Module Access</h2>
@@ -662,6 +749,7 @@ export default function ModuleManagement({ initialCompanyId = '' }) {
           </div>
         </div>
       </section>
+      )}
 
       {/* Main Content States */}
       {!isLive ? (
@@ -768,7 +856,7 @@ export default function ModuleManagement({ initialCompanyId = '' }) {
                       mod.isProtected
                         ? 'Dashboard is a protected core module and cannot be disabled'
                         : blockedByGlobal
-                          ? 'Disabled globally by platform policy — cannot be enabled per company'
+                          ? `${mod.name} is disabled globally platform-wide. Open Details to enable it globally first.`
                           : effectiveEnabled
                             ? `Disable ${mod.name} for ${selectedCompany?.name}`
                             : `Enable ${mod.name} for ${selectedCompany?.name}`
@@ -784,15 +872,15 @@ export default function ModuleManagement({ initialCompanyId = '' }) {
                 </p>
 
                 <div className="sa-mod-card-badges">
-                  {blockedByGlobal && (
-                    <span className="sa-mod-global-off-chip">
-                      Disabled Globally
-                    </span>
-                  )}
                   {depNames.length > 0 && (
                     <span className="sa-mod-dep-chip" title={`Depends on: ${depNames.join(', ')}`}>
                       Depends on: {depNames.slice(0, 2).join(', ')}
                       {depNames.length > 2 ? ` +${depNames.length - 2}` : ''}
+                    </span>
+                  )}
+                  {(mod.submodules || []).length > 0 && (
+                    <span className="sa-mod-subcount-chip">
+                      {mod.submodules.length} {mod.submodules.length === 1 ? 'Submodule' : 'Submodules'}
                     </span>
                   )}
                 </div>
@@ -814,14 +902,26 @@ export default function ModuleManagement({ initialCompanyId = '' }) {
                         : 'Disabled'}
                   </span>
 
-                  <button
-                    type="button"
-                    className="sa-btn-secondary sa-btn-sm sa-mod-details-btn"
-                    onClick={() => setDetailModuleKey(mod.key)}
-                  >
-                    <Eye size={13} aria-hidden="true" />
-                    <span>View Details</span>
-                  </button>
+                  <div className="sa-mod-card-actions">
+                    {(mod.submodules || []).length > 0 && (
+                      <button
+                        type="button"
+                        className="sa-btn-secondary sa-btn-sm sa-mod-sub-btn"
+                        onClick={() => setSubmoduleDrawerKey(mod.key)}
+                      >
+                        <Layers size={13} aria-hidden="true" />
+                        <span>View Submodules</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="sa-btn-secondary sa-btn-sm sa-mod-details-btn"
+                      onClick={() => setDetailModuleKey(mod.key)}
+                    >
+                      <Eye size={13} aria-hidden="true" />
+                      <span>Details</span>
+                    </button>
+                  </div>
                 </div>
               </article>
             )
@@ -836,11 +936,22 @@ export default function ModuleManagement({ initialCompanyId = '' }) {
           allModules={modules}
           icon={resolveModuleIcon(activeDetailModule.key)}
           canToggle={Boolean(isLive && selectedCompany && !activeDetailModule.isProtected)}
+          canEnableGlobally={Boolean(isLive && !activeDetailModule.enabled)}
           togglingCompanyKey={togglingKey}
+          onEnableGlobally={(modArg) => requestGlobalEnable(modArg)}
           onToggleCompanyAccess={(modArg, companyRow) =>
             requestModuleToggle(modArg, companyRow)
           }
           onClose={() => setDetailModuleKey('')}
+        />
+      )}
+
+      {activeSubmoduleDrawer && (
+        <SubmodulesDrawer
+          moduleItem={activeSubmoduleDrawer}
+          selectedCompany={selectedCompany}
+          icon={resolveModuleIcon(activeSubmoduleDrawer.key)}
+          onClose={() => setSubmoduleDrawerKey('')}
         />
       )}
 

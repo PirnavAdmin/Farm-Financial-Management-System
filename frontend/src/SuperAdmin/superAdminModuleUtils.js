@@ -40,14 +40,14 @@ export const MODULE_CATALOG_META = {
       'Low Stock',
     ],
     dependencies: ['masters'],
-    dependents: ['sales', 'finance', 'notifications', 'reports'],
+    dependents: ['sales', 'reports'],
   },
   sales: {
     name: 'Sales & Receivables',
     isProtected: false,
     submodules: ['Customers', 'Sales', 'Receivables'],
     dependencies: ['masters', 'inventory'],
-    dependents: ['finance', 'reports'],
+    dependents: ['reports'],
   },
   reports: {
     name: 'Reports',
@@ -318,6 +318,113 @@ export function buildModuleToggleConfirmation({
     confirmLabel: `${actionLabel} Module`,
     tone: nextEnabled ? 'success' : 'danger',
   }
+}
+
+export const SUBMODULE_DESCRIPTIONS = {
+  'Executive Dashboard': 'Key farm KPIs, income/expense summaries, and operational snapshots.',
+  Farmers: 'Farmer profiles, contact details, addresses, and bank accounts.',
+  Farms: 'Farm locations, land ownership, rental lands, and farm documents.',
+  Crops: 'Crop master list, categories, varieties, and default units.',
+  Products: 'Agricultural input and stock product catalog with crop links.',
+  Suppliers: 'Supplier directory, transactions, payments, and ledger.',
+  'Crop Season': 'Seasonal crop planning, sowing schedules, and timelines.',
+  'Crop Activities': 'Daily field tasks, activity expenses, and input consumption.',
+  'Labour Management': 'Worker directory, daily attendance, work types, and wage payments.',
+  'Machinery Usage': 'Equipment inventory, usage logs, rentals, and maintenance expenses.',
+  Income: 'Farm revenue and income transaction records.',
+  Expenses: 'Operating and field expense tracking by category.',
+  Payments: 'Outgoing supplier, labour, and operational payment vouchers.',
+  Receipts: 'Incoming customer and farm receipt records.',
+  'Loans & Finance': 'Loan accounts, EMI tracking, and repayment schedules.',
+  'Bank Accounts': 'Company bank and cash account balances.',
+  Purchases: 'Purchase orders, supplier billing, and automatic stock receipt.',
+  'Stock In': 'Inbound inventory receipts and opening stock entries.',
+  'Stock Out': 'Material consumption and outbound stock records.',
+  'Stock Transfer': 'Stock movement between farm storage locations.',
+  'Stock Adjustment': 'Manual positive or negative stock corrections with reasons.',
+  'Stock Ledger': 'Chronological audit trail of all stock movements and balances.',
+  'Low Stock': 'Alerts for products below configured minimum stock thresholds.',
+  Customers: 'Buyer and customer directory for farm produce sales.',
+  Sales: 'Sales transactions, invoicing, and produce dispatch records.',
+  Receivables: 'Pending buyer payments and collection follow-ups.',
+  'Financial Reports': 'Daily, monthly, annual income/expense, and cash flow reports.',
+  'Agriculture Reports': 'Crop-wise profit, activity, labour, and machinery reports.',
+  'Inventory Reports': 'Stock valuation, movement, purchase, and low stock reports.',
+  'Notification Center': 'Central feed for unread and historical system notifications.',
+  'Operational Alerts': 'Low stock, overdue payment, and activity reminder alerts.',
+  'PDF Import': 'Extract structured farm records from PDF documents.',
+  'Word Import': 'Import tables and text from Word (.docx) files.',
+  'OCR Scan Import': 'Read text from scanned images using OCR processing.',
+}
+
+export function getSubmoduleDescription(name) {
+  if (!name) return ''
+  return SUBMODULE_DESCRIPTIONS[String(name).trim()] || ''
+}
+
+export function getDirectDependentsForModule(moduleKey, allModules = []) {
+  if (!moduleKey || !Array.isArray(allModules)) return []
+  const target = String(moduleKey).trim().toLowerCase()
+  return allModules.filter(
+    (m) =>
+      Array.isArray(m.dependencies) &&
+      m.dependencies.some((dep) => String(dep || '').trim().toLowerCase() === target)
+  )
+}
+
+export function validateModuleToggle({ mod, nextEnabled, scopeCompany = null, allModules = [] }) {
+  if (!mod) {
+    return { allowed: false, title: 'Invalid module', message: 'Module metadata is missing.' }
+  }
+
+  if (mod.isProtected && !nextEnabled) {
+    return {
+      allowed: false,
+      title: 'Protected core module',
+      message: `${mod.name} is a core module required for AGRIMAN workspace access and cannot be disabled.`,
+    }
+  }
+
+  if (!mod.enabled && nextEnabled) {
+    return {
+      allowed: false,
+      title: 'Globally disabled module',
+      message: `${mod.name} is disabled platform-wide and cannot be enabled at the company level.`,
+    }
+  }
+
+  const companyId = scopeCompany ? Number(scopeCompany.id) : null
+  if (!nextEnabled) {
+    const activeDependents = getDirectDependentsForModule(mod.key, allModules)
+      .filter((dep) => isModuleEffectiveEnabled(dep, companyId))
+      .map((dep) => dep.name)
+
+    if (activeDependents.length > 0) {
+      const verb = activeDependents.length === 1 ? 'depends' : 'depend'
+      const noun = activeDependents.length === 1 ? 'module' : 'modules'
+      return {
+        allowed: false,
+        title: 'Dependency constraint',
+        message: `${mod.name} cannot be disabled because ${activeDependents.join(', ')} ${verb} on it. Disable the dependent ${noun} first.`,
+      }
+    }
+  } else {
+    const missingDeps = (mod.dependencies || [])
+      .map((reqKey) => allModules.find((m) => m.key.toLowerCase() === String(reqKey).toLowerCase()))
+      .filter((req) => req && !isModuleEffectiveEnabled(req, companyId))
+      .map((req) => req.name)
+
+    if (missingDeps.length > 0) {
+      const noun = missingDeps.length === 1 ? 'module' : 'modules'
+      return {
+        allowed: false,
+        title: 'Missing required dependency',
+        message: `${mod.name} cannot be enabled because it depends on ${missingDeps.join(', ')}. Enable the required ${noun} first.`,
+      }
+    }
+  }
+
+  return { allowed: true }
 }
 
 export function formatModuleDate(value) {

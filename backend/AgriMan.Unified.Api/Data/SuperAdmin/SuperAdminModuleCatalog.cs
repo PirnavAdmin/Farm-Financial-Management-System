@@ -189,6 +189,19 @@ public static class SuperAdminModuleCatalog
     public static bool IsProtectedModule(string? key) =>
         GetDefinition(key)?.IsProtected == true;
 
+    /// <summary>
+    /// Returns modules that declare a hard dependency on the given module key
+    /// (derived from each module's Dependencies array as the single source of truth).
+    /// </summary>
+    public static IReadOnlyList<ModuleCatalogDefinition> GetDirectDependents(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return Array.Empty<ModuleCatalogDefinition>();
+        var target = key.Trim();
+        return All
+            .Where(m => m.Dependencies.Any(d => d.Equals(target, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+    }
+
     public static string? ResolveModuleForRequestPath(string? requestPath)
     {
         if (string.IsNullOrWhiteSpace(requestPath)) return null;
@@ -251,7 +264,8 @@ public static class SuperAdminModuleCatalog
         }
 
         var companyModuleLookup = company?.CompanyModules
-            .ToDictionary(cm => cm.ModuleKey, cm => cm.IsEnabled, StringComparer.OrdinalIgnoreCase);
+            .GroupBy(cm => cm.ModuleKey, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().IsEnabled, StringComparer.OrdinalIgnoreCase);
 
         var enabled = new List<string>();
         foreach (var pm in platformModules)

@@ -178,7 +178,7 @@ public class SuperAdminModulesController : ControllerBase
             UpdatedAt = module.UpdatedAt,
             Submodules = def?.Submodules.ToList() ?? new List<string>(),
             Dependencies = def?.Dependencies.ToList() ?? new List<string>(),
-            Dependents = def?.Dependents.ToList() ?? new List<string>(),
+            Dependents = SuperAdminModuleCatalog.GetDirectDependents(module.Key).Select(d => d.Key).ToList(),
             AssignedCompanies = companyList
         };
     }

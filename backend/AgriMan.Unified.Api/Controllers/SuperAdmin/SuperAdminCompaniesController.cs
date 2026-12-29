@@ -790,6 +790,68 @@ public class SuperAdminCompaniesController : ControllerBase
             });
         }
 
+        // Server-side hard dependency validation (never silently enables/disables related modules)
+        var allPlatformModules = await _context.PlatformModules
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        var platformByKey = allPlatformModules
+            .ToDictionary(m => m.Key, StringComparer.OrdinalIgnoreCase);
+
+        var companyModuleRows = await _context.CompanyModules
+            .AsNoTracking()
+            .Where(cm => cm.CompanyId == id)
+            .ToListAsync(cancellationToken);
+        var companyStateByKey = companyModuleRows
+            .GroupBy(cm => cm.ModuleKey, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().IsEnabled, StringComparer.OrdinalIgnoreCase);
+
+        bool IsEffectiveForCompany(string keyToCheck)
+        {
+            if (!platformByKey.TryGetValue(keyToCheck, out var pm) || !pm.IsEnabled)
+                return false;
+            return companyStateByKey.TryGetValue(pm.Key, out var compEnabled)
+                ? compEnabled
+                : pm.IsEnabled;
+        }
+
+        var moduleDef = SuperAdminModuleCatalog.GetDefinition(platformModule.Key);
+        if (!request.IsEnabled)
+        {
+            var activeDependents = SuperAdminModuleCatalog.GetDirectDependents(platformModule.Key)
+                .Where(dep => IsEffectiveForCompany(dep.Key))
+                .Select(dep => platformByKey.TryGetValue(dep.Key, out var pm) ? pm.Name : dep.Name)
+                .ToList();
+
+            if (activeDependents.Count > 0)
+            {
+                var verb = activeDependents.Count == 1 ? "depends" : "depend";
+                var noun = activeDependents.Count == 1 ? "module" : "modules";
+                return BadRequest(new
+                {
+                    message = $"{platformModule.Name} cannot be disabled because {string.Join(", ", activeDependents)} {verb} on it. Disable the dependent {noun} first."
+                });
+            }
+        }
+        else if (moduleDef != null && moduleDef.Dependencies.Length > 0)
+        {
+            var missingDependencies = moduleDef.Dependencies
+                .Where(reqKey => !IsEffectiveForCompany(reqKey))
+                .Select(reqKey =>
+                    platformByKey.TryGetValue(reqKey, out var pm)
+                        ? pm.Name
+                        : SuperAdminModuleCatalog.GetDefinition(reqKey)?.Name ?? reqKey)
+                .ToList();
+
+            if (missingDependencies.Count > 0)
+            {
+                var noun = missingDependencies.Count == 1 ? "module" : "modules";
+                return BadRequest(new
+                {
+                    message = $"{platformModule.Name} cannot be enabled because it depends on {string.Join(", ", missingDependencies)}. Enable the required {noun} first."
+                });
+            }
+        }
+
         var entry = await _context.CompanyModules
             .FirstOrDefaultAsync(cm => cm.CompanyId == id && cm.ModuleKey.ToLower() == normKey.ToLower(), cancellationToken);
 

@@ -12,7 +12,9 @@ export default function ModuleDetailModal({
   allModules = [],
   icon: Icon,
   canToggle = false,
+  canEnableGlobally = false,
   togglingCompanyKey = '',
+  onEnableGlobally,
   onToggleCompanyAccess,
   onClose,
 }) {
@@ -167,9 +169,23 @@ export default function ModuleDetailModal({
                   )}
                 </div>
                 {blockedByGlobal && (
-                  <p className="sa-pin-hint err" style={{ margin: '6px 0 0' }}>
-                    This module is disabled globally and cannot be enabled at the company level.
-                  </p>
+                  <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <p className="sa-pin-hint err" style={{ margin: 0 }}>
+                      This module is disabled globally platform-wide and cannot be enabled per company until it is re-enabled globally.
+                    </p>
+                    {canEnableGlobally && (
+                      <button
+                        type="button"
+                        className="sa-btn-accent sa-btn-sm"
+                        disabled={togglingCompanyKey === `global:${moduleItem.key}`}
+                        onClick={() => onEnableGlobally?.(moduleItem)}
+                      >
+                        {togglingCompanyKey === `global:${moduleItem.key}`
+                          ? 'Enabling Globally...'
+                          : 'Enable Globally'}
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
 

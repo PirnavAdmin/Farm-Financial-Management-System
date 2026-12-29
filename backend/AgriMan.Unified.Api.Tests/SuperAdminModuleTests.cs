@@ -418,13 +418,48 @@ public class SuperAdminModuleTests : IDisposable
             CancellationToken.None);
         Assert.IsType<BadRequestObjectResult>(dashCompanyDisable);
 
-        // 3. Company-level isolation: disable inventory ONLY for Modern Farms; Legacy Farms stays enabled
+        // 3. Hard dependency validation: cannot disable inventory while sales/reports depend on it
+        var blockedInvDisable = await cmpCtrl.ToggleCompanyModule(
+            secondCompany.Company.Id,
+            "inventory",
+            new ToggleCompanyModuleRequestDto { IsEnabled = false },
+            CancellationToken.None);
+        Assert.IsType<BadRequestObjectResult>(blockedInvDisable);
+
+        var blockedMastersDisable = await cmpCtrl.ToggleCompanyModule(
+            secondCompany.Company.Id,
+            "masters",
+            new ToggleCompanyModuleRequestDto { IsEnabled = false },
+            CancellationToken.None);
+        Assert.IsType<BadRequestObjectResult>(blockedMastersDisable);
+
+        // Disable dependent modules first (reports -> sales -> inventory)
+        Assert.IsType<OkObjectResult>(await cmpCtrl.ToggleCompanyModule(
+            secondCompany.Company.Id,
+            "reports",
+            new ToggleCompanyModuleRequestDto { IsEnabled = false },
+            CancellationToken.None));
+        Assert.IsType<OkObjectResult>(await cmpCtrl.ToggleCompanyModule(
+            secondCompany.Company.Id,
+            "sales",
+            new ToggleCompanyModuleRequestDto { IsEnabled = false },
+            CancellationToken.None));
+
+        // 4. Company-level isolation: disable inventory ONLY for Modern Farms; Legacy Farms stays enabled
         var toggleCoRes = await cmpCtrl.ToggleCompanyModule(
             secondCompany.Company.Id,
             "inventory",
             new ToggleCompanyModuleRequestDto { IsEnabled = false },
             CancellationToken.None);
         Assert.IsType<OkObjectResult>(toggleCoRes);
+
+        // Cannot enable sales while its required dependency (inventory) is disabled
+        var blockedSalesEnable = await cmpCtrl.ToggleCompanyModule(
+            secondCompany.Company.Id,
+            "sales",
+            new ToggleCompanyModuleRequestDto { IsEnabled = true },
+            CancellationToken.None);
+        Assert.IsType<BadRequestObjectResult>(blockedSalesEnable);
 
         var scopedOk = Assert.IsType<OkObjectResult>(await modulesCtrl.GetModules(secondCompany.Company.Id, CancellationToken.None));
         var scopedList = Assert.IsAssignableFrom<List<SuperAdminModuleDto>>(scopedOk.Value);
@@ -436,7 +471,7 @@ public class SuperAdminModuleTests : IDisposable
         // Audit entry logged with scope and status transition
         Assert.Contains(recAudit.Entries, e => e.Contains("Company Modern Farms") && e.Contains("Enabled -> Disabled"));
 
-        // 4. Globally disabled module blocks enabling per-company until globally re-enabled
+        // 5. Globally disabled module blocks enabling per-company until globally re-enabled
         var globalDisableInv = await modulesCtrl.ToggleModule(
             "inventory",
             new TogglePlatformModuleRequestDto { Enabled = false },
@@ -481,12 +516,22 @@ public class SuperAdminModuleTests : IDisposable
         }, CancellationToken.None);
         var created = Assert.IsType<CreateCompanyResultDto>(Assert.IsType<ObjectResult>(createRes).Value);
 
-        // Disable inventory ONLY for Access Test Farms
-        await cmpCtrl.ToggleCompanyModule(
+        // Disable dependent modules (reports, sales) before disabling inventory ONLY for Access Test Farms
+        Assert.IsType<OkObjectResult>(await cmpCtrl.ToggleCompanyModule(
+            created.Company.Id,
+            "reports",
+            new ToggleCompanyModuleRequestDto { IsEnabled = false },
+            CancellationToken.None));
+        Assert.IsType<OkObjectResult>(await cmpCtrl.ToggleCompanyModule(
+            created.Company.Id,
+            "sales",
+            new ToggleCompanyModuleRequestDto { IsEnabled = false },
+            CancellationToken.None));
+        Assert.IsType<OkObjectResult>(await cmpCtrl.ToggleCompanyModule(
             created.Company.Id,
             "inventory",
             new ToggleCompanyModuleRequestDto { IsEnabled = false },
-            CancellationToken.None);
+            CancellationToken.None));
 
         var ownerUser = await _authDb.Users.FirstAsync(u => u.Id == created.OwnerUser.Id);
         var enabledForOwner = await SuperAdminModuleCatalog.GetEffectiveEnabledModulesAsync(_authDb, ownerUser);
