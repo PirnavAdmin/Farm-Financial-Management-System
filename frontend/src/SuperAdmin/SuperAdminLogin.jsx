@@ -128,7 +128,7 @@ export default function SuperAdminLogin({ onLogin, onDirectAccess, onBackToHome,
   }
 
   return (
-    <main className="sa-login-root">
+    <main className="sa-login-root sa-login-page">
       <div className="sa-login-card">
         <div className="sa-login-brand">
           <img src="/agriman-logo.png" alt="AGRIMAN Logo" className="sa-login-logo" />
@@ -140,97 +140,98 @@ export default function SuperAdminLogin({ onLogin, onDirectAccess, onBackToHome,
 
         <h1 className="sa-login-heading">Super Admin Sign In</h1>
         <p className="sa-login-desc">
-          Sign in with your Administrator or Super Admin credentials to continue.
+          Sign in with your administrator credentials.
         </p>
 
         {(error || sessionNotice) && (
-          <div
-            className="sa-preview-alert"
-            role="alert"
-            style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#b91c1c' }}
-          >
-            <AlertCircle size={17} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+          <div className="sa-login-alert" role="alert">
+            <AlertCircle size={17} className="sa-login-alert-icon" aria-hidden="true" />
             <span>{error || sessionNotice}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="sa-form-group">
-            <label className="sa-form-label" htmlFor="sa-email">Email or Mobile Number</label>
-            <div className="sa-input-wrap">
-              <Mail size={16} className="sa-input-icon" aria-hidden="true" />
+        <form className="sa-login-form" onSubmit={handleSubmit} noValidate>
+          <div className="sa-login-field">
+            <label className="sa-login-label" htmlFor="sa-email">
+              Email or Mobile Number
+            </label>
+            <div className="sa-login-input-wrap">
+              <Mail size={20} className="sa-login-input-icon" aria-hidden="true" />
               <input
                 id="sa-email"
                 type="text"
                 autoComplete="username"
-                className="sa-input"
+                className="sa-login-input"
                 placeholder="Enter email or mobile number"
                 value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
+                onChange={(e) => {
+                  setIdentifier(e.target.value)
+                  if (error) setError('')
+                }}
                 disabled={busy}
                 required
               />
             </div>
           </div>
 
-          <div className="sa-form-group">
-            <label className="sa-form-label" htmlFor="sa-password">Password</label>
-            <div className="sa-input-wrap">
-              <Lock size={16} className="sa-input-icon" aria-hidden="true" />
+          <div className="sa-login-field">
+            <label className="sa-login-label" htmlFor="sa-password">
+              Password
+            </label>
+            <div className="sa-login-input-wrap">
+              <Lock size={20} className="sa-login-input-icon" aria-hidden="true" />
               <input
                 id="sa-password"
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="current-password"
-                className="sa-input"
-                style={{ paddingRight: 40 }}
+                className="sa-login-input sa-login-input-pw"
                 placeholder="Enter password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value)
+                  if (error) setError('')
+                }}
                 disabled={busy}
                 required
               />
               <button
                 type="button"
+                className="sa-login-eye-btn"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                style={{
-                  position: 'absolute',
-                  right: 10,
-                  background: 'none',
-                  border: 'none',
-                  color: '#64748b',
-                  cursor: 'pointer',
-                  padding: 2,
-                  display: 'inline-flex',
-                }}
               >
-                {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+                {showPassword ? (
+                  <EyeOff size={20} aria-hidden="true" />
+                ) : (
+                  <Eye size={20} aria-hidden="true" />
+                )}
               </button>
             </div>
           </div>
 
-          <button type="submit" className="sa-btn-primary" disabled={busy}>
-            <span>{busy ? 'Signing in...' : 'Sign In'}</span>
-            {!busy && <ArrowRight size={16} aria-hidden="true" />}
-          </button>
-
-          {import.meta.env?.DEV && onDirectAccess && (
-            <button
-              type="button"
-              className="sa-btn-secondary"
-              style={{ width: '100%', height: 40, marginTop: 10 }}
-              onClick={onDirectAccess}
-              disabled={busy}
-            >
-              Continue directly to Admin Panel
+          <div className="sa-login-actions">
+            <button type="submit" className="sa-login-primary-btn" disabled={busy}>
+              <span>{busy ? 'Signing in...' : 'Sign In'}</span>
+              {!busy && <ArrowRight size={20} aria-hidden="true" />}
             </button>
-          )}
+
+            {import.meta.env?.DEV && onDirectAccess && (
+              <button
+                type="button"
+                className="sa-login-secondary-btn"
+                onClick={onDirectAccess}
+                disabled={busy}
+              >
+                Continue directly to Admin Panel
+              </button>
+            )}
+          </div>
         </form>
 
         <div className="sa-login-divider" />
 
         <button type="button" className="sa-login-back" onClick={onBackToHome}>
-          <ArrowLeft size={15} aria-hidden="true" />
+          <ArrowLeft size={18} aria-hidden="true" />
           <span>Back to website</span>
         </button>
       </div>
