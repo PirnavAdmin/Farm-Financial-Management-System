@@ -17,7 +17,9 @@ export default function Receivables({ onNavigate }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [toast, setToast] = useState(null);
+  const showToast = (message, type = 'success') => setToast(message ? { message, type } : null);
   const savingRef = useRef(false);
   const deletingRef = useRef(false);
 
@@ -86,7 +88,7 @@ export default function Receivables({ onNavigate }) {
 
   useEffect(() => {
     if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(''), 3200);
+    const timer = setTimeout(() => setToast(null), 3200);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -109,7 +111,7 @@ export default function Receivables({ onNavigate }) {
       console.error('[Receivables] Error loading data:', err);
       const msg = err.friendlyMessage || err.message || 'Failed to load receivables data.';
       setLoadError(msg);
-      setToast(msg);
+      showToast(msg, 'error');
     } finally {
       setLoading(false);
     }
@@ -130,23 +132,41 @@ export default function Receivables({ onNavigate }) {
     );
     return sales.map((sale) => {
       const apiRow = apiMap.get(String(sale.salesNo || '').toLowerCase());
-      const related = payments.filter((p) => p.salesNo === sale.salesNo);
-      const rawReceived = related.reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0);
+      const related = payments.filter((p) => {
+        if (p.salesNo !== sale.salesNo) return false;
+        const pStat = String(p.status || p.paymentStatus || '').trim().toLowerCase();
+        return pStat !== 'cancelled' && pStat !== 'reversed';
+      });
+      const rawReceived = Math.round(related.reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0) * 100) / 100;
       const totalAmount = Number(apiRow?.totalSalesAmount ?? sale.netAmount) || 0;
+
+      const rawStatus = String(apiRow?.paymentStatus || sale.paymentStatus || '').trim();
+      const rawStatusLower = rawStatus.toLowerCase();
+      const isCancelledOrReversed = rawStatusLower === 'cancelled' || rawStatusLower === 'reversed';
+
       const amountReceived =
         apiRow && apiRow.amountReceived !== undefined
           ? Number(apiRow.amountReceived) || 0
           : Math.min(totalAmount, rawReceived);
-      const outstandingAmount =
-        apiRow && apiRow.outstandingAmount !== undefined
-          ? Math.max(0, Number(apiRow.outstandingAmount) || 0)
-          : Math.max(0, Math.round((totalAmount - amountReceived) * 100) / 100);
+      const outstandingAmount = isCancelledOrReversed
+        ? 0
+        : apiRow && apiRow.outstandingAmount !== undefined
+        ? Math.max(0, Number(apiRow.outstandingAmount) || 0)
+        : Math.max(0, Math.round((totalAmount - amountReceived) * 100) / 100);
 
-      let status = apiRow?.paymentStatus || sale.paymentStatus;
-      if (!status || status === 'Pending') {
-        if (outstandingAmount <= 0 && amountReceived > 0) status = 'Paid';
-        else if (amountReceived > 0) status = 'Partially Paid';
-        else status = 'Pending';
+      let status;
+      if (isCancelledOrReversed) {
+        status = rawStatusLower === 'reversed' ? 'Reversed' : 'Cancelled';
+      } else if (totalAmount > 0 && amountReceived >= totalAmount - 0.01 && outstandingAmount <= 0.01) {
+        status = 'Paid';
+      } else if (amountReceived > 0) {
+        status = 'Partially Paid';
+      } else if (rawStatusLower === 'overdue') {
+        status = 'Overdue';
+      } else if (rawStatusLower === 'unpaid') {
+        status = 'Unpaid';
+      } else {
+        status = 'Pending';
       }
 
       const paymentSources = related.length > 0 ? related : apiRow?.payments || [];
@@ -180,11 +200,14 @@ export default function Receivables({ onNavigate }) {
     });
   }, [sales, payments, apiReceivables]);
 
-  // KPI Calculations
-  const totalReceivablesInvoiced = receivables.reduce((sum, r) => sum + (Number(r.totalSalesAmount) || 0), 0);
-  const totalAmountReceived = receivables.reduce((sum, r) => sum + (Number(r.amountReceived) || 0), 0);
+  // KPI Calculations (exclude Cancelled/Reversed invoices from active totals)
+  const activeReceivables = receivables.filter(
+    (r) => !['cancelled', 'reversed'].includes(String(r.computedStatus || '').toLowerCase())
+  );
+  const totalReceivablesInvoiced = activeReceivables.reduce((sum, r) => sum + (Number(r.totalSalesAmount) || 0), 0);
+  const totalAmountReceived = activeReceivables.reduce((sum, r) => sum + (Number(r.amountReceived) || 0), 0);
   const totalOutstanding = Math.max(0, Math.round((totalReceivablesInvoiced - totalAmountReceived) * 100) / 100);
-  const pendingInvoicesCount = receivables.filter((r) => r.computedStatus !== 'Paid').length;
+  const pendingInvoicesCount = activeReceivables.filter((r) => r.computedStatus !== 'Paid').length;
 
   const getDisplayBuyerName = (buyerName) => {
     const clean = String(buyerName || '').trim();
@@ -606,13 +629,13 @@ export default function Receivables({ onNavigate }) {
         referenceNo: formData.referenceNo.trim(),
         remarks: formData.remarks?.trim() || null
       });
-      setToast(`Payment voucher #${finalPaymentNo} recorded successfully.`);
+      showToast(`Payment voucher #${finalPaymentNo} recorded successfully.`, 'success');
       setPaymentModal(null);
       await loadData();
     } catch (err) {
       const msg = err.friendlyMessage || err.message || 'Failed to save payment details.';
       setFormErrors((prev) => ({ ...prev, submit: msg }));
-      setToast(msg);
+      showToast(msg, 'error');
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -622,32 +645,36 @@ export default function Receivables({ onNavigate }) {
   const handleDeletePayment = async () => {
     if (!deleteConfirm || deletingRef.current) return;
     deletingRef.current = true;
+    setDeleting(true);
     try {
       await salesService.deletePayment(deleteConfirm.id);
-      setToast(`Payment voucher #${deleteConfirm.paymentNo} deleted.`);
+      showToast(`Payment voucher #${deleteConfirm.paymentNo} deleted.`, 'success');
       setDeleteConfirm(null);
       if (viewPayment?.id === deleteConfirm.id) setViewPayment(null);
       await loadData();
     } catch (err) {
-      setToast(err.friendlyMessage || err.message || 'Failed to delete payment.');
+      showToast(err.friendlyMessage || err.message || 'Failed to delete payment.', 'error');
     } finally {
       deletingRef.current = false;
+      setDeleting(false);
     }
   };
 
   const handleDeleteReceivable = async () => {
     if (!deleteSaleConfirm || deletingRef.current) return;
     deletingRef.current = true;
+    setDeleting(true);
     try {
       await salesService.deleteSale(deleteSaleConfirm.id);
-      setToast(`Receivable #${deleteSaleConfirm.salesNo} deleted.`);
+      showToast(`Receivable #${deleteSaleConfirm.salesNo} deleted.`, 'success');
       setDeleteSaleConfirm(null);
       if (viewSale?.id === deleteSaleConfirm.id) setViewSale(null);
       await loadData();
     } catch (err) {
-      setToast(err.friendlyMessage || err.message || 'Failed to delete receivable.');
+      showToast(err.friendlyMessage || err.message || 'Failed to delete receivable.', 'error');
     } finally {
       deletingRef.current = false;
+      setDeleting(false);
     }
   };
 
@@ -1449,8 +1476,9 @@ export default function Receivables({ onNavigate }) {
                 type="button"
                 className="sales-delete-confirm"
                 onClick={handleDeletePayment}
+                disabled={deleting}
               >
-                {t('Yes, Delete Payment')}
+                {deleting ? t('Deleting...') : t('Yes, Delete Payment')}
               </button>
             </div>
           </div>
@@ -1481,8 +1509,9 @@ export default function Receivables({ onNavigate }) {
                 type="button"
                 className="sales-delete-confirm"
                 onClick={handleDeleteReceivable}
+                disabled={deleting}
               >
-                {t('Yes, Delete Receivable')}
+                {deleting ? t('Deleting...') : t('Yes, Delete Receivable')}
               </button>
             </div>
           </div>
@@ -1491,10 +1520,16 @@ export default function Receivables({ onNavigate }) {
 
       {/* Toast Notification */}
       {toast && (
-        <div className="user-toast" role="status">
-          <span>✓</span>
-          {toast}
-          <button type="button" aria-label="Dismiss notification" onClick={() => setToast('')}>
+        <div
+          className="user-toast"
+          role="status"
+          style={toast.type === 'error' ? { background: '#fef2f2', color: '#991b1b', borderColor: '#fecaca' } : undefined}
+        >
+          <span style={toast.type === 'error' ? { background: '#fee2e2', color: '#b91c1c' } : undefined}>
+            {toast.type === 'error' ? '⚠️' : '✓'}
+          </span>
+          {toast.message}
+          <button type="button" aria-label="Dismiss notification" onClick={() => setToast(null)}>
             ×
           </button>
         </div>

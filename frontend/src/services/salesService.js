@@ -489,8 +489,12 @@ export const salesService = {
   },
 
   getSalesSummary: async () => {
-    const res = await api.get('/api/Sales/summary');
-    return res.data;
+    try {
+      const res = await api.get('/api/Sales/summary');
+      return res.data;
+    } catch (err) {
+      throw toServiceError(err, 'Failed to load sales summary.');
+    }
   },
 
   getSaleItems: async (saleId) => {
@@ -615,8 +619,12 @@ export const salesService = {
   },
 
   getBuyersSummary: async () => {
-    const res = await api.get('/api/Buyers/summary');
-    return res.data;
+    try {
+      const res = await api.get('/api/Buyers/summary');
+      return res.data;
+    } catch (err) {
+      throw toServiceError(err, 'Failed to load buyers summary.');
+    }
   },
 
   getBuyerLedger: async (id, config = {}) => {
@@ -731,8 +739,12 @@ export const salesService = {
   },
 
   getPaymentsSummary: async () => {
-    const res = await api.get('/api/SalesPayments/summary');
-    return res.data;
+    try {
+      const res = await api.get('/api/SalesPayments/summary');
+      return res.data;
+    } catch (err) {
+      throw toServiceError(err, 'Failed to load payments summary.');
+    }
   },
 
   recordPayment: async (paymentData) => {
@@ -903,10 +915,10 @@ export const salesService = {
         const names = list.map((f) => f.farmName || f.FarmName || f.name).filter(Boolean);
         return [...new Set(names)];
       }
-    } catch (e) {
-      console.warn('[salesService] Live /api/Farms lookup unavailable:', e.message || e);
+      throw new Error('Invalid response format from /api/Farms.');
+    } catch (err) {
+      throw toServiceError(err, 'Failed to load farms lookup.');
     }
-    return [];
   },
 
   getCrops: async () => {
@@ -917,10 +929,10 @@ export const salesService = {
         const names = list.map((c) => c.cropName || c.CropName || c.name).filter(Boolean);
         return [...new Set(names)];
       }
-    } catch (e) {
-      console.warn('[salesService] Live /api/Crop lookup unavailable:', e.message || e);
+      throw new Error('Invalid response format from /api/Crop.');
+    } catch (err) {
+      throw toServiceError(err, 'Failed to load crops lookup.');
     }
-    return [];
   }
 };
 

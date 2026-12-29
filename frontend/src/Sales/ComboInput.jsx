@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import './ComboInput.css';
 
-export default function ComboInput({ name, value, onChange, options, placeholder, required, className = '' }) {
+export default function ComboInput({ name, value, onChange, options, placeholder, required, disabled = false, className = '' }) {
   const [open, setOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const wrapRef = useRef(null);
@@ -52,16 +52,20 @@ export default function ComboInput({ name, value, onChange, options, placeholder
         placeholder={placeholder}
         autoComplete="off"
         required={required}
+        disabled={disabled}
         onFocus={() => {
+          if (disabled) return;
           setShowAll(true);
           setOpen(true);
         }}
         onChange={(e) => {
+          if (disabled) return;
           onChange(e);
           setShowAll(false);
           setOpen(true);
         }}
         onKeyDown={(e) => {
+          if (disabled) return;
           if (e.key === 'Escape') setOpen(false);
           if (e.key === 'ArrowDown') {
             setShowAll(true);
@@ -73,8 +77,10 @@ export default function ComboInput({ name, value, onChange, options, placeholder
         type="button"
         className="sales-combo-toggle"
         tabIndex={-1}
+        disabled={disabled}
         aria-label={`Toggle ${name} options`}
         onClick={() => {
+          if (disabled) return;
           if (open) {
             setOpen(false);
           } else {

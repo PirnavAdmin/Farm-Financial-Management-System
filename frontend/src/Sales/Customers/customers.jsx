@@ -11,7 +11,9 @@ export default function Customers({ onNavigate }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [toast, setToast] = useState(null);
+  const showToast = (message, type = 'success') => setToast(message ? { message, type } : null);
   const savingRef = useRef(false);
   const deletingRef = useRef(false);
   const ledgerSeqRef = useRef(0);
@@ -47,7 +49,7 @@ export default function Customers({ onNavigate }) {
 
   useEffect(() => {
     if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(''), 3200);
+    const timer = setTimeout(() => setToast(null), 3200);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -80,7 +82,7 @@ export default function Customers({ onNavigate }) {
       console.error('[Customers] Error loading data:', err);
       const msg = err.friendlyMessage || err.message || 'Failed to load customers data.';
       setLoadError(msg);
-      setToast(msg);
+      showToast(msg, 'error');
     } finally {
       setLoading(false);
     }
@@ -273,17 +275,17 @@ export default function Customers({ onNavigate }) {
       };
       if (buyerModal.isEdit) {
         await salesService.updateBuyer(formData.id, payload);
-        setToast(`Buyer '${formData.buyerName}' updated.`);
+        showToast(`Buyer '${formData.buyerName}' updated.`, 'success');
       } else {
         await salesService.createBuyer(payload);
-        setToast(`Buyer '${formData.buyerName}' added.`);
+        showToast(`Buyer '${formData.buyerName}' added.`, 'success');
       }
       setBuyerModal(null);
       await loadData();
     } catch (err) {
       const msg = err.friendlyMessage || err.message || 'Failed to save buyer record.';
       setFormErrors((prev) => ({ ...prev, submit: msg }));
-      setToast(msg);
+      showToast(msg, 'error');
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -294,26 +296,28 @@ export default function Customers({ onNavigate }) {
     const nextStatus = (buyer.status || 'Active') === 'Active' ? 'Inactive' : 'Active';
     try {
       await salesService.updateBuyerStatus(buyer.id, nextStatus);
-      setToast(`Buyer '${buyer.buyerName}' marked as ${nextStatus}.`);
+      showToast(`Buyer '${buyer.buyerName}' marked as ${nextStatus}.`, 'success');
       await loadData();
     } catch (err) {
-      setToast(err.friendlyMessage || err.message || 'Failed to update buyer status.');
+      showToast(err.friendlyMessage || err.message || 'Failed to update buyer status.', 'error');
     }
   };
 
   const handleDelete = async () => {
     if (!deleteConfirm || deletingRef.current) return;
     deletingRef.current = true;
+    setDeleting(true);
     try {
       await salesService.deleteBuyer(deleteConfirm.id);
-      setToast(`Buyer '${deleteConfirm.buyerName}' deleted.`);
+      showToast(`Buyer '${deleteConfirm.buyerName}' deleted.`, 'success');
       setDeleteConfirm(null);
       if (viewDetails?.id === deleteConfirm.id) closeViewDetails();
       await loadData();
     } catch (err) {
-      setToast(err.friendlyMessage || err.message || 'Failed to delete buyer.');
+      showToast(err.friendlyMessage || err.message || 'Failed to delete buyer.', 'error');
     } finally {
       deletingRef.current = false;
+      setDeleting(false);
     }
   };
 
@@ -839,7 +843,7 @@ export default function Customers({ onNavigate }) {
                       {viewLedger.error}
                     </div>
                   ) : (() => {
-                    const buyerSales = Array.isArray(viewLedger?.sales)
+                    const rawBuyerSales = Array.isArray(viewLedger?.sales)
                       ? viewLedger.sales
                       : sales.filter(
                           (s) =>
@@ -847,11 +851,16 @@ export default function Customers({ onNavigate }) {
                             s.buyer === viewDetails.businessName ||
                             (s.buyerId && s.buyerId === viewDetails.id)
                         );
+                    const buyerSales = rawBuyerSales.filter(
+                      (s) => !['cancelled', 'reversed'].includes(String(s.paymentStatus || s.status || '').trim().toLowerCase())
+                    );
                     const rawPayments = Array.isArray(viewLedger?.payments) ? viewLedger.payments : [];
-                    // Deduplicate payments by id/paymentNo to prevent double-counting
+                    // Deduplicate payments by id/paymentNo and exclude cancelled/reversed
                     const seenPayKeys = new Set();
                     const buyerPayments = [];
                     rawPayments.forEach((p) => {
+                      const pStatus = String(p.status || p.paymentStatus || '').trim().toLowerCase();
+                      if (pStatus === 'cancelled' || pStatus === 'reversed') return;
                       const key = p.id != null ? `id:${p.id}` : `no:${p.paymentNo}`;
                       if (!seenPayKeys.has(key)) {
                         seenPayKeys.add(key);
@@ -862,11 +871,7 @@ export default function Customers({ onNavigate }) {
                     const openingBal = Math.round((Number(viewDetails.openingBalance) || 0) * 100) / 100;
                     const totalPurchased = Math.round(buyerSales.reduce((sum, s) => sum + (Number(s.netAmount) || 0), 0) * 100) / 100;
                     const totalPaid = Math.round(buyerPayments.reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0) * 100) / 100;
-                    const computedOutstanding = Math.max(0, Math.round((openingBal + totalPurchased - totalPaid) * 100) / 100);
-                    const closingBalance =
-                      typeof viewDetails.outstandingBalance === 'number' && !Number.isNaN(viewDetails.outstandingBalance) && viewLedger?.sales
-                        ? viewDetails.outstandingBalance
-                        : computedOutstanding;
+                    const closingBalance = Math.max(0, Math.round((openingBal + totalPurchased - totalPaid) * 100) / 100);
 
                     const entries = [];
                     if (openingBal > 0) {
@@ -1014,8 +1019,9 @@ export default function Customers({ onNavigate }) {
                 type="button"
                 className="sales-delete-confirm"
                 onClick={handleDelete}
+                disabled={deleting}
               >
-                {t('Yes, Delete Buyer')}
+                {deleting ? t('Deleting...') : t('Yes, Delete Buyer')}
               </button>
             </div>
           </div>
@@ -1024,10 +1030,16 @@ export default function Customers({ onNavigate }) {
 
       {/* Toast Notification */}
       {toast && (
-        <div className="user-toast" role="status">
-          <span>✓</span>
-          {toast}
-          <button type="button" aria-label="Dismiss notification" onClick={() => setToast('')}>
+        <div
+          className="user-toast"
+          role="status"
+          style={toast.type === 'error' ? { background: '#fef2f2', color: '#991b1b', borderColor: '#fecaca' } : undefined}
+        >
+          <span style={toast.type === 'error' ? { background: '#fee2e2', color: '#b91c1c' } : undefined}>
+            {toast.type === 'error' ? '⚠️' : '✓'}
+          </span>
+          {toast.message}
+          <button type="button" aria-label="Dismiss notification" onClick={() => setToast(null)}>
             ×
           </button>
         </div>

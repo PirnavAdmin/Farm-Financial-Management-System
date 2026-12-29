@@ -49,8 +49,11 @@ export default function Sales({ onNavigate }) {
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [lookupErrors, setLookupErrors] = useState({ farms: '', crops: '' });
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [toast, setToast] = useState(null);
+  const showToast = (message, type = 'success') => setToast(message ? { message, type } : null);
   const savingRef = useRef(false);
   const deletingRef = useRef(false);
 
@@ -123,34 +126,68 @@ export default function Sales({ onNavigate }) {
   // Toast auto-hide
   useEffect(() => {
     if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(''), 3200);
+    const timer = setTimeout(() => setToast(null), 3200);
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // Load all data
+  // Load all data (with explicit lookup error tracking for Farms & Crops)
   const loadData = async () => {
     setLoading(true);
     setLoadError('');
     try {
-      const [salesList, buyersList, farmsList, cropsList, paymentsList] = await Promise.all([
+      const [salesList, buyersList, paymentsList, farmsRes, cropsRes] = await Promise.all([
         salesService.getSales(),
         salesService.getBuyers(),
-        salesService.getFarms(),
-        salesService.getCrops(),
-        salesService.getPayments()
+        salesService.getPayments(),
+        salesService.getFarms().then(
+          (data) => ({ ok: true, data }),
+          (err) => ({ ok: false, error: err?.friendlyMessage || err?.message || 'Failed to load farms.' })
+        ),
+        salesService.getCrops().then(
+          (data) => ({ ok: true, data }),
+          (err) => ({ ok: false, error: err?.friendlyMessage || err?.message || 'Failed to load crops.' })
+        )
       ]);
       setSales(salesList);
       setBuyers(buyersList);
-      setFarms(farmsList);
-      setCrops(cropsList);
       setPayments(paymentsList);
+      setFarms(farmsRes.ok ? farmsRes.data : []);
+      setCrops(cropsRes.ok ? cropsRes.data : []);
+      setLookupErrors({
+        farms: farmsRes.ok ? '' : farmsRes.error,
+        crops: cropsRes.ok ? '' : cropsRes.error
+      });
     } catch (err) {
       console.error('[Sales] Error loading data:', err);
       const msg = err.friendlyMessage || err.message || 'Failed to load sales data.';
       setLoadError(msg);
-      setToast(msg);
+      showToast(msg, 'error');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const retryLookups = async () => {
+    const [farmsRes, cropsRes] = await Promise.all([
+      salesService.getFarms().then(
+        (data) => ({ ok: true, data }),
+        (err) => ({ ok: false, error: err?.friendlyMessage || err?.message || 'Failed to load farms.' })
+      ),
+      salesService.getCrops().then(
+        (data) => ({ ok: true, data }),
+        (err) => ({ ok: false, error: err?.friendlyMessage || err?.message || 'Failed to load crops.' })
+      )
+    ]);
+    if (farmsRes.ok) setFarms(farmsRes.data);
+    if (cropsRes.ok) setCrops(cropsRes.data);
+    setLookupErrors({
+      farms: farmsRes.ok ? '' : farmsRes.error,
+      crops: cropsRes.ok ? '' : cropsRes.error
+    });
+    if (farmsRes.ok && cropsRes.ok) {
+      showToast(t('Farms and crops loaded.'), 'success');
+    } else {
+      showToast(farmsRes.error || cropsRes.error, 'error');
     }
   };
 
@@ -366,10 +403,10 @@ export default function Sales({ onNavigate }) {
       };
       if (saleModal.isEdit) {
         const updated = await salesService.updateSale(formData.id, payload);
-        setToast(`Sale #${updated?.salesNo || payload.salesNo} updated successfully.`);
+        showToast(`Sale #${updated?.salesNo || payload.salesNo} updated successfully.`, 'success');
       } else {
         const created = await salesService.createSale(payload);
-        setToast(`Sale #${created?.salesNo || payload.salesNo} created successfully.`);
+        showToast(`Sale #${created?.salesNo || payload.salesNo} created successfully.`, 'success');
       }
       const wasCreate = !saleModal.isEdit;
       setSaleModal(null);
@@ -378,7 +415,7 @@ export default function Sales({ onNavigate }) {
     } catch (err) {
       const msg = err.friendlyMessage || err.message || 'Failed to save sales record.';
       setFormErrors((prev) => ({ ...prev, submit: msg }));
-      setToast(msg);
+      showToast(msg, 'error');
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -389,18 +426,106 @@ export default function Sales({ onNavigate }) {
   const handleDelete = async () => {
     if (!deleteConfirm || deletingRef.current) return;
     deletingRef.current = true;
+    setDeleting(true);
     try {
       const displayNo = getDisplaySalesNo(deleteConfirm);
       await salesService.deleteSale(deleteConfirm.id);
-      setToast(`Sale #${displayNo} deleted.`);
+      showToast(`Sale #${displayNo} deleted.`, 'success');
       setDeleteConfirm(null);
       if (viewDetails?.id === deleteConfirm.id) setViewDetails(null);
       await loadData();
     } catch (err) {
-      setToast(err.friendlyMessage || err.message || 'Failed to delete sale.');
+      showToast(err.friendlyMessage || err.message || 'Failed to delete sale.', 'error');
     } finally {
       deletingRef.current = false;
+      setDeleting(false);
     }
+  };
+
+  // Apply selected market price from TodaysPriceModal to Sales form (with unit compatibility check)
+  const handleApplyMarketPrice = (priceRow) => {
+    if (!priceRow || priceRow.price === null || !Number.isFinite(Number(priceRow.price)) || Number(priceRow.price) <= 0) {
+      showToast(t('Selected market price is unavailable.'), 'error');
+      return;
+    }
+
+    const rawUnit = String(priceRow.unit || 'Quintal').trim().toLowerCase();
+    const baseMarketUnit = rawUnit.startsWith('quintal')
+      ? 'Quintals'
+      : rawUnit === 'kg'
+      ? 'kg'
+      : rawUnit === 'ton'
+      ? 'Ton'
+      : null;
+
+    if (!baseMarketUnit) {
+      showToast(`${t('Unsupported market price unit')}: ${priceRow.unit}`, 'error');
+      return;
+    }
+
+    const convertPriceToUnit = (price, fromUnit, toUnit) => {
+      const p = Number(price);
+      if (fromUnit === toUnit) return Math.round(p * 100) / 100;
+      if (fromUnit === 'Quintals' && toUnit === 'kg') return Math.round((p / 100) * 100) / 100;
+      if (fromUnit === 'Quintals' && toUnit === 'Ton') return Math.round((p * 10) * 100) / 100;
+      if (fromUnit === 'kg' && toUnit === 'Quintals') return Math.round((p * 100) * 100) / 100;
+      if (fromUnit === 'kg' && toUnit === 'Ton') return Math.round((p * 1000) * 100) / 100;
+      if (fromUnit === 'Ton' && toUnit === 'Quintals') return Math.round((p / 10) * 100) / 100;
+      if (fromUnit === 'Ton' && toUnit === 'kg') return Math.round((p / 1000) * 100) / 100;
+      return null;
+    };
+
+    if (saleModal) {
+      const targetUnit = formData.unit || baseMarketUnit;
+      const convertedRate = convertPriceToUnit(priceRow.price, baseMarketUnit, targetUnit);
+      if (convertedRate === null) {
+        showToast(
+          `${t('Cannot apply')} ${baseMarketUnit} ${t('market price to incompatible unit')} '${targetUnit}'.`,
+          'error'
+        );
+        return;
+      }
+
+      setFormData((prev) => {
+        const qty = Math.max(0, toFiniteOrZero(prev.quantity));
+        const comm = Math.max(0, toFiniteOrZero(prev.commission));
+        const transp = Math.max(0, toFiniteOrZero(prev.transport));
+        const gross = Math.round(qty * convertedRate * 100) / 100;
+        const net = Math.max(0, Math.round((gross - comm - transp) * 100) / 100);
+        return {
+          ...prev,
+          crop: prev.crop?.trim() ? prev.crop : priceRow.crop,
+          unit: targetUnit,
+          rate: convertedRate,
+          grossAmount: gross,
+          netAmount: net
+        };
+      });
+      setShowTodaysPrice(false);
+      showToast(`${t('Applied market rate')} ${formatCurrency(convertedRate)} / ${targetUnit} ${t('for')} ${priceRow.crop}.`, 'success');
+      return;
+    }
+
+    const year = String(new Date().getFullYear());
+    const existingSeq = sales
+      .map((s) => s.salesNo)
+      .filter((no) => no && no.startsWith(`SAL-${year}-`))
+      .map((no) => parseInt(no.replace(`SAL-${year}-`, ''), 10))
+      .filter((n) => !isNaN(n));
+    const nextBackendSeq = existingSeq.length > 0 ? Math.max(...existingSeq) + 1 : 1;
+    const backendSalesNo = `SAL-${year}-${String(nextBackendSeq).padStart(3, '0')}`;
+
+    setFormData({
+      ...initialForm,
+      salesNo: backendSalesNo,
+      crop: priceRow.crop,
+      unit: baseMarketUnit,
+      rate: Math.round(Number(priceRow.price) * 100) / 100
+    });
+    setFormErrors({});
+    setSaleModal({ isEdit: false, backendSalesNo });
+    setShowTodaysPrice(false);
+    showToast(`${t('Applied market rate')} ${formatCurrency(priceRow.price)} / ${baseMarketUnit} ${t('for')} ${priceRow.crop}.`, 'success');
   };
 
   // KPI Calculations
@@ -956,9 +1081,18 @@ export default function Sales({ onNavigate }) {
                       value={formData.farm}
                       onChange={handleFormChange}
                       options={farmOptions}
-                      placeholder={t('Select or enter Farm')}
+                      placeholder={lookupErrors.farms ? t('Farms unavailable — retry') : t('Select or enter Farm')}
+                      disabled={Boolean(lookupErrors.farms) && farmOptions.length === 0}
                       required
                     />
+                    {lookupErrors.farms && (
+                      <small className="field-error">
+                        {lookupErrors.farms}{' '}
+                        <button type="button" onClick={retryLookups} style={{ textDecoration: 'underline', background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0 }}>
+                          {t('Retry')}
+                        </button>
+                      </small>
+                    )}
                     {formErrors.farm && <small className="field-error">{formErrors.farm}</small>}
                   </label>
 
@@ -969,9 +1103,18 @@ export default function Sales({ onNavigate }) {
                       value={formData.crop}
                       onChange={handleFormChange}
                       options={cropOptions}
-                      placeholder={t('Select or enter Crop')}
+                      placeholder={lookupErrors.crops ? t('Crops unavailable — retry') : t('Select or enter Crop')}
+                      disabled={Boolean(lookupErrors.crops) && cropOptions.length === 0}
                       required
                     />
+                    {lookupErrors.crops && (
+                      <small className="field-error">
+                        {lookupErrors.crops}{' '}
+                        <button type="button" onClick={retryLookups} style={{ textDecoration: 'underline', background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0 }}>
+                          {t('Retry')}
+                        </button>
+                      </small>
+                    )}
                     {formErrors.crop && <small className="field-error">{formErrors.crop}</small>}
                   </label>
                 </div>
@@ -1341,8 +1484,9 @@ export default function Sales({ onNavigate }) {
                 type="button"
                 className="sales-delete-confirm"
                 onClick={handleDelete}
+                disabled={deleting}
               >
-                {t('Yes, Delete Record')}
+                {deleting ? t('Deleting...') : t('Yes, Delete Record')}
               </button>
             </div>
           </div>
@@ -1354,16 +1498,23 @@ export default function Sales({ onNavigate }) {
         <TodaysPriceModal
           crops={cropOptions}
           sales={sales}
+          onApplyPrice={handleApplyMarketPrice}
           onClose={() => setShowTodaysPrice(false)}
         />
       )}
 
       {/* Toast Notification */}
       {toast && (
-        <div className="user-toast" role="status">
-          <span>✓</span>
-          {toast}
-          <button type="button" aria-label="Dismiss notification" onClick={() => setToast('')}>
+        <div
+          className="user-toast"
+          role="status"
+          style={toast.type === 'error' ? { background: '#fef2f2', color: '#991b1b', borderColor: '#fecaca' } : undefined}
+        >
+          <span style={toast.type === 'error' ? { background: '#fee2e2', color: '#b91c1c' } : undefined}>
+            {toast.type === 'error' ? '⚠️' : '✓'}
+          </span>
+          {toast.message}
+          <button type="button" aria-label="Dismiss notification" onClick={() => setToast(null)}>
             ×
           </button>
         </div>
