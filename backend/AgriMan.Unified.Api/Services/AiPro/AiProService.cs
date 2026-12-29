@@ -1988,6 +1988,9 @@ public class AiProService : IAiProService
         if (actionIntent != null)
             return "action";
 
+        if (IsAdvisoryQuestion(lower))
+            return "advisory";
+
         if (knownCrops.Any(c => !string.IsNullOrWhiteSpace(c) && lower.Contains(c.Split('(')[0].Trim().ToLowerInvariant())))
             return "profitability";
 
@@ -2032,6 +2035,64 @@ public class AiProService : IAiProService
             return "crop";
 
         return "overview";
+    }
+
+    private static bool IsAdvisoryQuestion(string lower)
+    {
+        var hasQuestionCue = Regex.IsMatch(lower, @"\b(suggest|recommend|recommendation|advice|tips|guide|best|which|what|how to|when to|schedule|improve|control|prevent|reduce|increase|manage)\b|సూచించ|సలహా|ఎలా|ఏ పంట");
+        var hasDataLookupCue = Regex.IsMatch(lower, @"\b(my|show|list|pnl|p&l|roi|balance|status|report|total|how much|add|record|create|enter|log)\b|నా\s|మొత్తం");
+        var hasAgronomyTopic = Regex.IsMatch(lower, @"\b(winter|rabi|summer|zaid|kharif|monsoon|crop|crops|variety|seed|fertilizer|urea|dap|mop|potash|npk|soil|irrigat|water|drip|pest|disease|whitefly|bollworm|armyworm|thrips|blight|spray|harvest|storage|mandi|selling)\b|పంట|రబీ|ఖరీఫ్|ఎరువు|నీరు|పురుగు");
+        return (hasQuestionCue && hasAgronomyTopic && !hasDataLookupCue) ||
+               Regex.IsMatch(lower, @"\b(suggest|recommend)\b.*\b(crop|crops|winter|rabi|summer|kharif)\b");
+    }
+
+    private static string BuildAdvisoryReply(string prompt, string lang, AiProIntelligenceDto intel, AiProCropOverviewDto cropOverview)
+    {
+        var lower = (prompt ?? string.Empty).ToLowerInvariant();
+        var topCrop = cropOverview.Crops
+            .OrderByDescending(c => c.NetProfit)
+            .FirstOrDefault();
+        var liveContext = topCrop != null && (topCrop.TotalIncome > 0 || topCrop.TotalExpenses > 0)
+            ? (lang == "te"
+                ? $"\n\nమీ ఫామ్ లైవ్ డేటా: ఇప్పటివరకు అత్యధిక లాభం {topCrop.Crop} (నికర లాభం {FormatInr(topCrop.NetProfit)})."
+                : $"\n\nYour Farm Context: Top performer so far is {topCrop.Crop} (Net Profit {FormatInr(topCrop.NetProfit)}, ROI {topCrop.Metrics.RoiPercent:0.##}%).")
+            : "";
+
+        if (Regex.IsMatch(lower, @"winter|rabi|cold|november|december|january|రబీ|చలికాలం"))
+        {
+            return lang == "te"
+                ? $"శీతాకాలం (రబీ సీజన్) కోసం ఉత్తమమైన మరియు లాభదాయకమైన పంటలు:\n• శనగ (Bengal Gram - JG-11 / NBeG-3): 95–105 రోజులు, తక్కువ నీటితో మంచి దిగుబడి (₹5,400–₹6,200/క్వింటాల్).\n• రబీ మొక్కజొన్న (Maize - Pioneer 3396): 105–115 రోజులు, పౌల్ట్రీ & ఫీడ్ డిమాండ్ ఎక్కువ (₹2,100–₹2,400/క్వింటాల్).\n• వేరుశనగ (Groundnut - TAG-24): 105–115 రోజులు, నూనెగింజల ధర ₹6,200–₹6,800/క్వింటాల్.\n• కూరగాయలు (టమాటో US-440 / ఉల్లిపాయ Agrifound Dark Red): 85–120 రోజులు, త్వరగా నగదు వస్తుంది.{liveContext}"
+                : $"Best Crops to Grow in Winter (Rabi Season) — Practical Recommendations:\n• Bengal Gram / Chickpea (JG-11 / NBeG-3): 95–105 days, low irrigation need, strong mandi demand (₹5,400–₹6,200/Qtl).\n• Rabi Maize / Corn (Pioneer 3396 / NK 6240): 105–115 days, high poultry/starch demand, yields 32–38 Qtl/acre (₹2,100–₹2,400/Qtl).\n• Rabi Groundnut (TAG-24 / Kadiri-6): 105–115 days, ideal for red/sandy loam soils (₹6,200–₹6,800/Qtl).\n• Short-Duration Vegetables (Tomato US-440: 90 days | Onion Agrifound Dark Red: 120 days | Potato Kufri Jyoti: 85 days): Quick cash cycle if drip/borewell water is available.{liveContext}";
+        }
+
+        if (Regex.IsMatch(lower, @"summer|zaid|hot|march|april|may|వేసవి"))
+        {
+            return $"Best Crops for Summer (Zaid Season — March to May):\n• Green Gram / Moong (IPM 2-3): 60–65 days, improves soil nitrogen, low risk (₹7,500–₹8,500/Qtl).\n• Black Gram / Urad (PU-31): 70–75 days, strong summer pulse market.\n• Sesame / Til (GT-2): 80–90 days, drought-tolerant high-value oilseed (₹9,000–₹11,000/Qtl).\n• Okra / Bhendi (Arka Anamika) or Watermelon: 55–80 days with drip irrigation for steady summer cash flow.{liveContext}";
+        }
+
+        if (Regex.IsMatch(lower, @"kharif|monsoon|rainy|june|july|ఖరీఫ్|వర్షాకాలం"))
+        {
+            return $"Best Crops for Monsoon (Kharif Season — June to October):\n• Paddy / Rice (BPT 5204 / MTU 1010): 135–145 days, best for canal/tank irrigated black or clay-loam soils.\n• Cotton (BT Bollgard II): 150–165 days, suits medium-to-deep black cotton soils.\n• Soybean (JS 335) or Groundnut (TAG-24): 95–110 days, rainfed-friendly oilseeds.\n• Turmeric (Salem / Duggirala): 210–240 days, high-value spice for well-drained loams.{liveContext}";
+        }
+
+        if (Regex.IsMatch(lower, @"fertilizer|urea|dap|mop|potash|npk|soil|nutrient|manure|compost|ఎరువు|నేల"))
+        {
+            return $"Practical Fertilizer & Soil Health Guide:\n• Basal Dose (At Sowing): Apply FYM/compost (4–5 tons/acre) + full Phosphorus (DAP/SSP) and Potash (MOP) into root zone.\n• Split Nitrogen (Urea): Never apply all Urea at once — split into 3 equal doses (Basal, Vegetative/Tillering, Panicle/Flowering) to cut leaching loss by 25–30%.\n• Micronutrients: Apply Zinc Sulphate (10 kg/acre) for Paddy/Maize, and Boron + Calcium foliar spray at flowering for Cotton, Chilli, and Tomato.\n• Live Inventory Check: You currently have {intel.Inventory.LowStockCount} low-stock item(s) across {intel.Inventory.TrackedProducts} tracked products.{liveContext}";
+        }
+
+        if (Regex.IsMatch(lower, @"irrigat|water|drip|sprinkler|moisture|నీరు"))
+        {
+            return $"Smart Irrigation & Water Management Tips:\n• Critical Stages Never to Miss: Seedling establishment, active tillering/branching, flowering, and grain/fruit filling.\n• Paddy (AWD Method): Use Alternate Wetting & Drying (allow 2–3 days of hairline crack-free drying between irrigations) to save 20–25% water and prevent BPH.\n• Row Crops (Cotton, Chilli, Maize, Vegetables): Drip irrigation + fertigation cuts water use by 40% and reduces weed growth.\n• Timing: Irrigate early morning or late evening to minimize evaporation loss.{liveContext}";
+        }
+
+        if (Regex.IsMatch(lower, @"pest|disease|whitefly|bollworm|armyworm|thrips|blight|spray|పురుగు|తెగులు"))
+        {
+            var pestLines = intel.Agricultural.PestAdvisories.Take(4)
+                .Select(p => $"• {p.Crop} — {p.Name}: {p.Signs}. Action: {p.Action}");
+            return $"Integrated Pest & Disease Management (IPM):\n• Preventive First: Install 5–8 pheromone or yellow/blue sticky traps per acre and scout twice weekly.\n• Safe Spraying: Use Neem Oil (1500 ppm) at early stage; spray during cool morning/evening hours and rotate chemical modes of action.\n{string.Join("\n", pestLines)}{liveContext}";
+        }
+
+        return $"Practical Farm Advisory & Planning:\n• Crop Selection: Match variety duration to your water availability (short 65–95 day pulses/vegetables for limited water; 110–145 day cereals/oilseeds for assured irrigation).\n• Cost Control: Track per-acre input cost (Seeds + Fertilizer + Labour) and buy basal inputs before peak sowing.\n• Marketing: Avoid selling all produce at peak harvest glut; check mandi prices before booking.{liveContext}";
     }
 
     private static List<AiProChatActionDto> BuildChatActions(string topic, AiProPendingActionDto? actionIntent)
@@ -2384,6 +2445,11 @@ public class AiProService : IAiProService
                 $"• Inventory Alerts: {intel.Inventory.LowStockCount} item(s) need restocking (Stock value {FormatInr(intel.Inventory.StockValue)})" +
                 (topCrop != null ? $"\n• Top Crop: {topCrop.Crop} — Net Profit {FormatInr(topCrop.NetProfit)}, ROI {topCrop.Metrics.RoiPercent:0.##}%." : "") +
                 "\nAsk about any crop (like Cotton or Paddy), expenses, low stock, loans, or receivables — or type \"add expense Fertilizer 4500\"!";
+        }
+
+        if (topic == "advisory")
+        {
+            return prefix + BuildAdvisoryReply(prompt, lang, intel, cropOverview);
         }
 
         if (topic == "profitability" || topic == "crop")

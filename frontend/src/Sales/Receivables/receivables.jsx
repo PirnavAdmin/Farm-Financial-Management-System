@@ -1033,7 +1033,6 @@ export default function Receivables({ onNavigate }) {
             <>
                 <header className="modal-header">
                   <div>
-                    <span>{t('SALES / RECORD PAYMENT')}</span>
                     <h2>{t('Record Payment')}</h2>
                     <p>{t('Select Sales No, Buyer, Payment Date, Payment Amount, mandatory Payment Mode, and mandatory Reference No.')}</p>
                   </div>

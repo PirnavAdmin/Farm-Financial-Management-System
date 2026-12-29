@@ -494,7 +494,7 @@ export default function Customers({ onNavigate }) {
           <form className="user-modal sales-modal-large" style={{ maxWidth: '640px' }} onSubmit={handleSave}>
             <header className="modal-header">
               <div>
-                <span>{buyerModal.isEdit ? t('SALES / EDIT BUYER') : t('SALES / NEW BUYER')}</span>
+                {buyerModal.isEdit ? <span>{t('SALES / EDIT BUYER')}</span> : null}
                 <h2>{buyerModal.isEdit ? `${t('Edit Buyer')}: ${formData.buyerName}` : t('Add New Buyer')}</h2>
                 <p>{t('Register complete customer and trade commercial profile details.')}</p>
               </div>
@@ -634,7 +634,7 @@ export default function Customers({ onNavigate }) {
                   {t('Cancel')}
                 </button>
                 <button className="save-button" type="submit" disabled={saving}>
-                  {saving ? t('Saving...') : buyerModal.isEdit ? t('Update Buyer') : t('Add Buyer')}
+                  {saving ? t('Saving...') : buyerModal.isEdit ? t('Update Buyer') : t('Add')}
                 </button>
               </div>
             </footer>
@@ -772,17 +772,6 @@ export default function Customers({ onNavigate }) {
               <div>
                 <button type="button" onClick={() => setViewDetails(null)}>
                   {t('Close')}
-                </button>
-                <button
-                  type="button"
-                  className="save-button"
-                  onClick={() => {
-                    const target = viewDetails;
-                    setViewDetails(null);
-                    openEditModal(target);
-                  }}
-                >
-                  {t('Edit Buyer Profile')}
                 </button>
               </div>
             </footer>

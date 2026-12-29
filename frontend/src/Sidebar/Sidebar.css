@@ -299,23 +299,27 @@
    -------------------------------------------------------------------------- */
 .sidebar-submenu {
   position: relative;
-  margin: 4px 0 8px;
+  margin: 4px 2px 8px 14px;
+  padding: 5px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .sidebar-submenu-item {
   position: relative;
   width: 100%;
-  min-height: 36px;
+  min-height: 34px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 5px 12px;
-  border-radius: 8px;
+  gap: 10px;
+  padding: 5px 10px;
+  border-radius: 7px;
   border: none;
   background: transparent;
   cursor: pointer;
   text-align: left;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
   color: #26332B;
   box-sizing: border-box;
@@ -323,7 +327,7 @@
 }
 
 .sidebar-submenu-item:hover {
-  background-color: #F1F7F1;
+  background-color: #E7F2E8;
   color: #215A38;
 }
 
@@ -334,8 +338,8 @@
 
 /* Submenu Contextual Outline Icon */
 .sidebar-submenu-icon {
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -353,8 +357,8 @@
 
 /* Submenu Selected State */
 .sidebar-submenu-item.selected {
-  background-color: #F1F7F1;
-  color: #215A38;
+  background-color: #E0EFE2;
+  color: #1E5434;
   font-weight: 700;
   box-shadow: inset 3px 0 #2C8854;
 }

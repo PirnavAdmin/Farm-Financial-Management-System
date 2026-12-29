@@ -1068,7 +1068,7 @@ export default function Sales({ onNavigate }) {
                   {t('Cancel')}
                 </button>
                 <button className="save-button" type="submit" disabled={saving}>
-                  {saving ? t('Saving...') : saleModal.isEdit ? t('Update Sale Record') : t('Save Sale Record')}
+                  {saving ? t('Saving...') : saleModal.isEdit ? t('Update Sale Record') : t('Save')}
                 </button>
               </div>
             </footer>
