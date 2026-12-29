@@ -158,55 +158,146 @@ function setStorage(key, data) {
   }
 }
 
+function isHttpResponseError(err) {
+  return Boolean(err && err.response);
+}
+
+function rethrowHttpError(err) {
+  const msg =
+    err?.response?.data?.message ||
+    err?.response?.data?.title ||
+    err?.friendlyMessage ||
+    err?.message ||
+    'Request failed';
+  const wrapped = new Error(msg);
+  wrapped.response = err.response;
+  wrapped.friendlyMessage = msg;
+  throw wrapped;
+}
+
+function parseDecimal(val) {
+  if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : null;
+  const cleaned = String(val).replace(/[^0-9.-]/g, '');
+  if (!cleaned) return null;
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : null;
+}
+
+function normalizeSeason(s, idx = 0) {
+  if (!s || typeof s !== 'object') return s;
+  const idVal = s.id ?? s.Id ?? idx + 1;
+  const seasonCode = s.seasonCode || s.SeasonCode || s.code || (typeof idVal === 'string' && idVal.startsWith('CS-') ? idVal : `CS-${new Date().getFullYear()}-${String(idVal).padStart(2, '0')}`);
+  const farm = s.farm?.farmName || s.farm?.name || (typeof s.farm === 'string' ? s.farm : '') || s.farmName || s.FarmName || s.parcel || '';
+  const crop = s.crop?.cropName || s.crop?.name || (typeof s.crop === 'string' ? s.crop : '') || s.cropName || s.CropName || '';
+  const variety = s.variety?.varietyName || (typeof s.variety === 'string' ? s.variety : '') || s.varietyName || s.VarietyName || '';
+  const areaAcres = parseDecimal(s.areaAcres ?? s.AreaAcres ?? s.area);
+  const expectedYield = parseDecimal(s.expectedYield ?? s.ExpectedYield);
+  const actualYield = parseDecimal(s.actualYield ?? s.ActualYield);
+  const expectedRevenue = parseDecimal(s.expectedRevenue ?? s.ExpectedRevenue);
+  const actualRevenue = parseDecimal(s.actualRevenue ?? s.ActualRevenue);
+
+  return {
+    ...s,
+    id: idVal,
+    seasonCode,
+    farmId: s.farmId ?? s.FarmId ?? s.farm?.id ?? null,
+    farm,
+    farmName: farm,
+    cropId: s.cropId ?? s.CropId ?? s.crop?.id ?? null,
+    crop,
+    cropName: crop,
+    varietyId: s.varietyId ?? s.VarietyId ?? null,
+    variety,
+    varietyName: variety,
+    season: s.seasonName || s.SeasonName || s.season || '',
+    seasonName: s.seasonName || s.SeasonName || s.season || '',
+    sowingDate: typeof (s.sowingDate ?? s.SowingDate) === 'string' ? (s.sowingDate ?? s.SowingDate).split('T')[0] : (s.sowingDate || ''),
+    expectedHarvestDate: typeof (s.expectedHarvestDate ?? s.ExpectedHarvestDate) === 'string' ? (s.expectedHarvestDate ?? s.ExpectedHarvestDate).split('T')[0] : (s.expectedHarvestDate || ''),
+    actualHarvestDate: typeof (s.actualHarvestDate ?? s.ActualHarvestDate) === 'string' ? (s.actualHarvestDate ?? s.ActualHarvestDate).split('T')[0] : (s.actualHarvestDate || ''),
+    area: areaAcres !== null ? areaAcres : (s.area || ''),
+    areaAcres: areaAcres ?? 0,
+    yieldUnit: s.yieldUnit || s.YieldUnit || 'Quintals',
+    expectedYield: expectedYield !== null ? expectedYield : (s.expectedYield ?? ''),
+    actualYield: actualYield !== null ? actualYield : (s.actualYield ?? ''),
+    expectedRevenue: expectedRevenue !== null ? expectedRevenue : (s.expectedRevenue ?? ''),
+    actualRevenue: actualRevenue !== null ? actualRevenue : (s.actualRevenue ?? ''),
+    status: s.status || s.Status || 'In Progress'
+  };
+}
+
+function toSeasonApiPayload(season) {
+  const areaAcres = parseDecimal(season.areaAcres ?? season.area) ?? 0;
+  return {
+    ...(Number.isInteger(Number(season.id)) && Number(season.id) > 0 ? { id: Number(season.id) } : {}),
+    seasonCode: season.seasonCode ? String(season.seasonCode).trim() : '',
+    farmId: Number(season.farmId) || 0,
+    cropId: Number(season.cropId) || 0,
+    varietyId: season.varietyId ? Number(season.varietyId) : null,
+    varietyName: (season.varietyName || season.variety || '').trim() || null,
+    seasonName: (season.seasonName || season.season || '').trim(),
+    sowingDate: season.sowingDate,
+    expectedHarvestDate: season.expectedHarvestDate || null,
+    actualHarvestDate: season.actualHarvestDate || null,
+    areaAcres,
+    expectedYield: parseDecimal(season.expectedYield),
+    expectedRevenue: parseDecimal(season.expectedRevenue),
+    actualYield: parseDecimal(season.actualYield),
+    actualRevenue: parseDecimal(season.actualRevenue),
+    yieldUnit: (season.yieldUnit || 'Quintals').trim(),
+    status: (season.status || 'In Progress').trim()
+  };
+}
+
 export const cropSeasonService = {
   getSeasons: async () => {
     try {
       const res = await api.get('/api/CropSeason');
       const data = Array.isArray(res.data) ? res.data : res.data?.data;
-      if (Array.isArray(data) && data.length > 0) {
-        setStorage('agriman_crop_seasons', data);
+      if (Array.isArray(data)) {
+        const normalized = data.map((s, idx) => normalizeSeason(s, idx));
+        setStorage('agriman_crop_seasons', normalized);
+        return normalized;
       }
     } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       console.warn('[cropSeasonService] API getSeasons failed, using storage:', err);
     }
     const raw = getStorage('agriman_crop_seasons', SEED_SEASONS);
-    const normalized = raw.map((s, idx) => {
-      const idVal = s.id || idx + 1;
-      const seasonCode = s.seasonCode || s.code || (typeof idVal === 'string' && idVal.startsWith('CS-') ? idVal : `CS-2025-${String(idVal).padStart(2, '0')}`);
-      const farm = s.farm || s.farmName || s.parcel || 'Farm 1 (South Block)';
-      const crop = s.crop || s.cropName || 'Cotton';
-      const variety = s.variety || s.varietyName || 'Standard';
-      const seedMatch = SEED_SEASONS.find(seed => seed.id === s.id || seed.seasonCode === s.seasonCode);
-      return {
-        ...s,
-        id: s.id || seasonCode,
-        seasonCode,
-        farm,
-        farmName: s.farmName || farm,
-        crop,
-        cropName: s.cropName || crop,
-        variety,
-        varietyName: s.varietyName || variety,
-        actualYield: s.actualYield !== undefined ? s.actualYield : (seedMatch?.actualYield || ''),
-        actualRevenue: s.actualRevenue !== undefined ? s.actualRevenue : (seedMatch?.actualRevenue || ''),
-      };
-    });
-    const getSeasonNumeric = (s) => {
-      const code = String(s.seasonCode || s.code || s.id || '');
-      const digits = code.replace(/[^\d]/g, '');
-      return Number(digits) || 0;
-    };
-    normalized.sort((a, b) => getSeasonNumeric(a) - getSeasonNumeric(b));
-    setStorage('agriman_crop_seasons', normalized);
-    return normalized;
+    return raw.map((s, idx) => normalizeSeason(s, idx));
   },
 
   getSeasonById: async (id) => {
+    try {
+      if (Number.isInteger(Number(id)) && Number(id) > 0) {
+        const res = await api.get(`/api/CropSeason/${id}`);
+        const live = res.data?.data || res.data;
+        if (live) return normalizeSeason(live);
+      }
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+    }
     const list = getStorage('agriman_crop_seasons', SEED_SEASONS);
-    return list.find(s => s.id === id || s.seasonCode === id) || null;
+    const found = list.find(s => String(s.id) === String(id) || s.seasonCode === id);
+    return found ? normalizeSeason(found) : null;
   },
 
   createSeason: async (newSeason) => {
+    const apiPayload = toSeasonApiPayload(newSeason);
+    try {
+      const res = await api.post('/api/CropSeason', apiPayload);
+      const created = res.data?.data || res.data;
+      if (created) {
+        const normalized = normalizeSeason({ ...newSeason, ...created });
+        const list = getStorage('agriman_crop_seasons', []);
+        setStorage('agriman_crop_seasons', [normalized, ...list.filter(s => String(s.id) !== String(normalized.id))]);
+        return normalized;
+      }
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      console.warn('[cropSeasonService] API createSeason offline fallback:', err);
+    }
+
     const list = getStorage('agriman_crop_seasons', SEED_SEASONS);
     const seqNums = list.map(s => {
       const parts = String(s.seasonCode || s.id || '').split('-');
@@ -215,48 +306,50 @@ export const cropSeasonService = {
     });
     const nextSeq = seqNums.length ? Math.max(...seqNums) + 1 : 1;
     const seasonCode = newSeason.seasonCode || `CS-${new Date().getFullYear()}-${String(nextSeq).padStart(2, '0')}`;
-    const farmVal = newSeason.farm || newSeason.farmName || 'Farm 1 (South Block)';
-    const cropVal = newSeason.crop || newSeason.cropName || 'Cotton';
-    const record = {
+    const record = normalizeSeason({
       ...newSeason,
       id: seasonCode,
       seasonCode,
-      farm: farmVal,
-      farmName: farmVal,
-      crop: cropVal,
-      cropName: cropVal,
-      status: newSeason.status || 'In Progress'
-    };
-    const updated = [...list.filter(s => s.id !== record.id && s.seasonCode !== record.seasonCode), record];
-    setStorage('agriman_crop_seasons', updated);
+      pendingSync: true
+    });
+    setStorage('agriman_crop_seasons', [...list.filter(s => s.id !== record.id && s.seasonCode !== record.seasonCode), record]);
     return record;
   },
 
   updateSeason: async (id, updatedSeason) => {
-    const list = getStorage('agriman_crop_seasons', SEED_SEASONS);
-    const farmVal = updatedSeason.farm || updatedSeason.farmName;
-    const cropVal = updatedSeason.crop || updatedSeason.cropName;
-    const updated = list.map(s => {
-      if (s.id === id || s.seasonCode === id) {
-        return {
-          ...s,
-          ...updatedSeason,
-          farm: farmVal || s.farm,
-          farmName: farmVal || s.farmName || s.farm,
-          crop: cropVal || s.crop,
-          cropName: cropVal || s.cropName || s.crop,
-        };
+    const apiPayload = toSeasonApiPayload({ ...updatedSeason, id });
+    try {
+      const res = await api.put(`/api/CropSeason/${id}`, apiPayload);
+      const saved = res.data?.data || res.data;
+      if (saved) {
+        const normalized = normalizeSeason({ ...updatedSeason, ...saved });
+        const list = getStorage('agriman_crop_seasons', []);
+        setStorage('agriman_crop_seasons', list.map(s => (String(s.id) === String(id) ? normalized : s)));
+        return normalized;
       }
-      return s;
-    });
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      console.warn('[cropSeasonService] API updateSeason offline fallback:', err);
+    }
+
+    const list = getStorage('agriman_crop_seasons', SEED_SEASONS);
+    const updated = list.map(s => (String(s.id) === String(id) || s.seasonCode === id ? normalizeSeason({ ...s, ...updatedSeason, pendingSync: true }) : s));
     setStorage('agriman_crop_seasons', updated);
-    return updatedSeason;
+    return normalizeSeason(updatedSeason);
   },
 
   deleteSeason: async (id) => {
+    try {
+      await api.delete(`/api/CropSeason/${id}`);
+      const list = getStorage('agriman_crop_seasons', []);
+      setStorage('agriman_crop_seasons', list.filter(s => String(s.id) !== String(id) && s.seasonCode !== id));
+      return true;
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      console.warn('[cropSeasonService] API deleteSeason offline fallback:', err);
+    }
     const list = getStorage('agriman_crop_seasons', SEED_SEASONS);
-    const updated = list.filter(s => s.id !== id && s.seasonCode !== id);
-    setStorage('agriman_crop_seasons', updated);
+    setStorage('agriman_crop_seasons', list.filter(s => String(s.id) !== String(id) && s.seasonCode !== id));
     return true;
   }
 };

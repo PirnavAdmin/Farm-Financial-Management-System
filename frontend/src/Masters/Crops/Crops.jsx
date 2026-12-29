@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { cropService } from '../../services/cropService';
 import { labourService } from '../../services/labourService';
+import { productService } from '../../services/productService';
 import api from '../../services/api';
 import {
   formatDateDDMMYYYY,
@@ -216,6 +217,8 @@ function CropsInner({ initialTab = 'crop-management', onNavigate }) {
   const [varietiesList, setVarietiesList] = useState([]);
   const [seasonsList, setSeasonsList] = useState([]);
   const [activitiesList, setActivitiesList] = useState([]);
+  const [farmsList, setFarmsList] = useState([]);
+  const [productsList, setProductsList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -576,6 +579,8 @@ function CropsInner({ initialTab = 'crop-management', onNavigate }) {
     labourWorkers: '',
     machinery: '',
     materialsUsed: '',
+    productId: '',
+    materialQuantity: '',
     totalCost: '',
     status: '',
     supervisor: '',
@@ -621,15 +626,18 @@ function CropsInner({ initialTab = 'crop-management', onNavigate }) {
         const records = Array.isArray(data) ? data : data?.items || data?.results || data?.records || [];
         return { records: Array.isArray(records) ? records : [], error: null };
       }).catch(error => ({ records: [], error }));
-      const [crops, categories, varieties, seasons, activities, farmsResult, landDetailsResult] = await Promise.all([
+      const [crops, categories, varieties, seasons, activities, farmsResult, landDetailsResult, productsRes] = await Promise.all([
         cropService.getCrops(),
         cropService.getCategories(),
         cropService.getVarieties(),
         cropService.getSeasons(),
         cropService.getActivities ? cropService.getActivities() : Promise.resolve([]),
         fetchLandRecords('/api/Farms'),
-        fetchLandRecords('/api/FarmLandDetails')
+        fetchLandRecords('/api/FarmLandDetails'),
+        productService.getProducts().catch(() => [])
       ]);
+      setFarmsList(farmsResult.records || []);
+      setProductsList(Array.isArray(productsRes) ? productsRes : (productsRes?.items || productsRes?.data || []));
       const sourceErrors = [
         farmsResult.error && 'Farm records could not be loaded.',
         landDetailsResult.error && 'Farm land details could not be loaded.',
@@ -1141,7 +1149,7 @@ const resolveCropVarietyDefaults = (crop) => {
     return acc + num;
   }, 0);
   const totalRevenueNumber = safeSeasons.reduce((acc, curr) => {
-    const clean = String(curr?.expectedRevenue || '').replace(/[^\d]/g, '');
+    const clean = String(curr?.expectedRevenue || '').replace(/[^\d.-]/g, '');
     return acc + (Number(clean) || 0);
   }, 0);
 
@@ -1150,7 +1158,7 @@ const resolveCropVarietyDefaults = (crop) => {
   const inProgressActivitiesCount = safeActivities.filter(a => a && a.status === 'In Progress').length;
   const completedActivitiesCount = safeActivities.filter(a => a && a.status === 'Completed').length;
   const totalActivityCost = safeActivities.reduce((acc, curr) => {
-    const clean = String(curr?.totalCost || '').replace(/[^\d]/g, '');
+    const clean = String(curr?.totalCost || '').replace(/[^\d.-]/g, '');
     return acc + (Number(clean) || 0);
   }, 0);
 
@@ -1311,9 +1319,13 @@ const resolveCropVarietyDefaults = (crop) => {
       if (s && s.farm && typeof s.farm === 'string') set.add(s.farm.trim());
       if (s && s.farmName && typeof s.farmName === 'string') set.add(s.farmName.trim());
     });
+    (Array.isArray(farmsList) ? farmsList : []).forEach(f => {
+      const name = f?.farmName || f?.name;
+      if (name && typeof name === 'string') set.add(name.trim());
+    });
     ['Farm 1 (South Block)', 'Farm 2 (Canal Belt)', 'Sunrise Farms (East Block)', 'Krishna Delta Parcel', 'Greenfield Farm'].forEach(f => set.add(f));
     return Array.from(set).filter(Boolean);
-  }, [safeCrops, safeSeasons]);
+  }, [safeCrops, safeSeasons, farmsList]);
 
   // Dynamic Tab Meta Information
   const tabMeta = {
@@ -1933,6 +1945,8 @@ const resolveCropVarietyDefaults = (crop) => {
         labourWorkers: '',
         machinery: '',
         materialsUsed: '',
+        productId: '',
+        materialQuantity: '',
         totalCost: '',
         status: 'In Progress',
         supervisor: '',
@@ -2029,6 +2043,8 @@ const resolveCropVarietyDefaults = (crop) => {
       setActivityFormErrors({});
       setActivityForm({
         ...itemToEdit,
+        productId: itemToEdit.productId ? String(itemToEdit.productId) : '',
+        materialQuantity: itemToEdit.materialQuantity ?? '',
         activityDate: formatDateInputYYYYMMDD(itemToEdit.activityDate),
         attachments: itemToEdit.attachments || []
       });
@@ -2131,13 +2147,21 @@ const resolveCropVarietyDefaults = (crop) => {
         }
         setSeasonFormErrors({});
 
+        const matchedFarm = farmsList.find(f => String(f.id) === String(seasonForm.farmId) || (f.farmName || f.name || '').toLowerCase() === farmVal.toLowerCase());
+        const matchedCrop = safeCrops.find(c => String(c.id) === String(seasonForm.cropId) || (c.cropName || c.name || '').toLowerCase() === cropVal.toLowerCase());
+        const matchedVariety = varietiesList.find(v => (v.varietyName || '').toLowerCase() === String(seasonForm.variety || seasonForm.varietyName || '').trim().toLowerCase());
+
         const recordToSave = {
           ...seasonForm,
           createdAt: editingItem ? (seasonForm.createdAt || seasonForm.CreatedAt) : new Date().toISOString(),
+          farmId: seasonForm.farmId || matchedFarm?.id || 0,
           farm: farmVal,
           farmName: farmVal,
+          cropId: seasonForm.cropId || matchedCrop?.id || 0,
           crop: cropVal,
           cropName: cropVal,
+          varietyId: seasonForm.varietyId || matchedVariety?.id || null,
+          areaAcres: areaNumber,
           status: seasonForm.status || 'In Progress'
         };
         if (editingItem) {
@@ -2201,6 +2225,12 @@ const resolveCropVarietyDefaults = (crop) => {
         if (!activityForm.activityDate) {
           errors.activityDate = 'Activity date is required.';
         }
+        if (activityForm.productId) {
+          const qty = Number(activityForm.materialQuantity);
+          if (!activityForm.materialQuantity || !Number.isFinite(qty) || qty <= 0) {
+            errors.materialQuantity = 'Material quantity must be greater than zero when a product is selected.';
+          }
+        }
         if (activityForm.totalCost && String(activityForm.totalCost).trim()) {
           const parsedCost = parseAmountValue(activityForm.totalCost);
           if (parsedCost === null || parsedCost < 0) {
@@ -2214,8 +2244,18 @@ const resolveCropVarietyDefaults = (crop) => {
           return;
         }
         setActivityFormErrors({});
+        const matchedProduct = productsList.find(p => String(p.id) === String(activityForm.productId));
+        const matchedActFarm = farmsList.find(f => (f.farmName || f.name || '').toLowerCase() === String(activityForm.farm || '').trim().toLowerCase());
+        const matchedActCrop = safeCrops.find(c => (c.cropName || c.name || '').toLowerCase() === String(activityForm.crop || '').trim().toLowerCase());
+        const matchedActSeason = safeSeasons.find(s => (s.seasonName || s.season || s.seasonCode || '').toLowerCase() === String(activityForm.season || '').trim().toLowerCase());
         const activityToSave = {
           ...activityForm,
+          farmId: activityForm.farmId || matchedActFarm?.id || null,
+          cropId: activityForm.cropId || matchedActCrop?.id || null,
+          seasonId: activityForm.seasonId || matchedActSeason?.id || null,
+          productId: activityForm.productId ? Number(activityForm.productId) : null,
+          materialQuantity: activityForm.productId ? Number(activityForm.materialQuantity) : null,
+          materialsUsed: activityForm.materialsUsed || (matchedProduct ? `${matchedProduct.productName || matchedProduct.name} (${activityForm.materialQuantity} ${matchedProduct.unitName || matchedProduct.unit || ''})`.trim() : ''),
           status: activityForm.status || 'In Progress'
         };
         if (editingItem) {
@@ -3856,10 +3896,9 @@ const resolveCropVarietyDefaults = (crop) => {
                       }}
                     >
                       <option value="">{t('Select Farm Parcel')}</option>
-                      <option value="Farm 1 (South Block)">Farm 1 (South Block)</option>
-                      <option value="Farm 2 (Canal Belt)">Farm 2 (Canal Belt)</option>
-                      <option value="Sunrise Farms (East Block)">Sunrise Farms (East Block)</option>
-                      <option value="Krishna Delta Parcel">Krishna Delta Parcel</option>
+                      {availableFarms.map(f => (
+                        <option key={f} value={f}>{f}</option>
+                      ))}
                     </select>
                     {activityFormErrors.farm && <span className="cr-err">{activityFormErrors.farm}</span>}
                   </div>
@@ -3957,6 +3996,70 @@ const resolveCropVarietyDefaults = (crop) => {
                       onChange={(e) => setActivityForm({ ...activityForm, machinery: e.target.value })}
                       placeholder={t('e.g. Mahindra 575 DI Tractor, Power Weeder, Manual')}
                     />
+                  </div>
+                </div>
+
+                <div className="cr-row">
+                  <div className="cr-field">
+                    <label>{t('Input Product (Inventory)')}</label>
+                    <select
+                      value={activityForm.productId || ''}
+                      onChange={(e) => {
+                        const nextProdId = e.target.value;
+                        const prod = productsList.find(p => String(p.id) === String(nextProdId));
+                        setActivityForm({
+                          ...activityForm,
+                          productId: nextProdId,
+                          materialsUsed: prod ? (prod.productName || prod.name || activityForm.materialsUsed) : activityForm.materialsUsed
+                        });
+                        if (activityFormErrors.materialQuantity) setActivityFormErrors((p) => ({ ...p, materialQuantity: null }));
+                      }}
+                    >
+                      <option value="">{t('None / Manual Entry')}</option>
+                      {productsList.map((p) => {
+                        const unit = p.unitName || p.unit || p.Unit || '';
+                        const stock = p.currentStock ?? p.availableStock ?? p.stockQuantity ?? p.quantity ?? null;
+                        return (
+                          <option key={p.id} value={p.id}>
+                            {p.productName || p.name}{unit ? ` (${unit})` : ''}{stock !== null ? ` — Stock: ${stock}` : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                  <div className="cr-field">
+                    <label>
+                      {t('Material Quantity')}
+                      {(() => {
+                        const sel = productsList.find(p => String(p.id) === String(activityForm.productId));
+                        const unit = sel?.unitName || sel?.unit || sel?.Unit || '';
+                        return unit ? ` (${unit})` : '';
+                      })()}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      className={activityFormErrors.materialQuantity ? 'err' : ''}
+                      value={activityForm.materialQuantity ?? ''}
+                      onChange={(e) => {
+                        setActivityForm({ ...activityForm, materialQuantity: e.target.value });
+                        if (activityFormErrors.materialQuantity) setActivityFormErrors((p) => ({ ...p, materialQuantity: null }));
+                      }}
+                      placeholder={t('e.g. 25')}
+                    />
+                    {(() => {
+                      const sel = productsList.find(p => String(p.id) === String(activityForm.productId));
+                      const stock = sel?.currentStock ?? sel?.availableStock ?? sel?.stockQuantity ?? sel?.quantity ?? null;
+                      const unit = sel?.unitName || sel?.unit || sel?.Unit || '';
+                      if (activityFormErrors.materialQuantity) {
+                        return <span className="cr-err">{activityFormErrors.materialQuantity}</span>;
+                      }
+                      if (sel && stock !== null) {
+                        return <span style={{ fontSize: '11px', color: '#64748b' }}>{t('Available stock')}: {stock} {unit}</span>;
+                      }
+                      return null;
+                    })()}
                   </div>
                 </div>
 

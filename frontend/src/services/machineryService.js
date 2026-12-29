@@ -237,12 +237,22 @@ export function normalizeMachine(raw, index = 0) {
   let photos = [];
   if (Array.isArray(raw.photos) && raw.photos.length > 0) {
     photos = raw.photos;
-  } else if (raw.photo) {
-    photos = [raw.photo];
-  } else if (raw.image) {
-    photos = [raw.image];
-  } else {
-    photos = [getDefaultPhotoForType(machineType)];
+  } else if (raw.photosJson || raw.PhotosJson) {
+    try {
+      const parsed = JSON.parse(raw.photosJson || raw.PhotosJson);
+      if (Array.isArray(parsed) && parsed.length > 0) photos = parsed;
+    } catch {
+      // ignore invalid json
+    }
+  }
+  if (photos.length === 0) {
+    if (raw.photo) {
+      photos = [raw.photo];
+    } else if (raw.image) {
+      photos = [raw.image];
+    } else {
+      photos = [getDefaultPhotoForType(machineType)];
+    }
   }
 
   const seedMatch = SEED_MACHINERY.find(
@@ -332,7 +342,8 @@ export function normalizeRental(raw, index = 0) {
 
   const id = raw.id ?? raw.Id ?? index + 1;
   const rentalCode = raw.rentalCode || raw.RentalCode || `RNT-${String(id).padStart(3, '0')}`;
-  const farmerId = String(raw.farmerId || raw.FarmerId || raw.farmerCode || 'FMR-001');
+  const rawFarmerId = raw.farmerId ?? raw.FarmerId ?? raw.farmerCode ?? '';
+  const farmerId = rawFarmerId !== '' && rawFarmerId !== null && rawFarmerId !== undefined ? String(rawFarmerId) : '';
   const farmerName = String(raw.farmerName || raw.FarmerName || 'Farmer');
   const farmerContact = String(raw.farmerContact || raw.FarmerContact || raw.contactNumber || raw.mobile || '');
   const landArea = Number(raw.landArea ?? raw.LandArea ?? 1) || 0;
@@ -358,10 +369,20 @@ export function normalizeRental(raw, index = 0) {
   let photos = [];
   if (Array.isArray(raw.photos) && raw.photos.length > 0) {
     photos = raw.photos;
-  } else if (raw.photo) {
-    photos = [raw.photo];
-  } else {
-    photos = [SAMPLE_PHOTOS.rentalHandover];
+  } else if (raw.photosJson || raw.PhotosJson) {
+    try {
+      const parsed = JSON.parse(raw.photosJson || raw.PhotosJson);
+      if (Array.isArray(parsed) && parsed.length > 0) photos = parsed;
+    } catch {
+      // ignore invalid json
+    }
+  }
+  if (photos.length === 0) {
+    if (raw.photo) {
+      photos = [raw.photo];
+    } else {
+      photos = [SAMPLE_PHOTOS.rentalHandover];
+    }
   }
 
   return {
@@ -442,7 +463,13 @@ export function normalizeExpense(raw, index = 0) {
   const operator = String(raw.operator || raw.Operator || '');
   const remarks = String(raw.remarks || raw.Remarks || description);
 
-  const receiptPhoto = raw.receiptPhoto || raw.receipt || raw.billPhoto || SAMPLE_PHOTOS.receipt;
+  const receiptPhoto =
+    raw.receiptPhoto ||
+    raw.receiptAttachmentUrl ||
+    raw.ReceiptAttachmentUrl ||
+    raw.receipt ||
+    raw.billPhoto ||
+    SAMPLE_PHOTOS.receipt;
   const additionalPhotos = Array.isArray(raw.additionalPhotos) ? raw.additionalPhotos : [];
 
   return {
@@ -969,6 +996,32 @@ function writeStorage(key, data) {
   }
 }
 
+function isHttpResponseError(err) {
+  return Boolean(err && err.response);
+}
+
+function rethrowHttpError(err) {
+  const msg =
+    err?.response?.data?.message ||
+    err?.response?.data?.title ||
+    err?.message ||
+    'Request failed';
+  const wrapped = new Error(msg);
+  wrapped.response = err.response;
+  throw wrapped;
+}
+
+function parseOptionalInt(val) {
+  if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'number') return Number.isInteger(val) && val > 0 ? val : null;
+  const trimmed = String(val).trim();
+  if (/^\d+$/.test(trimmed)) {
+    const n = parseInt(trimmed, 10);
+    return n > 0 ? n : null;
+  }
+  return null;
+}
+
 // ─── Machinery & Equipment Service ──────────────────────────────────────────
 export const machineryService = {
   // ─────────────────────────────────────────────────────────────────────────
@@ -1046,10 +1099,10 @@ export const machineryService = {
           ? res.data.data
           : null;
 
-      if (Array.isArray(rawData) && rawData.length > 0) {
-        const localMachines = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine);
+      if (Array.isArray(rawData)) {
+        const localMachines = readStorage(STORAGE_KEY_MACHINERY, []).map(normalizeMachine);
         const localById = new Map(localMachines.map((m) => [String(m.id), m]));
-        const currentRentals = readStorage(STORAGE_KEY_RENTALS, SEED_RENTALS).map(normalizeRental);
+        const currentRentals = readStorage(STORAGE_KEY_RENTALS, []).map(normalizeRental);
         const normalized = syncMachineStatusesWithRentals(
           rawData.map((item, idx) => {
             const norm = normalizeMachine(item, idx);
@@ -1068,7 +1121,8 @@ export const machineryService = {
         }
         return normalized;
       }
-    } catch {
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       // offline fallback
     }
 
@@ -1150,11 +1204,17 @@ export const machineryService = {
       rentalBasis: machineData.rentalBasis || (isDroneType(machineData.machineType) ? 'Acreage-based' : 'Hourly')
     };
 
+    const apiPayload = {
+      ...payload,
+      photosJson: JSON.stringify(payload.photos || [])
+    };
+
     let createdRecord = null;
     try {
-      const res = await api.post('/api/Machinery', payload);
+      const res = await api.post('/api/Machinery', apiPayload);
       if (res.data) createdRecord = normalizeMachine(res.data);
-    } catch {
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       // offline fallback
     }
 
@@ -1208,11 +1268,17 @@ export const machineryService = {
       rentalBasis: machineData.rentalBasis !== undefined ? machineData.rentalBasis : existing.rentalBasis
     };
 
+    const apiPayload = {
+      ...payload,
+      photosJson: JSON.stringify(payload.photos || [])
+    };
+
     let updatedRecord = null;
     try {
-      const res = await api.put(`/api/Machinery/${id}`, payload);
+      const res = await api.put(`/api/Machinery/${id}`, apiPayload);
       if (res.data) updatedRecord = normalizeMachine(res.data);
-    } catch {
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       // offline fallback
     }
 
@@ -1230,7 +1296,8 @@ export const machineryService = {
   deleteMachine: async (id) => {
     try {
       await api.delete(`/api/Machinery/${id}`);
-    } catch {
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       // offline fallback
     }
     const list = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine);
@@ -1252,6 +1319,27 @@ export const machineryService = {
   },
 
   getMachinerySummary: async () => {
+    try {
+      const res = await api.get('/api/Machinery/summary');
+      if (res.data) {
+        return {
+          totalMachines: Number(res.data.totalMachines ?? res.data.TotalMachines ?? 0),
+          availableMachines: Number(res.data.availableMachines ?? res.data.AvailableMachines ?? 0),
+          rentedMachines: Number(res.data.rentedMachines ?? res.data.RentedMachines ?? 0),
+          underRepairMachines: Number(res.data.underMaintenanceMachines ?? res.data.UnderMaintenanceMachines ?? 0),
+          retiredMachines: Number(res.data.inactiveMachines ?? res.data.InactiveMachines ?? 0),
+          totalPurchaseCost: Number(res.data.totalPurchaseCost ?? res.data.TotalPurchaseCost ?? 0),
+          totalCurrentValue: Number(res.data.totalCurrentValue ?? res.data.TotalCurrentValue ?? 0),
+          totalExpenseRecords: Number(res.data.totalExpenseRecords ?? res.data.TotalExpenseRecords ?? 0),
+          totalExpenseAmount: Number(res.data.totalExpenseAmount ?? res.data.TotalExpenseAmount ?? 0),
+          totalRentalRevenue: Number(res.data.totalRentalRevenue ?? res.data.TotalRentalRevenue ?? 0)
+        };
+      }
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
+
     const machines = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine);
     const expenses = readStorage(STORAGE_KEY_EXPENSES, SEED_EXPENSES).map(normalizeExpense);
     const rentals = readStorage(STORAGE_KEY_RENTALS, SEED_RENTALS).map(normalizeRental);
@@ -1268,7 +1356,7 @@ export const machineryService = {
       totalExpenseAmount: expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0),
       totalRentalRecords: rentals.length,
       activeRentals: rentals.filter((r) => r.status === 'Active').length,
-      totalRentalRevenue: rentals.reduce((sum, r) => sum + (Number(r.totalCharge) || 0), 0)
+      totalRentalRevenue: rentals.filter((r) => r.status !== 'Cancelled').reduce((sum, r) => sum + (Number(r.totalCharge) || 0), 0)
     };
   },
 
@@ -1276,6 +1364,36 @@ export const machineryService = {
   // 3. FARMER MACHINERY RENTALS CRUD & OVERLAP LOGIC
   // ─────────────────────────────────────────────────────────────────────────
   getRentals: async (params = {}) => {
+    try {
+      const queryParams = {};
+      if (params.search) queryParams.search = params.search;
+      if (params.status && params.status !== 'All') queryParams.status = params.status;
+      if (params.machineryId && params.machineryId !== 'All') queryParams.machineryId = params.machineryId;
+      if (params.farmerId) queryParams.farmerId = params.farmerId;
+
+      const res = await api.get('/api/machinery-rentals', { params: queryParams });
+      const rawData =
+        Array.isArray(res.data)
+          ? res.data
+          : Array.isArray(res.data?.items)
+          ? res.data.items
+          : Array.isArray(res.data?.Items)
+          ? res.data.Items
+          : null;
+
+      if (Array.isArray(rawData)) {
+        const normalized = rawData.map(normalizeRental);
+        normalized.sort((a, b) => new Date(b.startDateTime) - new Date(a.startDateTime));
+        if (!params.search && !params.status && !params.machineryId && !params.farmerId) {
+          writeStorage(STORAGE_KEY_RENTALS, normalized);
+        }
+        return normalized;
+      }
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
+
     let list = readStorage(STORAGE_KEY_RENTALS, SEED_RENTALS).map(normalizeRental);
     list.sort((a, b) => new Date(b.startDateTime) - new Date(a.startDateTime));
 
@@ -1299,6 +1417,13 @@ export const machineryService = {
   },
 
   getRentalById: async (id) => {
+    try {
+      const res = await api.get(`/api/machinery-rentals/${id}`);
+      if (res.data && (res.data.id || res.data.Id)) return normalizeRental(res.data);
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
     const list = readStorage(STORAGE_KEY_RENTALS, SEED_RENTALS).map(normalizeRental);
     return list.find((r) => String(r.id) === String(id)) || null;
   },
@@ -1440,26 +1565,64 @@ export const machineryService = {
 
   createRental: async (rentalData) => {
     // 1. Check overlap validation before creating
-    const check = machineryService.checkMachineAvailability(
-      rentalData.machineryId,
-      rentalData.startDateTime,
-      rentalData.endDateTime
-    );
-    if (!check.available) {
-      throw new Error(check.message);
+    const isTerminalStatus = rentalData.status === 'Completed' || rentalData.status === 'Cancelled';
+    if (!isTerminalStatus) {
+      const check = machineryService.checkMachineAvailability(
+        rentalData.machineryId,
+        rentalData.startDateTime,
+        rentalData.endDateTime
+      );
+      if (!check.available) {
+        throw new Error(check.message);
+      }
     }
 
     const list = readStorage(STORAGE_KEY_RENTALS, SEED_RENTALS).map(normalizeRental);
     const nextId = list.reduce((max, r) => Math.max(max, Number(r.id) || 0), 0) + 1;
     const nextCode = `RNT-${String(nextId).padStart(3, '0')}`;
 
-    const created = normalizeRental({
-      ...rentalData,
-      id: nextId,
-      rentalCode: rentalData.rentalCode || nextCode
-    });
+    const apiPayload = {
+      rentalCode: rentalData.rentalCode || '',
+      machineryId: Number(rentalData.machineryId),
+      machineName: rentalData.machineName || '',
+      farmerId: parseOptionalInt(rentalData.farmerId),
+      farmerName: (rentalData.farmerName || '').trim(),
+      farmerContact: rentalData.farmerContact ? String(rentalData.farmerContact).trim() : null,
+      landArea: rentalData.landArea !== '' && rentalData.landArea !== null && rentalData.landArea !== undefined ? Number(rentalData.landArea) : null,
+      landUnit: rentalData.landUnit || 'Acres',
+      startDateTime: rentalData.startDateTime,
+      endDateTime: rentalData.endDateTime,
+      usageBasis: rentalData.usageBasis || 'Hourly',
+      hourlyDuration: Number(rentalData.hourlyDuration) || 0,
+      rate: Number(rentalData.rate) || 0,
+      totalCharge: Number(rentalData.totalCharge) || 0,
+      purpose: rentalData.purpose ? String(rentalData.purpose).trim() : null,
+      photosJson: Array.isArray(rentalData.photos) ? JSON.stringify(rentalData.photos) : null,
+      notes: rentalData.notes ? String(rentalData.notes).trim() : null,
+      status: rentalData.status || 'Active',
+      paymentStatus: rentalData.paymentStatus || 'Pending',
+      bankAccountId: parseOptionalInt(rentalData.bankAccountId),
+      cashAccountId: parseOptionalInt(rentalData.cashAccountId)
+    };
 
-    const updatedList = [created, ...list];
+    let created = null;
+    try {
+      const res = await api.post('/api/machinery-rentals', apiPayload);
+      if (res.data) created = normalizeRental(res.data);
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
+
+    if (!created) {
+      created = normalizeRental({
+        ...rentalData,
+        id: nextId,
+        rentalCode: rentalData.rentalCode || nextCode
+      });
+    }
+
+    const updatedList = [created, ...list.filter((r) => String(r.id) !== String(created.id))];
     writeStorage(STORAGE_KEY_RENTALS, updatedList);
 
     // Sync machine status and persist initial rental rate if machine had none
@@ -1493,11 +1656,44 @@ export const machineryService = {
     const existing = list.find((r) => String(r.id) === String(id));
     if (!existing) throw new Error('Rental record not found');
 
-    const updated = normalizeRental({
-      ...existing,
-      ...rentalData,
-      id: existing.id
-    });
+    const merged = { ...existing, ...rentalData, id: existing.id };
+    const apiPayload = {
+      id: Number(existing.id) || 0,
+      rentalCode: merged.rentalCode || '',
+      machineryId: Number(merged.machineryId),
+      machineName: merged.machineName || '',
+      farmerId: parseOptionalInt(merged.farmerId),
+      farmerName: (merged.farmerName || '').trim(),
+      farmerContact: merged.farmerContact ? String(merged.farmerContact).trim() : null,
+      landArea: merged.landArea !== '' && merged.landArea !== null && merged.landArea !== undefined ? Number(merged.landArea) : null,
+      landUnit: merged.landUnit || 'Acres',
+      startDateTime: merged.startDateTime,
+      endDateTime: merged.endDateTime,
+      usageBasis: merged.usageBasis || 'Hourly',
+      hourlyDuration: Number(merged.hourlyDuration) || 0,
+      rate: Number(merged.rate) || 0,
+      totalCharge: Number(merged.totalCharge) || 0,
+      purpose: merged.purpose ? String(merged.purpose).trim() : null,
+      photosJson: Array.isArray(merged.photos) ? JSON.stringify(merged.photos) : null,
+      notes: merged.notes ? String(merged.notes).trim() : null,
+      status: merged.status || 'Active',
+      paymentStatus: merged.paymentStatus || 'Pending',
+      bankAccountId: parseOptionalInt(merged.bankAccountId),
+      cashAccountId: parseOptionalInt(merged.cashAccountId)
+    };
+
+    let updated = null;
+    try {
+      const res = await api.put(`/api/machinery-rentals/${id}`, apiPayload);
+      if (res.data) updated = normalizeRental(res.data);
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
+
+    if (!updated) {
+      updated = normalizeRental(merged);
+    }
 
     const updatedList = list.map((r) => (String(r.id) === String(id) ? updated : r));
     writeStorage(STORAGE_KEY_RENTALS, updatedList);
@@ -1515,6 +1711,12 @@ export const machineryService = {
   },
 
   deleteRental: async (id) => {
+    try {
+      await api.delete(`/api/machinery-rentals/${id}`);
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
     const list = readStorage(STORAGE_KEY_RENTALS, SEED_RENTALS).map(normalizeRental);
     const filtered = list.filter((r) => String(r.id) !== String(id));
     writeStorage(STORAGE_KEY_RENTALS, filtered);
@@ -1530,15 +1732,20 @@ export const machineryService = {
   getAllExpenses: async (params = {}) => {
     try {
       const res = await api.get('/api/machinery-expenses', { params });
-      const items = res.data?.items || res.data?.Items || (Array.isArray(res.data) ? res.data : []);
-      if (Array.isArray(items) && items.length > 0) {
+      const items = res.data?.items ?? res.data?.Items ?? (Array.isArray(res.data) ? res.data : null);
+      if (Array.isArray(items)) {
+        const normalized = items.map(normalizeExpense);
+        if (!params.search && !params.expenseType && !params.machineryId && !params.fromDate && !params.toDate) {
+          writeStorage(STORAGE_KEY_EXPENSES, normalized);
+        }
         return {
-          totalExpenseRecords: items.length,
-          totalAmount: items.reduce((s, x) => s + (Number(x.amount) || 0), 0),
-          items: items.map(normalizeExpense)
+          totalExpenseRecords: Number(res.data?.totalExpenseRecords ?? normalized.length),
+          totalAmount: Number(res.data?.totalAmount ?? normalized.reduce((s, x) => s + (Number(x.amount) || 0), 0)),
+          items: normalized
         };
       }
-    } catch {
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       // offline fallback
     }
 
@@ -1577,6 +1784,13 @@ export const machineryService = {
   },
 
   getExpenseById: async (id) => {
+    try {
+      const res = await api.get(`/api/machinery-expenses/${id}`);
+      if (res.data && (res.data.id || res.data.Id)) return normalizeExpense(res.data);
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
     const list = readStorage(STORAGE_KEY_EXPENSES, SEED_EXPENSES).map(normalizeExpense);
     return list.find((e) => String(e.id) === String(id)) || null;
   },
@@ -1586,13 +1800,60 @@ export const machineryService = {
     const nextId = allExpenses.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
     const nextCode = `EXP-${String(nextId).padStart(3, '0')}`;
 
-    const created = normalizeExpense({
-      ...expenseData,
-      id: nextId,
-      expenseCode: expenseData.expenseCode || nextCode
-    });
+    const receiptUrl =
+      typeof expenseData.receiptPhoto === 'string' &&
+      !expenseData.receiptPhoto.startsWith('data:') &&
+      expenseData.receiptPhoto.length <= 300
+        ? expenseData.receiptPhoto
+        : (typeof expenseData.receiptAttachmentUrl === 'string' && expenseData.receiptAttachmentUrl.length <= 300
+            ? expenseData.receiptAttachmentUrl
+            : null);
 
-    const updatedList = [created, ...allExpenses];
+    const apiPayload = {
+      expenseCode: expenseData.expenseCode || null,
+      machineryId: parseOptionalInt(expenseData.machineryId),
+      machineName: expenseData.machineName || null,
+      expenseType: (expenseData.expenseType || 'Fuel').trim(),
+      date: expenseData.date,
+      amount: Number(expenseData.amount) || 0,
+      quantity: expenseData.quantity !== '' && expenseData.quantity !== null && expenseData.quantity !== undefined ? Number(expenseData.quantity) : null,
+      unit: expenseData.unit ? String(expenseData.unit).trim() : null,
+      supplier: expenseData.supplier ? String(expenseData.supplier).trim() : null,
+      description: expenseData.description ? String(expenseData.description).trim() : null,
+      notes: expenseData.notes ? String(expenseData.notes).trim() : null,
+      receiptAttachmentUrl: receiptUrl,
+      paymentMode: expenseData.paymentMode || null,
+      bankAccountId: parseOptionalInt(expenseData.bankAccountId),
+      cashAccountId: parseOptionalInt(expenseData.cashAccountId),
+      paymentStatus: expenseData.paymentStatus || 'Paid',
+      referenceNo: expenseData.referenceNo || null,
+      operator: expenseData.operator ? String(expenseData.operator).trim() : null,
+      farmerId: parseOptionalInt(expenseData.farmerId),
+      farmId: parseOptionalInt(expenseData.farmId),
+      farmName: expenseData.farmName || null,
+      cropId: parseOptionalInt(expenseData.cropId),
+      cropName: expenseData.cropName || null,
+      remarks: expenseData.remarks ? String(expenseData.remarks).trim() : (expenseData.description ? String(expenseData.description).trim() : null)
+    };
+
+    let created = null;
+    try {
+      const res = await api.post('/api/machinery-expenses', apiPayload);
+      if (res.data) created = normalizeExpense({ ...expenseData, ...res.data });
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
+
+    if (!created) {
+      created = normalizeExpense({
+        ...expenseData,
+        id: nextId,
+        expenseCode: expenseData.expenseCode || nextCode
+      });
+    }
+
+    const updatedList = [created, ...allExpenses.filter((e) => String(e.id) !== String(created.id))];
     writeStorage(STORAGE_KEY_EXPENSES, updatedList);
 
     // Sync machine expense counter
@@ -1612,11 +1873,55 @@ export const machineryService = {
     const existing = allExpenses.find((e) => String(e.id) === String(id));
     if (!existing) throw new Error('Machinery expense record not found');
 
-    const updated = normalizeExpense({
-      ...existing,
-      ...expenseData,
-      id: existing.id
-    });
+    const merged = { ...existing, ...expenseData, id: existing.id };
+    const receiptUrl =
+      typeof merged.receiptPhoto === 'string' &&
+      !merged.receiptPhoto.startsWith('data:') &&
+      merged.receiptPhoto.length <= 300
+        ? merged.receiptPhoto
+        : (typeof merged.receiptAttachmentUrl === 'string' && merged.receiptAttachmentUrl.length <= 300
+            ? merged.receiptAttachmentUrl
+            : null);
+
+    const apiPayload = {
+      expenseCode: merged.expenseCode || null,
+      machineryId: parseOptionalInt(merged.machineryId),
+      machineName: merged.machineName || null,
+      expenseType: (merged.expenseType || 'Fuel').trim(),
+      date: merged.date,
+      amount: Number(merged.amount) || 0,
+      quantity: merged.quantity !== '' && merged.quantity !== null && merged.quantity !== undefined ? Number(merged.quantity) : null,
+      unit: merged.unit ? String(merged.unit).trim() : null,
+      supplier: merged.supplier ? String(merged.supplier).trim() : null,
+      description: merged.description ? String(merged.description).trim() : null,
+      notes: merged.notes ? String(merged.notes).trim() : null,
+      receiptAttachmentUrl: receiptUrl,
+      paymentMode: merged.paymentMode || null,
+      bankAccountId: parseOptionalInt(merged.bankAccountId),
+      cashAccountId: parseOptionalInt(merged.cashAccountId),
+      paymentStatus: merged.paymentStatus || 'Paid',
+      referenceNo: merged.referenceNo || null,
+      operator: merged.operator ? String(merged.operator).trim() : null,
+      farmerId: parseOptionalInt(merged.farmerId),
+      farmId: parseOptionalInt(merged.farmId),
+      farmName: merged.farmName || null,
+      cropId: parseOptionalInt(merged.cropId),
+      cropName: merged.cropName || null,
+      remarks: merged.remarks ? String(merged.remarks).trim() : (merged.description ? String(merged.description).trim() : null)
+    };
+
+    let updated = null;
+    try {
+      const res = await api.put(`/api/machinery-expenses/${id}`, apiPayload);
+      if (res.data) updated = normalizeExpense({ ...merged, ...res.data });
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
+
+    if (!updated) {
+      updated = normalizeExpense(merged);
+    }
 
     const updatedList = allExpenses.map((e) => (String(e.id) === String(id) ? updated : e));
     writeStorage(STORAGE_KEY_EXPENSES, updatedList);
@@ -1624,6 +1929,12 @@ export const machineryService = {
   },
 
   deleteExpense: async (id) => {
+    try {
+      await api.delete(`/api/machinery-expenses/${id}`);
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
     const allExpenses = readStorage(STORAGE_KEY_EXPENSES, SEED_EXPENSES).map(normalizeExpense);
     const filtered = allExpenses.filter((e) => String(e.id) !== String(id));
     writeStorage(STORAGE_KEY_EXPENSES, filtered);
@@ -1631,6 +1942,21 @@ export const machineryService = {
   },
 
   getExpensesForMachine: async (machineryId) => {
+    try {
+      const res = await api.get(`/api/Machinery/${machineryId}/expenses`);
+      const items = res.data?.items ?? res.data?.Items ?? (Array.isArray(res.data) ? res.data : null);
+      if (Array.isArray(items)) {
+        const normalized = items.map(normalizeExpense);
+        return {
+          totalExpenseRecords: Number(res.data?.totalExpenseRecords ?? normalized.length),
+          totalAmount: Number(res.data?.totalAmount ?? normalized.reduce((s, x) => s + (Number(x.amount) || 0), 0)),
+          items: normalized
+        };
+      }
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
     const allExpenses = readStorage(STORAGE_KEY_EXPENSES, SEED_EXPENSES).map(normalizeExpense);
     const filtered = allExpenses.filter((e) => String(e.machineryId) === String(machineryId));
     return {
@@ -1641,6 +1967,15 @@ export const machineryService = {
   },
 
   getExpenseTypes: async () => {
+    try {
+      const res = await api.get('/api/machinery-expenses/types');
+      if (Array.isArray(res.data) && res.data.length > 0) {
+        return res.data;
+      }
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
     return EXPENSE_TYPES;
   },
 
@@ -1648,6 +1983,17 @@ export const machineryService = {
   // 5. FLEET ROI ANALYTICS
   // ─────────────────────────────────────────────────────────────────────────
   getFleetRoi: async () => {
+    try {
+      const res = await api.get('/api/Machinery/roi');
+      const items = res.data?.data ?? (Array.isArray(res.data) ? res.data : null);
+      if (Array.isArray(items)) {
+        return items;
+      }
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
+
     const machines = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine);
     const expenses = readStorage(STORAGE_KEY_EXPENSES, SEED_EXPENSES).map(normalizeExpense);
 

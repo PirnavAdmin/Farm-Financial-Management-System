@@ -18,6 +18,9 @@ const mockApi = {
   get: async (url, config = {}) => {
     apiRequests.push({ method: 'GET', url, config });
     if (url === '/api/Machinery') {
+      if (config?.params?.search === '__empty__') {
+        return { data: { totalMachines: 0, rowsShown: 0, expenseTypesCount: 6, items: [] } };
+      }
       return {
         data: {
           totalMachines: 7,
@@ -146,10 +149,59 @@ const mockApi = {
         data: { id: 1, machineryId: 1, machineName: 'Mahindra 575 DI Tractor', expenseType: 'Fuel', date: '2026-11-12', amount: 3200 }
       };
     }
+    if (url === '/api/machinery-rentals') {
+      return {
+        data: {
+          totalCount: 1,
+          totalRevenue: 4800,
+          items: [
+            {
+              id: 10,
+              rentalCode: 'RNT-2026-0010',
+              machineryId: 1,
+              machineName: 'Mahindra 575 DI Tractor',
+              farmerId: 12,
+              farmerName: 'Ramesh Reddy',
+              farmerContact: '9848022338',
+              startDateTime: '2026-11-23T08:00',
+              endDateTime: '2026-11-23T14:00',
+              usageBasis: 'Hourly',
+              hourlyDuration: 6,
+              rate: 800,
+              totalCharge: 4800,
+              status: 'Active'
+            }
+          ]
+        }
+      };
+    }
+    if (url === '/api/machinery-rentals/10') {
+      return {
+        data: {
+          id: 10,
+          rentalCode: 'RNT-2026-0010',
+          machineryId: 1,
+          machineName: 'Mahindra 575 DI Tractor',
+          farmerName: 'Ramesh Reddy',
+          startDateTime: '2026-11-23T08:00',
+          endDateTime: '2026-11-23T14:00',
+          usageBasis: 'Hourly',
+          hourlyDuration: 6,
+          rate: 800,
+          totalCharge: 4800,
+          status: 'Active'
+        }
+      };
+    }
     throw new Error(`Endpoint not mocked: ${url}`);
   },
   post: async (url, data) => {
     apiRequests.push({ method: 'POST', url, data });
+    if (url === '/api/Machinery' && data?.registrationNo === 'DUP-409') {
+      const err = new Error('Conflict');
+      err.response = { status: 409, data: { message: "A machine with registration number 'DUP-409' already exists." } };
+      throw err;
+    }
     return { data: { id: 99, ...data } };
   },
   put: async (url, data) => {
@@ -358,6 +410,60 @@ async function runTests() {
   assert.strictEqual(drone.numberOfBatteries, 2);
   assert.strictEqual(drone.rentalBasis, 'Acreage-based');
   console.log('✔ Drone and Drone Spraying Machine fields, defaults, and acreage rental support verified');
+
+  // ── 18. Verify real API calls for summary, ROI, expenses, rentals, empty state & error propagation ──
+  assert.ok(apiRequests.some((r) => r.method === 'GET' && r.url === '/api/Machinery/summary'));
+  assert.ok(apiRequests.some((r) => r.method === 'GET' && r.url === '/api/Machinery/1/expenses'));
+  assert.ok(apiRequests.some((r) => r.method === 'GET' && r.url === '/api/Machinery/roi'));
+  assert.ok(apiRequests.some((r) => r.method === 'GET' && r.url === '/api/machinery-expenses'));
+  assert.ok(apiRequests.some((r) => r.method === 'GET' && r.url === '/api/machinery-expenses/types'));
+  assert.ok(apiRequests.some((r) => r.method === 'GET' && r.url === '/api/machinery-expenses/1'));
+  assert.ok(apiRequests.some((r) => r.method === 'POST' && r.url === '/api/machinery-expenses'));
+  assert.ok(apiRequests.some((r) => r.method === 'PUT' && r.url === '/api/machinery-expenses/1'));
+  assert.ok(apiRequests.some((r) => r.method === 'DELETE' && r.url === '/api/machinery-expenses/1'));
+
+  const rentals = await machineryService.getRentals();
+  assert.strictEqual(rentals.length, 1);
+  assert.strictEqual(rentals[0].rentalCode, 'RNT-2026-0010');
+  assert.ok(apiRequests.some((r) => r.method === 'GET' && r.url === '/api/machinery-rentals'));
+
+  const createdRental = await machineryService.createRental({
+    machineryId: 1,
+    machineName: 'Mahindra 575 DI Tractor',
+    farmerId: 'FMR-001',
+    farmerName: 'Suresh Patel',
+    farmerContact: '9440188231',
+    startDateTime: '2026-12-01T08:00',
+    endDateTime: '2026-12-01T12:00',
+    usageBasis: 'Fixed charge',
+    rate: 1500,
+    totalCharge: 1500,
+    purpose: 'Land levelling',
+    status: 'Scheduled'
+  });
+  assert.strictEqual(createdRental.id, 99);
+  const postRentalReq = apiRequests.find((r) => r.method === 'POST' && r.url === '/api/machinery-rentals');
+  assert.ok(postRentalReq, 'Should POST to /api/machinery-rentals');
+  assert.strictEqual(postRentalReq.data.farmerId, null, 'Non-numeric farmerId should serialize as null for int? backend binding');
+
+  await machineryService.updateRental(10, { status: 'Completed' });
+  assert.ok(apiRequests.some((r) => r.method === 'PUT' && r.url === '/api/machinery-rentals/10'));
+
+  await machineryService.deleteRental(10);
+  assert.ok(apiRequests.some((r) => r.method === 'DELETE' && r.url === '/api/machinery-rentals/10'));
+
+  const emptyList = await machineryService.getMachinery({ search: '__empty__' });
+  assert.deepStrictEqual(emptyList, [], 'Empty API array should not fall back to SEED_MACHINERY');
+
+  await assert.rejects(
+    () => machineryService.createMachine({ machineName: 'Dup', machineType: 'Tractor', registrationNo: 'DUP-409' }),
+    /already exists/
+  );
+
+  const fixedCalc = machineryService.calculateRentalCharge({ usageBasis: 'Fixed charge', rate: 1200, hourlyDuration: 5 });
+  assert.strictEqual(fixedCalc.totalCharge, 1200);
+
+  console.log('✔ Rentals API integration, empty list handling, HTTP error propagation, and Fixed charge verified');
 
   console.log('\n🎉 ALL MACHINERY & OPERATING EXPENSE API ENDPOINTS VERIFIED SUCCESSFULLY! 🎉');
 }

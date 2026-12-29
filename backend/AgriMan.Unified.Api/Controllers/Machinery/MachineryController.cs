@@ -312,6 +312,13 @@ public class MachineryController : ControllerBase
                 expense.MachineName = newName;
                 expense.UpdatedAt = DateTime.UtcNow;
             }
+
+            var linkedRentals = await _db.MachineryRentals.Where(r => r.MachineryId == id).ToListAsync(cancellationToken);
+            foreach (var rental in linkedRentals)
+            {
+                rental.MachineName = newName;
+                rental.UpdatedAt = DateTime.UtcNow;
+            }
         }
 
         await _db.SaveChangesAsync(cancellationToken);
@@ -357,6 +364,18 @@ public class MachineryController : ControllerBase
             rentalsQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
                 ? rentalsQuery.Where(r => r.TenantId == scope.TenantId)
                 : rentalsQuery.Where(r => r.TenantId == null);
+
+            if (scope.RequiresOwnerFilter)
+            {
+                if (scope.UserId.HasValue && scope.FarmerId.HasValue)
+                    rentalsQuery = rentalsQuery.Where(r => r.OwnerUserId == scope.UserId.Value || r.FarmerId == scope.FarmerId.Value);
+                else if (scope.UserId.HasValue)
+                    rentalsQuery = rentalsQuery.Where(r => r.OwnerUserId == scope.UserId.Value);
+                else if (scope.FarmerId.HasValue)
+                    rentalsQuery = rentalsQuery.Where(r => r.FarmerId == scope.FarmerId.Value);
+                else
+                    rentalsQuery = rentalsQuery.Where(_ => false);
+            }
         }
         var totalRentalRevenue = await rentalsQuery.SumAsync(r => (decimal?)r.TotalCharge, cancellationToken) ?? 0m;
 

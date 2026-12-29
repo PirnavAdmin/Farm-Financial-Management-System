@@ -406,6 +406,29 @@ function writeStorage(key, data) {
   }
 }
 
+function isHttpResponseError(err) {
+  return Boolean(err && err.response);
+}
+
+function rethrowHttpError(err) {
+  const msg =
+    err?.response?.data?.message ||
+    err?.response?.data?.title ||
+    err?.friendlyMessage ||
+    err?.message ||
+    'Request failed';
+  const wrapped = new Error(msg);
+  wrapped.response = err.response;
+  wrapped.friendlyMessage = msg;
+  throw wrapped;
+}
+
+function parseOptionalInt(val) {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
 export function normalizeLabourRecord(raw, index = 0) {
   if (!raw || typeof raw !== 'object') return raw;
   const id = raw.id ?? raw.Id ?? raw.labourId ?? raw.labour_id ?? raw.LabourId ?? index + 1;
@@ -590,7 +613,7 @@ export const labourService = {
     try {
       const res = await api.get('/api/Labours');
       const data = Array.isArray(res.data) ? res.data : res.data?.data;
-      if (Array.isArray(data) && data.length > 0) {
+      if (Array.isArray(data)) {
         const normalizedServer = data.map((item, idx) => normalizeLabourRecord(item, idx));
         const serverKeys = new Set(
           normalizedServer.map((s) => `${String(s.labourName || '').trim().toLowerCase()}|${String(s.mobile || '').trim()}`)
@@ -602,11 +625,9 @@ export const labourService = {
         writeStorage(STORAGE_KEYS.LABOURS, merged);
         return merged;
       }
-      if (Array.isArray(data) && data.length === 0 && pendingLocal.length > 0) {
-        return pendingLocal;
-      }
-    } catch {
-      // Backend not yet hosting /api/Labours or offline, use persistent store
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // Backend offline, use persistent store
     }
     return localList;
   },
@@ -614,8 +635,10 @@ export const labourService = {
   getLabourById: async (id) => {
     try {
       const res = await api.get(`/api/Labours/${id}`);
-      return res.data?.data || res.data;
-    } catch {
+      const live = res.data?.data || res.data;
+      return live ? normalizeLabourRecord(live) : null;
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       const list = readStorage(STORAGE_KEYS.LABOURS, SEED_LABOURS);
       return list.find((item) => String(item.id) === String(id)) || null;
     }
@@ -674,7 +697,7 @@ export const labourService = {
     const index = list.findIndex((item) => String(item.id) === String(id));
     if (index === -1) throw new Error('Labour record not found');
 
-    const updatedLabour = {
+    let updatedLabour = {
       ...list[index],
       ...labourData,
       id: list[index].id,
@@ -684,9 +707,12 @@ export const labourService = {
     };
 
     try {
-      await api.put(`/api/Labours/${id}`, updatedLabour);
-    } catch {
-      // Persist locally
+      const res = await api.put(`/api/Labours/${id}`, updatedLabour);
+      const saved = res?.data?.data || res?.data;
+      if (saved) updatedLabour = { ...normalizeLabourRecord({ ...updatedLabour, ...saved }), pendingSync: false };
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      updatedLabour = { ...updatedLabour, pendingSync: true };
     }
 
     list[index] = updatedLabour;
@@ -697,8 +723,9 @@ export const labourService = {
   deleteLabour: async (id) => {
     try {
       await api.delete(`/api/Labours/${id}`);
-    } catch {
-      // Ignore API failure
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // Offline fallback
     }
     const list = readStorage(STORAGE_KEYS.LABOURS, SEED_LABOURS);
     const updated = list.filter((item) => String(item.id) !== String(id));
@@ -719,11 +746,12 @@ export const labourService = {
     try {
       const res = await api.get('/api/LabourWorkTypes');
       const data = Array.isArray(res.data) ? res.data : res.data?.data;
-      if (Array.isArray(data) && data.length > 0) {
+      if (Array.isArray(data)) {
         writeStorage(STORAGE_KEYS.WORK_TYPES, data);
         return data;
       }
-    } catch {
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       // fallback
     }
     return readStorage(STORAGE_KEYS.WORK_TYPES, SEED_WORK_TYPES);
@@ -734,7 +762,7 @@ export const labourService = {
     const nextId = list.reduce((max, w) => Math.max(max, Number(w.id) || 0), 0) + 1;
     const nextCode = `LWT-${String(nextId).padStart(3, '0')}`;
 
-    const newWorkType = {
+    let newWorkType = {
       id: nextId,
       code: workTypeData.code || nextCode,
       workTypeName: workTypeData.workTypeName?.trim(),
@@ -745,9 +773,15 @@ export const labourService = {
     };
 
     try {
-      await api.post('/api/LabourWorkTypes', newWorkType);
-    } catch {
-      // Local fallback
+      const { id: _localId, ...apiPayload } = newWorkType;
+      const res = await api.post('/api/LabourWorkTypes', apiPayload);
+      const created = res?.data?.data || res?.data;
+      if (created && (created.id ?? created.Id)) {
+        newWorkType = { ...newWorkType, ...created, pendingSync: false };
+      }
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      newWorkType = { ...newWorkType, pendingSync: true };
     }
 
     const updated = [...list, newWorkType];
@@ -760,7 +794,7 @@ export const labourService = {
     const index = list.findIndex((item) => String(item.id) === String(id));
     if (index === -1) throw new Error('Work type not found');
 
-    const updated = {
+    let updated = {
       ...list[index],
       ...workTypeData,
       id: list[index].id,
@@ -769,9 +803,12 @@ export const labourService = {
     };
 
     try {
-      await api.put(`/api/LabourWorkTypes/${id}`, updated);
-    } catch {
-      // Local fallback
+      const res = await api.put(`/api/LabourWorkTypes/${id}`, updated);
+      const saved = res?.data?.data || res?.data;
+      if (saved) updated = { ...updated, ...saved, pendingSync: false };
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      updated = { ...updated, pendingSync: true };
     }
 
     list[index] = updated;
@@ -782,7 +819,8 @@ export const labourService = {
   deleteWorkType: async (id) => {
     try {
       await api.delete(`/api/LabourWorkTypes/${id}`);
-    } catch {
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       // Local fallback
     }
     const list = readStorage(STORAGE_KEYS.WORK_TYPES, SEED_WORK_TYPES);
@@ -809,7 +847,7 @@ export const labourService = {
     try {
       const res = await api.get('/api/LabourAttendance');
       const data = Array.isArray(res.data) ? res.data : res.data?.data;
-      if (Array.isArray(data) && data.length > 0) {
+      if (Array.isArray(data)) {
         const normalizedServer = data.map((item, idx) => normalizeAttendanceRecord(item, idx));
         const serverKeys = new Set(
           normalizedServer.map((s) => `${s.date}|${s.labourId}|${s.workType}|${s.unitsWorked}|${s.amount}`)
@@ -823,7 +861,8 @@ export const labourService = {
         writeStorage(STORAGE_KEYS.ATTENDANCE, merged);
         return merged;
       }
-    } catch {
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       // fallback
     }
     return readStorage(STORAGE_KEYS.ATTENDANCE, SEED_ATTENDANCE).map((item, idx) => normalizeAttendanceRecord(item, idx));
@@ -878,13 +917,15 @@ export const labourService = {
     });
 
     try {
-      const { id: _localId, ...apiPayload } = newRecord;
+      const { id: _localId, ...rest } = newRecord;
+      const apiPayload = { ...rest, attendanceDate: newRecord.date };
       const res = await api.post('/api/LabourAttendance', apiPayload);
       const created = res?.data?.data || res?.data;
       if (created && created.id) {
-        newRecord = { ...newRecord, ...created, pendingSync: false };
+        newRecord = { ...normalizeAttendanceRecord({ ...newRecord, ...created }), pendingSync: false };
       }
-    } catch {
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       newRecord = { ...newRecord, pendingSync: true };
     }
 
@@ -941,13 +982,17 @@ export const labourService = {
       amount
     });
 
+    let savedUpdated = updated;
     try {
-      await api.put(`/api/LabourAttendance/${id}`, updated);
-    } catch {
-      // Local fallback
+      const res = await api.put(`/api/LabourAttendance/${id}`, { ...updated, attendanceDate: updated.date });
+      const serverData = res?.data?.data || res?.data;
+      if (serverData) savedUpdated = { ...normalizeAttendanceRecord({ ...updated, ...serverData }), pendingSync: false };
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      savedUpdated = { ...updated, pendingSync: true };
     }
 
-    const nextList = [updated, ...list.filter((_, idx) => idx !== index)];
+    const nextList = [savedUpdated, ...list.filter((_, idx) => idx !== index)];
     writeStorage(STORAGE_KEYS.ATTENDANCE, nextList);
     return updated;
   },
@@ -1081,7 +1126,8 @@ export const labourService = {
   deleteAttendance: async (id) => {
     try {
       await api.delete(`/api/LabourAttendance/${id}`);
-    } catch {
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       // Local fallback
     }
     const list = readStorage(STORAGE_KEYS.ATTENDANCE, SEED_ATTENDANCE);
@@ -1095,11 +1141,12 @@ export const labourService = {
     try {
       const res = await api.get('/api/LabourPayments');
       const data = Array.isArray(res.data) ? res.data : res.data?.data;
-      if (Array.isArray(data) && data.length > 0) {
+      if (Array.isArray(data)) {
         writeStorage(STORAGE_KEYS.PAYMENTS, data);
         return data;
       }
-    } catch {
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       // fallback
     }
     return readStorage(STORAGE_KEYS.PAYMENTS, SEED_PAYMENTS);
@@ -1112,7 +1159,7 @@ export const labourService = {
 
     const amountPaid = Math.max(0, Number(paymentData.amountPaid) || 0);
 
-    const newPayment = {
+    let newPayment = {
       id: nextId,
       paymentCode: paymentData.paymentCode || nextCode,
       paymentDate: paymentData.paymentDate || new Date().toISOString().split('T')[0],
@@ -1120,16 +1167,24 @@ export const labourService = {
       labourName: paymentData.labourName || 'Unknown Labourer',
       amountPaid,
       paymentMode: paymentData.paymentMode || 'Cash',
+      bankAccountId: parseOptionalInt(paymentData.bankAccountId),
+      cashAccountId: parseOptionalInt(paymentData.cashAccountId),
       referenceNo: paymentData.referenceNo?.trim() || '',
-      periodStart: paymentData.periodStart || '',
-      periodEnd: paymentData.periodEnd || '',
+      periodStart: paymentData.periodStart || null,
+      periodEnd: paymentData.periodEnd || null,
       notes: paymentData.notes?.trim() || ''
     };
 
     try {
-      await api.post('/api/LabourPayments', newPayment);
-    } catch {
-      // Local fallback
+      const { id: _localId, ...apiPayload } = newPayment;
+      const res = await api.post('/api/LabourPayments', apiPayload);
+      const created = res?.data?.data || res?.data;
+      if (created && (created.id ?? created.Id)) {
+        newPayment = { ...newPayment, ...created, pendingSync: false };
+      }
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      newPayment = { ...newPayment, pendingSync: true };
     }
 
     const updated = [newPayment, ...list];
@@ -1142,18 +1197,26 @@ export const labourService = {
     const index = list.findIndex((item) => String(item.id) === String(id));
     if (index === -1) throw new Error('Payment record not found');
 
-    const updated = {
+    let updated = {
       ...list[index],
       ...paymentData,
       id: list[index].id,
       paymentCode: list[index].paymentCode,
-      amountPaid: Math.max(0, Number(paymentData.amountPaid) || list[index].amountPaid)
+      labourId: Number(paymentData.labourId ?? list[index].labourId),
+      amountPaid: Math.max(0, Number(paymentData.amountPaid) || list[index].amountPaid),
+      bankAccountId: parseOptionalInt(paymentData.bankAccountId ?? list[index].bankAccountId),
+      cashAccountId: parseOptionalInt(paymentData.cashAccountId ?? list[index].cashAccountId),
+      periodStart: paymentData.periodStart || null,
+      periodEnd: paymentData.periodEnd || null
     };
 
     try {
-      await api.put(`/api/LabourPayments/${id}`, updated);
-    } catch {
-      // Local fallback
+      const res = await api.put(`/api/LabourPayments/${id}`, updated);
+      const saved = res?.data?.data || res?.data;
+      if (saved) updated = { ...updated, ...saved, pendingSync: false };
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      updated = { ...updated, pendingSync: true };
     }
 
     list[index] = updated;
@@ -1164,13 +1227,35 @@ export const labourService = {
   deletePayment: async (id) => {
     try {
       await api.delete(`/api/LabourPayments/${id}`);
-    } catch {
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       // Local fallback
     }
     const list = readStorage(STORAGE_KEYS.PAYMENTS, SEED_PAYMENTS);
     const updated = list.filter((item) => String(item.id) !== String(id));
     writeStorage(STORAGE_KEYS.PAYMENTS, updated);
     return { success: true };
+  },
+
+  getLabourBalances: async () => {
+    try {
+      const res = await api.get('/api/Labours/balances');
+      const data = Array.isArray(res.data) ? res.data : res.data?.data;
+      if (Array.isArray(data)) return data;
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+    }
+    return null;
+  },
+
+  getLabourSummary: async () => {
+    try {
+      const res = await api.get('/api/Labours/summary');
+      if (res.data) return res.data;
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+    }
+    return null;
   },
 
   // ── 5. Balances & Financial Calculations ─────────

@@ -48,6 +48,7 @@ import {
 } from '../../services/machineryService.js';
 import { farmerService } from '../../services/farmerService.js';
 import { supplierService } from '../../services/supplierService.js';
+import api from '../../services/api.js';
 import TableActionMenu from '../../TableActionMenu.jsx';
 import { useLocalization } from '../../LocalizationContext.jsx';
 import {
@@ -142,7 +143,10 @@ const EMPTY_RENTAL_FORM = {
   purpose: 'Field Ploughing & Land Preparation',
   photos: [],
   notes: '',
-  status: 'Active'
+  status: 'Active',
+  paymentStatus: 'Pending',
+  bankAccountId: '',
+  cashAccountId: ''
 };
 
 const EMPTY_EXPENSE_FORM = {
@@ -157,6 +161,10 @@ const EMPTY_EXPENSE_FORM = {
   receiptPhoto: '',
   additionalPhotos: [],
   operator: '',
+  paymentMode: 'Cash',
+  paymentStatus: 'Paid',
+  bankAccountId: '',
+  cashAccountId: '',
   notes: ''
 };
 
@@ -224,6 +232,12 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
   const [viewingExpense, setViewingExpense] = useState(null);
 
   const [deleteConfirm, setDeleteConfirm] = useState(null); // { type: 'machine' | 'rental' | 'expense', item }
+  const [summaryData, setSummaryData] = useState(null);
+  const [roiList, setRoiList] = useState([]);
+  const [loadingRoi, setLoadingRoi] = useState(false);
+  const [bankAccounts, setBankAccounts] = useState([]);
+  const [cashAccounts, setCashAccounts] = useState([]);
+  const [saving, setSaving] = useState(false);
 
   // Full-screen Image Lightbox
   const [lightboxImage, setLightboxImage] = useState(null);
@@ -279,6 +293,33 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
     }
   }, []);
 
+  const fetchSummaryAndRoi = useCallback(async () => {
+    setLoadingRoi(true);
+    try {
+      const [summary, roi] = await Promise.all([
+        machineryService.getMachinerySummary().catch(() => null),
+        machineryService.getFleetRoi().catch(() => [])
+      ]);
+      if (summary) setSummaryData(summary);
+      setRoiList(Array.isArray(roi) ? roi : []);
+    } finally {
+      setLoadingRoi(false);
+    }
+  }, []);
+
+  const fetchAccounts = useCallback(async () => {
+    try {
+      const [bRes, cRes] = await Promise.all([
+        api.get('/api/BankAccounts').then(r => Array.isArray(r.data) ? r.data : (r.data?.items || r.data?.data || [])).catch(() => []),
+        api.get('/api/CashAccounts').then(r => Array.isArray(r.data) ? r.data : (r.data?.items || r.data?.data || [])).catch(() => [])
+      ]);
+      setBankAccounts(Array.isArray(bRes) ? bRes : []);
+      setCashAccounts(Array.isArray(cRes) ? cRes : []);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const fetchLookups = useCallback(async () => {
     try {
       const types = machineryService.getMachineTypes();
@@ -309,7 +350,9 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
     fetchExpenses();
     fetchLookups();
     fetchFarmersAndSuppliers();
-  }, [fetchMachinery, fetchRentals, fetchExpenses, fetchLookups, fetchFarmersAndSuppliers]);
+    fetchSummaryAndRoi();
+    fetchAccounts();
+  }, [fetchMachinery, fetchRentals, fetchExpenses, fetchLookups, fetchFarmersAndSuppliers, fetchSummaryAndRoi, fetchAccounts]);
 
   // ─── Navigation Switch ────────────────────────────────────────────────────
   const navigateTo = (screenKey) => {
@@ -429,15 +472,17 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
     const currentlyRented = activeRentals.length > 0
       ? (rentedFromActiveRentals > 0 ? rentedFromActiveRentals : activeRentalMachineIds.size)
       : 0;
-    const available = Math.max(0, totalMachines - currentlyRented);
-    const rented = currentlyRented;
     const underRepair = machineryList.filter((m) => m.status === 'Under Repair').length;
     const retired = machineryList.filter((m) => m.status === 'Retired').length;
+    const available = Math.max(0, totalMachines - currentlyRented - underRepair - retired);
+    const rented = currentlyRented;
     const totalAssetVal = machineryList.reduce((s, m) => s + (Number(m.currentValue) || 0), 0);
 
     const activeRentalsCount = activeRentals.length;
     const scheduledRentalsCount = rentalsList.filter((r) => r.status === 'Scheduled').length;
-    const totalRentalRevenue = rentalsList.reduce((s, r) => s + (Number(r.totalCharge) || 0), 0);
+    const totalRentalRevenue = rentalsList
+      .filter((r) => r.status !== 'Cancelled')
+      .reduce((s, r) => s + (Number(r.totalCharge) || 0), 0);
 
     const totalExpenseAmount = expensesList.reduce((s, e) => s + (Number(e.amount) || 0), 0);
     const fuelExpenseAmount = expensesList.filter((e) => e.expenseType === 'Fuel').reduce((s, e) => s + (Number(e.amount) || 0), 0);
@@ -618,6 +663,8 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
     }
     setMachineFormErrors({});
 
+    if (saving) return;
+    setSaving(true);
     try {
       if (editingMachine) {
         await machineryService.updateMachine(editingMachine.id, machineFormData);
@@ -627,10 +674,12 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
         showToast(`Machine ${machineFormData.machineName} added to directory`);
       }
       setIsMachineFormOpen(false);
-      fetchMachinery();
+      await Promise.all([fetchMachinery(), fetchSummaryAndRoi()]);
       fetchLookups();
     } catch (err) {
       showToast(err.message || 'Error saving machine', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -731,7 +780,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
       purpose: rental.purpose || '',
       photos: Array.isArray(rental.photos) ? rental.photos : [],
       notes: rental.notes || '',
-      status: rental.status || 'Active'
+      status: rental.status || 'Active',
+      paymentStatus: rental.paymentStatus || 'Pending',
+      bankAccountId: rental.bankAccountId ? String(rental.bankAccountId) : '',
+      cashAccountId: rental.cashAccountId ? String(rental.cashAccountId) : ''
     });
     setRentalFormErrors(
       rental.machineryId && !effectiveRate
@@ -977,6 +1029,8 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
       machineType: targetMachine?.machineType || 'Tractor'
     };
 
+    if (saving) return;
+    setSaving(true);
     try {
       if (editingRental) {
         await machineryService.updateRental(editingRental.id, payload);
@@ -986,10 +1040,11 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
         showToast(`Rental ${payload.rentalCode || ''} booked successfully`);
       }
       setIsRentalModalOpen(false);
-      fetchRentals();
-      fetchMachinery();
+      await Promise.all([fetchRentals(), fetchMachinery(), fetchSummaryAndRoi()]);
     } catch (err) {
       showToast(err.message || 'Error booking rental', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1020,6 +1075,10 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
       receiptPhoto: expense.receiptPhoto || '',
       additionalPhotos: Array.isArray(expense.additionalPhotos) ? expense.additionalPhotos : [],
       operator: expense.operator || '',
+      paymentMode: expense.paymentMode || 'Cash',
+      paymentStatus: expense.paymentStatus || 'Paid',
+      bankAccountId: expense.bankAccountId ? String(expense.bankAccountId) : '',
+      cashAccountId: expense.cashAccountId ? String(expense.cashAccountId) : '',
       notes: expense.notes || ''
     });
     setExpenseFormErrors({});
@@ -1056,6 +1115,8 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
       machineName: targetMachine?.machineName || 'Machine'
     };
 
+    if (saving) return;
+    setSaving(true);
     try {
       if (editingExpense) {
         await machineryService.updateExpense(editingExpense.id, payload);
@@ -1065,10 +1126,11 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
         showToast('Machinery operating expense recorded');
       }
       setIsExpenseModalOpen(false);
-      fetchExpenses();
-      fetchMachinery();
+      await Promise.all([fetchExpenses(), fetchMachinery(), fetchSummaryAndRoi()]);
     } catch (err) {
       showToast(err.message || 'Error recording expense', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1079,17 +1141,15 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
       if (deleteConfirm.type === 'machine') {
         await machineryService.deleteMachine(deleteConfirm.item.id);
         showToast(`Machine ${deleteConfirm.item.machineName} deleted`);
-        fetchMachinery();
+        await Promise.all([fetchMachinery(), fetchSummaryAndRoi()]);
       } else if (deleteConfirm.type === 'rental') {
         await machineryService.deleteRental(deleteConfirm.item.id);
         showToast(`Rental ${deleteConfirm.item.rentalCode} deleted`);
-        fetchRentals();
-        fetchMachinery();
+        await Promise.all([fetchRentals(), fetchMachinery(), fetchSummaryAndRoi()]);
       } else if (deleteConfirm.type === 'expense') {
         await machineryService.deleteExpense(deleteConfirm.item.id);
         showToast('Expense record deleted');
-        fetchExpenses();
-        fetchMachinery();
+        await Promise.all([fetchExpenses(), fetchMachinery(), fetchSummaryAndRoi()]);
       }
     } catch (err) {
       showToast(err.message || 'Failed to delete record', 'error');
@@ -1651,6 +1711,149 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     </div>
                   </div>
 
+                  {/* Payment Status */}
+                  <div className="mch-field">
+                    <label className="mch-label">{t('Payment Status')}</label>
+                    <div className="mch-select-wrap">
+                      <select
+                        className="mch-select"
+                        value={rentalFormData.paymentStatus || 'Pending'}
+                        onChange={(e) => setRentalFormData({ ...rentalFormData, paymentStatus: e.target.value })}
+                      >
+                        <option value="Pending">{t('Pending')}</option>
+                        <option value="Partial">{t('Partial')}</option>
+                        <option value="Paid">{t('Paid')}</option>
+                      </select>
+                      <ChevronDown size={14} className="mch-select-arrow" />
+                    </div>
+                  </div>
+
+                  {rentalFormData.paymentStatus === 'Paid' && (
+                    <>
+                      <div className="mch-field">
+                        <label className="mch-label">{t('Deposit to Bank Account')}</label>
+                        <div className="mch-select-wrap">
+                          <select
+                            className="mch-select"
+                            value={rentalFormData.bankAccountId || ''}
+                            onChange={(e) => setRentalFormData({ ...rentalFormData, bankAccountId: e.target.value, cashAccountId: '' })}
+                          >
+                            <option value="">{t('-- Optional: Select Bank Account --')}</option>
+                            {bankAccounts.map((acc) => (
+                              <option key={acc.id} value={String(acc.id)}>
+                                {acc.bankName || acc.accountName || `Bank #${acc.id}`}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown size={14} className="mch-select-arrow" />
+                        </div>
+                      </div>
+                      <div className="mch-field">
+                        <label className="mch-label">{t('Or Deposit to Cash Account')}</label>
+                        <div className="mch-select-wrap">
+                          <select
+                            className="mch-select"
+                            value={rentalFormData.cashAccountId || ''}
+                            onChange={(e) => setRentalFormData({ ...rentalFormData, cashAccountId: e.target.value, bankAccountId: '' })}
+                          >
+                            <option value="">{t('-- Optional: Select Cash Account --')}</option>
+                            {cashAccounts.map((acc) => (
+                              <option key={acc.id} value={String(acc.id)}>
+                                {acc.accountName || acc.name || `Cash #${acc.id}`}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown size={14} className="mch-select-arrow" />
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  {/* Operator & Payment Info */}
+                  <div className="mch-field">
+                    <label className="mch-label">{t('Operator / Driver')}</label>
+                    <input
+                      type="text"
+                      className="mch-input"
+                      placeholder={t('e.g. Ramesh')}
+                      value={expenseFormData.operator || ''}
+                      onChange={(e) => setExpenseFormData({ ...expenseFormData, operator: e.target.value })}
+                    />
+                  </div>
+
+                  <div className="mch-field">
+                    <label className="mch-label">{t('Payment Mode & Status')}</label>
+                    <div className="mch-input-group">
+                      <select
+                        value={expenseFormData.paymentMode || 'Cash'}
+                        onChange={(e) => {
+                          const mode = e.target.value;
+                          setExpenseFormData({
+                            ...expenseFormData,
+                            paymentMode: mode,
+                            bankAccountId: mode === 'Cash' ? '' : expenseFormData.bankAccountId,
+                            cashAccountId: mode === 'Cash' ? expenseFormData.cashAccountId : ''
+                          });
+                        }}
+                      >
+                        <option value="Cash">{t('Cash')}</option>
+                        <option value="UPI">{t('UPI')}</option>
+                        <option value="Bank Transfer">{t('Bank Transfer')}</option>
+                        <option value="Card">{t('Card')}</option>
+                      </select>
+                      <div className="mch-input-group-divider" />
+                      <select
+                        value={expenseFormData.paymentStatus || 'Paid'}
+                        onChange={(e) => setExpenseFormData({ ...expenseFormData, paymentStatus: e.target.value })}
+                      >
+                        <option value="Paid">{t('Paid')}</option>
+                        <option value="Pending">{t('Pending')}</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {expenseFormData.paymentStatus !== 'Pending' && (
+                    expenseFormData.paymentMode === 'Cash' ? (
+                      <div className="mch-field">
+                        <label className="mch-label">{t('Cash Account')}</label>
+                        <div className="mch-select-wrap">
+                          <select
+                            className="mch-select"
+                            value={expenseFormData.cashAccountId || ''}
+                            onChange={(e) => setExpenseFormData({ ...expenseFormData, cashAccountId: e.target.value })}
+                          >
+                            <option value="">{t('-- Optional: Select Cash Account --')}</option>
+                            {cashAccounts.map((acc) => (
+                              <option key={acc.id} value={String(acc.id)}>
+                                {acc.accountName || acc.name || `Cash #${acc.id}`}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown size={14} className="mch-select-arrow" />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mch-field">
+                        <label className="mch-label">{t('Bank Account')}</label>
+                        <div className="mch-select-wrap">
+                          <select
+                            className="mch-select"
+                            value={expenseFormData.bankAccountId || ''}
+                            onChange={(e) => setExpenseFormData({ ...expenseFormData, bankAccountId: e.target.value })}
+                          >
+                            <option value="">{t('-- Optional: Select Bank Account --')}</option>
+                            {bankAccounts.map((acc) => (
+                              <option key={acc.id} value={String(acc.id)}>
+                                {acc.bankName || acc.accountName || `Bank #${acc.id}`}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown size={14} className="mch-select-arrow" />
+                        </div>
+                      </div>
+                    )
+                  )}
+
                   {/* Notes */}
                   <div className="mch-field">
                     <label className="mch-label">{t('Notes & Handover Terms')}</label>
@@ -1711,12 +1914,14 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
             {currentScreen === 'rentals' && t('Farmer Machinery Rental')}
             {currentScreen === 'expenses' && t('Machinery Expenses')}
             {currentScreen === 'details' && t('Machinery Details')}
+            {currentScreen === 'roi' && t('Fleet ROI & Profitability')}
           </h1>
           <p className="mch-subtitle">
             {currentScreen === 'hub' && t('Manage farm machinery records, rental bookings, maintenance, and operating expenses in one place.')}
             {currentScreen === 'rentals' && t('Schedule, book, and audit farmer equipment assignments, land acreage, rates, and conflict checks.')}
             {currentScreen === 'expenses' && t('Track fuel refills, servicing, breakdown repairs, workshop bills, and machinery maintenance.')}
             {currentScreen === 'details' && t('Add, view, audit, and maintain farm equipment specifications, valuation, photos, and operational status.')}
+            {currentScreen === 'roi' && t('Review asset purchase costs, current valuation, rental revenue, operating expenses, and net ROI.')}
           </p>
         </div>
 
@@ -1807,6 +2012,16 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
           <Receipt size={15} style={{ marginRight: 6 }} />
           <span>{t('Machinery Expenses')}</span>
           <span className="mch-tab-badge">{expensesList.length}</span>
+        </button>
+
+        <button
+          className={`mch-tab-btn ${currentScreen === 'roi' ? 'active' : ''}`}
+          type="button"
+          onClick={() => navigateTo('roi')}
+        >
+          <IndianRupee size={15} style={{ marginRight: 6 }} />
+          <span>{t('Fleet ROI')}</span>
+          <span className="mch-tab-badge">{roiList.length}</span>
         </button>
       </div>
 
@@ -2775,6 +2990,78 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
         </>
       )}
 
+      {/* ── SCREEN: FLEET ROI & PROFITABILITY ────────────────────────────── */}
+      {currentScreen === 'roi' && (
+        <section className="mch-table-card">
+          <div className="mch-table-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+            <div>
+              <h3 style={{ margin: 0 }}>{t('Fleet ROI & Maintenance Analysis')}</h3>
+              {summaryData && (
+                <p style={{ margin: '4px 0 0', fontSize: '12.5px', color: '#64748b' }}>
+                  {t('Purchase Cost')}: <strong>{formatINR(summaryData.totalPurchaseCost)}</strong> •{' '}
+                  {t('Current Value')}: <strong>{formatINR(summaryData.totalCurrentValue)}</strong> •{' '}
+                  {t('Rental Revenue')}: <strong>{formatINR(summaryData.totalRentalRevenue)}</strong> •{' '}
+                  {t('Operating Expenses')}: <strong>{formatINR(summaryData.totalExpenseAmount)}</strong>
+                </p>
+              )}
+            </div>
+            <button type="button" className="mch-btn-secondary" onClick={fetchSummaryAndRoi} disabled={loadingRoi}>
+              {loadingRoi ? t('Refreshing...') : t('Refresh ROI')}
+            </button>
+          </div>
+          <div className="mch-table-wrap">
+            <table className="mch-table">
+              <thead>
+                <tr>
+                  <th>{t('CODE')}</th>
+                  <th>{t('MACHINE')}</th>
+                  <th>{t('PURCHASE COST')}</th>
+                  <th>{t('CURRENT VALUE')}</th>
+                  <th>{t('RENTAL REVENUE')}</th>
+                  <th>{t('MAINTENANCE / EXPENSES')}</th>
+                  <th>{t('MAINT. TO COST %')}</th>
+                  <th>{t('ESTIMATED NET VALUE')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loadingRoi ? (
+                  <tr>
+                    <td colSpan="8" className="mch-empty-state">
+                      <strong>{t('Loading Fleet ROI metrics...')}</strong>
+                    </td>
+                  </tr>
+                ) : roiList.length === 0 ? (
+                  <tr>
+                    <td colSpan="8" className="mch-empty-state">
+                      <strong>{t('No machinery ROI records available')}</strong>
+                    </td>
+                  </tr>
+                ) : (
+                  roiList.map((row) => (
+                    <tr key={row.id}>
+                      <td><span className="mch-code-badge">{row.machineCode}</span></td>
+                      <td>
+                        <strong>{row.machineName}</strong>
+                        <div style={{ fontSize: '11px', color: '#64748b' }}>{t(row.machineType)} • {t(row.status)}</div>
+                      </td>
+                      <td><span className="mch-amount">{formatINR(row.purchaseCost)}</span></td>
+                      <td><span className="mch-amount">{formatINR(row.currentValue)}</span></td>
+                      <td><span className="mch-amount" style={{ color: '#15803d', fontWeight: 600 }}>{formatINR(row.totalRentalRevenue || 0)}</span></td>
+                      <td>
+                        <span className="mch-amount" style={{ color: '#b45309' }}>{formatINR(row.totalMaintenanceCost || 0)}</span>
+                        <div style={{ fontSize: '11px', color: '#64748b' }}>{row.expenseCount || 0} {t('entries')}</div>
+                      </td>
+                      <td>{Number(row.maintenanceToCostRatio || 0).toFixed(2)}%</td>
+                      <td><span className="mch-amount val-amount">{formatINR(row.estimatedNetValue || 0)}</span></td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       {/* ──────────────────────────────────────────────────────────────────── */}
       {/* ── MODAL 1: ADD / EDIT MACHINERY RECORD ──────────────────────────── */}
       {/* ──────────────────────────────────────────────────────────────────── */}
@@ -3117,6 +3404,91 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     </div>
                   </div>
 
+                  {/* Operator & Payment Info */}
+                  <div className="mch-field">
+                    <label className="mch-label">{t('Operator / Driver')}</label>
+                    <input
+                      type="text"
+                      className="mch-input"
+                      placeholder={t('e.g. Ramesh')}
+                      value={expenseFormData.operator || ''}
+                      onChange={(e) => setExpenseFormData({ ...expenseFormData, operator: e.target.value })}
+                    />
+                  </div>
+
+                  <div className="mch-field">
+                    <label className="mch-label">{t('Payment Mode & Status')}</label>
+                    <div className="mch-input-group">
+                      <select
+                        value={expenseFormData.paymentMode || 'Cash'}
+                        onChange={(e) => {
+                          const mode = e.target.value;
+                          setExpenseFormData({
+                            ...expenseFormData,
+                            paymentMode: mode,
+                            bankAccountId: mode === 'Cash' ? '' : expenseFormData.bankAccountId,
+                            cashAccountId: mode === 'Cash' ? expenseFormData.cashAccountId : ''
+                          });
+                        }}
+                      >
+                        <option value="Cash">{t('Cash')}</option>
+                        <option value="UPI">{t('UPI')}</option>
+                        <option value="Bank Transfer">{t('Bank Transfer')}</option>
+                        <option value="Card">{t('Card')}</option>
+                      </select>
+                      <div className="mch-input-group-divider" />
+                      <select
+                        value={expenseFormData.paymentStatus || 'Paid'}
+                        onChange={(e) => setExpenseFormData({ ...expenseFormData, paymentStatus: e.target.value })}
+                      >
+                        <option value="Paid">{t('Paid')}</option>
+                        <option value="Pending">{t('Pending')}</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {expenseFormData.paymentStatus !== 'Pending' && (
+                    expenseFormData.paymentMode === 'Cash' ? (
+                      <div className="mch-field">
+                        <label className="mch-label">{t('Cash Account')}</label>
+                        <div className="mch-select-wrap">
+                          <select
+                            className="mch-select"
+                            value={expenseFormData.cashAccountId || ''}
+                            onChange={(e) => setExpenseFormData({ ...expenseFormData, cashAccountId: e.target.value })}
+                          >
+                            <option value="">{t('-- Optional: Select Cash Account --')}</option>
+                            {cashAccounts.map((acc) => (
+                              <option key={acc.id} value={String(acc.id)}>
+                                {acc.accountName || acc.name || `Cash #${acc.id}`}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown size={14} className="mch-select-arrow" />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mch-field">
+                        <label className="mch-label">{t('Bank Account')}</label>
+                        <div className="mch-select-wrap">
+                          <select
+                            className="mch-select"
+                            value={expenseFormData.bankAccountId || ''}
+                            onChange={(e) => setExpenseFormData({ ...expenseFormData, bankAccountId: e.target.value })}
+                          >
+                            <option value="">{t('-- Optional: Select Bank Account --')}</option>
+                            {bankAccounts.map((acc) => (
+                              <option key={acc.id} value={String(acc.id)}>
+                                {acc.bankName || acc.accountName || `Bank #${acc.id}`}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown size={14} className="mch-select-arrow" />
+                        </div>
+                      </div>
+                    )
+                  )}
+
                   {/* Notes */}
                   <div className="mch-field full">
                     <label className="mch-label">{t('Notes & Maintenance Guidelines')}</label>
@@ -3137,8 +3509,8 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 <button type="button" className="mch-btn-secondary" onClick={() => setIsMachineFormOpen(false)}>
                   {t('Cancel')}
                 </button>
-                <button type="submit" className="mch-btn-primary">
-                  {editingMachine ? t('Save Changes') : t('Create Machinery Record')}
+                <button type="submit" className="mch-btn-primary" disabled={saving}>
+                  {saving ? t('Saving...') : (editingMachine ? t('Save Changes') : t('Create Machinery Record'))}
                 </button>
               </div>
             </form>
@@ -3380,6 +3752,91 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                     </div>
                   </div>
 
+                  {/* Operator & Payment Info */}
+                  <div className="mch-field">
+                    <label className="mch-label">{t('Operator / Driver')}</label>
+                    <input
+                      type="text"
+                      className="mch-input"
+                      placeholder={t('e.g. Ramesh')}
+                      value={expenseFormData.operator || ''}
+                      onChange={(e) => setExpenseFormData({ ...expenseFormData, operator: e.target.value })}
+                    />
+                  </div>
+
+                  <div className="mch-field">
+                    <label className="mch-label">{t('Payment Mode & Status')}</label>
+                    <div className="mch-input-group">
+                      <select
+                        value={expenseFormData.paymentMode || 'Cash'}
+                        onChange={(e) => {
+                          const mode = e.target.value;
+                          setExpenseFormData({
+                            ...expenseFormData,
+                            paymentMode: mode,
+                            bankAccountId: mode === 'Cash' ? '' : expenseFormData.bankAccountId,
+                            cashAccountId: mode === 'Cash' ? expenseFormData.cashAccountId : ''
+                          });
+                        }}
+                      >
+                        <option value="Cash">{t('Cash')}</option>
+                        <option value="UPI">{t('UPI')}</option>
+                        <option value="Bank Transfer">{t('Bank Transfer')}</option>
+                        <option value="Card">{t('Card')}</option>
+                      </select>
+                      <div className="mch-input-group-divider" />
+                      <select
+                        value={expenseFormData.paymentStatus || 'Paid'}
+                        onChange={(e) => setExpenseFormData({ ...expenseFormData, paymentStatus: e.target.value })}
+                      >
+                        <option value="Paid">{t('Paid')}</option>
+                        <option value="Pending">{t('Pending')}</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {expenseFormData.paymentStatus !== 'Pending' && (
+                    expenseFormData.paymentMode === 'Cash' ? (
+                      <div className="mch-field">
+                        <label className="mch-label">{t('Cash Account')}</label>
+                        <div className="mch-select-wrap">
+                          <select
+                            className="mch-select"
+                            value={expenseFormData.cashAccountId || ''}
+                            onChange={(e) => setExpenseFormData({ ...expenseFormData, cashAccountId: e.target.value })}
+                          >
+                            <option value="">{t('-- Optional: Select Cash Account --')}</option>
+                            {cashAccounts.map((acc) => (
+                              <option key={acc.id} value={String(acc.id)}>
+                                {acc.accountName || acc.name || `Cash #${acc.id}`}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown size={14} className="mch-select-arrow" />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mch-field">
+                        <label className="mch-label">{t('Bank Account')}</label>
+                        <div className="mch-select-wrap">
+                          <select
+                            className="mch-select"
+                            value={expenseFormData.bankAccountId || ''}
+                            onChange={(e) => setExpenseFormData({ ...expenseFormData, bankAccountId: e.target.value })}
+                          >
+                            <option value="">{t('-- Optional: Select Bank Account --')}</option>
+                            {bankAccounts.map((acc) => (
+                              <option key={acc.id} value={String(acc.id)}>
+                                {acc.bankName || acc.accountName || `Bank #${acc.id}`}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown size={14} className="mch-select-arrow" />
+                        </div>
+                      </div>
+                    )
+                  )}
+
                   {/* Notes */}
                   <div className="mch-field full">
                     <label className="mch-label">{t('Notes & Invoice Reference')}</label>
@@ -3398,8 +3855,8 @@ export default function Machinery({ initialTab = 'hub', onNavigate: _onNavigate 
                 <button type="button" className="mch-btn-secondary" onClick={() => setIsExpenseModalOpen(false)}>
                   {t('Cancel')}
                 </button>
-                <button type="submit" className="mch-btn-primary">
-                  {editingExpense ? t('Save Voucher') : t('Record Operating Expense')}
+                <button type="submit" className="mch-btn-primary" disabled={saving}>
+                  {saving ? t('Saving...') : (editingExpense ? t('Save Voucher') : t('Record Operating Expense'))}
                 </button>
               </div>
             </form>

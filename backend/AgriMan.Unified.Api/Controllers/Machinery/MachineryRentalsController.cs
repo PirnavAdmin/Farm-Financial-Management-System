@@ -92,6 +92,18 @@ public class MachineryRentalsController : ControllerBase
         return Ok(item);
     }
 
+    internal static bool IsNonRentableStatus(string? status)
+    {
+        if (string.IsNullOrWhiteSpace(status)) return false;
+        var s = status.Trim();
+        return s.Equals("Under Repair", StringComparison.OrdinalIgnoreCase)
+            || s.Equals("Under Maintenance", StringComparison.OrdinalIgnoreCase)
+            || s.Equals("Retired", StringComparison.OrdinalIgnoreCase)
+            || s.Equals("Inactive", StringComparison.OrdinalIgnoreCase)
+            || s.Equals("Out of Service", StringComparison.OrdinalIgnoreCase)
+            || s.Equals("Sold", StringComparison.OrdinalIgnoreCase);
+    }
+
     [HttpGet("availability")]
     public async Task<IActionResult> CheckAvailability(
         [FromQuery] int machineryId,
@@ -104,6 +116,18 @@ public class MachineryRentalsController : ControllerBase
             return BadRequest(new { message = "EndDateTime must be after StartDateTime." });
 
         var scope = GetScope();
+        var machine = await MachineryController.ApplyMachineryScope(_db.Machineries.AsNoTracking(), scope)
+            .FirstOrDefaultAsync(m => m.Id == machineryId, ct);
+        if (machine != null && IsNonRentableStatus(machine.Status))
+        {
+            return Ok(new
+            {
+                available = false,
+                reason = $"Machine is currently '{machine.Status}' and unavailable for rentals.",
+                conflicts = Array.Empty<object>()
+            });
+        }
+
         var conflicts = await ScopedRentals(scope).AsNoTracking()
             .Where(r => r.MachineryId == machineryId
                 && r.Status != "Cancelled" && r.Status != "Completed"
@@ -134,7 +158,13 @@ public class MachineryRentalsController : ControllerBase
         if (machine == null)
             return BadRequest(new { message = $"Machinery {model.MachineryId} not found or inaccessible." });
 
-        var hasConflict = await ScopedRentals(scope).AsNoTracking()
+        var requestedStatus = string.IsNullOrWhiteSpace(model.Status) ? "Active" : model.Status.Trim();
+        var isTerminal = requestedStatus.Equals("Cancelled", StringComparison.OrdinalIgnoreCase)
+            || requestedStatus.Equals("Completed", StringComparison.OrdinalIgnoreCase);
+        if (!isTerminal && IsNonRentableStatus(machine.Status))
+            return BadRequest(new { message = $"'{machine.MachineName}' is currently '{machine.Status}' and cannot be rented." });
+
+        var hasConflict = !isTerminal && await ScopedRentals(scope).AsNoTracking()
             .AnyAsync(r => r.MachineryId == model.MachineryId
                 && r.Status != "Cancelled" && r.Status != "Completed"
                 && r.StartDateTime < model.EndDateTime && r.EndDateTime > model.StartDateTime, ct);
@@ -142,11 +172,10 @@ public class MachineryRentalsController : ControllerBase
             return Conflict(new { message = $"'{machine.MachineName}' already has an overlapping booking in the selected time window." });
 
         var maxId = (await _db.MachineryRentals.AsNoTracking().MaxAsync(r => (int?)r.Id, ct)) ?? 0;
-        var hours = model.HourlyDuration > 0
-            ? model.HourlyDuration
-            : decimal.Round((decimal)(model.EndDateTime - model.StartDateTime).TotalHours, 2, MidpointRounding.AwayFromZero);
+        var spanHours = decimal.Round((decimal)(model.EndDateTime - model.StartDateTime).TotalHours, 2, MidpointRounding.AwayFromZero);
+        var hours = model.HourlyDuration > 0 ? model.HourlyDuration : spanHours;
 
-        var totalCharge = ComputeCharge(model.UsageBasis, hours, model.LandArea, model.Rate, model.TotalCharge);
+        var totalCharge = ComputeCharge(model.UsageBasis, hours, spanHours, model.LandArea, model.Rate, model.TotalCharge);
 
         var rental = new MachineryRental
         {
@@ -208,6 +237,9 @@ public class MachineryRentalsController : ControllerBase
         var nextStatus = string.IsNullOrWhiteSpace(model.Status) ? existing.Status : model.Status.Trim();
         if (!nextStatus.Equals("Cancelled", StringComparison.OrdinalIgnoreCase) && !nextStatus.Equals("Completed", StringComparison.OrdinalIgnoreCase))
         {
+            if (IsNonRentableStatus(machine.Status))
+                return BadRequest(new { message = $"'{machine.MachineName}' is currently '{machine.Status}' and cannot be rented." });
+
             var hasConflict = await ScopedRentals(scope).AsNoTracking()
                 .AnyAsync(r => r.Id != id && r.MachineryId == machine.Id
                     && r.Status != "Cancelled" && r.Status != "Completed"
@@ -228,11 +260,10 @@ public class MachineryRentalsController : ControllerBase
         existing.StartDateTime = model.StartDateTime;
         existing.EndDateTime = model.EndDateTime;
         existing.UsageBasis = string.IsNullOrWhiteSpace(model.UsageBasis) ? existing.UsageBasis : model.UsageBasis.Trim();
-        existing.HourlyDuration = model.HourlyDuration > 0
-            ? model.HourlyDuration
-            : decimal.Round((decimal)(model.EndDateTime - model.StartDateTime).TotalHours, 2, MidpointRounding.AwayFromZero);
+        var spanHours = decimal.Round((decimal)(model.EndDateTime - model.StartDateTime).TotalHours, 2, MidpointRounding.AwayFromZero);
+        existing.HourlyDuration = model.HourlyDuration > 0 ? model.HourlyDuration : spanHours;
         existing.Rate = model.Rate;
-        existing.TotalCharge = ComputeCharge(existing.UsageBasis, existing.HourlyDuration, existing.LandArea, existing.Rate, model.TotalCharge);
+        existing.TotalCharge = ComputeCharge(existing.UsageBasis, existing.HourlyDuration, spanHours, existing.LandArea, existing.Rate, model.TotalCharge);
         existing.Purpose = model.Purpose?.Trim();
         if (model.PhotosJson != null) existing.PhotosJson = model.PhotosJson;
         existing.Notes = model.Notes?.Trim();
@@ -318,14 +349,16 @@ public class MachineryRentalsController : ControllerBase
         }
     }
 
-    private static decimal ComputeCharge(string? basis, decimal hours, decimal? landArea, decimal rate, decimal providedTotal)
+    private static decimal ComputeCharge(string? basis, decimal hours, decimal spanHours, decimal? landArea, decimal rate, decimal providedTotal)
     {
         if (rate <= 0) return Math.Max(0m, providedTotal);
         var b = (basis ?? "Hourly").Trim().ToLowerInvariant();
+        if (b.Contains("fixed"))
+            return decimal.Round(rate, 2, MidpointRounding.AwayFromZero);
         if (b.Contains("acre") && landArea.HasValue && landArea.Value > 0)
             return decimal.Round(landArea.Value * rate, 2, MidpointRounding.AwayFromZero);
         if (b.Contains("day"))
-            return decimal.Round(Math.Max(1m, Math.Ceiling(hours / 24m)) * rate, 2, MidpointRounding.AwayFromZero);
+            return decimal.Round(Math.Max(1m, Math.Ceiling(spanHours / 24m)) * rate, 2, MidpointRounding.AwayFromZero);
         return decimal.Round(hours * rate, 2, MidpointRounding.AwayFromZero);
     }
 }

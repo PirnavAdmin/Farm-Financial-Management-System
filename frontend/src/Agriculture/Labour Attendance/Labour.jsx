@@ -2,6 +2,7 @@ import TableActionMenu from '../../TableActionMenu';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { labourService } from '../../services/labourService';
 import { cropService } from '../../services/cropService';
+import api from '../../services/api';
 import ComboInput from '../../Sales/ComboInput.jsx';
 import {
   formatDateDDMMYYYY,
@@ -127,11 +128,17 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     labourId: '',
     amountPaid: '',
     paymentMode: 'Cash',
+    bankAccountId: '',
+    cashAccountId: '',
     referenceNo: '',
     periodStart: '',
     periodEnd: '',
     notes: ''
   }));
+  const [bankAccounts, setBankAccounts] = useState([]);
+  const [cashAccounts, setCashAccounts] = useState([]);
+  const [serverBalances, setServerBalances] = useState(null);
+  const [saving, setSaving] = useState(false);
 
   // Toast feedback
   const [toast, setToast] = useState(null);
@@ -375,12 +382,15 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [labours, workTypes, attendance, payments, crops] = await Promise.all([
+      const [labours, workTypes, attendance, payments, crops, bankRes, cashRes, balancesRes] = await Promise.all([
         labourService.getLabours(),
         labourService.getWorkTypes(),
         labourService.getAttendance(),
         labourService.getPayments(),
-        typeof cropService.getCrops === 'function' ? cropService.getCrops().catch(() => []) : Promise.resolve([])
+        typeof cropService.getCrops === 'function' ? cropService.getCrops().catch(() => []) : Promise.resolve([]),
+        api.get('/api/BankAccounts').then(r => Array.isArray(r.data) ? r.data : (r.data?.items || r.data?.data || [])).catch(() => []),
+        api.get('/api/CashAccounts').then(r => Array.isArray(r.data) ? r.data : (r.data?.items || r.data?.data || [])).catch(() => []),
+        labourService.getLabourBalances().catch(() => null)
       ]);
       setLaboursList(labours || []);
       setWorkTypesList(workTypes || []);
@@ -388,9 +398,12 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       setAttendanceList(repairedAttendance?.length ? repairedAttendance : (attendance || []));
       setPaymentsList(payments || []);
       setCropsList(Array.isArray(crops) ? crops : []);
+      setBankAccounts(Array.isArray(bankRes) ? bankRes : []);
+      setCashAccounts(Array.isArray(cashRes) ? cashRes : []);
+      setServerBalances(Array.isArray(balancesRes) ? balancesRes : null);
     } catch (err) {
       console.error('[Labour] Error loading data:', err);
-      showToast('Error loading labour data', 'error');
+      showToast(err.friendlyMessage || err.message || 'Error loading labour data', 'error');
     } finally {
       setLoading(false);
     }
@@ -410,10 +423,31 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     };
   }, [loadData]);
 
-  // Calculate Balances & Metrics
+  // Calculate Balances & Metrics (prefer authoritative backend balances when available)
   const labourBalances = useMemo(() => {
-    return labourService.calculateLabourBalances(laboursList, attendanceList, paymentsList);
-  }, [laboursList, attendanceList, paymentsList]);
+    const localComputed = labourService.calculateLabourBalances(laboursList, attendanceList, paymentsList);
+    if (!Array.isArray(serverBalances) || serverBalances.length === 0) {
+      return localComputed;
+    }
+    const serverById = new Map(serverBalances.map((b) => [String(b.labourId ?? b.id), b]));
+    return localComputed.map((local) => {
+      const srv = serverById.get(String(local.id));
+      if (!srv) return local;
+      const totalEarned = Number(srv.totalEarned ?? local.totalEarned) || 0;
+      const totalPaid = Number(srv.totalPaid ?? local.totalPaid) || 0;
+      const pendingBalance = Number(srv.pendingBalance ?? Math.max(0, totalEarned - totalPaid)) || 0;
+      const advanceBalance = Number(srv.advanceBalance ?? Math.max(0, totalPaid - totalEarned)) || 0;
+      return {
+        ...local,
+        totalDaysWorked: Number(srv.totalDaysWorked ?? local.totalDaysWorked) || 0,
+        totalEarned,
+        totalPaid,
+        pendingBalance,
+        advanceBalance,
+        outstandingBalance: Math.round((totalEarned - totalPaid) * 100) / 100
+      };
+    });
+  }, [laboursList, attendanceList, paymentsList, serverBalances]);
 
   const metrics = useMemo(() => {
     return labourService.getSummaryMetrics(laboursList, attendanceList, paymentsList);
@@ -629,6 +663,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
         labourId: defaultLabour ? String(defaultLabour.id) : '',
         amountPaid: suggestedAmount,
         paymentMode: 'Cash',
+        bankAccountId: '',
+        cashAccountId: '',
         referenceNo: '',
         periodStart: '',
         periodEnd: '',
@@ -651,6 +687,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       labourId: String(labour.id),
       amountPaid: suggestedAmount,
       paymentMode: 'Cash',
+      bankAccountId: '',
+      cashAccountId: '',
       referenceNo: '',
       periodStart: '',
       periodEnd: '',
@@ -712,6 +750,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
         labourId: String(item.labourId),
         amountPaid: item.amountPaid,
         paymentMode: item.paymentMode,
+        bankAccountId: item.bankAccountId ? String(item.bankAccountId) : '',
+        cashAccountId: item.cashAccountId ? String(item.cashAccountId) : '',
         referenceNo: item.referenceNo || '',
         periodStart: formatDateInputYYYYMMDD(item.periodStart),
         periodEnd: formatDateInputYYYYMMDD(item.periodEnd),
@@ -746,6 +786,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     }
     setLabourFormErrors({});
 
+    if (saving) return;
+    setSaving(true);
     try {
       if (editingItem) {
         await labourService.updateLabour(editingItem.id, labourForm);
@@ -755,9 +797,11 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
         showToast(`Labourer "${labourForm.labourName}" registered successfully.`);
       }
       setModalType(null);
-      loadData();
+      await loadData();
     } catch (err) {
-      showToast(err.message || 'Error saving labourer', 'error');
+      showToast(err.friendlyMessage || err.message || 'Error saving labourer', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -825,6 +869,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       labourName: worker ? (worker.labourName || worker.name || 'Unknown Labourer') : 'Unknown Labourer'
     };
 
+    if (saving) return;
+    setSaving(true);
     try {
       if (editingItem) {
         await labourService.updateAttendance(editingItem.id, payload);
@@ -842,15 +888,27 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
       setCurrentPage(1);
       await loadData();
     } catch (err) {
-      showToast(err.message || 'Error saving attendance', 'error');
+      showToast(err.friendlyMessage || err.message || 'Error saving attendance', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleSaveWorkType = async (e) => {
     e.preventDefault();
     const errors = {};
-    if (!workTypeForm.workTypeName.trim() || workTypeForm.workTypeName.trim().length < 2) {
+    const trimmedName = workTypeForm.workTypeName.trim();
+    if (!trimmedName || trimmedName.length < 2) {
       errors.workTypeName = 'Work type name is required (min 2 characters).';
+    } else {
+      const dupWT = workTypesList.find(
+        (w) =>
+          String(w.id) !== String(editingItem?.id) &&
+          String(w.workTypeName || '').trim().toLowerCase() === trimmedName.toLowerCase()
+      );
+      if (dupWT) {
+        errors.workTypeName = `Work type "${trimmedName}" already exists.`;
+      }
     }
     const defaultRateNum = Number(workTypeForm.defaultRate);
     if (workTypeForm.defaultRate === '' || !Number.isFinite(defaultRateNum) || defaultRateNum <= 0) {
@@ -864,6 +922,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     }
     setWorkTypeFormErrors({});
 
+    if (saving) return;
+    setSaving(true);
     try {
       if (editingItem) {
         await labourService.updateWorkType(editingItem.id, workTypeForm);
@@ -873,9 +933,11 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
         showToast(`Work type "${workTypeForm.workTypeName}" added successfully.`);
       }
       setModalType(null);
-      loadData();
+      await loadData();
     } catch (err) {
-      showToast(err.message || 'Error saving work type', 'error');
+      showToast(err.friendlyMessage || err.message || 'Error saving work type', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -896,6 +958,9 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     } else if (currencyToPaise(paymentForm.amountPaid) > currencyToPaise(paymentMaximum)) {
       errors.amountPaid = `Payment amount cannot exceed the pending balance of ${formatCurrency(paymentMaximum)}.`;
     }
+    if (paymentForm.paymentMode !== 'Cash' && !String(paymentForm.referenceNo || '').trim()) {
+      errors.referenceNo = 'Reference / UTR / Cheque number is required for non-cash payments.';
+    }
     if (paymentForm.periodStart && paymentForm.periodEnd) {
       const cmp = compareCalendarDates(paymentForm.periodEnd, paymentForm.periodStart);
       if (cmp === null) {
@@ -913,11 +978,16 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
     setPaymentFormErrors({});
 
     const worker = laboursList.find((l) => String(l.id) === String(paymentForm.labourId));
+    const isCashMode = paymentForm.paymentMode === 'Cash';
     const payload = {
       ...paymentForm,
+      bankAccountId: isCashMode ? null : (paymentForm.bankAccountId || null),
+      cashAccountId: isCashMode ? (paymentForm.cashAccountId || null) : null,
       labourName: worker ? (worker.labourName || worker.name || 'Unknown Labourer') : 'Unknown Labourer'
     };
 
+    if (saving) return;
+    setSaving(true);
     try {
       if (editingItem) {
         await labourService.updatePayment(editingItem.id, payload);
@@ -927,9 +997,11 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
         showToast('Payment recorded successfully.');
       }
       setModalType(null);
-      loadData();
+      await loadData();
     } catch (err) {
-      showToast(err.message || 'Error recording payment', 'error');
+      showToast(err.friendlyMessage || err.message || 'Error recording payment', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -2576,7 +2648,16 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                     <label>{t('Payment Mode')}</label>
                     <select
                       value={paymentForm.paymentMode}
-                      onChange={(e) => setPaymentForm({ ...paymentForm, paymentMode: e.target.value })}
+                      onChange={(e) => {
+                        const mode = e.target.value;
+                        setPaymentForm({
+                          ...paymentForm,
+                          paymentMode: mode,
+                          bankAccountId: mode === 'Cash' ? '' : paymentForm.bankAccountId,
+                          cashAccountId: mode === 'Cash' ? paymentForm.cashAccountId : ''
+                        });
+                        if (paymentFormErrors.referenceNo) setPaymentFormErrors((p) => ({ ...p, referenceNo: null }));
+                      }}
                     >
                       <option value="Cash">{t('Cash')}</option>
                       <option value="UPI">{t('UPI (PhonePe / GPay / Paytm)')}</option>
@@ -2586,14 +2667,54 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                   </div>
                 </div>
 
+                {paymentForm.paymentMode === 'Cash' ? (
+                  <div className="lb-field">
+                    <label>{t('Cash Account')}</label>
+                    <select
+                      value={paymentForm.cashAccountId || ''}
+                      onChange={(e) => setPaymentForm({ ...paymentForm, cashAccountId: e.target.value })}
+                    >
+                      <option value="">{t('-- Optional: Select Cash Account --')}</option>
+                      {cashAccounts.map((acc) => (
+                        <option key={acc.id} value={String(acc.id)}>
+                          {acc.accountName || acc.name || `Cash #${acc.id}`} (Bal: ₹{Number(acc.currentBalance ?? acc.balance ?? 0).toLocaleString('en-IN')})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="lb-field">
+                    <label>{t('Bank Account')}</label>
+                    <select
+                      value={paymentForm.bankAccountId || ''}
+                      onChange={(e) => setPaymentForm({ ...paymentForm, bankAccountId: e.target.value })}
+                    >
+                      <option value="">{t('-- Optional: Select Bank Account --')}</option>
+                      {bankAccounts.map((acc) => (
+                        <option key={acc.id} value={String(acc.id)}>
+                          {acc.bankName || acc.accountName || `Bank #${acc.id}`} — {acc.accountNumber ? `****${String(acc.accountNumber).slice(-4)}` : ''} (Bal: ₹{Number(acc.currentBalance ?? acc.balance ?? 0).toLocaleString('en-IN')})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
                 <div className="lb-row">
                   <div className="lb-field">
-                    <label>{t('Reference / Cheque / UTR No.')}</label>
+                    <label>
+                      {t('Reference / Cheque / UTR No.')}
+                      {paymentForm.paymentMode !== 'Cash' && <span className="lb-req"> *</span>}
+                    </label>
                     <input
+                      className={paymentFormErrors.referenceNo ? 'lb-input-invalid' : ''}
                       placeholder={t('e.g. UPI Ref / Cash Voucher #102')}
                       value={paymentForm.referenceNo}
-                      onChange={(e) => setPaymentForm({ ...paymentForm, referenceNo: e.target.value })}
+                      onChange={(e) => {
+                        setPaymentForm({ ...paymentForm, referenceNo: e.target.value });
+                        if (paymentFormErrors.referenceNo) setPaymentFormErrors((p) => ({ ...p, referenceNo: null }));
+                      }}
                     />
+                    {paymentFormErrors.referenceNo && <span className="lb-field-error">{paymentFormErrors.referenceNo}</span>}
                   </div>
                   <div className="lb-field">
                     <label>{t('Settlement Date')}</label>
@@ -2625,8 +2746,8 @@ export default function Labour({ initialTab = 'labourers', onNavigate }) {
                 <button className="lb-btn-secondary" type="button" onClick={() => setModalType(null)}>
                   {t('Cancel')}
                 </button>
-                <button className="lb-btn-primary" type="submit">
-                  {editingItem ? t('Update Payment') : t('Confirm & Save Payment')}
+                <button className="lb-btn-primary" type="submit" disabled={saving}>
+                  {saving ? t('Saving...') : (editingItem ? t('Update Payment') : t('Confirm & Save Payment'))}
                 </button>
               </div>
             </form>
