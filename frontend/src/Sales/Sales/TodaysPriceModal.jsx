@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocalization } from '../../LocalizationContext.jsx';
 import { formatCurrency } from '../../services/salesService';
 import {
@@ -10,9 +10,10 @@ import {
   TELANGANA_AREAS
 } from '../../services/marketPriceService';
 
-export default function TodaysPriceModal({ crops, sales, onClose }) {
+export default function TodaysPriceModal({ crops, sales, onApplyPrice, onClose }) {
   const { t } = useLocalization();
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [selectedState, setSelectedState] = useState('All');
   const [selectedAreaId, setSelectedAreaId] = useState('');
   const [priceData, setPriceData] = useState({
@@ -23,6 +24,9 @@ export default function TodaysPriceModal({ crops, sales, onClose }) {
     apiMessage: '',
     rows: []
   });
+
+  const requestSeqRef = useRef(0);
+  const abortRef = useRef(null);
 
   const activeArea = useMemo(
     () => ALL_MARKET_AREAS.find((a) => a.id === selectedAreaId) || null,
@@ -37,20 +41,43 @@ export default function TodaysPriceModal({ crops, sales, onClose }) {
 
   const loadPrices = useCallback(
     async (forceRefresh = false) => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+      const seq = ++requestSeqRef.current;
+      const controller = new AbortController();
+      abortRef.current = controller;
+
       setLoading(true);
-      const stateParam = activeArea?.state || (selectedState !== 'All' ? selectedState : '');
-      const districtParam = activeArea?.district || '';
-      const areaLabelParam = activeArea?.label || '';
-      const result = await getTodaysCropPrices({
-        crops,
-        sales,
-        forceRefresh,
-        state: stateParam,
-        district: districtParam,
-        areaLabel: areaLabelParam
-      });
-      setPriceData(result);
-      setLoading(false);
+      setError('');
+      try {
+        const stateParam = activeArea?.state || (selectedState !== 'All' ? selectedState : '');
+        const districtParam = activeArea?.district || '';
+        const result = await getTodaysCropPrices({
+          crops,
+          sales,
+          forceRefresh,
+          state: stateParam,
+          district: districtParam,
+          signal: controller.signal
+        });
+        if (seq !== requestSeqRef.current) return;
+        setPriceData(result);
+      } catch (err) {
+        if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED' || seq !== requestSeqRef.current) {
+          return;
+        }
+        const msg =
+          err?.friendlyMessage ||
+          err?.response?.data?.message ||
+          err?.message ||
+          "Unable to load today's market prices from server.";
+        setError(msg);
+      } finally {
+        if (seq === requestSeqRef.current) {
+          setLoading(false);
+        }
+      }
     },
     [crops, sales, activeArea, selectedState]
   );
@@ -76,6 +103,11 @@ export default function TodaysPriceModal({ crops, sales, onClose }) {
 
   useEffect(() => {
     loadPrices(false);
+    return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+    };
   }, [loadPrices]);
 
   useEffect(() => {
@@ -97,6 +129,20 @@ export default function TodaysPriceModal({ crops, sales, onClose }) {
       if (mainContent) mainContent.style.overflow = prevMainOverflow;
     };
   }, []);
+
+  const getSourceBadgeClass = (row) => {
+    if (row.priceKind === 'live') return 'live';
+    if (row.priceKind === 'manual') return 'manual';
+    return 'fallback';
+  };
+
+  const getSourceDisplayLabel = (row) => {
+    if (row.priceKind === 'unavailable') return t('Unavailable');
+    if (row.priceKind === 'estimated') return `${t(row.source)} (${t('Estimated')})`;
+    if (row.priceKind === 'cached') return `${t(row.source)} (${t('Cached')})`;
+    if (row.priceKind === 'manual') return `${t(row.source)} (${t('Manual')})`;
+    return t(row.source || 'Live Market');
+  };
 
   return (
     <div
@@ -129,7 +175,6 @@ export default function TodaysPriceModal({ crops, sales, onClose }) {
                     type="button"
                     className={`sales-price-state-btn${selectedState === st ? ' active' : ''}`}
                     onClick={() => handleStateSelect(st)}
-                    disabled={loading}
                   >
                     {t(st === 'All' ? 'All Areas' : st)}
                   </button>
@@ -140,7 +185,6 @@ export default function TodaysPriceModal({ crops, sales, onClose }) {
                 className="sales-price-area-select"
                 value={selectedAreaId}
                 onChange={(e) => handleAreaChange(e.target.value)}
-                disabled={loading}
                 aria-label={t('Select Telangana or Andhra Pradesh Area')}
                 title={t('Select market area')}
               >
@@ -188,22 +232,36 @@ export default function TodaysPriceModal({ crops, sales, onClose }) {
             <table className="sales-table sales-price-table">
               <thead>
                 <tr>
-                  <th style={{ width: '32%' }}>{t('CROP')}</th>
-                  <th style={{ width: '34%' }}>{t('PRICE')}</th>
-                  <th style={{ width: '34%' }}>{t('SOURCE / MARKET')}</th>
+                  <th style={{ width: onApplyPrice ? '28%' : '32%' }}>{t('CROP')}</th>
+                  <th style={{ width: onApplyPrice ? '30%' : '34%' }}>{t('PRICE')}</th>
+                  <th style={{ width: onApplyPrice ? '30%' : '34%' }}>{t('SOURCE / MARKET')}</th>
+                  {onApplyPrice && <th style={{ width: '12%', textAlign: 'center' }}>{t('ACTION')}</th>}
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan="3" style={{ padding: '24px', color: '#64748b' }}>
+                    <td colSpan={onApplyPrice ? 4 : 3} style={{ padding: '24px', color: '#64748b' }}>
                       {t("Fetching today's crop market prices...")}
+                    </td>
+                  </tr>
+                ) : error ? (
+                  <tr>
+                    <td colSpan={onApplyPrice ? 4 : 3} style={{ padding: '24px' }}>
+                      <div className="users-empty" style={{ padding: '12px' }}>
+                        <span>⚠️</span>
+                        <strong>{t('Market price service unavailable')}</strong>
+                        <p>{error}</p>
+                        <button type="button" onClick={() => loadPrices(false)}>
+                          {t('Retry')}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ) : priceData.rows.length === 0 ? (
                   <tr>
-                    <td colSpan="3" style={{ padding: '24px', color: '#64748b' }}>
-                      {t('No crops found in Crops Master.')}
+                    <td colSpan={onApplyPrice ? 4 : 3} style={{ padding: '24px', color: '#64748b' }}>
+                      {t('No market price records found for the selected crops.')}
                     </td>
                   </tr>
                 ) : (
@@ -222,16 +280,8 @@ export default function TodaysPriceModal({ crops, sales, onClose }) {
                         </div>
                       </td>
                       <td>
-                        <span
-                          className={`sales-price-source ${
-                            row.source === 'AGMARKNET Live'
-                              ? 'live'
-                              : row.source === 'Updated Today'
-                              ? 'manual'
-                              : 'fallback'
-                          }`}
-                        >
-                          {t(row.source)}
+                        <span className={`sales-price-source ${getSourceBadgeClass(row)}`}>
+                          {getSourceDisplayLabel(row)}
                         </span>
                         {row.market && (
                           <div className="sales-price-market-sub">
@@ -240,6 +290,21 @@ export default function TodaysPriceModal({ crops, sales, onClose }) {
                           </div>
                         )}
                       </td>
+                      {onApplyPrice && (
+                        <td style={{ textAlign: 'center' }}>
+                          {row.price !== null ? (
+                            <button
+                              type="button"
+                              className="sales-btn-action"
+                              onClick={() => onApplyPrice(row)}
+                            >
+                              {t('Use')}
+                            </button>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))
                 )}

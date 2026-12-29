@@ -279,17 +279,17 @@ const STORAGE_KEYS = {
   BUYERS: 'agriman_sales_buyers_v3'
 };
 
-function readStorage(key, fallback) {
+function readStorage(key, fallback = []) {
   try {
     const raw = localStorage.getItem(key);
-    if (raw) {
+    if (raw !== null) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) return parsed;
     }
   } catch (e) {
     console.warn(`[salesService] Error reading storage ${key}:`, e);
   }
-  return fallback;
+  return Array.isArray(fallback) ? fallback : [];
 }
 
 function writeStorage(key, data) {
@@ -343,11 +343,6 @@ function toServiceError(err, fallbackMessage) {
   return wrapped;
 }
 
-function isOfflineOrGatewayError(err) {
-  const status = err?.response?.status;
-  return !err?.response || status === 502 || status === 503 || status === 504;
-}
-
 function normalizeSaleItem(item) {
   if (!item || typeof item !== 'object') return null;
   return {
@@ -391,54 +386,19 @@ function normalizeSale(s) {
   };
 }
 
-const SEED_BUYER_OWNER_MAP = {
-  'BUY-001': { ownerName: 'K. Venkateswara Rao', businessName: 'Sri Lakshmi Traders' },
-  'BUY-002': { ownerName: 'N. Sambasiva Rao', businessName: 'Dairy Cooperative Society' },
-  'BUY-003': { ownerName: 'Rajesh Agarwal', businessName: 'Hyderabad Wholesale Mandi' },
-  'BUY-004': { ownerName: 'M. Srinivasa Rao', businessName: 'Kisan Export & Trading Co' },
-  'BUY-005': { ownerName: 'P. Satyanarayana', businessName: 'Annapurna Rice Millers' }
-};
-
-const KNOWN_FIRM_TO_OWNER = {
-  'sri lakshmi traders': { ownerName: 'K. Venkateswara Rao', businessName: 'Sri Lakshmi Traders' },
-  'sri lakshmi agri traders': { ownerName: 'K. Venkateswara Rao', businessName: 'Sri Lakshmi Traders' },
-  'dairy cooperative society': { ownerName: 'N. Sambasiva Rao', businessName: 'Dairy Cooperative Society' },
-  'guntur milk producers union': { ownerName: 'N. Sambasiva Rao', businessName: 'Dairy Cooperative Society' },
-  'hyderabad wholesale mandi': { ownerName: 'Rajesh Agarwal', businessName: 'Hyderabad Wholesale Mandi' },
-  'telangana agro mandi pvt ltd': { ownerName: 'Rajesh Agarwal', businessName: 'Hyderabad Wholesale Mandi' },
-  'kisan export & trading co': { ownerName: 'M. Srinivasa Rao', businessName: 'Kisan Export & Trading Co' },
-  'kisan export commercial ventures': { ownerName: 'M. Srinivasa Rao', businessName: 'Kisan Export & Trading Co' },
-  'annapurna rice millers': { ownerName: 'P. Satyanarayana', businessName: 'Annapurna Rice Millers' },
-  'annapurna grain processors ltd': { ownerName: 'P. Satyanarayana', businessName: 'Annapurna Rice Millers' }
-};
-
 function normalizeBuyer(b) {
   if (!b || typeof b !== 'object') return null;
   const code = String(b.buyerCode ?? b.BuyerCode ?? (b.id ?? b.Id ? `BUY-${String(b.id ?? b.Id).padStart(3, '0')}` : '')).trim();
-  let rawBuyerName = String(b.buyerName ?? b.BuyerName ?? b.name ?? '').trim();
-  let rawBusinessName = String(b.businessName ?? b.BusinessName ?? '').trim();
-
-  // If buyerName has a company/trade name rather than person name, map to owner person name
-  const firmMatch = KNOWN_FIRM_TO_OWNER[rawBuyerName.toLowerCase()] || SEED_BUYER_OWNER_MAP[code];
-  let buyerName = rawBuyerName;
-  let businessName = rawBusinessName;
-
-  if (firmMatch) {
-    if (!rawBuyerName || KNOWN_FIRM_TO_OWNER[rawBuyerName.toLowerCase()]) {
-      buyerName = firmMatch.ownerName;
-      if (!rawBusinessName || KNOWN_FIRM_TO_OWNER[rawBusinessName.toLowerCase()]) {
-        businessName = firmMatch.businessName;
-      }
-    }
-  }
+  const buyerName = String(b.buyerName ?? b.BuyerName ?? b.name ?? '').trim();
+  const businessName = String(b.businessName ?? b.BusinessName ?? '').trim();
 
   return {
-    id: b.id ?? b.Id ?? (code ? parseInt(code.replace(/\D/g, ''), 10) || Date.now() : Date.now()),
+    id: b.id ?? b.Id ?? null,
     buyerCode: code,
     buyerName: buyerName || code,
     mobile: b.mobile ?? b.Mobile ?? b.phone ?? '',
     address: b.address ?? b.Address ?? '',
-    businessName: businessName || firmMatch?.businessName || '',
+    businessName,
     gstin: b.gstin ?? b.Gstin ?? '',
     openingBalance: Number(b.openingBalance ?? b.OpeningBalance) || 0,
     status: b.status ?? b.Status ?? 'Active',
@@ -501,34 +461,30 @@ function extractArray(data) {
   return null;
 }
 
-// ─── 4. LIVE API + PERSISTENT RESILIENT SALES SERVICE ─────────────────────────
+// ─── 4. LIVE API SALES SERVICE (NO SEED RESURRECTION / NO FAKE WRITES) ───────
 export const salesService = {
   // ── A. SALES TRANSACTIONS (`Sales` & `SalesItems`) ─────────────────────────
-  getSales: async () => {
-    const localSales = readStorage(STORAGE_KEYS.SALES, SEED_SALES);
+  getSales: async (config = {}) => {
     try {
-      const res = await api.get('/api/Sales', { params: { pageSize: 500 } });
+      const res = await api.get('/api/Sales', { params: { pageSize: 500 }, ...config });
       const items = extractArray(res.data);
       if (Array.isArray(items)) {
         const normalized = items.map(normalizeSale).filter(Boolean);
         writeStorage(STORAGE_KEYS.SALES, normalized);
         return normalized;
       }
+      throw new Error('Invalid response format from /api/Sales.');
     } catch (err) {
-      console.warn('[salesService] Live /api/Sales unavailable, using local cache:', err.message || err);
+      throw toServiceError(err, 'Failed to load sales transactions.');
     }
-    return localSales.map(normalizeSale).filter(Boolean);
   },
 
-  getSaleById: async (id) => {
+  getSaleById: async (id, config = {}) => {
     try {
-      const res = await api.get(`/api/Sales/${id}`);
+      const res = await api.get(`/api/Sales/${id}`, config);
       return normalizeSale(res.data?.data ?? res.data);
     } catch (err) {
-      if (!isOfflineOrGatewayError(err)) throw toServiceError(err, 'Failed to load sale details.');
-      const localSales = readStorage(STORAGE_KEYS.SALES, SEED_SALES);
-      const found = localSales.find((s) => String(s.id) === String(id));
-      return found ? normalizeSale(found) : null;
+      throw toServiceError(err, 'Failed to load sale details.');
     }
   },
 
@@ -543,10 +499,7 @@ export const salesService = {
       const items = Array.isArray(res.data) ? res.data : extractArray(res.data) || [];
       return items.map(normalizeSaleItem).filter(Boolean);
     } catch (err) {
-      if (!isOfflineOrGatewayError(err)) throw toServiceError(err, 'Failed to load sales line items.');
-      const localSales = readStorage(STORAGE_KEYS.SALES, SEED_SALES);
-      const sale = localSales.find((s) => String(s.id) === String(saleId));
-      return Array.isArray(sale?.items) ? sale.items.map(normalizeSaleItem).filter(Boolean) : [];
+      throw toServiceError(err, 'Failed to load sales line items.');
     }
   },
 
@@ -582,25 +535,15 @@ export const salesService = {
       items: Array.isArray(saleData.items) && saleData.items.length > 0 ? saleData.items : undefined
     };
 
-    let created = null;
     try {
       const res = await api.post('/api/Sales', payload);
-      created = normalizeSale(res.data?.data ?? res.data);
+      const created = normalizeSale(res.data?.data ?? res.data);
+      const current = readStorage(STORAGE_KEYS.SALES, []);
+      writeStorage(STORAGE_KEYS.SALES, [...current, created]);
+      return created;
     } catch (err) {
-      if (!isOfflineOrGatewayError(err)) {
-        throw toServiceError(err, 'Failed to create sales record.');
-      }
-      console.warn('[salesService] Live /api/Sales POST failed, saving to local cache:', err.message || err);
-      created = normalizeSale({
-        ...payload,
-        id: Date.now(),
-        createdAt: new Date().toISOString()
-      });
+      throw toServiceError(err, 'Failed to create sales record.');
     }
-
-    const current = readStorage(STORAGE_KEYS.SALES, SEED_SALES);
-    writeStorage(STORAGE_KEYS.SALES, [...current, created]);
-    return created;
   },
 
   updateSale: async (id, saleData) => {
@@ -630,56 +573,45 @@ export const salesService = {
       items: Array.isArray(saleData.items) && saleData.items.length > 0 ? saleData.items : undefined
     };
 
-    let updated = null;
     try {
       const res = await api.put(`/api/Sales/${id}`, payload);
-      updated = normalizeSale(res.data?.data ?? res.data);
+      const updated = normalizeSale(res.data?.data ?? res.data);
+      const current = readStorage(STORAGE_KEYS.SALES, []);
+      const idx = current.findIndex((s) => String(s.id) === String(id) || s.salesNo === saleData.salesNo);
+      if (idx !== -1) current[idx] = { ...current[idx], ...updated };
+      else current.push(updated);
+      writeStorage(STORAGE_KEYS.SALES, current);
+      return updated;
     } catch (err) {
-      if (!isOfflineOrGatewayError(err)) {
-        throw toServiceError(err, 'Failed to update sales record.');
-      }
-      console.warn('[salesService] Live /api/Sales PUT failed, updating local cache:', err.message || err);
-      updated = normalizeSale({ ...payload, id, updatedAt: new Date().toISOString() });
+      throw toServiceError(err, 'Failed to update sales record.');
     }
-
-    const current = readStorage(STORAGE_KEYS.SALES, SEED_SALES);
-    const idx = current.findIndex((s) => String(s.id) === String(id) || s.salesNo === saleData.salesNo);
-    if (idx !== -1) current[idx] = { ...current[idx], ...updated };
-    else current.push(updated);
-    writeStorage(STORAGE_KEYS.SALES, current);
-
-    return updated;
   },
 
   deleteSale: async (id) => {
     try {
       await api.delete(`/api/Sales/${id}`);
+      const current = readStorage(STORAGE_KEYS.SALES, []);
+      writeStorage(STORAGE_KEYS.SALES, current.filter((s) => String(s.id) !== String(id)));
+      return true;
     } catch (err) {
-      if (!isOfflineOrGatewayError(err)) {
-        throw toServiceError(err, 'Failed to delete sales record.');
-      }
-      console.warn('[salesService] Live /api/Sales DELETE failed, removing from local cache:', err.message || err);
+      throw toServiceError(err, 'Failed to delete sales record.');
     }
-    const current = readStorage(STORAGE_KEYS.SALES, SEED_SALES);
-    writeStorage(STORAGE_KEYS.SALES, current.filter((s) => String(s.id) !== String(id)));
-    return true;
   },
 
   // ── B. BUYERS / CUSTOMERS (`Buyers`) ───────────────────────────────────────
-  getBuyers: async () => {
-    const localBuyers = readStorage(STORAGE_KEYS.BUYERS, SEED_BUYERS);
+  getBuyers: async (config = {}) => {
     try {
-      const res = await api.get('/api/Buyers');
+      const res = await api.get('/api/Buyers', config);
       const items = extractArray(res.data);
       if (Array.isArray(items)) {
         const normalized = items.map(normalizeBuyer).filter(Boolean);
         writeStorage(STORAGE_KEYS.BUYERS, normalized);
         return normalized;
       }
+      throw new Error('Invalid response format from /api/Buyers.');
     } catch (err) {
-      console.warn('[salesService] Live /api/Buyers unavailable, using local cache:', err.message || err);
+      throw toServiceError(err, 'Failed to load buyers.');
     }
-    return localBuyers.map(normalizeBuyer).filter(Boolean);
   },
 
   getBuyersSummary: async () => {
@@ -687,9 +619,9 @@ export const salesService = {
     return res.data;
   },
 
-  getBuyerLedger: async (id) => {
+  getBuyerLedger: async (id, config = {}) => {
     try {
-      const res = await api.get(`/api/Buyers/${id}/ledger`);
+      const res = await api.get(`/api/Buyers/${id}/ledger`, config);
       const data = res.data?.data ?? res.data;
       if (!data || typeof data !== 'object') return null;
       return {
@@ -698,8 +630,8 @@ export const salesService = {
         payments: Array.isArray(data.payments ?? data.Payments) ? (data.payments ?? data.Payments).map(normalizePayment).filter(Boolean) : []
       };
     } catch (err) {
-      if (!isOfflineOrGatewayError(err)) throw toServiceError(err, 'Failed to load buyer ledger.');
-      return null;
+      if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') throw err;
+      throw toServiceError(err, 'Failed to load buyer ledger.');
     }
   },
 
@@ -715,25 +647,15 @@ export const salesService = {
       status: buyerData.status || 'Active'
     };
 
-    let createdBuyer = null;
     try {
       const res = await api.post('/api/Buyers', payload);
-      createdBuyer = normalizeBuyer(res.data?.data ?? res.data);
+      const createdBuyer = normalizeBuyer(res.data?.data ?? res.data);
+      const existing = readStorage(STORAGE_KEYS.BUYERS, []);
+      writeStorage(STORAGE_KEYS.BUYERS, [...existing, createdBuyer]);
+      return createdBuyer;
     } catch (err) {
-      if (!isOfflineOrGatewayError(err)) {
-        throw toServiceError(err, 'Failed to create buyer.');
-      }
-      console.warn('[salesService] Live /api/Buyers POST failed, saving to local cache:', err.message || err);
-      createdBuyer = normalizeBuyer({
-        ...payload,
-        id: Date.now(),
-        createdAt: new Date().toISOString()
-      });
+      throw toServiceError(err, 'Failed to create buyer.');
     }
-
-    const existing = readStorage(STORAGE_KEYS.BUYERS, SEED_BUYERS);
-    writeStorage(STORAGE_KEYS.BUYERS, [...existing, createdBuyer]);
-    return createdBuyer;
   },
 
   updateBuyer: async (id, buyerData) => {
@@ -748,71 +670,64 @@ export const salesService = {
       status: buyerData.status || 'Active'
     };
 
-    let updatedBuyer = null;
     try {
       const res = await api.put(`/api/Buyers/${id}`, payload);
-      updatedBuyer = normalizeBuyer(res.data?.data ?? res.data);
-    } catch (err) {
-      if (!isOfflineOrGatewayError(err)) {
-        throw toServiceError(err, 'Failed to update buyer.');
+      const updatedBuyer = normalizeBuyer(res.data?.data ?? res.data);
+      const existing = readStorage(STORAGE_KEYS.BUYERS, []);
+      const idx = existing.findIndex((b) => String(b.id) === String(id) || b.buyerCode === buyerData.buyerCode);
+      if (idx !== -1) {
+        existing[idx] = { ...existing[idx], ...updatedBuyer };
+      } else {
+        existing.push(updatedBuyer);
       }
-      console.warn('[salesService] Live /api/Buyers PUT failed, updating local cache:', err.message || err);
-      updatedBuyer = normalizeBuyer({ ...payload, id, updatedAt: new Date().toISOString() });
+      writeStorage(STORAGE_KEYS.BUYERS, existing);
+      return updatedBuyer;
+    } catch (err) {
+      throw toServiceError(err, 'Failed to update buyer.');
     }
-
-    const existing = readStorage(STORAGE_KEYS.BUYERS, SEED_BUYERS);
-    const idx = existing.findIndex((b) => String(b.id) === String(id) || b.buyerCode === buyerData.buyerCode);
-    if (idx !== -1) {
-      existing[idx] = { ...existing[idx], ...updatedBuyer };
-    } else {
-      existing.push(updatedBuyer);
-    }
-    writeStorage(STORAGE_KEYS.BUYERS, existing);
-
-    return updatedBuyer;
   },
 
   updateBuyerStatus: async (id, status) => {
-    const res = await api.patch(`/api/Buyers/${id}/status`, { status });
-    const updatedBuyer = normalizeBuyer(res.data?.data ?? res.data);
-    const existing = readStorage(STORAGE_KEYS.BUYERS, SEED_BUYERS);
-    const idx = existing.findIndex((b) => String(b.id) === String(id));
-    if (idx !== -1 && updatedBuyer) {
-      existing[idx] = { ...existing[idx], ...updatedBuyer };
-      writeStorage(STORAGE_KEYS.BUYERS, existing);
+    try {
+      const res = await api.patch(`/api/Buyers/${id}/status`, { status });
+      const updatedBuyer = normalizeBuyer(res.data?.data ?? res.data);
+      const existing = readStorage(STORAGE_KEYS.BUYERS, []);
+      const idx = existing.findIndex((b) => String(b.id) === String(id));
+      if (idx !== -1 && updatedBuyer) {
+        existing[idx] = { ...existing[idx], ...updatedBuyer };
+        writeStorage(STORAGE_KEYS.BUYERS, existing);
+      }
+      return updatedBuyer;
+    } catch (err) {
+      throw toServiceError(err, 'Failed to update buyer status.');
     }
-    return updatedBuyer;
   },
 
   deleteBuyer: async (id) => {
     try {
       await api.delete(`/api/Buyers/${id}`);
+      const existing = readStorage(STORAGE_KEYS.BUYERS, []);
+      writeStorage(STORAGE_KEYS.BUYERS, existing.filter((b) => String(b.id) !== String(id)));
+      return true;
     } catch (err) {
-      if (!isOfflineOrGatewayError(err)) {
-        throw toServiceError(err, 'Failed to delete buyer.');
-      }
-      console.warn('[salesService] Live /api/Buyers DELETE failed, removing from local cache:', err.message || err);
+      throw toServiceError(err, 'Failed to delete buyer.');
     }
-    const existing = readStorage(STORAGE_KEYS.BUYERS, SEED_BUYERS);
-    writeStorage(STORAGE_KEYS.BUYERS, existing.filter((b) => String(b.id) !== String(id)));
-    return true;
   },
 
   // ── C. SALES PAYMENTS & RECEIVABLES (`SalesPayments`) ──────────────────────
-  getPayments: async () => {
-    const localPayments = readStorage(STORAGE_KEYS.PAYMENTS, SEED_SALES_PAYMENTS);
+  getPayments: async (config = {}) => {
     try {
-      const res = await api.get('/api/SalesPayments');
+      const res = await api.get('/api/SalesPayments', config);
       const items = extractArray(res.data);
       if (Array.isArray(items)) {
         const normalized = items.map(normalizePayment).filter(Boolean);
         writeStorage(STORAGE_KEYS.PAYMENTS, normalized);
         return normalized;
       }
+      throw new Error('Invalid response format from /api/SalesPayments.');
     } catch (err) {
-      console.warn('[salesService] Live /api/SalesPayments unavailable, using local cache:', err.message || err);
+      throw toServiceError(err, 'Failed to load sales payments.');
     }
-    return localPayments.map(normalizePayment).filter(Boolean);
   },
 
   getPaymentsSummary: async () => {
@@ -821,8 +736,8 @@ export const salesService = {
   },
 
   recordPayment: async (paymentData) => {
-    const amount = Number(paymentData.paymentAmount) || 0;
-    if (amount <= 0) {
+    const amount = Number(paymentData.paymentAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
       throw new Error('Payment amount must be greater than zero.');
     }
 
@@ -833,68 +748,66 @@ export const salesService = {
       buyerId: paymentData.buyerId || undefined,
       buyer: paymentData.buyer?.trim() || undefined,
       salesNo: paymentData.salesNo?.trim() || undefined,
-      paymentAmount: amount,
+      paymentAmount: Math.round(amount * 100) / 100,
       paymentMode: paymentData.paymentMode || 'Bank',
       referenceNo: paymentData.referenceNo?.trim() || null,
       remarks: paymentData.remarks?.trim() || null
     };
 
-    let payment = null;
     try {
       const res = await api.post('/api/SalesPayments', payload);
-      payment = normalizePayment(res.data?.data ?? res.data);
-    } catch (err) {
-      if (!isOfflineOrGatewayError(err)) {
-        throw toServiceError(err, 'Failed to record sales payment.');
+      const payment = normalizePayment(res.data?.data ?? res.data);
+
+      const current = readStorage(STORAGE_KEYS.PAYMENTS, []);
+      writeStorage(STORAGE_KEYS.PAYMENTS, [...current, payment]);
+
+      const sales = readStorage(STORAGE_KEYS.SALES, []);
+      const saleIdx = sales.findIndex((s) => s.salesNo === payment.salesNo);
+      if (saleIdx !== -1) {
+        const sale = sales[saleIdx];
+        const newPaid = Math.round(((Number(sale.paidAmount) || 0) + amount) * 100) / 100;
+        sale.paidAmount = newPaid;
+        sale.balanceAmount = Math.max(0, Math.round(((Number(sale.netAmount) || 0) - newPaid) * 100) / 100);
+        sale.paymentStatus = computePaymentStatus(sale.netAmount, newPaid);
+        writeStorage(STORAGE_KEYS.SALES, sales);
       }
-      console.warn('[salesService] Live /api/SalesPayments POST failed, saving to local cache:', err.message || err);
-      payment = normalizePayment({ ...payload, id: Date.now(), createdAt: new Date().toISOString() });
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('agriman:sales-updated'));
+      }
+
+      return { payment };
+    } catch (err) {
+      throw toServiceError(err, 'Failed to record sales payment.');
     }
-
-    const current = readStorage(STORAGE_KEYS.PAYMENTS, SEED_SALES_PAYMENTS);
-    writeStorage(STORAGE_KEYS.PAYMENTS, [...current, payment]);
-
-    // Also update associated sale's paid and status
-    const sales = readStorage(STORAGE_KEYS.SALES, SEED_SALES);
-    const saleIdx = sales.findIndex((s) => s.salesNo === payment.salesNo);
-    if (saleIdx !== -1) {
-      const sale = sales[saleIdx];
-      const newPaid = (Number(sale.paidAmount) || 0) + amount;
-      sale.paidAmount = newPaid;
-      sale.balanceAmount = Math.max(0, (Number(sale.netAmount) || 0) - newPaid);
-      sale.paymentStatus = computePaymentStatus(sale.netAmount, newPaid);
-      writeStorage(STORAGE_KEYS.SALES, sales);
-    }
-
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('agriman:sales-updated'));
-    }
-
-    return { payment };
   },
 
   updatePayment: async (id, paymentData) => {
-    const amount = Number(paymentData.paymentAmount) || 0;
-    if (amount <= 0) {
+    const amount = Number(paymentData.paymentAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
       throw new Error('Payment amount must be greater than zero.');
     }
     const payload = {
       paymentDate: paymentData.paymentDate || undefined,
-      paymentAmount: amount,
+      paymentAmount: Math.round(amount * 100) / 100,
       paymentMode: paymentData.paymentMode || 'Bank',
       referenceNo: paymentData.referenceNo?.trim() || null,
       remarks: paymentData.remarks?.trim() || null
     };
 
-    const res = await api.put(`/api/SalesPayments/${id}`, payload);
-    const updated = normalizePayment(res.data?.data ?? res.data);
-    const current = readStorage(STORAGE_KEYS.PAYMENTS, SEED_SALES_PAYMENTS);
-    const idx = current.findIndex((p) => String(p.id) === String(id));
-    if (idx !== -1 && updated) {
-      current[idx] = { ...current[idx], ...updated };
-      writeStorage(STORAGE_KEYS.PAYMENTS, current);
+    try {
+      const res = await api.put(`/api/SalesPayments/${id}`, payload);
+      const updated = normalizePayment(res.data?.data ?? res.data);
+      const current = readStorage(STORAGE_KEYS.PAYMENTS, []);
+      const idx = current.findIndex((p) => String(p.id) === String(id));
+      if (idx !== -1 && updated) {
+        current[idx] = { ...current[idx], ...updated };
+        writeStorage(STORAGE_KEYS.PAYMENTS, current);
+      }
+      return updated;
+    } catch (err) {
+      throw toServiceError(err, 'Failed to update payment voucher.');
     }
-    return updated;
   },
 
   // Direct Update / Save from the Receivables & Payment Screen
@@ -917,69 +830,55 @@ export const salesService = {
       remarks: data.remarks?.trim() || null
     };
 
-    let updated = null;
     try {
       const res = await api.put(`/api/Sales/receivables/${encodeURIComponent(data.salesNo.trim())}`, payload);
-      updated = normalizeReceivable(res.data?.data ?? res.data);
-    } catch (err) {
-      if (!isOfflineOrGatewayError(err)) {
-        throw toServiceError(err, 'Failed to update receivable.');
+      const updated = normalizeReceivable(res.data?.data ?? res.data);
+
+      const sales = readStorage(STORAGE_KEYS.SALES, []);
+      const idx = sales.findIndex((s) => s.salesNo === data.salesNo);
+      if (idx !== -1) {
+        sales[idx].paidAmount = amountReceived;
+        sales[idx].balanceAmount = Math.max(0, (Number(sales[idx].netAmount) || totalSalesAmount) - amountReceived);
+        sales[idx].paymentStatus = payload.paymentStatus;
+        writeStorage(STORAGE_KEYS.SALES, sales);
       }
-      console.warn('[salesService] Live /api/Sales/receivables PUT failed, updating local sales:', err.message || err);
-      updated = normalizeReceivable({
-        ...payload,
-        salesNo: data.salesNo,
-        netAmount: totalSalesAmount,
-        grossAmount: totalSalesAmount
-      });
-    }
 
-    // Reflect into sales storage
-    const sales = readStorage(STORAGE_KEYS.SALES, SEED_SALES);
-    const idx = sales.findIndex((s) => s.salesNo === data.salesNo);
-    if (idx !== -1) {
-      sales[idx].paidAmount = amountReceived;
-      sales[idx].balanceAmount = Math.max(0, (Number(sales[idx].netAmount) || totalSalesAmount) - amountReceived);
-      sales[idx].paymentStatus = payload.paymentStatus;
-      writeStorage(STORAGE_KEYS.SALES, sales);
+      return updated;
+    } catch (err) {
+      throw toServiceError(err, 'Failed to update receivable.');
     }
-
-    return updated;
   },
 
   deletePayment: async (paymentId) => {
     try {
       await api.delete(`/api/SalesPayments/${paymentId}`);
+      const current = readStorage(STORAGE_KEYS.PAYMENTS, []);
+      const removed = current.find((p) => String(p.id) === String(paymentId));
+      const remaining = current.filter((p) => String(p.id) !== String(paymentId));
+      writeStorage(STORAGE_KEYS.PAYMENTS, remaining);
+
+      if (removed?.salesNo) {
+        const sales = readStorage(STORAGE_KEYS.SALES, []);
+        const saleIdx = sales.findIndex((s) => s.salesNo === removed.salesNo);
+        if (saleIdx !== -1) {
+          const sale = sales[saleIdx];
+          const newPaid = remaining
+            .filter((p) => p.salesNo === removed.salesNo)
+            .reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0);
+          sale.paidAmount = newPaid;
+          sale.balanceAmount = Math.max(0, (Number(sale.netAmount) || 0) - newPaid);
+          sale.paymentStatus = computePaymentStatus(sale.netAmount, newPaid);
+          writeStorage(STORAGE_KEYS.SALES, sales);
+        }
+      }
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('agriman:sales-updated'));
+      }
+      return true;
     } catch (err) {
-      if (!isOfflineOrGatewayError(err)) {
-        throw toServiceError(err, 'Failed to delete payment voucher.');
-      }
-      console.warn('[salesService] Live /api/SalesPayments DELETE failed, removing from local cache:', err.message || err);
+      throw toServiceError(err, 'Failed to delete payment voucher.');
     }
-    const current = readStorage(STORAGE_KEYS.PAYMENTS, SEED_SALES_PAYMENTS);
-    const removed = current.find((p) => String(p.id) === String(paymentId));
-    const remaining = current.filter((p) => String(p.id) !== String(paymentId));
-    writeStorage(STORAGE_KEYS.PAYMENTS, remaining);
-
-    if (removed?.salesNo) {
-      const sales = readStorage(STORAGE_KEYS.SALES, SEED_SALES);
-      const saleIdx = sales.findIndex((s) => s.salesNo === removed.salesNo);
-      if (saleIdx !== -1) {
-        const sale = sales[saleIdx];
-        const newPaid = remaining
-          .filter((p) => p.salesNo === removed.salesNo)
-          .reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0);
-        sale.paidAmount = newPaid;
-        sale.balanceAmount = Math.max(0, (Number(sale.netAmount) || 0) - newPaid);
-        sale.paymentStatus = computePaymentStatus(sale.netAmount, newPaid);
-        writeStorage(STORAGE_KEYS.SALES, sales);
-      }
-    }
-
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('agriman:sales-updated'));
-    }
-    return true;
   },
 
   getReceivables: async (params = {}) => {
@@ -989,39 +888,10 @@ export const salesService = {
       if (Array.isArray(items)) {
         return items.map(normalizeReceivable).filter(Boolean);
       }
+      throw new Error('Invalid response format from /api/Sales/receivables.');
     } catch (err) {
-      console.warn('[salesService] Live /api/Sales/receivables unavailable, computing from sales & payments:', err.message || err);
+      throw toServiceError(err, 'Failed to load receivables.');
     }
-
-    // Resilient fallback: compute receivables from sales & payments
-    const sales = await salesService.getSales();
-    const payments = readStorage(STORAGE_KEYS.PAYMENTS, SEED_SALES_PAYMENTS);
-
-    return sales.map((sale) => {
-      const relatedPayments = payments.filter((p) => p.salesNo === sale.salesNo);
-      const rawReceived = relatedPayments.reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0);
-      const totalAmount = Number(sale.netAmount) || 0;
-      const amountReceived = sale.paymentStatus === 'Paid' ? totalAmount : Math.min(totalAmount, rawReceived || (sale.paidAmount ?? 0));
-      const outstandingAmount = Math.max(0, Math.round((totalAmount - amountReceived) * 100) / 100);
-      const status = sale.paymentStatus || computePaymentStatus(totalAmount, amountReceived);
-
-      return {
-        id: sale.id,
-        salesNo: sale.salesNo,
-        salesDate: sale.salesDate,
-        buyerId: sale.buyerId,
-        buyer: sale.buyer,
-        farm: sale.farm,
-        crop: sale.crop,
-        totalSalesAmount: totalAmount,
-        grossAmount: sale.grossAmount,
-        amountReceived,
-        outstandingAmount,
-        paymentStatus: status,
-        paymentsCount: relatedPayments.length,
-        payments: relatedPayments.map(normalizePayment).filter(Boolean)
-      };
-    });
   },
 
   // ── D. LOOKUPS: FARMS & CROPS ──────────────────────────────────────────────
@@ -1029,28 +899,28 @@ export const salesService = {
     try {
       const res = await api.get('/api/Farms');
       const list = extractArray(res.data);
-      if (Array.isArray(list) && list.length > 0) {
+      if (Array.isArray(list)) {
         const names = list.map((f) => f.farmName || f.FarmName || f.name).filter(Boolean);
-        if (names.length > 0) return [...new Set(names)];
+        return [...new Set(names)];
       }
     } catch (e) {
-      console.warn('[salesService] Live /api/Farms lookup unavailable, using fallback farms:', e.message || e);
+      console.warn('[salesService] Live /api/Farms lookup unavailable:', e.message || e);
     }
-    return FALLBACK_FARMS;
+    return [];
   },
 
   getCrops: async () => {
     try {
       const res = await api.get('/api/Crop');
       const list = extractArray(res.data);
-      if (Array.isArray(list) && list.length > 0) {
+      if (Array.isArray(list)) {
         const names = list.map((c) => c.cropName || c.CropName || c.name).filter(Boolean);
-        if (names.length > 0) return [...new Set(names)];
+        return [...new Set(names)];
       }
     } catch (e) {
-      console.warn('[salesService] Live /api/Crop lookup unavailable, using fallback crops:', e.message || e);
+      console.warn('[salesService] Live /api/Crop lookup unavailable:', e.message || e);
     }
-    return FALLBACK_CROPS;
+    return [];
   }
 };
 

@@ -1,5 +1,5 @@
 import TableActionMenu from '../../TableActionMenu';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocalization } from '../../LocalizationContext.jsx';
 import salesService, { formatCurrency, formatDate } from '../../services/salesService';
 import './customers.css';
@@ -9,8 +9,13 @@ export default function Customers({ onNavigate }) {
   const [buyers, setBuyers] = useState([]);
   const [sales, setSales] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
+  const savingRef = useRef(false);
+  const deletingRef = useRef(false);
+  const ledgerSeqRef = useRef(0);
+  const ledgerAbortRef = useRef(null);
 
   // Filters
   const [query, setQuery] = useState('');
@@ -23,7 +28,7 @@ export default function Customers({ onNavigate }) {
   // Modals
   const [buyerModal, setBuyerModal] = useState(null); // null | { isEdit: boolean, data: object }
   const [viewDetails, setViewDetails] = useState(null); // null | buyer object
-  const [viewLedgerSales, setViewLedgerSales] = useState(null); // null | array from /api/Buyers/{id}/ledger
+  const [viewLedger, setViewLedger] = useState(null); // null | { sales: [], payments: [], loading: boolean, error: string }
   const [deleteConfirm, setDeleteConfirm] = useState(null); // null | buyer object
 
   // Form State
@@ -63,6 +68,7 @@ export default function Customers({ onNavigate }) {
 
   const loadData = async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const [buyersList, salesList] = await Promise.all([
         salesService.getBuyers(),
@@ -72,7 +78,9 @@ export default function Customers({ onNavigate }) {
       setSales(salesList || []);
     } catch (err) {
       console.error('[Customers] Error loading data:', err);
-      setToast(err.friendlyMessage || err.message || 'Failed to load customers data.');
+      const msg = err.friendlyMessage || err.message || 'Failed to load customers data.';
+      setLoadError(msg);
+      setToast(msg);
     } finally {
       setLoading(false);
     }
@@ -80,30 +88,70 @@ export default function Customers({ onNavigate }) {
 
   useEffect(() => {
     loadData();
+    return () => {
+      if (ledgerAbortRef.current) {
+        ledgerAbortRef.current.abort();
+      }
+    };
   }, []);
 
   useEffect(() => {
     setPage(1);
   }, [query, statusFilter]);
 
-  // Open View Details with live /api/Buyers/{id}/ledger enrichment
+  // Open View Details with race-safe /api/Buyers/{id}/ledger fetch
   const openViewDetails = async (buyer) => {
-    setViewLedgerSales(null);
+    if (ledgerAbortRef.current) {
+      ledgerAbortRef.current.abort();
+    }
+    const seq = ++ledgerSeqRef.current;
+    const controller = new AbortController();
+    ledgerAbortRef.current = controller;
+
     setViewDetails(buyer);
-    if (!buyer?.id) return;
+    setViewLedger({ sales: null, payments: [], loading: true, error: '' });
+    if (!buyer?.id) {
+      setViewLedger({ sales: null, payments: [], loading: false, error: '' });
+      return;
+    }
+
     try {
-      const ledger = await salesService.getBuyerLedger(buyer.id);
+      const ledger = await salesService.getBuyerLedger(buyer.id, { signal: controller.signal });
+      if (seq !== ledgerSeqRef.current) return;
       if (ledger) {
         if (ledger.buyer) {
           setViewDetails((prev) => (prev?.id === buyer.id ? { ...prev, ...ledger.buyer } : prev));
         }
-        if (Array.isArray(ledger.sales)) {
-          setViewLedgerSales(ledger.sales);
-        }
+        setViewLedger({
+          sales: Array.isArray(ledger.sales) ? ledger.sales : [],
+          payments: Array.isArray(ledger.payments) ? ledger.payments : [],
+          loading: false,
+          error: ''
+        });
+      } else {
+        setViewLedger({ sales: null, payments: [], loading: false, error: '' });
       }
-    } catch {
-      // Keep client-side sales history fallback if ledger endpoint is unavailable
+    } catch (err) {
+      if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED' || seq !== ledgerSeqRef.current) {
+        return;
+      }
+      setViewLedger({
+        sales: null,
+        payments: [],
+        loading: false,
+        error: err.friendlyMessage || err.message || 'Unable to load live ledger.'
+      });
     }
+  };
+
+  const closeViewDetails = () => {
+    if (ledgerAbortRef.current) {
+      ledgerAbortRef.current.abort();
+      ledgerAbortRef.current = null;
+    }
+    ledgerSeqRef.current += 1;
+    setViewDetails(null);
+    setViewLedger(null);
   };
 
   // Open Add Modal
@@ -168,29 +216,39 @@ export default function Customers({ onNavigate }) {
 
   const validateForm = () => {
     const errors = {};
-    if (!formData.buyerName?.trim()) errors.buyerName = 'Buyer Name is required.';
-    if (!formData.mobile?.trim()) {
-      errors.mobile = 'Mobile number is required.';
-    } else if (!/^\d{10}$/.test(formData.mobile.trim())) {
-      errors.mobile = 'Enter a valid 10-digit mobile number.';
+    if (!formData.buyerName?.trim()) errors.buyerName = t('Buyer Name is required.');
+    const cleanMobile = String(formData.mobile || '').replace(/\D/g, '');
+    if (!cleanMobile) {
+      errors.mobile = t('Mobile number is required.');
+    } else if (!/^\d{10}$/.test(cleanMobile)) {
+      errors.mobile = t('Enter a valid 10-digit mobile number.');
     }
 
     if (formData.gstin?.trim() && !/^[A-Z0-9]{15}$/.test(formData.gstin.trim())) {
-      errors.gstin = 'GSTIN must be 15 alphanumeric characters.';
+      errors.gstin = t('GSTIN must be 15 alphanumeric characters.');
     }
 
-    if (formData.openingBalance < 0) {
-      errors.openingBalance = 'Opening balance cannot be negative.';
+    const rawOpening = formData.openingBalance;
+    if (rawOpening !== '' && rawOpening !== null && rawOpening !== undefined) {
+      const numOpening = Number(rawOpening);
+      if (!Number.isFinite(numOpening) || numOpening < 0) {
+        errors.openingBalance = t('Opening balance must be a valid non-negative number.');
+      }
     }
 
-    // Duplicate check on Add
-    if (!buyerModal.isEdit) {
-      if (buyers.some((b) => b.buyerCode.toLowerCase() === formData.buyerCode.trim().toLowerCase())) {
-        errors.buyerCode = `Buyer Code '${formData.buyerCode}' already exists.`;
-      }
-      if (buyers.some((b) => b.mobile.replace(/\D/g, '') === formData.mobile.replace(/\D/g, ''))) {
-        errors.mobile = `A customer with mobile '${formData.mobile}' already exists.`;
-      }
+    const currentId = buyerModal?.isEdit ? formData.id : null;
+    const trimmedCode = formData.buyerCode?.trim().toLowerCase();
+    if (
+      trimmedCode &&
+      buyers.some((b) => String(b.id) !== String(currentId) && String(b.buyerCode || '').trim().toLowerCase() === trimmedCode)
+    ) {
+      errors.buyerCode = `Buyer Code '${formData.buyerCode}' already exists.`;
+    }
+    if (
+      cleanMobile &&
+      buyers.some((b) => String(b.id) !== String(currentId) && String(b.mobile || '').replace(/\D/g, '') === cleanMobile)
+    ) {
+      errors.mobile = `A customer with mobile '${cleanMobile}' already exists.`;
     }
 
     setFormErrors(errors);
@@ -199,36 +257,63 @@ export default function Customers({ onNavigate }) {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    if (savingRef.current) return;
     if (!validateForm()) return;
 
+    savingRef.current = true;
     setSaving(true);
     try {
+      const payload = {
+        ...formData,
+        openingBalance:
+          formData.openingBalance === '' || formData.openingBalance === null || formData.openingBalance === undefined
+            ? 0
+            : Math.round(Number(formData.openingBalance) * 100) / 100,
+        status: formData.status || 'Active'
+      };
       if (buyerModal.isEdit) {
-        await salesService.updateBuyer(formData.id, formData);
+        await salesService.updateBuyer(formData.id, payload);
         setToast(`Buyer '${formData.buyerName}' updated.`);
       } else {
-        await salesService.createBuyer(formData);
+        await salesService.createBuyer(payload);
         setToast(`Buyer '${formData.buyerName}' added.`);
       }
       setBuyerModal(null);
       await loadData();
     } catch (err) {
-      setToast(err.friendlyMessage || err.message || 'Failed to save buyer record.');
+      const msg = err.friendlyMessage || err.message || 'Failed to save buyer record.';
+      setFormErrors((prev) => ({ ...prev, submit: msg }));
+      setToast(msg);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
 
+  const handleToggleStatus = async (buyer) => {
+    const nextStatus = (buyer.status || 'Active') === 'Active' ? 'Inactive' : 'Active';
+    try {
+      await salesService.updateBuyerStatus(buyer.id, nextStatus);
+      setToast(`Buyer '${buyer.buyerName}' marked as ${nextStatus}.`);
+      await loadData();
+    } catch (err) {
+      setToast(err.friendlyMessage || err.message || 'Failed to update buyer status.');
+    }
+  };
+
   const handleDelete = async () => {
-    if (!deleteConfirm) return;
+    if (!deleteConfirm || deletingRef.current) return;
+    deletingRef.current = true;
     try {
       await salesService.deleteBuyer(deleteConfirm.id);
       setToast(`Buyer '${deleteConfirm.buyerName}' deleted.`);
       setDeleteConfirm(null);
-      if (viewDetails?.id === deleteConfirm.id) setViewDetails(null);
+      if (viewDetails?.id === deleteConfirm.id) closeViewDetails();
       await loadData();
     } catch (err) {
       setToast(err.friendlyMessage || err.message || 'Failed to delete buyer.');
+    } finally {
+      deletingRef.current = false;
     }
   };
 
@@ -371,7 +456,18 @@ export default function Customers({ onNavigate }) {
             />
           </div>
 
-
+          <div className="sales-toolbar-filters">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label={t('Filter by status')}
+              style={{ height: '38px', borderRadius: '8px', border: '1px solid #d1d5db', padding: '0 10px', fontSize: '13px', background: '#fff' }}
+            >
+              <option value="All">{t('All Statuses')}</option>
+              <option value="Active">{t('Active')}</option>
+              <option value="Inactive">{t('Inactive')}</option>
+            </select>
+          </div>
         </div>
 
         {/* Data Table */}
@@ -394,6 +490,19 @@ export default function Customers({ onNavigate }) {
                 <tr>
                   <td colSpan="8" style={{ textAlign: 'center', padding: '24px' }}>
                     <div style={{ color: '#64748b', fontSize: '13px' }}>{t('Loading buyers...')}</div>
+                  </td>
+                </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan="8">
+                    <div className="users-empty" style={{ padding: '28px' }}>
+                      <span>⚠️</span>
+                      <strong>{t('Unable to load buyers')}</strong>
+                      <p>{loadError}</p>
+                      <button type="button" onClick={loadData}>
+                        {t('Retry')}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ) : pageRows.length === 0 ? (
@@ -439,6 +548,11 @@ export default function Customers({ onNavigate }) {
                           items={[
                             { label: t('View Details'), icon: 'view', onClick: () => openViewDetails(buyer) },
                             { label: t('Edit Buyer'), icon: 'edit', onClick: () => openEditModal(buyer) },
+                            {
+                              label: (buyer.status || 'Active') === 'Active' ? t('Deactivate') : t('Activate'),
+                              icon: 'edit',
+                              onClick: () => handleToggleStatus(buyer)
+                            },
                             { label: t('Delete Buyer'), icon: 'delete', danger: true, onClick: () => setDeleteConfirm(buyer) },
                           ]}
                         />
@@ -624,6 +738,12 @@ export default function Customers({ onNavigate }) {
                     </select>
                   </label>
                 </div>
+
+                {formErrors.submit && (
+                  <div className="field-error" style={{ marginTop: '10px', padding: '8px 10px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '6px' }}>
+                    {formErrors.submit}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -642,23 +762,23 @@ export default function Customers({ onNavigate }) {
         </div>
       )}
 
-      {/* VIEW BUYER DETAILS MODAL */}
+      {/* VIEW BUYER DETAILS & LEDGER MODAL */}
       {viewDetails && (
         <div
           className="dialog-backdrop sales-modal-backdrop"
-          onMouseDown={(e) => e.target === e.currentTarget && setViewDetails(null)}
+          onMouseDown={(e) => e.target === e.currentTarget && closeViewDetails()}
         >
-          <div className="user-modal sales-modal-large" style={{ maxWidth: '620px' }}>
+          <div className="user-modal sales-modal-large" style={{ maxWidth: '720px' }}>
             <header className="modal-header">
               <div>
-                <span>{t('SALES / BUYER PROFILE')}</span>
+                <span>{t('SALES / BUYER PROFILE & LEDGER')}</span>
                 <h2>{viewDetails.buyerName} ({viewDetails.buyerCode})</h2>
-                <p>{t('Commercial customer profile and linked sales transactions.')}</p>
+                <p>{t('Commercial customer profile, sales, payments, and running ledger balance.')}</p>
               </div>
               <button
                 type="button"
                 className="modal-close"
-                onClick={() => setViewDetails(null)}
+                onClick={closeViewDetails}
               >
                 ×
               </button>
@@ -707,24 +827,103 @@ export default function Customers({ onNavigate }) {
                   </div>
                 </div>
 
-                {/* Buyer's Sales History */}
+                {/* Buyer's Complete Chronological Ledger (Sales + Payments + Running Balance) */}
                 <div style={{ marginTop: '10px' }}>
-                  <div className="sales-section-title">{t('Sales History for this Buyer')}</div>
-                  {(() => {
-                    const buyerSales = Array.isArray(viewLedgerSales)
-                      ? viewLedgerSales
+                  <div className="sales-section-title">{t('Customer Ledger (Sales, Payments & Running Balance)')}</div>
+                  {viewLedger?.loading ? (
+                    <div style={{ padding: '16px', textAlign: 'center', color: '#64748b', fontSize: '12px' }}>
+                      {t('Loading customer ledger...')}
+                    </div>
+                  ) : viewLedger?.error ? (
+                    <div style={{ padding: '12px', background: '#fef2f2', borderRadius: '6px', color: '#b91c1c', fontSize: '12px' }}>
+                      {viewLedger.error}
+                    </div>
+                  ) : (() => {
+                    const buyerSales = Array.isArray(viewLedger?.sales)
+                      ? viewLedger.sales
                       : sales.filter(
                           (s) =>
                             s.buyer === viewDetails.buyerName ||
                             s.buyer === viewDetails.businessName ||
                             (s.buyerId && s.buyerId === viewDetails.id)
                         );
-                    const totalPurchased = buyerSales.reduce((sum, s) => sum + (Number(s.netAmount) || 0), 0);
+                    const rawPayments = Array.isArray(viewLedger?.payments) ? viewLedger.payments : [];
+                    // Deduplicate payments by id/paymentNo to prevent double-counting
+                    const seenPayKeys = new Set();
+                    const buyerPayments = [];
+                    rawPayments.forEach((p) => {
+                      const key = p.id != null ? `id:${p.id}` : `no:${p.paymentNo}`;
+                      if (!seenPayKeys.has(key)) {
+                        seenPayKeys.add(key);
+                        buyerPayments.push(p);
+                      }
+                    });
 
-                    if (buyerSales.length === 0) {
+                    const openingBal = Math.round((Number(viewDetails.openingBalance) || 0) * 100) / 100;
+                    const totalPurchased = Math.round(buyerSales.reduce((sum, s) => sum + (Number(s.netAmount) || 0), 0) * 100) / 100;
+                    const totalPaid = Math.round(buyerPayments.reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0) * 100) / 100;
+                    const computedOutstanding = Math.max(0, Math.round((openingBal + totalPurchased - totalPaid) * 100) / 100);
+                    const closingBalance =
+                      typeof viewDetails.outstandingBalance === 'number' && !Number.isNaN(viewDetails.outstandingBalance) && viewLedger?.sales
+                        ? viewDetails.outstandingBalance
+                        : computedOutstanding;
+
+                    const entries = [];
+                    if (openingBal > 0) {
+                      entries.push({
+                        key: 'opening-balance',
+                        date: (viewDetails.createdAt || '').slice(0, 10) || '',
+                        sortOrder: 0,
+                        type: 'Opening Balance',
+                        reference: viewDetails.buyerCode,
+                        details: t('Opening ledger balance'),
+                        debit: openingBal,
+                        credit: 0
+                      });
+                    }
+                    buyerSales.forEach((s, idx) => {
+                      entries.push({
+                        key: `sale-${s.id || s.salesNo || idx}`,
+                        date: (s.salesDate || '').slice(0, 10),
+                        sortOrder: 1,
+                        type: 'Sale',
+                        reference: s.salesNo,
+                        details: `${s.crop || 'Produce'} (${s.quantity || 0} ${s.unit || ''})`.trim(),
+                        debit: Math.round((Number(s.netAmount) || 0) * 100) / 100,
+                        credit: 0
+                      });
+                    });
+                    buyerPayments.forEach((p, idx) => {
+                      entries.push({
+                        key: `pay-${p.id || p.paymentNo || idx}`,
+                        date: (p.paymentDate || '').slice(0, 10),
+                        sortOrder: 2,
+                        type: 'Payment',
+                        reference: p.paymentNo || p.referenceNo || '—',
+                        details: `${p.paymentMode || 'Bank'}${p.referenceNo ? ` (${p.referenceNo})` : ''}${p.salesNo ? ` • ${p.salesNo}` : ''}`,
+                        debit: 0,
+                        credit: Math.round((Number(p.paymentAmount) || 0) * 100) / 100
+                      });
+                    });
+
+                    entries.sort((a, b) => {
+                      if (a.sortOrder === 0 && b.sortOrder !== 0) return -1;
+                      if (b.sortOrder === 0 && a.sortOrder !== 0) return 1;
+                      const dCmp = String(a.date || '').localeCompare(String(b.date || ''));
+                      if (dCmp !== 0) return dCmp;
+                      return a.sortOrder - b.sortOrder;
+                    });
+
+                    let running = 0;
+                    const ledgerRowsWithBalance = entries.map((entry) => {
+                      running = Math.round((running + entry.debit - entry.credit) * 100) / 100;
+                      return { ...entry, runningBalance: running };
+                    });
+
+                    if (ledgerRowsWithBalance.length === 0) {
                       return (
                         <div style={{ padding: '16px', textAlign: 'center', background: '#fafafa', borderRadius: '6px', color: '#64748b', fontSize: '12px' }}>
-                          {t('No sales transactions recorded for this buyer yet.')}
+                          {t('No sales or payment transactions recorded for this buyer yet.')}
                         </div>
                       );
                     }
@@ -734,31 +933,39 @@ export default function Customers({ onNavigate }) {
                         <table className="sales-mini-table">
                           <thead>
                             <tr>
-                              <th>{t('SALES NO')}</th>
                               <th>{t('DATE')}</th>
-                              <th>{t('CROP')}</th>
-                              <th>{t('NET AMOUNT')}</th>
-                              <th>{t('STATUS')}</th>
+                              <th>{t('TYPE')}</th>
+                              <th>{t('REFERENCE')}</th>
+                              <th>{t('DEBIT (₹)')}</th>
+                              <th>{t('CREDIT (₹)')}</th>
+                              <th>{t('RUNNING BAL.')}</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {buyerSales.map((s) => (
-                              <tr key={s.id || s.salesNo}>
-                                <td><span className="sales-code-badge">{s.salesNo}</span></td>
-                                <td>{formatDate(s.salesDate)}</td>
-                                <td>{s.crop}</td>
-                                <td><strong>{formatCurrency(s.netAmount)}</strong></td>
+                            {ledgerRowsWithBalance.map((row) => (
+                              <tr key={row.key}>
+                                <td>{formatDate(row.date)}</td>
+                                <td>{t(row.type)}</td>
                                 <td>
-                                  <span className={`sales-status-badge ${s.paymentStatus === 'Paid' ? 'sales-status-paid' : s.paymentStatus?.includes('Part') ? 'sales-status-partial' : 'sales-status-pending'}`}>
-                                    <i /> {t(s.paymentStatus || 'Pending')}
-                                  </span>
+                                  <span className="sales-code-badge">{row.reference}</span>
+                                  {row.details && <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px' }}>{row.details}</div>}
                                 </td>
+                                <td style={{ color: row.debit > 0 ? '#b91c1c' : '#94a3b8' }}>
+                                  {row.debit > 0 ? formatCurrency(row.debit) : '—'}
+                                </td>
+                                <td style={{ color: row.credit > 0 ? '#15803d' : '#94a3b8' }}>
+                                  {row.credit > 0 ? formatCurrency(row.credit) : '—'}
+                                </td>
+                                <td><strong>{formatCurrency(row.runningBalance)}</strong></td>
                               </tr>
                             ))}
                           </tbody>
                         </table>
-                        <div style={{ marginTop: '10px', fontSize: '12px', fontWeight: 700, textAlign: 'right' }}>
-                          {t('Total Invoiced Value:')} <span style={{ color: '#15803d' }}>{formatCurrency(totalPurchased)}</span>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', justifyContent: 'space-between', marginTop: '10px', padding: '10px 12px', background: '#f8fafc', borderRadius: '6px', fontSize: '12px', fontWeight: 600 }}>
+                          <span>{t('Opening')}: <strong>{formatCurrency(openingBal)}</strong></span>
+                          <span>{t('Total Sales')}: <strong style={{ color: '#2563eb' }}>{formatCurrency(totalPurchased)}</strong></span>
+                          <span>{t('Received')}: <strong style={{ color: '#15803d' }}>{formatCurrency(totalPaid)}</strong></span>
+                          <span>{t('Closing / Outstanding')}: <strong style={{ color: closingBalance > 0 ? '#b91c1c' : '#15803d' }}>{formatCurrency(closingBalance)}</strong></span>
                         </div>
                       </div>
                     );
@@ -770,7 +977,7 @@ export default function Customers({ onNavigate }) {
             <footer className="modal-footer">
               <span>{t('Customer Master Record')}</span>
               <div>
-                <button type="button" onClick={() => setViewDetails(null)}>
+                <button type="button" onClick={closeViewDetails}>
                   {t('Close')}
                 </button>
               </div>

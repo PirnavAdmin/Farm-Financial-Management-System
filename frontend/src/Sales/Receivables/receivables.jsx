@@ -15,8 +15,11 @@ export default function Receivables({ onNavigate }) {
   const [payments, setPayments] = useState([]);
   const [apiReceivables, setApiReceivables] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
+  const savingRef = useRef(false);
+  const deletingRef = useRef(false);
 
   // Filters state
   const [query, setQuery] = useState('');
@@ -90,12 +93,13 @@ export default function Receivables({ onNavigate }) {
   // Load data
   const loadData = async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const [salesList, buyersList, paymentsList, receivablesList] = await Promise.all([
         salesService.getSales(),
         salesService.getBuyers(),
         salesService.getPayments(),
-        salesService.getReceivables().catch(() => [])
+        salesService.getReceivables()
       ]);
       setSales(salesList);
       setBuyers(buyersList);
@@ -103,7 +107,9 @@ export default function Receivables({ onNavigate }) {
       setApiReceivables(Array.isArray(receivablesList) ? receivablesList : []);
     } catch (err) {
       console.error('[Receivables] Error loading data:', err);
-      setToast(err.friendlyMessage || err.message || 'Failed to load receivables data.');
+      const msg = err.friendlyMessage || err.message || 'Failed to load receivables data.';
+      setLoadError(msg);
+      setToast(msg);
     } finally {
       setLoading(false);
     }
@@ -130,8 +136,6 @@ export default function Receivables({ onNavigate }) {
       const amountReceived =
         apiRow && apiRow.amountReceived !== undefined
           ? Number(apiRow.amountReceived) || 0
-          : sale.paymentStatus === 'Paid'
-          ? totalAmount
           : Math.min(totalAmount, rawReceived);
       const outstandingAmount =
         apiRow && apiRow.outstandingAmount !== undefined
@@ -182,19 +186,6 @@ export default function Receivables({ onNavigate }) {
   const totalOutstanding = Math.max(0, Math.round((totalReceivablesInvoiced - totalAmountReceived) * 100) / 100);
   const pendingInvoicesCount = receivables.filter((r) => r.computedStatus !== 'Paid').length;
 
-  const KNOWN_FIRM_TO_BUYER_NAME = {
-    'annapurna rice millers': 'P. Satyanarayana',
-    'annapurna grain processors ltd': 'P. Satyanarayana',
-    'sri lakshmi traders': 'K. Venkateswara Rao',
-    'sri lakshmi agri traders': 'K. Venkateswara Rao',
-    'dairy cooperative society': 'N. Sambasiva Rao',
-    'guntur milk producers union': 'N. Sambasiva Rao',
-    'hyderabad wholesale mandi': 'Rajesh Agarwal',
-    'telangana agro mandi pvt ltd': 'Rajesh Agarwal',
-    'kisan export & trading co': 'M. Srinivasa Rao',
-    'kisan export commercial ventures': 'M. Srinivasa Rao'
-  };
-
   const getDisplayBuyerName = (buyerName) => {
     const clean = String(buyerName || '').trim();
     if (!clean) return '';
@@ -202,8 +193,7 @@ export default function Receivables({ onNavigate }) {
     const matched = buyers.find(
       (b) => String(b?.businessName || '').trim().toLowerCase() === lower
     );
-    if (matched?.buyerName) return matched.buyerName;
-    return KNOWN_FIRM_TO_BUYER_NAME[lower] || clean;
+    return matched?.buyerName || clean;
   };
 
   // Expand into per-payment ledger rows with running remaining balance after each payment
@@ -438,7 +428,7 @@ export default function Receivables({ onNavigate }) {
     setPaymentModal({ targetSale, tab: 'payments' });
   };
 
-  // When Reference Sales Number changes in modal
+  // When Reference Sales Number changes in modal (never prefill previous referenceNo on new payment)
   const handleSaleSelect = (e) => {
     const selectedSalesNo = e.target.value;
     const selected = receivables.find((r) => r.salesNo === selectedSalesNo);
@@ -449,20 +439,26 @@ export default function Receivables({ onNavigate }) {
         salesNo: selectedSalesNo,
         buyer: getDisplayBuyerName(selected.buyer) || prev.buyer,
         paymentAmount: balance > 0 ? balance : Number(selected.totalSalesAmount) || prev.paymentAmount,
-        paymentMode: selected.paymentMode || prev.paymentMode || 'Bank',
-        referenceNo: selected.referenceNo || prev.referenceNo || '',
+        paymentMode: prev.paymentMode || 'Bank',
+        referenceNo: paymentModal?.isEdit ? prev.referenceNo : '',
         remarks: `Payment for sale #${selectedSalesNo}`
       }));
     } else {
       setFormData((prev) => ({ ...prev, salesNo: selectedSalesNo }));
     }
-    if (formErrors.salesNo) setFormErrors((prev) => ({ ...prev, salesNo: '' }));
+    if (formErrors.salesNo || formErrors.paymentAmount || formErrors.submit) {
+      setFormErrors((prev) => ({ ...prev, salesNo: '', paymentAmount: '', submit: '' }));
+    }
   };
 
-  // When Buyer changes in modal
+  // When Buyer changes in modal (never prefill previous referenceNo on new payment)
   const handleBuyerSelect = (e) => {
     const selectedBuyer = e.target.value;
     const matchingSale = receivables.find(
+      (r) =>
+        (r.buyer === selectedBuyer || getDisplayBuyerName(r.buyer) === selectedBuyer) &&
+        (Number(r.outstandingAmount) || 0) > 0
+    ) || receivables.find(
       (r) => r.buyer === selectedBuyer || getDisplayBuyerName(r.buyer) === selectedBuyer
     );
     if (matchingSale) {
@@ -472,14 +468,16 @@ export default function Receivables({ onNavigate }) {
         buyer: selectedBuyer,
         salesNo: matchingSale.salesNo,
         paymentAmount: balance > 0 ? balance : Number(matchingSale.totalSalesAmount) || prev.paymentAmount,
-        paymentMode: matchingSale.paymentMode || prev.paymentMode || 'Bank',
-        referenceNo: matchingSale.referenceNo || prev.referenceNo || '',
+        paymentMode: prev.paymentMode || 'Bank',
+        referenceNo: paymentModal?.isEdit ? prev.referenceNo : '',
         remarks: `Payment for sale #${matchingSale.salesNo}`
       }));
     } else {
       setFormData((prev) => ({ ...prev, buyer: selectedBuyer }));
     }
-    if (formErrors.buyer) setFormErrors((prev) => ({ ...prev, buyer: '' }));
+    if (formErrors.buyer || formErrors.paymentAmount || formErrors.submit) {
+      setFormErrors((prev) => ({ ...prev, buyer: '', paymentAmount: '', submit: '' }));
+    }
   };
 
   // Re-calculate Outstanding Amount and Payment Status dynamically when amounts change
@@ -542,18 +540,50 @@ export default function Receivables({ onNavigate }) {
     if (!formData.paymentDate) errors.paymentDate = t('Payment Date is required.');
     if (!formData.buyer?.trim()) errors.buyer = t('Buyer is required.');
     if (!formData.salesNo?.trim()) errors.salesNo = t('Reference Sales Number is required.');
-    const amt = parseFloat(formData.paymentAmount);
-    if (isNaN(amt) || amt <= 0) errors.paymentAmount = t('Enter a valid payment amount greater than 0.');
+
+    const amt = Number(formData.paymentAmount);
+    if (formData.paymentAmount === '' || !Number.isFinite(amt) || amt <= 0) {
+      errors.paymentAmount = t('Enter a valid payment amount greater than 0.');
+    } else {
+      const targetSale = receivables.find(
+        (r) => String(r.salesNo || '').trim().toLowerCase() === String(formData.salesNo || '').trim().toLowerCase()
+      );
+      if (targetSale) {
+        const remaining = Number(targetSale.outstandingAmount) || 0;
+        if (remaining <= 0) {
+          errors.paymentAmount = t('This sale is already fully paid (₹ 0 remaining).');
+        } else if (amt > remaining + 0.01) {
+          errors.paymentAmount = `${t('Payment amount cannot exceed remaining balance')} (${formatCurrency(remaining)}).`;
+        }
+      }
+    }
+
     if (!formData.paymentMode?.trim()) errors.paymentMode = t('Payment Mode is required.');
-    if (!formData.referenceNo?.trim()) errors.referenceNo = t('Reference Number is required.');
+
+    const refNo = String(formData.referenceNo || '').trim();
+    if (!refNo) {
+      errors.referenceNo = t('Reference Number is required.');
+    } else {
+      const duplicateRef = payments.some(
+        (p) =>
+          String(p.referenceNo || '').trim().toLowerCase() === refNo.toLowerCase() &&
+          (!paymentModal?.isEdit || String(p.id) !== String(formData.id))
+      );
+      if (duplicateRef) {
+        errors.referenceNo = `${t('Reference Number')} '${refNo}' ${t('is already used.')}`;
+      }
+    }
+
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
 
   const handleSavePayment = async (e) => {
     e.preventDefault();
+    if (savingRef.current) return;
     if (!validateForm()) return;
 
+    savingRef.current = true;
     setSaving(true);
     try {
       const finalPaymentNo = formData.paymentNo?.trim() || generateNextPaymentNo();
@@ -571,7 +601,7 @@ export default function Receivables({ onNavigate }) {
         buyerId: matchedSale?.buyerId || matchedBuyer?.id,
         buyer: formData.buyer,
         salesNo: formData.salesNo,
-        paymentAmount: parseFloat(formData.paymentAmount),
+        paymentAmount: Math.round(Number(formData.paymentAmount) * 100) / 100,
         paymentMode: formData.paymentMode,
         referenceNo: formData.referenceNo.trim(),
         remarks: formData.remarks?.trim() || null
@@ -580,14 +610,18 @@ export default function Receivables({ onNavigate }) {
       setPaymentModal(null);
       await loadData();
     } catch (err) {
-      setToast(err.friendlyMessage || err.message || 'Failed to save details.');
+      const msg = err.friendlyMessage || err.message || 'Failed to save payment details.';
+      setFormErrors((prev) => ({ ...prev, submit: msg }));
+      setToast(msg);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
 
   const handleDeletePayment = async () => {
-    if (!deleteConfirm) return;
+    if (!deleteConfirm || deletingRef.current) return;
+    deletingRef.current = true;
     try {
       await salesService.deletePayment(deleteConfirm.id);
       setToast(`Payment voucher #${deleteConfirm.paymentNo} deleted.`);
@@ -596,11 +630,14 @@ export default function Receivables({ onNavigate }) {
       await loadData();
     } catch (err) {
       setToast(err.friendlyMessage || err.message || 'Failed to delete payment.');
+    } finally {
+      deletingRef.current = false;
     }
   };
 
   const handleDeleteReceivable = async () => {
-    if (!deleteSaleConfirm) return;
+    if (!deleteSaleConfirm || deletingRef.current) return;
+    deletingRef.current = true;
     try {
       await salesService.deleteSale(deleteSaleConfirm.id);
       setToast(`Receivable #${deleteSaleConfirm.salesNo} deleted.`);
@@ -609,6 +646,8 @@ export default function Receivables({ onNavigate }) {
       await loadData();
     } catch (err) {
       setToast(err.friendlyMessage || err.message || 'Failed to delete receivable.');
+    } finally {
+      deletingRef.current = false;
     }
   };
 
@@ -868,6 +907,19 @@ export default function Receivables({ onNavigate }) {
                 <tr>
                   <td colSpan="10" style={{ textAlign: 'center', padding: '36px' }}>
                     <div style={{ color: '#64748b', fontSize: '13px' }}>{t('Loading receivables and payment records...')}</div>
+                  </td>
+                </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan="10">
+                    <div className="users-empty">
+                      <span>⚠️</span>
+                      <strong>{t('Unable to load receivables')}</strong>
+                      <p>{loadError}</p>
+                      <button type="button" onClick={loadData}>
+                        {t('Retry')}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ) : pageRows.length === 0 ? (
@@ -1150,6 +1202,12 @@ export default function Receivables({ onNavigate }) {
                         />
                       </label>
                     </div>
+
+                    {formErrors.submit && (
+                      <div className="field-error" style={{ marginTop: '10px', padding: '8px 10px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '6px' }}>
+                        {formErrors.submit}
+                      </div>
+                    )}
                   </div>
                 </div>
 

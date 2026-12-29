@@ -48,8 +48,11 @@ export default function Sales({ onNavigate }) {
   }, [crops, sales]);
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
+  const savingRef = useRef(false);
+  const deletingRef = useRef(false);
 
   // Filters state
   const [query, setQuery] = useState('');
@@ -127,6 +130,7 @@ export default function Sales({ onNavigate }) {
   // Load all data
   const loadData = async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const [salesList, buyersList, farmsList, cropsList, paymentsList] = await Promise.all([
         salesService.getSales(),
@@ -142,7 +146,9 @@ export default function Sales({ onNavigate }) {
       setPayments(paymentsList);
     } catch (err) {
       console.error('[Sales] Error loading data:', err);
-      setToast(err.friendlyMessage || err.message || 'Failed to load sales data.');
+      const msg = err.friendlyMessage || err.message || 'Failed to load sales data.';
+      setLoadError(msg);
+      setToast(msg);
     } finally {
       setLoading(false);
     }
@@ -164,28 +170,34 @@ export default function Sales({ onNavigate }) {
     setPage(1);
   }, [query, fromDate, toDate, buyerFilter, farmFilter, cropFilter, statusFilter]);
 
+  const toFiniteOrZero = (raw) => {
+    if (raw === '' || raw === null || raw === undefined) return 0;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : 0;
+  };
+
   // Handle Form Change with dynamic auto-calculation
   const handleFormChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => {
       const next = { ...prev, [name]: value };
 
-      const qty = parseFloat(name === 'quantity' ? value : next.quantity) || 0;
-      const rate = parseFloat(name === 'rate' ? value : next.rate) || 0;
-      const comm = parseFloat(name === 'commission' ? value : next.commission) || 0;
-      const transp = parseFloat(name === 'transport' ? value : next.transport) || 0;
+      const qty = Math.max(0, toFiniteOrZero(name === 'quantity' ? value : next.quantity));
+      const rate = Math.max(0, toFiniteOrZero(name === 'rate' ? value : next.rate));
+      const comm = Math.max(0, toFiniteOrZero(name === 'commission' ? value : next.commission));
+      const transp = Math.max(0, toFiniteOrZero(name === 'transport' ? value : next.transport));
 
       const gross = Math.round(qty * rate * 100) / 100;
       const net = Math.max(0, Math.round((gross - comm - transp) * 100) / 100);
 
-      next.grossAmount = gross;
-      next.netAmount = net;
+      next.grossAmount = Number.isFinite(gross) ? gross : 0;
+      next.netAmount = Number.isFinite(net) ? net : 0;
 
       return next;
     });
 
-    if (formErrors[name]) {
-      setFormErrors((prev) => ({ ...prev, [name]: '' }));
+    if (formErrors[name] || formErrors.submit || formErrors.netAmount) {
+      setFormErrors((prev) => ({ ...prev, [name]: '', submit: '', netAmount: '' }));
     }
   };
 
@@ -199,39 +211,12 @@ export default function Sales({ onNavigate }) {
     return (Number(a?.id) || 0) - (Number(b?.id) || 0);
   };
 
-  const getSaleYear = (sale, fallbackYear = String(new Date().getFullYear())) => {
-    const match = String(sale?.salesNo || '').match(/^SAL-(\d{4})-/i);
-    if (match) return match[1];
-    const dateYear = String(sale?.salesDate || '').slice(0, 4);
-    return /^\d{4}$/.test(dateYear) ? dateYear : fallbackYear;
-  };
-
-  const getSaleMapKey = (sale) =>
-    sale?.id != null ? `id:${sale.id}` : `no:${sale?.salesNo || ''}`;
-
-  // Continuous sequential display Sales No per year so add/delete never leaves gaps
-  const displaySalesNoMap = useMemo(() => {
-    const sorted = [...sales].sort(compareSalesNo);
-    const yearCounts = {};
-    const map = new Map();
-    for (const sale of sorted) {
-      const year = getSaleYear(sale);
-      yearCounts[year] = (yearCounts[year] || 0) + 1;
-      map.set(getSaleMapKey(sale), `SAL-${year}-${String(yearCounts[year]).padStart(3, '0')}`);
-    }
-    return map;
-  }, [sales]);
-
-  const getDisplaySalesNo = (sale) =>
-    displaySalesNoMap.get(getSaleMapKey(sale)) || sale?.salesNo || '';
+  // Always preserve permanent backend-generated Sales No without renumbering on delete/filter
+  const getDisplaySalesNo = (sale) => sale?.salesNo || '';
 
   // Open Add Modal
   const openAddModal = () => {
     const year = String(new Date().getFullYear());
-
-    const sameYearCount = sales.filter((s) => getSaleYear(s, year) === year).length;
-    const displayNo = `SAL-${year}-${String(sameYearCount + 1).padStart(3, '0')}`;
-
     const existingSeq = sales
       .map((s) => s.salesNo)
       .filter((no) => no && no.startsWith(`SAL-${year}-`))
@@ -242,7 +227,7 @@ export default function Sales({ onNavigate }) {
 
     setFormData({
       ...initialForm,
-      salesNo: displayNo,
+      salesNo: backendSalesNo,
       salesDate: '',
       buyer: '',
       farm: '',
@@ -264,7 +249,7 @@ export default function Sales({ onNavigate }) {
   const openEditModal = (sale) => {
     setFormData({
       id: sale.id,
-      salesNo: getDisplaySalesNo(sale),
+      salesNo: sale.salesNo || '',
       salesDate: (sale.salesDate || '').slice(0, 10),
       buyer: sale.buyer,
       farm: sale.farm,
@@ -273,13 +258,24 @@ export default function Sales({ onNavigate }) {
       unit: sale.unit || 'Quintals',
       rate: sale.rate,
       grossAmount: sale.grossAmount,
-      commission: sale.commission || 0,
-      transport: sale.transport || 0,
+      commission: sale.commission ?? '',
+      transport: sale.transport ?? '',
       netAmount: sale.netAmount,
       paymentStatus: sale.paymentStatus || 'Pending'
     });
     setFormErrors({});
     setSaleModal({ isEdit: true, data: sale });
+  };
+
+  const parseOptionalNonNegative = (raw) => {
+    if (raw === '' || raw === null || raw === undefined) {
+      return { valid: true, value: 0 };
+    }
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num < 0) {
+      return { valid: false, value: 0 };
+    }
+    return { valid: true, value: Math.round(num * 100) / 100 };
   };
 
   // Validate form
@@ -291,19 +287,35 @@ export default function Sales({ onNavigate }) {
     if (!formData.unit?.trim()) errors.unit = t('Unit is required.');
     if (!formData.salesDate) errors.salesDate = t('Sales Date is required.');
 
-    const qty = parseFloat(formData.quantity);
-    if (isNaN(qty) || qty <= 0) errors.quantity = t('Quantity must be greater than 0.');
+    const qty = Number(formData.quantity);
+    if (formData.quantity === '' || !Number.isFinite(qty) || qty <= 0) {
+      errors.quantity = t('Quantity must be greater than 0.');
+    }
 
-    const rate = parseFloat(formData.rate);
-    if (isNaN(rate) || rate <= 0) errors.rate = t('Rate must be greater than 0.');
+    const rate = Number(formData.rate);
+    if (formData.rate === '' || !Number.isFinite(rate) || rate <= 0) {
+      errors.rate = t('Rate must be greater than 0.');
+    }
 
-    const comm = parseFloat(formData.commission);
-    if (isNaN(comm) || comm < 0) errors.commission = t('Commission cannot be negative.');
+    const commCheck = parseOptionalNonNegative(formData.commission);
+    if (!commCheck.valid) errors.commission = t('Commission must be a valid non-negative number.');
 
-    const transp = parseFloat(formData.transport);
-    if (isNaN(transp) || transp < 0) errors.transport = t('Transport cannot be negative.');
+    const transpCheck = parseOptionalNonNegative(formData.transport);
+    if (!transpCheck.valid) errors.transport = t('Transport must be a valid non-negative number.');
 
-    if (formData.netAmount < 0) errors.netAmount = t('Net Amount cannot be negative.');
+    const gross = Number.isFinite(qty) && Number.isFinite(rate) ? Math.round(qty * rate * 100) / 100 : 0;
+    const rawNet = Math.round((gross - commCheck.value - transpCheck.value) * 100) / 100;
+    if (rawNet < 0) errors.netAmount = t('Deductions cannot exceed Gross Amount.');
+
+    if (saleModal?.isEdit && saleModal.data) {
+      const linkedPaid = payments
+        .filter((p) => p.salesNo === saleModal.data.salesNo)
+        .reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0);
+      const alreadyCollected = Math.max(linkedPaid, Number(saleModal.data.paidAmount) || 0);
+      if (alreadyCollected > 0 && rawNet < alreadyCollected - 0.01) {
+        errors.netAmount = `${t('Net Amount cannot be less than already collected amount')} (${formatCurrency(alreadyCollected)}).`;
+      }
+    }
 
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
@@ -312,8 +324,10 @@ export default function Sales({ onNavigate }) {
   // Handle Save
   const handleSave = async (e) => {
     e.preventDefault();
+    if (savingRef.current) return;
     if (!validateForm()) return;
 
+    savingRef.current = true;
     setSaving(true);
     try {
       const buyerNeedle = String(formData.buyer || '').trim().toLowerCase();
@@ -324,10 +338,17 @@ export default function Sales({ onNavigate }) {
       );
       const qty = Math.max(0, Number(formData.quantity) || 0);
       const rate = Math.max(0, Number(formData.rate) || 0);
+      const commission = parseOptionalNonNegative(formData.commission).value;
+      const transport = parseOptionalNonNegative(formData.transport).value;
       const grossAmt = Math.round(qty * rate * 100) / 100;
+      const netAmt = Math.max(0, Math.round((grossAmt - commission - transport) * 100) / 100);
 
       const payload = {
         ...formData,
+        commission,
+        transport,
+        grossAmount: grossAmt,
+        netAmount: netAmt,
         buyerId: matchedBuyer?.id || formData.buyerId || undefined,
         salesNo: saleModal.isEdit ? saleModal.data.salesNo : saleModal.backendSalesNo,
         items:
@@ -344,35 +365,41 @@ export default function Sales({ onNavigate }) {
             : undefined
       };
       if (saleModal.isEdit) {
-        await salesService.updateSale(formData.id, payload);
-        setToast(`Sale #${formData.salesNo} updated successfully.`);
+        const updated = await salesService.updateSale(formData.id, payload);
+        setToast(`Sale #${updated?.salesNo || payload.salesNo} updated successfully.`);
       } else {
-        await salesService.createSale(payload);
-        setToast(`Sale #${formData.salesNo} created successfully.`);
+        const created = await salesService.createSale(payload);
+        setToast(`Sale #${created?.salesNo || payload.salesNo} created successfully.`);
       }
       const wasCreate = !saleModal.isEdit;
       setSaleModal(null);
       if (wasCreate) setPage(1);
       await loadData();
     } catch (err) {
-      setToast(err.friendlyMessage || err.message || 'Failed to save sales record.');
+      const msg = err.friendlyMessage || err.message || 'Failed to save sales record.';
+      setFormErrors((prev) => ({ ...prev, submit: msg }));
+      setToast(msg);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
 
   // Handle Delete
   const handleDelete = async () => {
-    if (!deleteConfirm) return;
+    if (!deleteConfirm || deletingRef.current) return;
+    deletingRef.current = true;
     try {
       const displayNo = getDisplaySalesNo(deleteConfirm);
-      await salesService.deleteSale(deleteConfirm.id, deleteConfirm.salesNo);
+      await salesService.deleteSale(deleteConfirm.id);
       setToast(`Sale #${displayNo} deleted.`);
       setDeleteConfirm(null);
       if (viewDetails?.id === deleteConfirm.id) setViewDetails(null);
       await loadData();
     } catch (err) {
       setToast(err.friendlyMessage || err.message || 'Failed to delete sale.');
+    } finally {
+      deletingRef.current = false;
     }
   };
 
@@ -382,16 +409,7 @@ export default function Sales({ onNavigate }) {
   const totalDeductions = sales.reduce((sum, s) => sum + (Number(s.commission) || 0) + (Number(s.transport) || 0), 0);
   const totalNet = sales.reduce((sum, s) => sum + (Number(s.netAmount) || 0), 0);
 
-  const getDisplayBuyerName = (buyerName) => {
-    const clean = String(buyerName || '').trim();
-    if (clean.toLowerCase() === 'n. sambasiva rao') {
-      const matched = buyers.find(
-        (b) => String(b?.buyerName || '').trim().toLowerCase() === 'n. sambasiva rao'
-      );
-      return matched?.businessName || 'Dairy Cooperative Society';
-    }
-    return clean;
-  };
+  const getDisplayBuyerName = (buyerName) => String(buyerName || '').trim();
 
   // Filtered Sales (sorted in descending Sales No order so newly added sales appear on top)
   const filteredSales = useMemo(() => {
@@ -426,7 +444,7 @@ export default function Sales({ onNavigate }) {
       return matchSearch && matchFrom && matchTo && matchBuyer && matchFarm && matchCrop && matchStatus;
     })
       .sort((a, b) => compareSalesNo(b, a));
-  }, [sales, displaySalesNoMap, query, fromDate, toDate, buyerFilter, farmFilter, cropFilter, statusFilter]);
+  }, [sales, query, fromDate, toDate, buyerFilter, farmFilter, cropFilter, statusFilter]);
 
   // Pagination calculations
   const totalRecords = filteredSales.length;
@@ -747,6 +765,19 @@ export default function Sales({ onNavigate }) {
                     <div style={{ color: '#64748b', fontSize: '13px' }}>{t('Loading sales transactions...')}</div>
                   </td>
                 </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan="14">
+                    <div className="users-empty">
+                      <span>⚠️</span>
+                      <strong>{t('Unable to load sales transactions')}</strong>
+                      <p>{loadError}</p>
+                      <button type="button" onClick={loadData}>
+                        {t('Retry')}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
               ) : pageRows.length === 0 ? (
                 <tr>
                   <td colSpan="14">
@@ -1058,6 +1089,17 @@ export default function Sales({ onNavigate }) {
                     </select>
                   </label>
                 </div>
+
+                {formErrors.netAmount && (
+                  <div className="field-error" style={{ marginTop: '8px' }}>
+                    {formErrors.netAmount}
+                  </div>
+                )}
+                {formErrors.submit && (
+                  <div className="field-error" style={{ marginTop: '8px', padding: '8px 10px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '6px' }}>
+                    {formErrors.submit}
+                  </div>
+                )}
               </div>
             </div>
 
