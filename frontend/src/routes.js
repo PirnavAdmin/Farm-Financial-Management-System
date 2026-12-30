@@ -6,6 +6,26 @@ export const PUBLIC_ROUTES = {
   login: '/login',
 }
 
+export const SUPER_ADMIN_PUBLIC_ROUTE = '/super-admin/login'
+
+export const SUPER_ADMIN_ROUTES = [
+  { path: '/super-admin/dashboard', active: 'SA_Dashboard' },
+  { path: '/super-admin/companies', active: 'SA_Companies' },
+  { path: '/super-admin/users', active: 'SA_Users' },
+  { path: '/super-admin/roles', active: 'SA_Roles' },
+  { path: '/super-admin/modules', active: 'SA_Modules' },
+  { path: '/super-admin/agricultural-data', active: 'SA_AgriData' },
+  { path: '/super-admin/integrations', active: 'SA_Integrations' },
+  { path: '/super-admin/monitoring', active: 'SA_Monitoring' },
+  { path: '/super-admin/audit-logs', active: 'SA_AuditLogs' },
+  { path: '/super-admin/settings', active: 'SA_Settings' },
+]
+
+export function getPathForSuperAdminScreen(activeKey) {
+  const matched = SUPER_ADMIN_ROUTES.find((entry) => entry.active === activeKey)
+  return matched ? matched.path : '/super-admin/dashboard'
+}
+
 export const SCREEN_ROUTES = [
   { path: '/dashboard', active: 'Dashboard', aliases: ['dashboard'] },
 
@@ -94,11 +114,19 @@ export const SCREEN_ROUTES = [
   // Notifications
   { path: '/notifications', active: 'Notifications', aliases: ['notifications'] },
 
+  // AI Pro (Frontend Preview)
+  { path: '/ai-pro', active: 'AI Pro', aliases: ['ai pro', 'ai assistant'] },
+
   // Settings
   { path: '/settings/users', active: 'Users', aliases: ['users'] },
   { path: '/settings/roles', active: 'Roles', aliases: ['roles'] },
   { path: '/settings/company', active: 'Company', aliases: ['company'] },
   { path: '/settings/audit-log', active: 'Audit Log', aliases: ['audit log'] },
+  {
+    path: '/settings/help-support',
+    active: 'Help & Support',
+    aliases: ['help & support', 'help support', 'support'],
+  },
 ]
 
 export function normalizePathname(pathname = '/') {
@@ -149,6 +177,21 @@ export function getPathForScreen(label) {
 export function resolveLocationState(pathname = window.location.pathname, hash = window.location.hash) {
   const normPath = normalizePathname(pathname)
   const normHash = String(hash || '').trim().toLowerCase()
+
+  // Super Admin portal routes (handled before public/Farm Owner routes)
+  if (normPath === '/super-admin/login') {
+    return { kind: 'super-admin-public', canonicalPath: SUPER_ADMIN_PUBLIC_ROUTE }
+  }
+  if (normPath === '/super-admin') {
+    return { kind: 'super-admin-root', canonicalPath: '/super-admin' }
+  }
+  if (normPath.startsWith('/super-admin/')) {
+    const saMatched = SUPER_ADMIN_ROUTES.find((entry) => entry.path === normPath)
+    if (saMatched) {
+      return { kind: 'super-admin', active: saMatched.active, canonicalPath: saMatched.path }
+    }
+    return { kind: 'super-admin-unknown', canonicalPath: '/super-admin/dashboard' }
+  }
 
   // Normalize legacy hash URLs (/ + #login or #home)
   if (normPath === '/' && normHash === '#login') {

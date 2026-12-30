@@ -325,25 +325,23 @@
 }
 
 .cr-table.cr-seasons-table th:nth-child(1),
-.cr-table.cr-seasons-table td:nth-child(1) { width: 10.2%; }
+.cr-table.cr-seasons-table td:nth-child(1) { width: 11.2%; }
 .cr-table.cr-seasons-table th:nth-child(2),
-.cr-table.cr-seasons-table td:nth-child(2) { width: 13.8%; }
+.cr-table.cr-seasons-table td:nth-child(2) { width: 15.8%; }
 .cr-table.cr-seasons-table th:nth-child(3),
-.cr-table.cr-seasons-table td:nth-child(3) { width: 9.2%; }
+.cr-table.cr-seasons-table td:nth-child(3) { width: 10.2%; }
 .cr-table.cr-seasons-table th:nth-child(4),
-.cr-table.cr-seasons-table td:nth-child(4) { width: 9.8%; }
+.cr-table.cr-seasons-table td:nth-child(4) { width: 11.0%; }
 .cr-table.cr-seasons-table th:nth-child(5),
-.cr-table.cr-seasons-table td:nth-child(5) { width: 10.6%; }
+.cr-table.cr-seasons-table td:nth-child(5) { width: 11.8%; }
 .cr-table.cr-seasons-table th:nth-child(6),
-.cr-table.cr-seasons-table td:nth-child(6) { width: 12.6%; }
+.cr-table.cr-seasons-table td:nth-child(6) { width: 13.8%; }
 .cr-table.cr-seasons-table th:nth-child(7),
-.cr-table.cr-seasons-table td:nth-child(7) { width: 9.6%; }
+.cr-table.cr-seasons-table td:nth-child(7) { width: 10.6%; }
 .cr-table.cr-seasons-table th:nth-child(8),
-.cr-table.cr-seasons-table td:nth-child(8) { width: 9.5%; }
+.cr-table.cr-seasons-table td:nth-child(8) { width: 9.0%; }
 .cr-table.cr-seasons-table th:nth-child(9),
-.cr-table.cr-seasons-table td:nth-child(9) { width: 8.1%; }
-.cr-table.cr-seasons-table th:nth-child(10),
-.cr-table.cr-seasons-table td:nth-child(10) { width: 6.6%; }
+.cr-table.cr-seasons-table td:nth-child(9) { width: 6.6%; }
 
 .cr-table.cr-seasons-table th {
   padding: 9px 4px;
@@ -467,7 +465,7 @@
   border: 1px solid #86efac;
 }
 
-.cr-table.cr-seasons-table td:nth-child(9) .cr-status-pill {
+.cr-table.cr-seasons-table td:nth-child(8) .cr-status-pill {
   padding: 3px 8px;
   font-size: 10.5px;
   white-space: nowrap;

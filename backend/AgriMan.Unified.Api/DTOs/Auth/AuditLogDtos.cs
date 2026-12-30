@@ -10,6 +10,8 @@ namespace AgriMan.Api.DTOs
         public string? EntityId { get; set; }
         public string? Details { get; set; }
         public string? IpAddress { get; set; }
+        public string? TenantId { get; set; }
+        public string? CompanyName { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime Timestamp => CreatedAt;
         public string? UserName => ActorName;
@@ -28,6 +30,8 @@ namespace AgriMan.Api.DTOs
         public string? UserAgent { get; set; }
         public bool RememberMe { get; set; }
         public string? FailureReason { get; set; }
+        public string? TenantId { get; set; }
+        public string? CompanyName { get; set; }
     }
 
     public class PaginatedResultDto<T>

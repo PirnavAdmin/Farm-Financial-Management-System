@@ -15,6 +15,7 @@ import {
   saveReadNotificationIds,
   NOTIF_UPDATED_EVENT
 } from '../Notifications/notificationFeed'
+import { resolveReportFromParam } from '../routes.js'
 
 export default function Navbar({
   active = 'Dashboard',
@@ -344,7 +345,15 @@ export default function Navbar({
                 <polyline points="9 18 15 12 9 6" />
               </svg>
             </span>
-            <span className="breadcrumb-current">{t(active)}</span>
+            <span className="breadcrumb-current">
+              {(() => {
+                if (String(active).startsWith('Reports/') || String(active).startsWith('Reports:')) {
+                  const matchedReport = resolveReportFromParam(active)
+                  return matchedReport ? `${t('Reports')} › ${t(matchedReport.name)}` : t('Reports')
+                }
+                return t(active)
+              })()}
+            </span>
           </div>
         </div>
 

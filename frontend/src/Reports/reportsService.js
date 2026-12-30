@@ -6,6 +6,12 @@
 
 import api from '../services/api.js';
 import { getReportById } from './reportsCatalog.js';
+import {
+  formatDateDDMMYYYY,
+  getTodayIST,
+  isFullDateColumn,
+  parseDateToISO
+} from './reportDateUtils.js';
 
 export const formatINR = (value) => {
   if (value === undefined || value === null || value === '' || Number.isNaN(Number(value))) {
@@ -22,47 +28,21 @@ export const formatNumber = (value) => {
   return Number(value).toLocaleString('en-IN');
 };
 
-export const getTodayIST = () => {
-  try {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Kolkata',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).format(new Date());
-  } catch {
-    return new Date().toISOString().slice(0, 10);
-  }
-};
+export { getTodayIST };
+export const formatDate = formatDateDDMMYYYY;
 
-export const formatDate = (dateStr) => {
-  if (!dateStr) return '—';
-  try {
-    const trimmed = String(dateStr).trim();
-    const d = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
-      ? new Date(`${trimmed}T00:00:00+05:30`)
-      : new Date(trimmed);
-    if (Number.isNaN(d.getTime())) return String(dateStr);
-    return d.toLocaleDateString('en-IN', {
-      timeZone: 'Asia/Kolkata',
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric'
-    });
-  } catch {
-    return String(dateStr);
-  }
-};
+function shiftISODate(isoYmd, deltaDays) {
+  const [y, m, d] = String(isoYmd).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
 
 // ── Fallback Dataset Generator for Development & Offline Verification ────────
 export function generateSampleRows(reportId, filters = {}) {
-  const today = new Date().toISOString().slice(0, 10);
-  const d1 = new Date();
-  d1.setDate(d1.getDate() - 1);
-  const yesterday = d1.toISOString().slice(0, 10);
-  const d2 = new Date();
-  d2.setDate(d2.getDate() - 2);
-  const dayBefore = d2.toISOString().slice(0, 10);
+  const today = getTodayIST();
+  const yesterday = shiftISODate(today, -1);
+  const dayBefore = shiftISODate(today, -2);
+  const formattedSelectedDate = filters.date ? formatDate(filters.date) : formatDate(today);
 
   switch (reportId) {
     case 'daily-income': {
@@ -359,6 +339,31 @@ export function generateSampleRows(reportId, filters = {}) {
 
 const isAllOption = (val) => !val || /^all\b/i.test(String(val).trim());
 
+const classifyPaymentMode = (rawMode) => {
+  const m = String(rawMode || '').trim().toLowerCase();
+  if (!m || m === '—' || m === 'pending' || m === 'partially paid' || m === 'paid' || m === 'unpaid' || m === 'cancelled') {
+    return 'other';
+  }
+  if (m === 'cash' || m.includes('cash in hand')) {
+    return 'cash';
+  }
+  if (
+    m.includes('bank') ||
+    m.includes('upi') ||
+    m.includes('neft') ||
+    m.includes('rtgs') ||
+    m.includes('imps') ||
+    m.includes('online') ||
+    m.includes('cheque') ||
+    m.includes('check') ||
+    m.includes('card') ||
+    m.includes('transfer')
+  ) {
+    return 'bank';
+  }
+  return 'other';
+};
+
 const parseMonthNumber = (val) => {
   if (isAllOption(val)) return undefined;
   const num = parseInt(String(val).trim(), 10);
@@ -442,25 +447,45 @@ function computeSummaryCards(reportId, rows = [], backendSummary = null, rowMode
         const otherInc = Number(backendSummary.totalOtherIncome) || 0;
         const txns = Number(backendSummary.totalTransactions) || 0;
         return [
-          { label: 'Total Daily Income', value: formatINR(total), hint: `${txns} transactions recorded` },
+          { label: 'Total Daily Income', value: formatINR(total), hint: txns === 0 ? 'No transactions recorded' : `${txns} transactions recorded` },
           { label: 'Crop Sales Revenue', value: formatINR(cropRev), hint: 'Harvest market realizations' },
           { label: 'Other Farm Income', value: formatINR(otherInc), hint: 'Subsidies, rentals & miscellaneous' },
-          { label: 'Transactions Audited', value: formatNumber(txns), hint: `Peak: ${backendSummary.peakPeriod || '—'}` }
+          {
+            label: 'Transactions Audited',
+            value: formatNumber(txns),
+            hint: txns === 0 ? 'No transactions to audit' : `Peak: ${backendSummary.peakPeriod ? formatDate(backendSummary.peakPeriod) : '—'}`
+          }
         ];
       }
       const total = backendSummary?.totalNetIncome !== undefined && rowMode !== 'filtered-client'
         ? Number(backendSummary.totalNetIncome)
         : rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
-      const cash = rows.filter((r) => String(r.paymentMode || '').toLowerCase() === 'cash').reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
-      const bank = rows.filter((r) => String(r.paymentMode || '').toLowerCase() !== 'cash').reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+      const cashReceived = rows.reduce((sum, r) => sum + (Number(r.cashReceivedAmount) || 0), 0);
+      const bankReceived = rows.reduce((sum, r) => sum + (Number(r.bankReceivedAmount) || 0), 0);
       const txnCount = backendSummary?.totalTransactions !== undefined && rowMode !== 'filtered-client'
         ? Number(backendSummary.totalTransactions)
         : rows.length;
+      const verifiedRowsCount = rows.filter((r) => typeof r.isVerified === 'boolean' && r.isVerified).length;
+      const hasExplicitAudit = rows.some((r) => typeof r.isVerified === 'boolean') || backendSummary?.verifiedCount !== undefined;
+      let auditHint = 'No transactions to audit';
+      if (txnCount > 0) {
+        if (hasExplicitAudit) {
+          const vCount = backendSummary?.verifiedCount !== undefined ? Number(backendSummary.verifiedCount) : verifiedRowsCount;
+          const pct = Math.round((vCount / txnCount) * 100);
+          auditHint = `${pct}% verified entries`;
+        } else {
+          auditHint = `${txnCount} recorded ${txnCount === 1 ? 'entry' : 'entries'}`;
+        }
+      }
       return [
-        { label: 'Total Daily Income', value: formatINR(total), hint: `${txnCount} vouchers recorded` },
-        { label: 'Cash Realized', value: formatINR(cash), hint: 'In-hand counter collection' },
-        { label: 'Bank / Online Transfers', value: formatINR(bank), hint: 'RTGS / NEFT / UPI settlement' },
-        { label: 'Transactions Audited', value: formatNumber(txnCount), hint: '100% verified entries' }
+        {
+          label: 'Total Daily Income',
+          value: formatINR(total),
+          hint: txnCount === 0 ? 'No transactions recorded' : `${txnCount} ${txnCount === 1 ? 'voucher' : 'vouchers'} recorded`
+        },
+        { label: 'Cash Received', value: formatINR(cashReceived), hint: 'Confirmed cash receipts' },
+        { label: 'Bank / Online Received', value: formatINR(bankReceived), hint: 'Confirmed bank, UPI & cheque receipts' },
+        { label: 'Transactions Audited', value: formatNumber(txnCount), hint: auditHint }
       ];
     }
 
@@ -500,10 +525,18 @@ function computeSummaryCards(reportId, rows = [], backendSummary = null, rowMode
         ? Number(backendSummary.totalTransactions)
         : rows.reduce((sum, r) => sum + (Number(r.transactionCount) || 1), 0);
       return [
-        { label: 'Total Daily Expense', value: formatINR(total), hint: `${txns} transaction(s) across ${rows.length} daily ${rows.length === 1 ? 'summary' : 'summaries'}` },
+        {
+          label: 'Total Daily Expense',
+          value: formatINR(total),
+          hint: txns === 0 ? 'No transactions recorded' : `${txns} transaction(s) across ${rows.length} daily ${rows.length === 1 ? 'summary' : 'summaries'}`
+        },
         { label: 'Labour Wages', value: formatINR(labour), hint: 'Payroll & muster wages' },
         { label: 'Operating / Inputs / Interest', value: formatINR(other), hint: 'Expenses, purchases, fleet & loan interest' },
-        { label: 'Transactions Audited', value: formatNumber(txns), hint: `${rows.length} daily summary ${rows.length === 1 ? 'row' : 'rows'} in table` }
+        {
+          label: 'Transactions Audited',
+          value: formatNumber(txns),
+          hint: txns === 0 ? 'No transactions to audit' : `${rows.length} daily summary ${rows.length === 1 ? 'row' : 'rows'} in table`
+        }
       ];
     }
 
@@ -989,10 +1022,40 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
           if (salesRes.status === 'fulfilled' && salesRes.value?.data) {
             const sList = salesRes.value.data.items || (Array.isArray(salesRes.value.data) ? salesRes.value.data : []);
             sList.forEach((s, idx) => {
-              const mode = s.paymentMode || s.payments?.[0]?.paymentMode || (s.paymentStatus === 'Paid' ? 'Bank Transfer' : s.paymentStatus) || '—';
+              const payments = Array.isArray(s.payments) ? s.payments : [];
+              let cashReceivedAmount = 0;
+              let bankReceivedAmount = 0;
+              let receivedAmount = 0;
+              const recordedModes = [];
+
+              if (payments.length > 0) {
+                payments.forEach((p) => {
+                  const pAmt = Number(p.paymentAmount) || 0;
+                  const pMode = String(p.paymentMode || '').trim();
+                  if (pMode && !recordedModes.includes(pMode)) recordedModes.push(pMode);
+                  const bucket = classifyPaymentMode(pMode);
+                  if (bucket === 'cash') cashReceivedAmount += pAmt;
+                  else if (bucket === 'bank') bankReceivedAmount += pAmt;
+                  receivedAmount += pAmt;
+                });
+              } else {
+                const paidAmt = s.paidAmount !== undefined && s.paidAmount !== null ? Number(s.paidAmount) || 0 : 0;
+                const explicitMode = String(s.paymentMode || '').trim();
+                receivedAmount = paidAmt;
+                if (explicitMode && paidAmt > 0) {
+                  recordedModes.push(explicitMode);
+                  const bucket = classifyPaymentMode(explicitMode);
+                  if (bucket === 'cash') cashReceivedAmount += paidAmt;
+                  else if (bucket === 'bank') bankReceivedAmount += paidAmt;
+                } else if (explicitMode) {
+                  recordedModes.push(explicitMode);
+                }
+              }
+
+              const modeDisplay = recordedModes.length > 0 ? recordedModes.join(', ') : (String(s.paymentMode || '').trim() || '—');
               itemizedRows.push({
                 id: `sale-${s.id || idx + 1}`,
-                rawDate: (s.salesDate || s.date || '').slice(0, 10),
+                rawDate: parseDateToISO(s.salesDate || s.date),
                 date: formatDate(s.salesDate || s.date),
                 incomeNo: s.salesNo || `SAL-${s.id}`,
                 farmer: s.farmer || s.farmerName || 'N/A',
@@ -1001,17 +1064,28 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
                 incomeType: 'Crop Harvest Sale',
                 buyer: s.buyer || s.buyerName || 'Direct Buyer',
                 amount: Number(s.netAmount ?? s.amount ?? 0),
-                paymentMode: mode,
-                status: s.paymentStatus || s.status || 'Received'
+                receivedAmount,
+                cashReceivedAmount,
+                bankReceivedAmount,
+                paymentMode: modeDisplay,
+                status: s.paymentStatus || s.status || 'Pending'
               });
             });
           }
           if (incRes.status === 'fulfilled' && incRes.value?.data) {
             const incList = Array.isArray(incRes.value.data) ? incRes.value.data : (incRes.value.data.items || []);
             incList.forEach((inc, idx) => {
+              const rawMode = String(inc.paymentMode || '').trim();
+              const confirmedReceived = inc.amountReceived !== undefined && inc.amountReceived !== null
+                ? Number(inc.amountReceived) || 0
+                : 0;
+              const bucket = classifyPaymentMode(rawMode);
+              const cashReceivedAmount = bucket === 'cash' ? confirmedReceived : 0;
+              const bankReceivedAmount = bucket === 'bank' ? confirmedReceived : 0;
+
               itemizedRows.push({
                 id: `inc-${inc.id || idx + 1}`,
-                rawDate: (inc.date || inc.incomeDate || '').slice(0, 10),
+                rawDate: parseDateToISO(inc.date || inc.incomeDate),
                 date: formatDate(inc.date || inc.incomeDate),
                 incomeNo: inc.incomeNo || `INC-${inc.id}`,
                 farmer: inc.farmer || inc.farmerName || 'N/A',
@@ -1020,8 +1094,11 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
                 incomeType: inc.incomeType || inc.category || 'Farm Income',
                 buyer: inc.buyer || inc.buyerName || 'Mandi Yard',
                 amount: Number(inc.netAmount ?? inc.amount ?? 0),
-                paymentMode: inc.paymentMode || 'Cash',
-                status: inc.status || 'Received'
+                receivedAmount: confirmedReceived,
+                cashReceivedAmount,
+                bankReceivedAmount,
+                paymentMode: rawMode || '—',
+                status: inc.status || 'Pending'
               });
             });
           }
@@ -1048,8 +1125,8 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
             effectiveColumns = DAILY_INCOME_AGGREGATE_COLUMNS;
             rawRows = aggList.map((item, idx) => ({
               id: `agg-inc-${item.periodKey || idx}`,
-              rawDate: item.periodKey || '',
-              date: item.periodLabel || formatDate(item.periodKey),
+              rawDate: parseDateToISO(item.periodKey),
+              date: formatDate(item.periodLabel || item.periodKey),
               rowType: 'Daily Summary',
               transactionCount: Number(item.totalTransactions) || 0,
               cropSalesRevenue: Number(item.cropSalesRevenue) || 0,
@@ -1103,7 +1180,7 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
             if (expList.length > 0) {
               itemizedExp = expList.map((item, idx) => ({
                 id: `exp-${item.id || idx + 1}`,
-                rawDate: (item.expenseDate || item.date || item.Date || '').slice(0, 10),
+                rawDate: parseDateToISO(item.expenseDate || item.date || item.Date),
                 date: formatDate(item.expenseDate || item.date || item.Date),
                 voucherNo: item.expenseNo || item.voucherNo || `EXP-${item.id}`,
                 farm: item.farmName || item.farm || '—',
@@ -1138,8 +1215,8 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
           effectiveColumns = DAILY_EXPENSE_AGGREGATE_COLUMNS;
           rawRows = aggRows.map((item, idx) => ({
             id: `agg-exp-${item.periodKey || idx}`,
-            rawDate: item.periodKey || '',
-            date: item.periodLabel || formatDate(item.periodKey),
+            rawDate: parseDateToISO(item.periodKey),
+            date: formatDate(item.periodLabel || item.periodKey),
             rowType: 'Daily Summary',
             transactionCount: Number(item.totalTransactions) || 0,
             topCategory: item.topCategory || '—',
@@ -2072,7 +2149,16 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
 
   // 2. Fallback to development sample ONLY if dev preview is explicitly enabled and backend is not authoritative
   if (!isAuthoritativeBackend && isDevPreviewEnabled) {
-    rawRows = generateSampleRows(reportId, filters);
+    const sampleRows = generateSampleRows(reportId, filters);
+    const sampleDateCols = effectiveColumns.filter(isFullDateColumn);
+    rawRows = sampleRows.map((row) => {
+      if (sampleDateCols.length === 0) return row;
+      const next = { ...row };
+      sampleDateCols.forEach((col) => {
+        if (next[col.key]) next[col.key] = formatDate(next[col.key]);
+      });
+      return next;
+    });
     backendNotice = `Showing development records for ${catalogEntry.name}. (API: ${catalogEntry.endpoint})`;
     applyClientFilters = {
       date: Boolean(filters.date),
@@ -2092,8 +2178,8 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
 
   if (applyClientFilters.date && filters.date) {
     filteredRows = filteredRows.filter((r) => {
-      if (r.rawDate) return r.rawDate === filters.date;
-      return String(r.date || '').includes(formatDate(filters.date));
+      if (r.rawDate) return r.rawDate.slice(0, 10) === filters.date;
+      return String(formatDate(r.date) || '').includes(formatDate(filters.date));
     });
   }
   if (applyClientFilters.farm && !isAllOption(filters.farm)) {
@@ -2107,9 +2193,12 @@ export async function fetchReportData(reportId, filters = {}, pagination = { pag
     );
   }
   if (applyClientFilters.paymentMode && !isAllOption(filters.paymentMode)) {
-    filteredRows = filteredRows.filter((r) =>
-      String(r.paymentMode || '').toLowerCase().includes(filters.paymentMode.toLowerCase())
-    );
+    const modeQuery = filters.paymentMode.toLowerCase();
+    filteredRows = filteredRows.filter((r) => {
+      const modeMatches = String(r.paymentMode || '').toLowerCase().includes(modeQuery);
+      const statusMatches = String(r.status || '').toLowerCase() === modeQuery;
+      return modeMatches || statusMatches;
+    });
   }
   if (applyClientFilters.category && !isAllOption(filters.category)) {
     filteredRows = filteredRows.filter((r) =>
@@ -2187,6 +2276,8 @@ export function exportReportToCSV(reportName, columns, rows, customFilename) {
         let val = row[col.key];
         if (col.isCurrency) {
           val = formatINR(val);
+        } else if (isFullDateColumn(col)) {
+          val = val ? formatDateDDMMYYYY(val) : '—';
         } else if (val === undefined || val === null || val === '') {
           val = '—';
         }
@@ -2204,7 +2295,7 @@ export function exportReportToCSV(reportName, columns, rows, customFilename) {
 
   const link = document.createElement('a');
   link.href = url;
-  const dateStr = new Date().toISOString().slice(0, 10);
+  const dateStr = getTodayIST();
   const filename = customFilename || `${reportName.toLowerCase().replace(/[^a-z0-9]/g, '-')}-${dateStr}.csv`;
   link.setAttribute('download', filename);
   document.body.appendChild(link);

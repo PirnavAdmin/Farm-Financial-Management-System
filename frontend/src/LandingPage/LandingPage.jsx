@@ -15,7 +15,7 @@ const navItems = [
   ['how-it-works', 'footer.quickLinks.howItWorks'],
 ]
 
-export default function LandingPage({ onNavigateToLogin }) {
+export default function LandingPage({ onNavigateToLogin, onNavigateToSuperAdmin }) {
   const { language, setLanguage, t, languages } = useLocalization()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [activeNav, setActiveNav] = useState('home')
@@ -256,7 +256,11 @@ export default function LandingPage({ onNavigateToLogin }) {
       {/* ====================================================================
           6. PREMIUM CTA BANNER & THREE-COLUMN FOOTER
           ==================================================================== */}
-      <Footer onNavigateToLogin={onNavigateToLogin} onNavClick={handleNavClick} />
+      <Footer
+        onNavigateToLogin={onNavigateToLogin}
+        onNavClick={handleNavClick}
+        onNavigateToSuperAdmin={onNavigateToSuperAdmin}
+      />
     </div>
   )
 }

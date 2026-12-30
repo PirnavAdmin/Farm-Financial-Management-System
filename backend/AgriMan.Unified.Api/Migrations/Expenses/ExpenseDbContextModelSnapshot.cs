@@ -65,9 +65,18 @@ namespace AgriMan.Unified.Api.Migrations.Expenses
                         .HasColumnType("varchar(100)")
                         .HasColumnName("name");
 
+                    b.Property<int?>("OwnerUserId")
+                        .HasColumnType("int")
+                        .HasColumnName("owner_user_id");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("tenant_id");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("Code")
+                    b.HasIndex("TenantId", "Code")
                         .IsUnique();
 
                     b.ToTable("expense_categories", (string)null);
@@ -567,9 +576,6 @@ namespace AgriMan.Unified.Api.Migrations.Expenses
 
                     b.HasIndex("ExpenseDate");
 
-                    b.HasIndex("ExpenseNo")
-                        .IsUnique();
-
                     b.HasIndex("Farm");
 
                     b.HasIndex("Farmer");
@@ -579,6 +585,9 @@ namespace AgriMan.Unified.Api.Migrations.Expenses
                     b.HasIndex("Status");
 
                     b.HasIndex("Supplier");
+
+                    b.HasIndex("TenantId", "ExpenseNo")
+                        .IsUnique();
 
                     b.ToTable("expense_transactions", (string)null);
 

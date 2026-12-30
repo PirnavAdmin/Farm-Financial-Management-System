@@ -1,4 +1,5 @@
-﻿using System.ComponentModel.DataAnnotations.Schema;
+﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace FarmManagementApi.Models;
 
@@ -18,4 +19,7 @@ public class StockAdjustment
     public string? Remarks { get; set; }
     public string? AdjustmentType { get; set; } // Increase, Decrease, Reconciliation
     public string? ApprovedBy { get; set; }
+    public int? OwnerUserId { get; set; }
+    [MaxLength(64)]
+    public string? TenantId { get; set; }
 }

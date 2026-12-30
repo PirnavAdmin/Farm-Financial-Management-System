@@ -16,6 +16,7 @@ import {
   listIncomeCategories,
   listIncomeFarmers,
   listIncomeFarms,
+  listIncomeTenants,
   listIncomeCrops,
   recordIncomePayment,
   updateIncome,
@@ -1129,7 +1130,7 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
                     <th>{t('Code')}</th>
                     <th>{t('Name')}</th>
                     <th>{t('Source')}</th>
-                    <th>{t('Transactions')}</th>
+                    <th className="income-cat-tx-col">{t('Transactions')}</th>
                     <th>{t('Status')}</th>
                     <th className="income-cat-actions-col">{t('Actions')}</th>
                   </tr>
@@ -1143,7 +1144,7 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
                         {cat.description && <div className="income-cat-desc">{cat.description}</div>}
                       </td>
                       <td>{cat.source || '—'}</td>
-                      <td>{cat.transactionCount ?? 0}</td>
+                      <td className="income-cat-tx-cell">{cat.transactionCount ?? 0}</td>
                       <td>
                         <span className={`income-cat-status-badge ${cat.isActive ? 'is-active' : 'is-inactive'}`}>
                           {cat.isActive ? t('Active') : t('Inactive')}
@@ -1172,30 +1173,31 @@ function IncomeCategoryManagerModal({ onClose, onCategoriesChanged }) {
                           </div>
                         ) : (
                           <div className="income-cat-row-actions">
-                            <button
-                              type="button"
-                              className="income-cat-btn"
-                              disabled={saving}
-                              onClick={() => startEdit(cat)}
-                            >
-                              {t('Edit')}
-                            </button>
-                            <button
-                              type="button"
-                              className={`income-cat-btn ${cat.isActive ? 'is-warn' : 'is-activate'}`}
-                              disabled={saving}
-                              onClick={() => handleToggleStatus(cat)}
-                            >
-                              {cat.isActive ? t('Deactivate') : t('Activate')}
-                            </button>
-                            <button
-                              type="button"
-                              className="income-cat-btn is-danger"
-                              disabled={saving}
-                              onClick={() => setConfirmDeleteId(cat.id)}
-                            >
-                              {t('Delete')}
-                            </button>
+                            <TableActionMenu
+                              ariaLabel={`${t('Actions')} - ${cat.name}`}
+                              items={[
+                                {
+                                  label: t('Edit'),
+                                  icon: 'edit',
+                                  disabled: saving,
+                                  onClick: () => startEdit(cat),
+                                },
+                                {
+                                  label: cat.isActive ? t('Deactivate') : t('Activate'),
+                                  type: cat.isActive ? 'deactivate' : 'activate',
+                                  success: !cat.isActive,
+                                  disabled: saving,
+                                  onClick: () => handleToggleStatus(cat),
+                                },
+                                {
+                                  label: t('Delete'),
+                                  icon: 'delete',
+                                  danger: true,
+                                  disabled: saving,
+                                  onClick: () => setConfirmDeleteId(cat.id),
+                                },
+                              ]}
+                            />
                           </div>
                         )}
                       </td>
@@ -1233,6 +1235,7 @@ export default function Income() {
   const [records, setRecords] = useState([])
   const [categories, setCategories] = useState([])
   const [farmers, setFarmers] = useState([])
+  const [tenants, setTenants] = useState([])
   const [farms, setFarms] = useState([])
   const [crops, setCrops] = useState([])
   const safeRecords = useMemo(() => (Array.isArray(records) ? records : []), [records])
@@ -1334,15 +1337,17 @@ export default function Income() {
     Promise.allSettled([
       listIncomeCategories(),
       listIncomeFarmers(),
+      listIncomeTenants(),
       listIncomeFarms(),
       listIncomeCrops(),
       listIncomeBuyers(),
       listIncomeBankAccounts(),
       listIncomeCashAccounts(),
-    ]).then(([typesRes, farmersRes, farmsRes, cropsRes, buyersRes, banksRes, cashesRes]) => {
+    ]).then(([typesRes, farmersRes, tenantsRes, farmsRes, cropsRes, buyersRes, banksRes, cashesRes]) => {
       if (!active) return
       if (typesRes.status === 'fulfilled') setCategories(typesRes.value)
       if (farmersRes.status === 'fulfilled') setFarmers(farmersRes.value)
+      if (tenantsRes.status === 'fulfilled') setTenants(tenantsRes.value)
       if (farmsRes.status === 'fulfilled') setFarms(farmsRes.value)
       if (cropsRes.status === 'fulfilled') setCrops(cropsRes.value)
       if (buyersRes.status === 'fulfilled') setBuyers(buyersRes.value)
@@ -1351,6 +1356,16 @@ export default function Income() {
     })
     return () => { active = false }
   }, [])
+
+  const operatorLookupList = useMemo(() => {
+    const tenantEntries = tenants.map((tn) => ({
+      id: tn.farmerId,
+      rentalId: tn.id,
+      name: tn.name,
+      isTenant: true,
+    }))
+    return [...tenantEntries, ...farmers]
+  }, [tenants, farmers])
 
   // Debounce search input (300ms)
   useEffect(() => {
@@ -1611,12 +1626,12 @@ export default function Income() {
     try {
       const recordPayload = toRecordValues(formValues)
       if (screen === 'edit' && selectedRecord) {
-        await updateIncome(selectedRecord.id, recordPayload, categories, farmers, selectedRecord)
+        await updateIncome(selectedRecord.id, recordPayload, categories, operatorLookupList, selectedRecord)
         setDataVersion(v => v + 1)
         await loadData()
         returnToList(t('Income record updated successfully.'))
       } else {
-        await createIncome(recordPayload, categories, farmers)
+        await createIncome(recordPayload, categories, operatorLookupList)
         setDataVersion(v => v + 1)
         await loadData()
         returnToList(t('Income record registered successfully.'))
@@ -2429,25 +2444,42 @@ export default function Income() {
                   {/* STEP 2: AGRICULTURAL INFORMATION */}
                   {formStep === 2 && (
                     <div className="income-form-grid">
-                      <FormField label={t('Farmer / Operator')} name="farmer" hint={t('Registered grower or manager')}>
+                      <FormField label={t('Tenant / Receiver (Farmer)')} name="farmer" hint={t('Select a tenant/receiver from Rental Lands or a registered farmer')}>
                         <select
                           id="farmer"
                           name="farmer"
                           value={formValues.farmer}
                           onChange={updateField}
                         >
-                          <option value="">{t('Select farmer')}</option>
-                          {farmers.map((f) => {
-                            const hasDuplicateName = farmers.filter((other) => other.name === f.name).length > 1
-                            const val = hasDuplicateName ? `${f.name} (#${f.id})` : f.name
-                            return (
-                              <option key={f.id} value={val}>
-                                {hasDuplicateName ? `${f.name} (#${f.id})` : f.name}
-                              </option>
-                            )
-                          })}
+                          <option value="">{t('Select tenant / farmer')}</option>
+                          {tenants.length > 0 && (
+                            <optgroup label={t('Tenants / Receivers')}>
+                              {tenants.map((tn) => {
+                                const hasDup = tenants.filter((other) => other.name === tn.name).length > 1
+                                const val = hasDup ? `${tn.name} (#${tn.farmerId})` : tn.name
+                                return (
+                                  <option key={`tenant-${tn.id ?? `${tn.name}-${tn.farmerId}`}`} value={val}>
+                                    {val}
+                                  </option>
+                                )
+                              })}
+                            </optgroup>
+                          )}
+                          {farmers.length > 0 && (
+                            <optgroup label={t('Registered Farmers / Owners')}>
+                              {farmers.map((f) => {
+                                const hasDuplicateName = farmers.filter((other) => other.name === f.name).length > 1
+                                const val = hasDuplicateName ? `${f.name} (#${f.id})` : f.name
+                                return (
+                                  <option key={`farmer-${f.id}`} value={val}>
+                                    {val}
+                                  </option>
+                                )
+                              })}
+                            </optgroup>
+                          )}
                           {formValues.farmer &&
-                            !farmers.some((f) => f.name === formValues.farmer || `${f.name} (#${f.id})` === formValues.farmer) && (
+                            !operatorLookupList.some((f) => f.name === formValues.farmer || `${f.name} (#${f.id})` === formValues.farmer) && (
                               <option value={formValues.farmer}>{formValues.farmer}</option>
                             )}
                         </select>

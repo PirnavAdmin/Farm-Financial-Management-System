@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using AgriMan.Api.Models;
+using AgriMan.Unified.Api.Models.SuperAdmin;
 
 namespace AgriMan.Api.Data
 {
@@ -20,6 +21,13 @@ namespace AgriMan.Api.Data
         public DbSet<RefreshToken> RefreshTokens { get; set; } = null!;
         public DbSet<AuditLog> AuditLogs { get; set; } = null!;
         public DbSet<CompanySetting> CompanySettings { get; set; } = null!;
+        public DbSet<TenantCompany> TenantCompanies { get; set; } = null!;
+        public DbSet<PlatformModule> PlatformModules { get; set; } = null!;
+        public DbSet<CompanyModule> CompanyModules { get; set; } = null!;
+        public DbSet<PlatformSetting> PlatformSettings { get; set; } = null!;
+        public DbSet<PlatformIntegration> PlatformIntegrations { get; set; } = null!;
+        public DbSet<SupportTicket> SupportTickets { get; set; } = null!;
+        public DbSet<FieldAnalysisRecord> FieldAnalysisRecords { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -216,14 +224,172 @@ namespace AgriMan.Api.Data
                 entity.Property(e => e.Website).HasMaxLength(255);
                 entity.Property(e => e.UpdatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             });
+
+            // SuperAdmin: TenantCompany Entity
+            modelBuilder.Entity<TenantCompany>(entity =>
+            {
+                entity.ToTable("tenant_companies");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.Code).IsUnique();
+                entity.HasIndex(e => e.TenantId).IsUnique();
+                entity.Property(e => e.Code).IsRequired().HasMaxLength(30);
+                entity.Property(e => e.TenantId).IsRequired().HasMaxLength(64);
+                entity.Property(e => e.Name).IsRequired().HasMaxLength(150);
+                entity.Property(e => e.Type).IsRequired().HasMaxLength(30).HasDefaultValue("Organization");
+                entity.Property(e => e.RegistrationNumber).HasMaxLength(80);
+                entity.Property(e => e.OwnerName).IsRequired().HasMaxLength(120);
+                entity.Property(e => e.Email).IsRequired().HasMaxLength(150);
+                entity.Property(e => e.Phone).IsRequired().HasMaxLength(30);
+                entity.Property(e => e.AltContact).HasMaxLength(30);
+                entity.Property(e => e.Address).IsRequired().HasMaxLength(500);
+                entity.Property(e => e.PhotoName).HasMaxLength(255);
+                entity.Property(e => e.Status).IsRequired().HasMaxLength(30).HasDefaultValue("Pending Approval");
+                entity.Property(e => e.StatusReason).HasMaxLength(500);
+                entity.Property(e => e.IsDeleted).HasDefaultValue(false);
+                entity.Property(e => e.RegistrationDate).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+                entity.HasQueryFilter(e => !e.IsDeleted);
+
+                entity.HasOne(e => e.OwnerUser)
+                    .WithMany()
+                    .HasForeignKey(e => e.OwnerUserId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            // SuperAdmin: PlatformModule Entity
+            modelBuilder.Entity<PlatformModule>(entity =>
+            {
+                entity.ToTable("platform_modules");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.Key).IsUnique();
+                entity.Property(e => e.Key).IsRequired().HasMaxLength(60);
+                entity.Property(e => e.Name).IsRequired().HasMaxLength(120);
+                entity.Property(e => e.Description).HasMaxLength(500);
+                entity.Property(e => e.IsEnabled).HasDefaultValue(true);
+            });
+
+            // SuperAdmin: CompanyModule Entity
+            modelBuilder.Entity<CompanyModule>(entity =>
+            {
+                entity.ToTable("company_modules");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => new { e.CompanyId, e.ModuleKey }).IsUnique();
+                entity.Property(e => e.ModuleKey).IsRequired().HasMaxLength(60);
+                entity.Property(e => e.IsEnabled).HasDefaultValue(true);
+                entity.HasQueryFilter(e => e.Company != null && !e.Company.IsDeleted);
+
+                entity.HasOne(e => e.Company)
+                    .WithMany(c => c.CompanyModules)
+                    .HasForeignKey(e => e.CompanyId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // SuperAdmin: PlatformSetting Entity
+            modelBuilder.Entity<PlatformSetting>(entity =>
+            {
+                entity.ToTable("platform_settings");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.SingletonKey).HasDefaultValue(1);
+                entity.HasIndex(e => e.SingletonKey).IsUnique();
+                entity.Property(e => e.OtpChannel).IsRequired().HasMaxLength(40).HasDefaultValue("sms-email");
+                entity.Property(e => e.DefaultLanguage).IsRequired().HasMaxLength(16).HasDefaultValue("en");
+                entity.Property(e => e.UpdatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+            });
+
+            // SuperAdmin: PlatformIntegration Entity
+            modelBuilder.Entity<PlatformIntegration>(entity =>
+            {
+                entity.ToTable("platform_integrations");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.Key).IsUnique();
+                entity.Property(e => e.Key).IsRequired().HasMaxLength(50);
+                entity.Property(e => e.Name).IsRequired().HasMaxLength(120);
+                entity.Property(e => e.Provider).HasMaxLength(120);
+                entity.Property(e => e.Status).IsRequired().HasMaxLength(40).HasDefaultValue("Not Configured");
+                entity.Property(e => e.Description).HasMaxLength(400);
+            });
+
+            // Support: SupportTicket Entity
+            modelBuilder.Entity<SupportTicket>(entity =>
+            {
+                entity.ToTable("support_tickets");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.TicketCode).IsUnique();
+                entity.Property(e => e.TicketCode).IsRequired().HasMaxLength(30);
+                entity.Property(e => e.Category).IsRequired().HasMaxLength(40);
+                entity.Property(e => e.Subject).IsRequired().HasMaxLength(200);
+                entity.Property(e => e.Status).HasMaxLength(30).HasDefaultValue("Open");
+                entity.Property(e => e.Priority).HasMaxLength(20).HasDefaultValue("Medium");
+                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+            });
+
+            // Support: FieldAnalysisRecord Entity
+            modelBuilder.Entity<FieldAnalysisRecord>(entity =>
+            {
+                entity.ToTable("field_analysis_records");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.ConfidenceScore).HasColumnType("decimal(5,2)");
+                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+            });
         }
 
         public static async Task EnsureAuthSettingsSchemaAsync(ApplicationDbContext context)
         {
+            var tableStatements = new[]
+            {
+                @"CREATE TABLE IF NOT EXISTS `support_tickets` (
+                    `Id` INT AUTO_INCREMENT PRIMARY KEY,
+                    `TicketCode` VARCHAR(30) NOT NULL UNIQUE,
+                    `TenantId` VARCHAR(64) NULL,
+                    `UserId` INT NULL,
+                    `UserName` VARCHAR(120) NULL,
+                    `UserEmail` VARCHAR(150) NULL,
+                    `Category` VARCHAR(40) NOT NULL DEFAULT 'Admin',
+                    `Subject` VARCHAR(200) NOT NULL,
+                    `Description` LONGTEXT NOT NULL,
+                    `Priority` VARCHAR(20) NOT NULL DEFAULT 'Medium',
+                    `Status` VARCHAR(30) NOT NULL DEFAULT 'Open',
+                    `AdminResponse` LONGTEXT NULL,
+                    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `UpdatedAt` DATETIME NULL,
+                    `ResolvedAt` DATETIME NULL
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
+                @"CREATE TABLE IF NOT EXISTS `field_analysis_records` (
+                    `Id` INT AUTO_INCREMENT PRIMARY KEY,
+                    `TenantId` VARCHAR(64) NULL,
+                    `UserId` INT NULL,
+                    `CropName` VARCHAR(120) NULL,
+                    `Notes` VARCHAR(500) NULL,
+                    `ImageFileName` VARCHAR(255) NULL,
+                    `HealthStatus` VARCHAR(60) NOT NULL DEFAULT 'Analyzed',
+                    `ConfidenceScore` DECIMAL(5,2) NOT NULL DEFAULT 0,
+                    `DetectedIssuesJson` LONGTEXT NULL,
+                    `RecommendationsJson` LONGTEXT NULL,
+                    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"
+            };
+
+            foreach (var sql in tableStatements)
+            {
+                try { await context.Database.ExecuteSqlRawAsync(sql); } catch { }
+            }
+
             var columnChecks = new (string Table, string Column, string AlterSql)[]
             {
                 ("users", "TenantId", "ALTER TABLE `users` ADD COLUMN `TenantId` VARCHAR(64) NULL"),
                 ("users", "FarmerId", "ALTER TABLE `users` ADD COLUMN `FarmerId` INT NULL"),
+                ("users", "CompanyId", "ALTER TABLE `users` ADD COLUMN `CompanyId` INT NULL"),
+                ("users", "AccountType", "ALTER TABLE `users` ADD COLUMN `AccountType` VARCHAR(30) NOT NULL DEFAULT 'Individual'"),
+                ("users", "AltContact", "ALTER TABLE `users` ADD COLUMN `AltContact` VARCHAR(30) NULL"),
+                ("users", "IsPrimaryOwner", "ALTER TABLE `users` ADD COLUMN `IsPrimaryOwner` TINYINT(1) NOT NULL DEFAULT 0"),
+                ("password_resets", "FailedAttempts", "ALTER TABLE `password_resets` ADD COLUMN `FailedAttempts` INT NOT NULL DEFAULT 0"),
+                ("refresh_tokens", "RememberMe", "ALTER TABLE `refresh_tokens` ADD COLUMN `RememberMe` TINYINT(1) NOT NULL DEFAULT 0"),
+                ("refresh_tokens", "TokenFamilyId", "ALTER TABLE `refresh_tokens` ADD COLUMN `TokenFamilyId` VARCHAR(64) NULL"),
+                ("refresh_tokens", "RevokedAt", "ALTER TABLE `refresh_tokens` ADD COLUMN `RevokedAt` DATETIME NULL"),
+                ("audit_logs", "TenantId", "ALTER TABLE `audit_logs` ADD COLUMN `TenantId` VARCHAR(64) NULL"),
+                ("audit_logs", "CompanyName", "ALTER TABLE `audit_logs` ADD COLUMN `CompanyName` VARCHAR(150) NULL"),
+                ("login_history", "TenantId", "ALTER TABLE `login_history` ADD COLUMN `TenantId` VARCHAR(64) NULL"),
+                ("login_history", "CompanyName", "ALTER TABLE `login_history` ADD COLUMN `CompanyName` VARCHAR(150) NULL"),
                 ("roles", "IsActive", "ALTER TABLE `roles` ADD COLUMN `IsActive` TINYINT(1) NOT NULL DEFAULT 1"),
                 ("company_settings", "BusinessType", "ALTER TABLE `company_settings` ADD COLUMN `BusinessType` VARCHAR(100) NULL DEFAULT 'Agriculture'"),
                 ("company_settings", "Village", "ALTER TABLE `company_settings` ADD COLUMN `Village` VARCHAR(100) NULL"),

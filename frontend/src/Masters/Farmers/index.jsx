@@ -11,6 +11,7 @@ import { cropService } from '../../services/cropService'
 import api from '../../services/api'
 import { useLocalization } from '../../LocalizationContext.jsx'
 import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
+import { ArrowRight, MapPin, Phone } from 'lucide-react'
 import './farmers.css'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -223,16 +224,30 @@ function RentalLandDetails({ record, records, farmer, onClose, onDownloadDocumen
   }, [cropAllocationState.allocations, syncCropMaster])
   const totalFarmAcres = Number(farmer?.totalLand) || 0
   const activeRentalRecords = records.filter(item => item.status === 'Active')
-  const activelyLeasedAcres = activeRentalRecords
-    .reduce((total, item) => total + areaInAcres(item.landArea, item.areaUnit), 0)
-  const chartLeasedAcres = Math.min(activelyLeasedAcres, totalFarmAcres)
+  const tenantAcres = new Map()
+  activeRentalRecords.forEach(item => {
+    const tenantName = String(item.tenantName || 'Unknown tenant').trim() || 'Unknown tenant'
+    const tenantKey = tenantName.toLocaleLowerCase()
+    const current = tenantAcres.get(tenantKey)
+    tenantAcres.set(tenantKey, {
+      name: tenantName,
+      value: (current?.value || 0) + areaInAcres(item.landArea, item.areaUnit),
+      kind: 'tenant',
+    })
+  })
+  const activelyLeasedAcres = [...tenantAcres.values()]
+    .reduce((total, item) => total + item.value, 0)
+  const remainingAcres = Math.max(0, totalFarmAcres - activelyLeasedAcres)
   const farmAllocation = totalFarmAcres > 0
     ? [
-        { name: 'Actively leased', value: chartLeasedAcres },
-        { name: 'Not actively leased', value: Math.max(0, totalFarmAcres - activelyLeasedAcres) },
-      ].filter(item => item.value > 0)
+        ...tenantAcres.values(),
+        ...(remainingAcres > 0
+          ? [{ name: 'Remaining land', value: remainingAcres, kind: 'remaining' }]
+          : []),
+      ]
     : []
   const colors = ['#15803d', '#86efac', '#f59e0b', '#0ea5e9', '#8b5cf6', '#f97316']
+  const farmAllocationColors = ['#2563eb', '#f59e0b', '#15803d', '#8b5cf6', '#f97316', '#0ea5e9']
   const details = [
     ['Tenant / Receiver', record.tenantName],
     ['Mobile number', record.tenantMobile],
@@ -433,48 +448,60 @@ function RentalLandDetails({ record, records, farmer, onClose, onDownloadDocumen
               <p>Active rental plots compared with the farmer’s registered land.</p>
               {farmAllocation.length ? (
                 <>
-                  <ResponsiveContainer width="100%" height={260}>
-                    <PieChart>
-                      <Pie
-                        data={farmAllocation}
-                        dataKey="value"
-                        nameKey="name"
-                        cx="50%"
-                        cy="48%"
-                        outerRadius={82}
-                        label={labelProps => {
-                          const labelLines = [
-                            `${Number(labelProps.value).toLocaleString('en-IN', { maximumFractionDigits: 2 })} acres`,
-                            ...(labelProps.name === 'Actively leased' && record.tenantName
-                              ? [record.tenantName]
-                              : []),
-                          ]
+                  <div className="fm-donut-layout">
+                    <div className="fm-donut-canvas">
+                      <ResponsiveContainer width="100%" height={230}>
+                        <PieChart>
+                          <Pie
+                            data={farmAllocation}
+                            dataKey="value"
+                            nameKey="name"
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={56}
+                            outerRadius={88}
+                            startAngle={90}
+                            endAngle={-270}
+                            paddingAngle={1}
+                            stroke="none"
+                            label={false}
+                            labelLine={false}
+                          >
+                            {farmAllocation.map((item, index) => (
+                              <Cell
+                                key={item.name}
+                                fill={item.kind === 'remaining'
+                                  ? '#cbd5e1'
+                                  : farmAllocationColors[index % farmAllocationColors.length]}
+                              />
+                            ))}
+                          </Pie>
+                          <Tooltip formatter={value => `${Number(value).toLocaleString('en-IN', { maximumFractionDigits: 2 })} acres`} />
+                        </PieChart>
+                      </ResponsiveContainer>
+                      <div className="fm-donut-center" aria-hidden="true">
+                        <strong>{Number(totalFarmAcres).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong>
+                        <span>Total Acres</span>
+                      </div>
+                    </div>
 
-                          return (
-                            <text
-                              x={labelProps.x}
-                              y={labelProps.y}
-                              textAnchor={labelProps.textAnchor}
-                              fill={labelProps.name === 'Actively leased' ? '#15803d' : '#64748b'}
-                              fontSize={12}
-                            >
-                              {labelLines.map((line, index) => (
-                                <tspan key={`${line}-${index}`} x={labelProps.x} dy={index === 0 ? 0 : 14}>
-                                  {line}
-                                </tspan>
-                              ))}
-                            </text>
-                          )
-                        }}
-                      >
-                        {farmAllocation.map((item, index) => (
-                          <Cell key={item.name} fill={index === 0 ? '#15803d' : '#dbeafe'} />
-                        ))}
-                      </Pie>
-                      <Tooltip formatter={value => `${Number(value).toLocaleString('en-IN', { maximumFractionDigits: 2 })} acres`} />
-                      <Legend />
-                    </PieChart>
-                  </ResponsiveContainer>
+                    <ul className="fm-donut-legend" aria-label="Farm land allocation legend">
+                      {farmAllocation.map((item, index) => {
+                        const swatchColor = item.kind === 'remaining'
+                          ? '#cbd5e1'
+                          : farmAllocationColors[index % farmAllocationColors.length];
+                        return (
+                          <li key={item.name} className="fm-donut-legend-item">
+                            <span className="fm-donut-dot" style={{ backgroundColor: swatchColor }} />
+                            <span className="fm-donut-name">{item.name}</span>
+                            <span className="fm-donut-val">
+                              {Number(item.value).toLocaleString('en-IN', { maximumFractionDigits: 2 })} ac
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
                   {activelyLeasedAcres > totalFarmAcres && (
                     <p className="fm-tenant-chart-note">Recorded active rental area exceeds the farmer’s registered total land.</p>
                   )}
@@ -1169,7 +1196,7 @@ function ViewFarmer({ farmer, onClose, onEdit }) {
             {row('Total Land', farmer.totalLand ? `${farmer.totalLand} acres` : null)}
           </div>
           <div className="fm-section-label">Address Information</div>
-          <div className="fm-view-grid">
+          <div className="fm-view-grid fm-view-grid-5">
             {row('Village', farmer.village)}
             {row('Mandal', farmer.mandal)}
             {row('District', farmer.district)}
@@ -1177,7 +1204,7 @@ function ViewFarmer({ farmer, onClose, onEdit }) {
             {row('PIN Code', farmer.pin)}
           </div>
           <div className="fm-section-label">Bank Information</div>
-          <div className="fm-view-grid">
+          <div className="fm-view-grid fm-view-grid-5">
             {row('Bank Name', farmer.bankName)}
             {row('Branch Name', farmer.branchName)}
             {row('Phone Number', farmer.bankPhone)}
@@ -1225,6 +1252,10 @@ export default function Farmers({ profileEmail, profileName }) {
   const [rentalError, setRentalError]     = useState('')
   const [rentalPinLookupStatus, setRentalPinLookupStatus] = useState(null)
   const [rentalPinPostOffices, setRentalPinPostOffices] = useState([])
+  const [rentalLocationTouched, setRentalLocationTouched] = useState(false)
+  const [rentalPendingRefresh, setRentalPendingRefresh] = useState(null)
+  const [rentalManualVillage, setRentalManualVillage] = useState(false)
+  const rentalLocationTouchedRef = useRef(false)
   const [savingRental, setSavingRental]   = useState(false)
   const [rentalLands, setRentalLands]     = useState([])
   const [rentalLoading, setRentalLoading] = useState(false)
@@ -1545,6 +1576,10 @@ export default function Farmers({ profileEmail, profileName }) {
     rentalPinLookupRequest.current += 1
     setRentalPinLookupStatus(null)
     setRentalPinPostOffices([])
+    setRentalLocationTouched(false)
+    rentalLocationTouchedRef.current = false
+    setRentalPendingRefresh(null)
+    setRentalManualVillage(false)
     const pinCode = String(record ? record.pinCode || '' : currentFarmer?.pin || '').replace(/\D/g, '').slice(0, 6)
     const village = record ? record.village || '' : currentFarmer?.village || ''
     const mandal = record ? record.mandal || '' : currentFarmer?.mandal || ''
@@ -1572,56 +1607,20 @@ export default function Farmers({ profileEmail, profileName }) {
     setRentalError('')
     setRentalModal({ mode, id: record?.id || null })
 
-    if (pinCode.length === 6 && (!village || !mandal || !district || !state)) {
+    if (/^[1-9][0-9]{5}$/.test(pinCode) && (!village || !mandal || !district || !state)) {
       const requestId = rentalPinLookupRequest.current
-      setRentalPinLookupStatus({ type: 'loading', message: 'Looking up location…' })
+      setRentalPinLookupStatus({ type: 'loading', message: `Looking up location for PIN ${pinCode}…` })
       void lookupRentalPinCode(pinCode, requestId, village)
     }
   }
 
-  async function lookupRentalPinCode(pinCode, requestId, preferredVillage = '') {
-    try {
-      const response = await fetch(`https://api.postalpincode.in/pincode/${encodeURIComponent(pinCode)}`, { cache: 'no-store' })
-      if (!response.ok) throw new Error(`PIN lookup failed with status ${response.status}.`)
+  function applyRentalPostOffices(pinCode, postOffices, preferredVillage = '') {
+    setRentalPinPostOffices(postOffices)
+    setRentalPendingRefresh(null)
+    setRentalManualVillage(false)
 
-      const results = await response.json()
-      const result = Array.isArray(results) ? results[0] : null
-      const postOffices = result?.Status === 'Success'
-        ? result.PostOffice?.filter(office => office?.Name && office?.District && office?.State) || []
-        : []
-
-      if (requestId !== rentalPinLookupRequest.current) return
-      if (!postOffices.length) {
-        setRentalError('PIN code not found. Enter the location details manually.')
-        setRentalPinLookupStatus({
-          type: 'error',
-          message: 'PIN code not found. Enter the location details manually.',
-        })
-        return
-      }
-
-      setRentalPinPostOffices(postOffices)
-      const firstOffice = postOffices[0]
-
-      if (postOffices.length > 1) {
-        const selectedOffice = postOffices.find(office => (
-          office.Name.trim().toLocaleLowerCase() === preferredVillage.trim().toLocaleLowerCase()
-        )) || firstOffice
-        setRentalForm(current => current ? {
-          ...current,
-          village: selectedOffice.Name,
-          mandal: postalOfficeMandal(selectedOffice),
-          district: selectedOffice.District,
-          state: selectedOffice.State,
-        } : current)
-        setRentalPinLookupStatus({
-          type: 'choice',
-          message: `Multiple post offices match this PIN. Auto-filled ${selectedOffice.Name} — ${selectedOffice.District}; choose another if your address differs.`,
-        })
-        return
-      }
-
-      const postOffice = firstOffice
+    if (postOffices.length === 1) {
+      const postOffice = postOffices[0]
       setRentalForm(current => current ? {
         ...current,
         village: postOffice.Name,
@@ -1629,14 +1628,108 @@ export default function Farmers({ profileEmail, profileName }) {
         district: postOffice.District,
         state: postOffice.State,
       } : current)
-      setRentalPinLookupStatus(null)
+      setRentalLocationTouched(false)
+      rentalLocationTouchedRef.current = false
+      setRentalPinLookupStatus({
+        type: 'success',
+        message: `Location auto-filled for PIN ${pinCode}.`,
+      })
+      return
+    }
+
+    const matchedOffice = preferredVillage
+      ? postOffices.find(office => (
+          office.Name.trim().toLocaleLowerCase() === preferredVillage.trim().toLocaleLowerCase()
+        ))
+      : null
+
+    if (matchedOffice) {
+      setRentalForm(current => current ? {
+        ...current,
+        village: matchedOffice.Name,
+        mandal: postalOfficeMandal(matchedOffice),
+        district: matchedOffice.District,
+        state: matchedOffice.State,
+      } : current)
+      setRentalLocationTouched(false)
+      rentalLocationTouchedRef.current = false
+      setRentalPinLookupStatus({
+        type: 'choice',
+        message: `${postOffices.length} post offices/villages match PIN ${pinCode}. You can change Village if needed.`,
+      })
+      return
+    }
+
+    // Multiple post offices: let the user choose the correct one before filling the fields.
+    setRentalForm(current => current ? {
+      ...current,
+      village: '',
+      mandal: '',
+      district: '',
+      state: '',
+    } : current)
+    setRentalLocationTouched(false)
+    rentalLocationTouchedRef.current = false
+    setRentalPinLookupStatus({
+      type: 'choice',
+      message: `${postOffices.length} post offices/villages match PIN ${pinCode}. Choose one in Village to auto-fill.`,
+    })
+  }
+
+  async function lookupRentalPinCode(pinCode, requestId, preferredVillage = '') {
+    const endpoints = import.meta.env.DEV
+      ? [`/pincode-api/pincode/${encodeURIComponent(pinCode)}`, `https://api.postalpincode.in/pincode/${encodeURIComponent(pinCode)}`]
+      : [`https://api.postalpincode.in/pincode/${encodeURIComponent(pinCode)}`]
+
+    try {
+      let results = null
+      let lastError = null
+      for (const url of endpoints) {
+        try {
+          const response = await fetch(url, { cache: 'no-store' })
+          if (!response.ok) throw new Error(`PIN lookup failed with status ${response.status}.`)
+          results = await response.json()
+          break
+        } catch (err) {
+          lastError = err
+        }
+      }
+      if (!results) throw lastError || new Error('PIN lookup failed.')
+
+      const result = Array.isArray(results) ? results[0] : null
+      const postOffices = result?.Status === 'Success'
+        ? result.PostOffice?.filter(office => office?.Name && office?.District && office?.State) || []
+        : []
+
+      if (requestId !== rentalPinLookupRequest.current) return
+      if (!postOffices.length) {
+        setRentalPinPostOffices([])
+        setRentalPendingRefresh(null)
+        setRentalPinLookupStatus({
+          type: 'error',
+          message: `No location found for PIN ${pinCode}. Enter State, District, Mandal, and Village manually.`,
+        })
+        return
+      }
+
+      if (rentalLocationTouchedRef.current) {
+        setRentalPendingRefresh({ pinCode, postOffices })
+        setRentalPinLookupStatus({
+          type: 'confirm',
+          message: `Location fields were edited manually. Refresh from PIN ${pinCode}?`,
+        })
+        return
+      }
+
+      applyRentalPostOffices(pinCode, postOffices, preferredVillage)
     } catch (error) {
       if (requestId !== rentalPinLookupRequest.current) return
       console.warn('[RentalLand] PIN lookup failed:', error)
-      setRentalError('PIN lookup is unavailable. Enter the location details manually.')
+      setRentalPinPostOffices([])
+      setRentalPendingRefresh(null)
       setRentalPinLookupStatus({
         type: 'error',
-        message: 'PIN lookup is unavailable. Enter the location details manually.',
+        message: 'PIN lookup is unavailable right now. Enter State, District, Mandal, and Village manually.',
       })
     }
   }
@@ -1647,38 +1740,78 @@ export default function Farmers({ profileEmail, profileName }) {
     setRentalForm(current => current ? {
       ...current,
       pinCode,
-      village: '',
-      mandal: '',
-      district: '',
-      state: '',
     } : current)
-    setRentalPinPostOffices([])
-    setRentalPinLookupStatus(null)
+    setRentalPendingRefresh(null)
     setRentalError('')
 
-    if (pinCode.length === 6) {
-      setRentalPinLookupStatus({ type: 'loading', message: 'Looking up location…' })
-      void lookupRentalPinCode(pinCode, requestId)
+    if (!pinCode) {
+      setRentalPinPostOffices([])
+      setRentalPinLookupStatus(null)
+      return
     }
+
+    if (pinCode.length < 6) {
+      setRentalPinPostOffices([])
+      setRentalPinLookupStatus({
+        type: 'hint',
+        message: 'Enter a 6-digit Indian PIN code (e.g. 500003).',
+      })
+      return
+    }
+
+    if (!/^[1-9][0-9]{5}$/.test(pinCode)) {
+      setRentalPinPostOffices([])
+      setRentalPinLookupStatus({
+        type: 'error',
+        message: 'Enter a valid 6-digit Indian PIN code (cannot start with 0).',
+      })
+      return
+    }
+
+    setRentalPinLookupStatus({ type: 'loading', message: `Looking up location for PIN ${pinCode}…` })
+    void lookupRentalPinCode(pinCode, requestId)
   }
 
   function handleRentalVillageChange(event) {
     const village = event.target.value
-    const selectedOffice = rentalPinPostOffices.find(office => (
-      office.Name.toLocaleLowerCase() === village.trim().toLocaleLowerCase()
-    ))
+    const selectedOffice = !rentalManualVillage
+      ? rentalPinPostOffices.find(office => (
+          office.Name.toLocaleLowerCase() === village.trim().toLocaleLowerCase()
+        ))
+      : null
 
-    setRentalForm(current => current ? {
-      ...current,
-      village,
-      ...(selectedOffice ? {
+    if (selectedOffice) {
+      setRentalForm(current => current ? {
+        ...current,
+        village: selectedOffice.Name,
         mandal: postalOfficeMandal(selectedOffice),
         district: selectedOffice.District,
         state: selectedOffice.State,
-      } : {}),
-    } : current)
+      } : current)
+      setRentalLocationTouched(false)
+      rentalLocationTouchedRef.current = false
+      setRentalPinLookupStatus({
+        type: 'success',
+        message: `Selected ${selectedOffice.Name} — ${selectedOffice.District}.`,
+      })
+      return
+    }
 
-    if (selectedOffice) setRentalPinLookupStatus(null)
+    setRentalLocationTouched(true)
+    rentalLocationTouchedRef.current = true
+    setRentalForm(current => current ? {
+      ...current,
+      village,
+    } : current)
+  }
+
+  function handleRentalLocationFieldChange(field, value) {
+    setRentalLocationTouched(true)
+    rentalLocationTouchedRef.current = true
+    setRentalForm(current => current ? {
+      ...current,
+      [field]: value,
+    } : current)
   }
 
   async function handleRentalLandSubmit(event) {
@@ -1698,6 +1831,10 @@ export default function Farmers({ profileEmail, profileName }) {
     }
     if (!hasRecordedFarmerLand) {
       setRentalError('Add the farmer’s total land in the profile before recording rental land.')
+      return
+    }
+    if (!/^[1-9][0-9]{5}$/.test(String(rentalForm.pinCode || '').trim())) {
+      setRentalError('Enter a valid 6-digit Indian PIN code.')
       return
     }
     const requestedRentalAcres = areaInAcres(rentalForm.landArea, rentalForm.areaUnit)
@@ -1849,15 +1986,27 @@ export default function Farmers({ profileEmail, profileName }) {
               <div className="fm-profile-name">
                 <span className="fm-profile-eyebrow">{t('MY FARMER PROFILE')}</span>
                 <h2>{currentFarmer.name}</h2>
+                <div className="fm-profile-badges">
+                  {currentFarmer.code && <span className="fm-profile-code">{currentFarmer.code}</span>}
+                  <span className={`fm-profile-status ${(currentFarmer.status || 'Active').toLowerCase()}`}>
+                    <i /> {t(currentFarmer.status || 'Active')}
+                  </span>
+                </div>
               </div>
             </div>
             <div className="fm-profile-summary-block">
-              <span>{t('CONTACT')}</span>
+              <span className="fm-profile-block-head">
+                <Phone size={12} strokeWidth={2.2} aria-hidden="true" />
+                {t('CONTACT')}
+              </span>
               <strong>{currentFarmer.mobile || t('Mobile not added')}</strong>
               <small>{currentFarmer.email || profileEmail || t('Email not added')}</small>
             </div>
             <div className="fm-profile-summary-block">
-              <span>{t('MY FARM')}</span>
+              <span className="fm-profile-block-head">
+                <MapPin size={12} strokeWidth={2.2} aria-hidden="true" />
+                {t('MY FARM')}
+              </span>
               <strong>
                 {currentFarmer.totalLand
                   ? `${Number(currentFarmer.totalLand).toFixed(1)} acres`
@@ -1872,7 +2021,8 @@ export default function Farmers({ profileEmail, profileName }) {
               </small>
             </div>
             <button type="button" className="fm-profile-view-button" onClick={() => openView(currentFarmer)}>
-              {t('View full profile')} <span aria-hidden="true">→</span>
+              <span>{t('View full profile')}</span>
+              <ArrowRight size={14} strokeWidth={2.4} aria-hidden="true" />
             </button>
           </>
         ) : (
@@ -1903,55 +2053,6 @@ export default function Farmers({ profileEmail, profileName }) {
           {rentalSearch && (
             <button className="fm-clear-search" onClick={() => setRentalSearch('')} type="button" aria-label="Clear search">✕</button>
           )}
-        </div>
-        <div className="fm-filter-group">
-          <details className="fm-filter-dropdown">
-            <summary>{t('Filters')}</summary>
-            <div className="fm-filter-panel">
-              <span className="fm-filter-label">{t('Rental status')}</span>
-              {['All', 'Active', 'Inactive'].map(s => (
-                <button
-                  key={s} type="button"
-                  className={`fm-filter-btn${rentalStatusFilter === s ? ' active' : ''}`}
-                  onClick={event => {
-                    setRentalStatusFilter(s)
-                    event.currentTarget.closest('details').open = false
-                  }}
-                  aria-pressed={rentalStatusFilter === s}
-                >
-                  {t(s)}
-                  <span className="fm-filter-count">{counts[s]}</span>
-                </button>
-              ))}
-              <button
-                type="button"
-                className="fm-filter-reset"
-                onClick={event => {
-                  setRentalSearch('')
-                  setRentalStatusFilter('All')
-                  event.currentTarget.closest('details').open = false
-                }}
-              >
-                ↻ {t('Reset Filters')}
-              </button>
-              <button
-                type="button"
-                className="fm-filter-refresh"
-                onClick={event => {
-                  fetchRentalLands()
-                  event.currentTarget.closest('details').open = false
-                }}
-                title="Refresh rental land records"
-                aria-label="Refresh rental land records"
-                disabled={rentalLoading}
-              >
-                <svg className={rentalLoading ? 'fm-spinning' : ''} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2" />
-                </svg>
-                {t('Refresh')}
-              </button>
-            </div>
-          </details>
         </div>
       </div>
 
@@ -2326,51 +2427,71 @@ export default function Farmers({ profileEmail, profileName }) {
                 <div className="fm-row">
                   <div className="fm-field">
                     <label htmlFor="rental-village">Village <span className="fm-req">*</span></label>
-                    {rentalPinPostOffices.length > 1 && (
-                      <select
-                        id="rental-village"
-                        name="village"
-                        value={rentalForm.village}
-                        onChange={handleRentalVillageChange}
-                        required
-                        disabled={rentalReadOnly || rentalPinLookupStatus?.type === 'loading'}
-                      >
-                        <option value="">Select village / post office</option>
-                        {rentalPinPostOffices.map((office, index) => (
-                          <option key={`${office.Name}-${index}`} value={office.Name}>
-                            {[office.Name, office.District].filter(Boolean).join(' — ')}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                    {rentalPinPostOffices.length <= 1 && (
-                      <input
-                        id="rental-village"
-                        name="village"
-                        value={rentalForm.village}
-                        onChange={handleRentalVillageChange}
-                        required
-                        maxLength={100}
-                        readOnly={rentalReadOnly || rentalPinLookupStatus?.type === 'loading'}
-                      />
-                    )}
-                    {rentalPinLookupStatus && (
-                      <span
-                        id="rental-pin-lookup-status"
-                        className={`fm-rental-pin-status is-${rentalPinLookupStatus.type}`}
-                        role={rentalPinLookupStatus.type === 'error' ? 'alert' : 'status'}
-                      >
-                        {rentalPinLookupStatus.message}
-                      </span>
+                    {rentalPinPostOffices.length > 1 && !rentalManualVillage ? (
+                      <>
+                        <select
+                          id="rental-village"
+                          name="village"
+                          value={rentalForm.village}
+                          onChange={handleRentalVillageChange}
+                          required
+                          disabled={rentalReadOnly || rentalPinLookupStatus?.type === 'loading'}
+                        >
+                          <option value="">Select village / post office</option>
+                          {rentalPinPostOffices.map((office, index) => (
+                            <option key={`${office.Name}-${index}`} value={office.Name}>
+                              {[office.Name, office.District].filter(Boolean).join(' — ')}
+                            </option>
+                          ))}
+                        </select>
+                        {!rentalReadOnly && (
+                          <span className="fm-rental-pin-status is-choice">
+                            <button
+                              type="button"
+                              className="fm-rental-pin-action"
+                              onClick={() => {
+                                setRentalManualVillage(true)
+                                setRentalLocationTouched(true)
+                                rentalLocationTouchedRef.current = true
+                              }}
+                            >
+                              Enter village manually
+                            </button>
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <input
+                          id="rental-village"
+                          name="village"
+                          value={rentalForm.village}
+                          onChange={handleRentalVillageChange}
+                          required
+                          maxLength={100}
+                          readOnly={rentalReadOnly || rentalPinLookupStatus?.type === 'loading'}
+                        />
+                        {rentalPinPostOffices.length > 1 && !rentalReadOnly && (
+                          <span className="fm-rental-pin-status is-choice">
+                            <button
+                              type="button"
+                              className="fm-rental-pin-action"
+                              onClick={() => setRentalManualVillage(false)}
+                            >
+                              Choose from {rentalPinPostOffices.length} post offices
+                            </button>
+                          </span>
+                        )}
+                      </>
                     )}
                   </div>
                   <div className="fm-field">
                     <label htmlFor="rental-mandal">Mandal <span className="fm-req">*</span></label>
-                    <input id="rental-mandal" name="mandal" value={rentalForm.mandal} onChange={event => setRentalForm({ ...rentalForm, mandal: event.target.value })} required maxLength={100} readOnly={rentalReadOnly || rentalPinLookupStatus?.type === 'loading'} />
+                    <input id="rental-mandal" name="mandal" value={rentalForm.mandal} onChange={event => handleRentalLocationFieldChange('mandal', event.target.value)} required maxLength={100} readOnly={rentalReadOnly || rentalPinLookupStatus?.type === 'loading'} />
                   </div>
                   <div className="fm-field">
                     <label htmlFor="rental-district">District <span className="fm-req">*</span></label>
-                    <input id="rental-district" name="district" value={rentalForm.district} onChange={event => setRentalForm({ ...rentalForm, district: event.target.value })} required maxLength={100} readOnly={rentalReadOnly || rentalPinLookupStatus?.type === 'loading'} />
+                    <input id="rental-district" name="district" value={rentalForm.district} onChange={event => handleRentalLocationFieldChange('district', event.target.value)} required maxLength={100} readOnly={rentalReadOnly || rentalPinLookupStatus?.type === 'loading'} />
                   </div>
                 </div>
                 <div className="fm-row">
@@ -2380,7 +2501,7 @@ export default function Farmers({ profileEmail, profileName }) {
                       id="rental-state"
                       name="state"
                       value={rentalForm.state}
-                      onChange={event => setRentalForm({ ...rentalForm, state: event.target.value })}
+                      onChange={event => handleRentalLocationFieldChange('state', event.target.value)}
                       required
                       maxLength={100}
                       readOnly={rentalReadOnly || rentalPinLookupStatus?.type === 'loading'}
@@ -2394,15 +2515,47 @@ export default function Farmers({ profileEmail, profileName }) {
                       type="text"
                       inputMode="numeric"
                       autoComplete="postal-code"
+                      placeholder="6-digit PIN (e.g. 500003)"
                       value={rentalForm.pinCode}
                       onChange={handleRentalPinCodeChange}
                       required
                       maxLength={6}
-                      pattern="[0-9]{6}"
-                      title="Enter a 6-digit PIN code."
+                      pattern="[1-9][0-9]{5}"
+                      title="Enter a valid 6-digit Indian PIN code."
                       readOnly={rentalReadOnly}
+                      aria-busy={rentalPinLookupStatus?.type === 'loading' ? 'true' : undefined}
                       aria-describedby={rentalPinLookupStatus ? 'rental-pin-lookup-status' : undefined}
                     />
+                    {rentalPinLookupStatus && (
+                      <span
+                        id="rental-pin-lookup-status"
+                        className={`fm-rental-pin-status is-${rentalPinLookupStatus.type}`}
+                        role={rentalPinLookupStatus.type === 'error' ? 'alert' : 'status'}
+                      >
+                        <span>{rentalPinLookupStatus.message}</span>
+                        {rentalPinLookupStatus.type === 'confirm' && rentalPendingRefresh && (
+                          <>
+                            <button
+                              type="button"
+                              className="fm-rental-pin-action"
+                              onClick={() => applyRentalPostOffices(rentalPendingRefresh.pinCode, rentalPendingRefresh.postOffices)}
+                            >
+                              Refresh location
+                            </button>
+                            <button
+                              type="button"
+                              className="fm-rental-pin-action"
+                              onClick={() => {
+                                setRentalPendingRefresh(null)
+                                setRentalPinLookupStatus(null)
+                              }}
+                            >
+                              Keep edits
+                            </button>
+                          </>
+                        )}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <div className="fm-row">

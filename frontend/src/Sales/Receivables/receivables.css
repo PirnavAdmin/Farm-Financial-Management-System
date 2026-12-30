@@ -158,33 +158,39 @@
   text-overflow: ellipsis;
 }
 
-/* Tab 1: Receivables (8 columns = 100%) */
+/* Unified Receivables & Payment History (10 columns = 100%) */
 .receivables-main-table th:nth-child(1),
-.receivables-main-table td:nth-child(1) { width: 16%; }
+.receivables-main-table td:nth-child(1) { width: 10%; }
 .receivables-main-table th:nth-child(2),
-.receivables-main-table td:nth-child(2) { width: 12%; }
+.receivables-main-table td:nth-child(2) { width: 13%; }
 .receivables-main-table th:nth-child(3),
 .receivables-main-table td:nth-child(3) { width: 11%; }
 .receivables-main-table th:nth-child(4),
-.receivables-main-table td:nth-child(4) { width: 13.5%; }
+.receivables-main-table td:nth-child(4) { width: 9.5%; }
 .receivables-main-table th:nth-child(5),
-.receivables-main-table td:nth-child(5) { width: 13%; }
+.receivables-main-table td:nth-child(5) { width: 8.5%; }
 .receivables-main-table th:nth-child(6),
-.receivables-main-table td:nth-child(6) { width: 13.5%; }
+.receivables-main-table td:nth-child(6) { width: 9.5%; }
 .receivables-main-table th:nth-child(7),
-.receivables-main-table td:nth-child(7) { width: 13.5%; }
+.receivables-main-table td:nth-child(7) { width: 8.5%; }
 .receivables-main-table th:nth-child(8),
-.receivables-main-table td:nth-child(8) { width: 7.5%; }
+.receivables-main-table td:nth-child(8) { width: 14%; }
+.receivables-main-table th:nth-child(9),
+.receivables-main-table td:nth-child(9) { width: 10%; }
+.receivables-main-table th:nth-child(10),
+.receivables-main-table td:nth-child(10) { width: 6%; }
 
-.receivables-main-table td:nth-child(1) {
+.receivables-main-table td:nth-child(2),
+.receivables-main-table td:nth-child(8) {
   white-space: normal;
-  word-break: break-word;
+  overflow-wrap: anywhere;
   overflow: visible;
 }
 
-.receivables-main-table td:nth-child(2),
+.receivables-main-table td:nth-child(1),
 .receivables-main-table td:nth-child(7),
-.receivables-main-table td:nth-child(8) {
+.receivables-main-table td:nth-child(9),
+.receivables-main-table td:nth-child(10) {
   overflow: visible;
 }
 

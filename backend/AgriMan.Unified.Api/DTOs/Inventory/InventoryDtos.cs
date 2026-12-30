@@ -81,12 +81,14 @@ public class CreateProductDto
     private decimal _standardCost = 0;
     private bool _standardCostSet;
 
+    [MaxLength(50)]
     public string? Code
     {
         get => _code;
         set { _code = value; if (!string.IsNullOrWhiteSpace(value)) _codeSet = true; }
     } // Optional: auto-generated sequential PRD-NNN if omitted
 
+    [MaxLength(50)]
     public string? ProductCode
     {
         get => _code;
@@ -108,9 +110,11 @@ public class CreateProductDto
     } // Frontend alias
 
     [Required(ErrorMessage = "CategoryId is required.")]
+    [Range(1, int.MaxValue, ErrorMessage = "CategoryId must be a valid positive identifier.")]
     public int CategoryId { get; set; }
 
     [Required(ErrorMessage = "UnitId is required.")]
+    [Range(1, int.MaxValue, ErrorMessage = "UnitId must be a valid positive identifier.")]
     public int UnitId { get; set; }
 
     public decimal ReorderLevel
@@ -138,9 +142,12 @@ public class CreateProductDto
     } // Frontend alias
 
     public decimal InitialStock { get; set; } = 0;
+    [MaxLength(100)]
     public string StorageLocation { get; set; } = "Main Warehouse";
     [MaxLength(500)]
     public string? Description { get; set; }
+    [MaxLength(500)]
+    public string? ApplicableCrops { get; set; }
     public bool IsActive { get; set; } = true;
 }
 
@@ -153,6 +160,7 @@ public class UpdateProductDto
     private decimal _standardCost = 0;
     private bool _standardCostSet;
 
+    [MaxLength(50)]
     public string? Code { get; set; }
 
     [Required(ErrorMessage = "Product Name is required.")]
@@ -170,9 +178,11 @@ public class UpdateProductDto
     } // Frontend alias
 
     [Required(ErrorMessage = "CategoryId is required.")]
+    [Range(1, int.MaxValue, ErrorMessage = "CategoryId must be a valid positive identifier.")]
     public int CategoryId { get; set; }
 
     [Required(ErrorMessage = "UnitId is required.")]
+    [Range(1, int.MaxValue, ErrorMessage = "UnitId must be a valid positive identifier.")]
     public int UnitId { get; set; }
 
     public decimal ReorderLevel
@@ -201,6 +211,8 @@ public class UpdateProductDto
 
     [MaxLength(500)]
     public string? Description { get; set; }
+    [MaxLength(500)]
+    public string? ApplicableCrops { get; set; }
     public bool IsActive { get; set; } = true;
 }
 
@@ -235,6 +247,7 @@ public class ProductDetailDto
     public decimal CurrentStock { get; set; }
     public decimal ReservedStock { get; set; }
     public string? Description { get; set; }
+    public string? ApplicableCrops { get; set; }
     public bool IsActive { get; set; } = true;
     public string Status => IsActive ? "Active" : "Inactive";
 }

@@ -96,13 +96,21 @@ namespace AgriMan.Api.Services
                 {
                     var lower = rawName.ToLowerInvariant();
                     var matched = allPerms
-                        .Where(p => p.Name.ToLowerInvariant() == lower || p.Module.ToLowerInvariant() == lower)
+                        .Where(p => p.Name.ToLowerInvariant() == lower)
                         .ToList();
 
                     if (matched.Count == 0 && ModuleAliases.TryGetValue(rawName, out var aliasTargets))
                     {
                         matched = allPerms
                             .Where(p => aliasTargets.Any(a => a.Equals(p.Name, StringComparison.OrdinalIgnoreCase)))
+                            .ToList();
+                    }
+
+                    // Allow safe module-name expansion only for non-Settings modules to prevent accidental privilege escalation
+                    if (matched.Count == 0 && !lower.Equals("settings", StringComparison.OrdinalIgnoreCase))
+                    {
+                        matched = allPerms
+                            .Where(p => p.Module.ToLowerInvariant() == lower)
                             .ToList();
                     }
 

@@ -15,10 +15,38 @@ namespace AgriMan.Api.Controllers
     public class AuditLogsController : ControllerBase
     {
         private readonly ApplicationDbContext _context;
+        private readonly Services.IAuditService? _auditService;
 
-        public AuditLogsController(ApplicationDbContext context)
+        private static readonly Dictionary<string, string[]> ActionSynonyms = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["created"] = new[] { "CREATE", "REGISTER" },
+            ["create"] = new[] { "CREATE", "REGISTER" },
+            ["updated"] = new[] { "UPDATE", "ASSIGN_ROLES", "ASSIGN_PERMISSIONS", "UPDATE_PHOTO", "ACTIVATE", "DEACTIVATE", "CHANGE_PASSWORD", "RESET_PASSWORD" },
+            ["update"] = new[] { "UPDATE", "ASSIGN_ROLES", "ASSIGN_PERMISSIONS", "UPDATE_PHOTO", "ACTIVATE", "DEACTIVATE" },
+            ["deleted"] = new[] { "DELETE", "DELETE_PHOTO" },
+            ["delete"] = new[] { "DELETE", "DELETE_PHOTO" },
+            ["signed in"] = new[] { "LOGIN", "REGISTER" },
+            ["login"] = new[] { "LOGIN" },
+            ["exported"] = new[] { "EXPORT_CSV", "EXPORT_EXCEL", "EXPORT_PDF", "EXPORT" },
+            ["export"] = new[] { "EXPORT_CSV", "EXPORT_EXCEL", "EXPORT_PDF", "EXPORT" }
+        };
+
+        public AuditLogsController(ApplicationDbContext context, Services.IAuditService? auditService = null)
         {
             _context = context;
+            _auditService = auditService;
+        }
+
+        /// <summary>
+        /// Return distinct action and entityType filter values available for the caller's scope
+        /// </summary>
+        [HttpGet("filters")]
+        public async Task<IActionResult> GetFilters()
+        {
+            var query = ApplyTenantScope(_context.AuditLogs.AsNoTracking());
+            var actions = await query.Select(a => a.Action).Distinct().OrderBy(a => a).ToListAsync();
+            var entityTypes = await query.Select(a => a.EntityType).Distinct().OrderBy(e => e).ToListAsync();
+            return Ok(new { actions, entityTypes });
         }
 
         /// <summary>
@@ -56,6 +84,8 @@ namespace AgriMan.Api.Controllers
                     EntityId = a.EntityId,
                     Details = a.Details,
                     IpAddress = a.IpAddress,
+                    TenantId = a.TenantId,
+                    CompanyName = a.CompanyName,
                     CreatedAt = a.CreatedAt
                 })
                 .ToListAsync();
@@ -104,8 +134,28 @@ namespace AgriMan.Api.Controllers
                     CsvEscape(r.IpAddress)));
             }
 
+            if (_auditService != null)
+            {
+                var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+                var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
+                await _auditService.LogActionAsync(actorId, actorName, "EXPORT_CSV", "AuditLog", null, $"Exported {rows.Count} audit log records to CSV.", ip);
+            }
+
             var bytes = Encoding.UTF8.GetBytes(sb.ToString());
             return File(bytes, "text/csv", $"audit-logs-{DateTime.UtcNow:yyyyMMdd-HHmmss}.csv");
+        }
+
+        private IQueryable<Models.AuditLog> ApplyTenantScope(IQueryable<Models.AuditLog> query)
+        {
+            var isSuperAdmin = User?.IsInRole("Super Admin") == true || User?.IsInRole("SuperAdmin") == true;
+            if (isSuperAdmin) return query;
+            var tenantId = User?.FindFirst("TenantId")?.Value ?? User?.FindFirst("tenant_id")?.Value;
+            if (!string.IsNullOrWhiteSpace(tenantId))
+            {
+                var trimmed = tenantId.Trim();
+                return query.Where(a => a.TenantId == trimmed);
+            }
+            return query;
         }
 
         private IQueryable<Models.AuditLog> BuildFilteredQuery(
@@ -116,7 +166,7 @@ namespace AgriMan.Api.Controllers
             DateTime? fromDate,
             DateTime? toDate)
         {
-            var query = _context.AuditLogs.AsNoTracking().AsQueryable();
+            var query = ApplyTenantScope(_context.AuditLogs.AsNoTracking());
 
             if (!string.IsNullOrWhiteSpace(entityType))
             {
@@ -124,10 +174,19 @@ namespace AgriMan.Api.Controllers
                 query = query.Where(a => a.EntityType.ToLower() == et);
             }
 
-            if (!string.IsNullOrWhiteSpace(action))
+            if (!string.IsNullOrWhiteSpace(action) && !action.Equals("all", StringComparison.OrdinalIgnoreCase))
             {
-                var act = action.Trim().ToLower();
-                query = query.Where(a => a.Action.ToLower() == act);
+                var trimmedAction = action.Trim();
+                if (ActionSynonyms.TryGetValue(trimmedAction, out var synonyms))
+                {
+                    var lowerSet = synonyms.Select(s => s.ToLowerInvariant()).ToList();
+                    query = query.Where(a => lowerSet.Contains(a.Action.ToLower()));
+                }
+                else
+                {
+                    var act = trimmedAction.ToLower();
+                    query = query.Where(a => a.Action.ToLower() == act);
+                }
             }
 
             if (actorUserId.HasValue)

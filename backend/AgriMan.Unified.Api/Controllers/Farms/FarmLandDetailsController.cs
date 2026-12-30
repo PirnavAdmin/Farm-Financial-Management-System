@@ -1,12 +1,15 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FarmManagementApi.Data;
 using FarmManagementApi.DTOs;
 using FarmManagementApi.Models;
+using FarmManagementApi.Services.Finance;
 
 namespace FarmManagementApi.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 public class FarmLandDetailsController : ControllerBase
 {
@@ -17,17 +20,47 @@ public class FarmLandDetailsController : ControllerBase
         _context = context;
     }
 
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+
+    private IQueryable<FarmLandDetail> ScopedLands(FinanceCallerScope scope)
+    {
+        var query = _context.FarmLandDetails
+            .Include(ld => ld.Farm)
+            .Include(ld => ld.IrrigationSource)
+            .Include(ld => ld.SoilType)
+            .AsQueryable();
+
+        if (!scope.IsAuthenticated) return query;
+        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+        {
+            var tid = scope.TenantId;
+            query = query.Where(ld => ld.Farm != null && ld.Farm.TenantId == tid);
+        }
+        else
+        {
+            query = query.Where(ld => ld.Farm != null && ld.Farm.TenantId == null);
+        }
+        if (scope.RequiresOwnerFilter)
+        {
+            if (scope.UserId.HasValue && scope.FarmerId.HasValue)
+                query = query.Where(ld => ld.Farm != null && (ld.Farm.OwnerUserId == scope.UserId.Value || ld.Farm.FarmerId == scope.FarmerId.Value));
+            else if (scope.UserId.HasValue)
+                query = query.Where(ld => ld.Farm != null && ld.Farm.OwnerUserId == scope.UserId.Value);
+            else if (scope.FarmerId.HasValue)
+                query = query.Where(ld => ld.Farm != null && ld.Farm.FarmerId == scope.FarmerId.Value);
+            else
+                query = query.Where(_ => false);
+        }
+        return query;
+    }
+
     [HttpGet]
     public async Task<ActionResult<IEnumerable<LandDetailDto>>> GetAllLandDetails(
         [FromQuery] int? farmId = null,
         [FromQuery] int? farmerId = null,
         [FromQuery] string? landType = null)
     {
-        var query = _context.FarmLandDetails
-            .Include(ld => ld.Farm)
-            .Include(ld => ld.IrrigationSource)
-            .Include(ld => ld.SoilType)
-            .AsNoTracking();
+        var query = ScopedLands(GetScope()).AsNoTracking();
 
         if (farmId.HasValue && farmId.Value > 0)
         {
@@ -75,10 +108,7 @@ public class FarmLandDetailsController : ControllerBase
     [HttpGet("farm/{farmId:int}")]
     public async Task<ActionResult<IEnumerable<LandDetailDto>>> GetLandDetailsByFarm(int farmId)
     {
-        var lands = await _context.FarmLandDetails
-            .Include(ld => ld.Farm)
-            .Include(ld => ld.IrrigationSource)
-            .Include(ld => ld.SoilType)
+        var lands = await ScopedLands(GetScope())
             .Where(ld => ld.FarmId == farmId)
             .AsNoTracking()
             .ToListAsync();
@@ -112,10 +142,7 @@ public class FarmLandDetailsController : ControllerBase
     [HttpGet("{id:int}")]
     public async Task<ActionResult<LandDetailDto>> GetLandDetailById(int id)
     {
-        var ld = await _context.FarmLandDetails
-            .Include(l => l.Farm)
-            .Include(l => l.IrrigationSource)
-            .Include(l => l.SoilType)
+        var ld = await ScopedLands(GetScope())
             .AsNoTracking()
             .FirstOrDefaultAsync(l => l.Id == id);
 
@@ -151,6 +178,7 @@ public class FarmLandDetailsController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     public async Task<ActionResult<LandDetailDto>> AddLandDetail([FromBody] CreateLandDetailRequest request)
     {
         if (!ModelState.IsValid)
@@ -158,11 +186,16 @@ public class FarmLandDetailsController : ControllerBase
             return BadRequest(ModelState);
         }
 
+        var scope = GetScope();
         var farm = await _context.Farms.FindAsync(request.FarmId);
-        if (farm == null)
+        if (farm == null || !scope.CanAccessRecord(farm.OwnerUserId, farm.FarmerId, farm.TenantId, forWrite: true))
         {
-            return BadRequest(new { message = $"Farm with ID {request.FarmId} does not exist." });
+            return BadRequest(new { message = $"Farm with ID {request.FarmId} does not exist or is inaccessible." });
         }
+        if (request.IrrigationSourceId.HasValue && request.IrrigationSourceId.Value > 0 && !await _context.IrrigationSources.AnyAsync(s => s.Id == request.IrrigationSourceId.Value))
+            return BadRequest(new { message = $"Irrigation source {request.IrrigationSourceId} does not exist." });
+        if (request.SoilTypeId.HasValue && request.SoilTypeId.Value > 0 && !await _context.SoilTypes.AnyAsync(s => s.Id == request.SoilTypeId.Value))
+            return BadRequest(new { message = $"Soil type {request.SoilTypeId} does not exist." });
 
         var land = new FarmLandDetail
         {
@@ -207,6 +240,7 @@ public class FarmLandDetailsController : ControllerBase
     }
 
     [HttpPut("{id:int}")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     public async Task<IActionResult> UpdateLandDetail(int id, [FromBody] UpdateLandDetailRequest request)
     {
         if (!ModelState.IsValid)
@@ -214,11 +248,15 @@ public class FarmLandDetailsController : ControllerBase
             return BadRequest(ModelState);
         }
 
-        var land = await _context.FarmLandDetails.FindAsync(id);
+        var land = await ScopedLands(GetScope()).FirstOrDefaultAsync(l => l.Id == id);
         if (land == null)
         {
             return NotFound(new { message = $"Land detail with ID {id} not found." });
         }
+        if (request.IrrigationSourceId.HasValue && request.IrrigationSourceId.Value > 0 && !await _context.IrrigationSources.AnyAsync(s => s.Id == request.IrrigationSourceId.Value))
+            return BadRequest(new { message = $"Irrigation source {request.IrrigationSourceId} does not exist." });
+        if (request.SoilTypeId.HasValue && request.SoilTypeId.Value > 0 && !await _context.SoilTypes.AnyAsync(s => s.Id == request.SoilTypeId.Value))
+            return BadRequest(new { message = $"Soil type {request.SoilTypeId} does not exist." });
 
         land.SurveyNumber = request.SurveyNumber.Trim();
         land.LandArea = request.LandArea;
@@ -240,9 +278,10 @@ public class FarmLandDetailsController : ControllerBase
     }
 
     [HttpDelete("{id:int}")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
     public async Task<IActionResult> DeleteLandDetail(int id)
     {
-        var land = await _context.FarmLandDetails.FindAsync(id);
+        var land = await ScopedLands(GetScope()).FirstOrDefaultAsync(l => l.Id == id);
         if (land == null)
         {
             return NotFound(new { message = $"Land detail with ID {id} not found." });

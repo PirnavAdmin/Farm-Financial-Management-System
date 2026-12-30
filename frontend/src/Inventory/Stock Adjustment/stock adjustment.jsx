@@ -2,6 +2,8 @@ import { ChartNoAxesColumn, Check, ChevronLeft, ChevronRight, ClipboardList, Pac
 import { useMemo, useState } from 'react'
 import { useInventoryContext } from '../InventoryContext'
 import useLocationStock from '../useLocationStock.js'
+import AutoReferenceField from '../AutoReferenceField'
+import { fetchNextStockAdjustmentNoApi } from '../../services/inventoryService'
 import { useLocalization } from '../../LocalizationContext.jsx'
 import '../inventory.css'
 
@@ -286,6 +288,14 @@ export default function StockAdjustment() {
 
               <div className="form-section">
                 <div className="form-grid">
+                  {/* Auto-generated Adjustment Reference */}
+                  <AutoReferenceField
+                    className="field-wide"
+                    label="Adjustment Ref"
+                    placeholder="ADJ-YYYY-NNNN"
+                    fetchNextNo={fetchNextStockAdjustmentNoApi}
+                  />
+
                   {/* Select Product */}
                   <label className="field-wide">
                     {t('Select Product to Reconcile')} <em>*</em>

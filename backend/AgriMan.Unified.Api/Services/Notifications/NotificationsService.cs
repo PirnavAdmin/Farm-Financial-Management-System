@@ -2,8 +2,12 @@ using System.Globalization;
 using AgriMan.Api.Data;
 using AgriMan.Expenses.Api.Data;
 using AgriMan.Unified.Api.DTOs.Notifications;
+using AgriMan.Unified.Api.Hubs;
 using FarmManagementApi.Data;
 using FarmManagementApi.Models;
+using FarmManagementApi.Services.Finance;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using SalesApi.Data;
 
@@ -19,24 +23,48 @@ public class NotificationsService : INotificationsService
         "Sales & Receivables",
         "Low Stock",
         "Crops & Seasons",
-        "Loans & Receipts"
+        "Loans & Receipts",
+        "Security"
     };
 
     private readonly FarmDbContext _farmDb;
     private readonly ExpenseDbContext _expenseDb;
     private readonly SalesDbContext _salesDb;
     private readonly ApplicationDbContext _authDb;
+    private readonly IHttpContextAccessor? _httpContextAccessor;
+    private readonly IHubContext<NotificationsHub>? _hubContext;
 
     public NotificationsService(
         FarmDbContext farmDb,
         ExpenseDbContext expenseDb,
         SalesDbContext salesDb,
-        ApplicationDbContext authDb)
+        ApplicationDbContext authDb,
+        IHttpContextAccessor? httpContextAccessor = null,
+        IHubContext<NotificationsHub>? hubContext = null)
     {
         _farmDb = farmDb;
         _expenseDb = expenseDb;
         _salesDb = salesDb;
         _authDb = authDb;
+        _httpContextAccessor = httpContextAccessor;
+        _hubContext = hubContext;
+    }
+
+    private FinanceCallerScope GetScope() =>
+        FinanceScopeResolver.FromHttpContext(_httpContextAccessor);
+
+    private async Task PushUnreadUpdateAsync(int userId, NotificationUnreadCountDto counts, CancellationToken cancellationToken)
+    {
+        if (_hubContext == null || userId <= 0) return;
+        try
+        {
+            await _hubContext.Clients.Group(NotificationsHub.UserGroup(userId))
+                .SendAsync("UnreadCountUpdated", counts, cancellationToken);
+        }
+        catch
+        {
+            // Non-fatal: SignalR push failure must never break API response
+        }
     }
 
     public async Task<NotificationFeedResponseDto> GetNotificationsAsync(
@@ -46,7 +74,11 @@ public class NotificationsService : INotificationsService
         string? search = null,
         int? limit = null,
         bool includeCleared = true,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DateTime? fromDate = null,
+        DateTime? toDate = null,
+        int? page = null,
+        int? pageSize = null)
     {
         var prefs = await GetPreferencesAsync(userId, cancellationToken);
         var allItems = await BuildLiveNotificationsAsync(userId, prefs, cancellationToken);
@@ -86,6 +118,18 @@ public class NotificationsService : INotificationsService
             };
         }
 
+        if (fromDate.HasValue)
+        {
+            var fromDay = fromDate.Value.Date;
+            filtered = filtered.Where(i => i.CreatedAt.Date >= fromDay || (DateTime.TryParse(i.Date, out var d) && d.Date >= fromDay));
+        }
+
+        if (toDate.HasValue)
+        {
+            var toDay = toDate.Value.Date;
+            filtered = filtered.Where(i => i.CreatedAt.Date <= toDay || (DateTime.TryParse(i.Date, out var d) && d.Date <= toDay));
+        }
+
         if (!string.IsNullOrWhiteSpace(search))
         {
             var q = search.Trim().ToLowerInvariant();
@@ -96,15 +140,23 @@ public class NotificationsService : INotificationsService
                 i.SourceModule.ToLowerInvariant().Contains(q));
         }
 
-        if (limit.HasValue && limit.Value > 0)
+        var filteredList = filtered.ToList();
+        var filteredTotal = filteredList.Count;
+
+        if (page.HasValue && pageSize.HasValue && page.Value > 0 && pageSize.Value > 0)
         {
-            filtered = filtered.Take(limit.Value);
+            var boundedSize = Math.Min(pageSize.Value, 200);
+            filteredList = filteredList.Skip((page.Value - 1) * boundedSize).Take(boundedSize).ToList();
+        }
+        else if (limit.HasValue && limit.Value > 0)
+        {
+            filteredList = filteredList.Take(limit.Value).ToList();
         }
 
         return new NotificationFeedResponseDto
         {
-            Items = filtered.ToList(),
-            TotalCount = visibleItems.Count,
+            Items = filteredList,
+            TotalCount = filteredTotal,
             UnreadCount = unreadCount,
             CategoryCounts = categoryCounts,
             Preferences = prefs
@@ -148,6 +200,7 @@ public class NotificationsService : INotificationsService
                 NotificationKey = key,
                 IsRead = isRead,
                 IsCleared = false,
+                IsDeleted = false,
                 ReadAt = isRead ? now : null,
                 FirstSeenAt = now,
                 UpdatedAt = now
@@ -162,7 +215,9 @@ public class NotificationsService : INotificationsService
         }
 
         await _farmDb.SaveChangesAsync(cancellationToken);
-        return await GetUnreadCountAsync(userId, cancellationToken);
+        var counts = await GetUnreadCountAsync(userId, cancellationToken);
+        await PushUnreadUpdateAsync(userId, counts, cancellationToken);
+        return counts;
     }
 
     public async Task<NotificationUnreadCountDto> MarkAllReadAsync(
@@ -173,10 +228,12 @@ public class NotificationsService : INotificationsService
         var targetKeys = await ResolveTargetKeysAsync(userId, ids, cancellationToken);
         if (targetKeys.Count > 0)
         {
-            await UpsertStatesAsync(userId, targetKeys, markRead: true, markCleared: false, cancellationToken);
+            await UpsertStatesAsync(userId, targetKeys, markRead: true, markCleared: false, markDeleted: false, cancellationToken);
         }
 
-        return await GetUnreadCountAsync(userId, cancellationToken);
+        var counts = await GetUnreadCountAsync(userId, cancellationToken);
+        await PushUnreadUpdateAsync(userId, counts, cancellationToken);
+        return counts;
     }
 
     public async Task<NotificationUnreadCountDto> ClearAllAsync(
@@ -187,10 +244,57 @@ public class NotificationsService : INotificationsService
         var targetKeys = await ResolveTargetKeysAsync(userId, ids, cancellationToken);
         if (targetKeys.Count > 0)
         {
-            await UpsertStatesAsync(userId, targetKeys, markRead: true, markCleared: true, cancellationToken);
+            await UpsertStatesAsync(userId, targetKeys, markRead: true, markCleared: true, markDeleted: false, cancellationToken);
         }
 
-        return await GetUnreadCountAsync(userId, cancellationToken);
+        var counts = await GetUnreadCountAsync(userId, cancellationToken);
+        await PushUnreadUpdateAsync(userId, counts, cancellationToken);
+        return counts;
+    }
+
+    public async Task<NotificationUnreadCountDto> DeleteNotificationAsync(
+        int userId,
+        string notificationId,
+        CancellationToken cancellationToken = default)
+    {
+        var key = notificationId.Trim();
+        if (!string.IsNullOrEmpty(key))
+        {
+            await UpsertStatesAsync(userId, new List<string> { key }, markRead: true, markCleared: true, markDeleted: true, cancellationToken);
+
+            // Also mark persisted NotificationRecord as deleted if targeted directly
+            var persisted = await _farmDb.NotificationRecords
+                .Where(n => n.NotificationKey == key && (n.UserId == userId || n.UserId == null))
+                .ToListAsync(cancellationToken);
+            if (persisted.Count > 0)
+            {
+                foreach (var rec in persisted)
+                {
+                    if (rec.UserId == userId) rec.IsDeleted = true;
+                }
+                await _farmDb.SaveChangesAsync(cancellationToken);
+            }
+        }
+
+        var counts = await GetUnreadCountAsync(userId, cancellationToken);
+        await PushUnreadUpdateAsync(userId, counts, cancellationToken);
+        return counts;
+    }
+
+    public async Task<NotificationUnreadCountDto> DeleteBatchAsync(
+        int userId,
+        IEnumerable<string>? ids = null,
+        CancellationToken cancellationToken = default)
+    {
+        var targetKeys = await ResolveTargetKeysAsync(userId, ids, cancellationToken);
+        if (targetKeys.Count > 0)
+        {
+            await UpsertStatesAsync(userId, targetKeys, markRead: true, markCleared: true, markDeleted: true, cancellationToken);
+        }
+
+        var counts = await GetUnreadCountAsync(userId, cancellationToken);
+        await PushUnreadUpdateAsync(userId, counts, cancellationToken);
+        return counts;
     }
 
     public async Task<NotificationPreferencesDto> GetPreferencesAsync(
@@ -287,6 +391,7 @@ public class NotificationsService : INotificationsService
         List<string> keys,
         bool markRead,
         bool markCleared,
+        bool markDeleted,
         CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
@@ -304,8 +409,10 @@ public class NotificationsService : INotificationsService
                     NotificationKey = key,
                     IsRead = markRead,
                     IsCleared = markCleared,
+                    IsDeleted = markDeleted,
                     ReadAt = markRead ? now : null,
                     ClearedAt = markCleared ? now : null,
+                    DeletedAt = markDeleted ? now : null,
                     FirstSeenAt = now,
                     UpdatedAt = now
                 };
@@ -323,6 +430,11 @@ public class NotificationsService : INotificationsService
                     state.IsCleared = true;
                     state.ClearedAt ??= now;
                 }
+                if (markDeleted)
+                {
+                    state.IsDeleted = true;
+                    state.DeletedAt ??= now;
+                }
                 state.UpdatedAt = now;
             }
         }
@@ -335,6 +447,7 @@ public class NotificationsService : INotificationsService
         NotificationPreferencesDto prefs,
         CancellationToken cancellationToken)
     {
+        var scope = GetScope();
         var items = new List<NotificationItemDto>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
@@ -344,30 +457,32 @@ public class NotificationsService : INotificationsService
             items.Add(item);
         }
 
+        // 0. Persisted custom/system notifications
+        await CollectPersistedRecordsAsync(userId, scope, AddItem, cancellationToken);
+
         if (prefs.Payments)
         {
-            await CollectUpcomingAndFinancePaymentsAsync(AddItem, cancellationToken);
-            await CollectSalesAndReceivablesAsync(AddItem, cancellationToken);
+            await CollectUpcomingAndFinancePaymentsAsync(scope, AddItem, cancellationToken);
+            await CollectSalesAndReceivablesAsync(scope, AddItem, cancellationToken);
         }
 
         if (prefs.Loans)
         {
-            await CollectLoansAsync(AddItem, cancellationToken);
+            await CollectLoansAsync(scope, AddItem, cancellationToken);
         }
 
         if (prefs.LowStock)
         {
-            await CollectLowStockAsync(AddItem, cancellationToken);
+            await CollectLowStockAsync(scope, AddItem, cancellationToken);
         }
 
         if (prefs.General)
         {
-            await CollectReceiptsAsync(AddItem, cancellationToken);
-            await CollectCropsAndSeasonsAsync(AddItem, cancellationToken);
-            await CollectRecentTransactionsAsync(AddItem, cancellationToken);
+            await CollectReceiptsAsync(scope, AddItem, cancellationToken);
+            await CollectCropsAndSeasonsAsync(scope, AddItem, cancellationToken);
+            await CollectRecentTransactionsAsync(scope, AddItem, cancellationToken);
         }
 
-        // Security sign-in alerts are optional and only surfaced if recent failed logins exist
         if (prefs.Security && userId > 0)
         {
             await CollectSecurityAlertsAsync(userId, AddItem, cancellationToken);
@@ -378,17 +493,20 @@ public class NotificationsService : INotificationsService
             .Where(s => s.UserId == userId)
             .ToDictionaryAsync(s => s.NotificationKey, cancellationToken);
 
+        var filteredItems = new List<NotificationItemDto>(items.Count);
         foreach (var item in items)
         {
             if (states.TryGetValue(item.Id, out var state))
             {
+                if (state.IsDeleted) continue;
                 item.IsRead = state.IsRead;
                 item.IsCleared = state.IsCleared;
                 item.ReadAt = state.ReadAt;
             }
+            filteredItems.Add(item);
         }
 
-        items.Sort((a, b) =>
+        filteredItems.Sort((a, b) =>
         {
             var pCmp = a.Priority.CompareTo(b.Priority);
             if (pCmp != 0) return pCmp;
@@ -397,17 +515,76 @@ public class NotificationsService : INotificationsService
             return tB.CompareTo(tA);
         });
 
-        return items;
+        return filteredItems;
     }
 
-    private async Task CollectUpcomingAndFinancePaymentsAsync(
+    private async Task CollectPersistedRecordsAsync(
+        int userId,
+        FinanceCallerScope scope,
         Action<NotificationItemDto> addItem,
         CancellationToken cancellationToken)
     {
-        var pendingPurchases = await _farmDb.Purchases
+        var query = _farmDb.NotificationRecords
+            .AsNoTracking()
+            .Where(n => !n.IsDeleted && (n.UserId == userId || (n.UserId == null && (n.TenantId == null || n.TenantId == scope.TenantId))));
+
+        var records = await query
+            .OrderByDescending(n => n.CreatedAt)
+            .Take(25)
+            .ToListAsync(cancellationToken);
+
+        foreach (var n in records)
+        {
+            addItem(new NotificationItemDto
+            {
+                Id = string.IsNullOrWhiteSpace(n.NotificationKey) ? $"rec-db-{n.Id}" : n.NotificationKey,
+                Category = n.Category,
+                TypeLabel = n.TypeLabel,
+                SourceModule = n.SourceModule,
+                TargetNav = n.TargetNav,
+                Severity = n.Severity,
+                Priority = n.Priority,
+                Icon = n.Icon,
+                Title = n.Title,
+                Message = n.Message,
+                Date = n.CreatedAt.ToString("yyyy-MM-dd"),
+                CreatedAt = n.CreatedAt,
+                Timestamp = ToEpochMs(n.CreatedAt),
+                EventTimestamp = ToEpochMs(n.CreatedAt),
+                IsRead = n.IsRead
+            });
+        }
+    }
+
+    private async Task CollectUpcomingAndFinancePaymentsAsync(
+        FinanceCallerScope scope,
+        Action<NotificationItemDto> addItem,
+        CancellationToken cancellationToken)
+    {
+        var purQuery = _farmDb.Purchases
             .Include(p => p.Supplier)
             .AsNoTracking()
-            .Where(p => p.BalanceAmount > 0)
+            .Where(p => p.BalanceAmount > 0 && p.PaymentStatus != "Paid" && p.PaymentStatus != "Completed");
+
+        if (scope.IsAuthenticated && !scope.IsPlatformAdmin)
+        {
+            purQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
+                ? purQuery.Where(p => p.TenantId == scope.TenantId)
+                : purQuery.Where(p => p.TenantId == null);
+            if (scope.RequiresOwnerFilter)
+            {
+                if (scope.UserId.HasValue && scope.FarmerId.HasValue)
+                    purQuery = purQuery.Where(p => p.OwnerUserId == scope.UserId.Value || p.FarmerId == scope.FarmerId.Value);
+                else if (scope.UserId.HasValue)
+                    purQuery = purQuery.Where(p => p.OwnerUserId == scope.UserId.Value);
+                else if (scope.FarmerId.HasValue)
+                    purQuery = purQuery.Where(p => p.FarmerId == scope.FarmerId.Value);
+                else
+                    purQuery = purQuery.Where(_ => false);
+            }
+        }
+
+        var pendingPurchases = await purQuery
             .OrderBy(p => p.PurchaseDate)
             .ThenBy(p => p.Id)
             .Take(10)
@@ -440,8 +617,24 @@ public class NotificationsService : INotificationsService
             });
         }
 
-        var payments = await _farmDb.FinancePayments
+        var payQuery = _farmDb.FinancePayments
             .AsNoTracking()
+            .Where(p => !p.IsDeleted && p.Status != "Cancelled");
+
+        if (scope.IsAuthenticated && !scope.IsPlatformAdmin)
+        {
+            payQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
+                ? payQuery.Where(p => p.TenantId == scope.TenantId)
+                : payQuery.Where(p => p.TenantId == null);
+            if (scope.RequiresOwnerFilter)
+            {
+                payQuery = scope.UserId.HasValue
+                    ? payQuery.Where(p => p.OwnerUserId == scope.UserId.Value || (scope.FarmerId.HasValue && p.FarmerId == scope.FarmerId.Value))
+                    : payQuery.Where(_ => false);
+            }
+        }
+
+        var payments = await payQuery
             .OrderByDescending(p => p.Date)
             .ThenByDescending(p => p.Id)
             .Take(25)
@@ -482,11 +675,33 @@ public class NotificationsService : INotificationsService
     }
 
     private async Task CollectLoansAsync(
+        FinanceCallerScope scope,
         Action<NotificationItemDto> addItem,
         CancellationToken cancellationToken)
     {
-        var loans = await _farmDb.Loans
+        var loanQuery = _farmDb.Loans
             .AsNoTracking()
+            .Where(l => l.Status != "Cancelled" && l.Status != "Closed");
+
+        if (scope.IsAuthenticated && !scope.IsPlatformAdmin)
+        {
+            loanQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
+                ? loanQuery.Where(l => l.TenantId == scope.TenantId)
+                : loanQuery.Where(l => l.TenantId == null);
+            if (scope.RequiresOwnerFilter)
+            {
+                if (scope.UserId.HasValue && scope.FarmerId.HasValue)
+                    loanQuery = loanQuery.Where(l => l.OwnerUserId == scope.UserId.Value || l.FarmerId == scope.FarmerId.Value);
+                else if (scope.UserId.HasValue)
+                    loanQuery = loanQuery.Where(l => l.OwnerUserId == scope.UserId.Value);
+                else if (scope.FarmerId.HasValue)
+                    loanQuery = loanQuery.Where(l => l.FarmerId == scope.FarmerId.Value);
+                else
+                    loanQuery = loanQuery.Where(_ => false);
+            }
+        }
+
+        var loans = await loanQuery
             .OrderByDescending(l => l.CreatedAt)
             .ToListAsync(cancellationToken);
 
@@ -519,26 +734,61 @@ public class NotificationsService : INotificationsService
     }
 
     private async Task CollectSalesAndReceivablesAsync(
+        FinanceCallerScope scope,
         Action<NotificationItemDto> addItem,
         CancellationToken cancellationToken)
     {
-        var sales = await _salesDb.Sales
-            .AsNoTracking()
+        var salesQuery = _salesDb.Sales.AsNoTracking().AsQueryable();
+        var spQuery = _salesDb.SalesPayments.AsNoTracking().AsQueryable();
+
+        if (scope.IsAuthenticated && !scope.IsPlatformAdmin)
+        {
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                salesQuery = salesQuery.Where(s => s.TenantId == scope.TenantId);
+                spQuery = spQuery.Where(p => p.TenantId == scope.TenantId);
+            }
+            else
+            {
+                salesQuery = salesQuery.Where(s => s.TenantId == null);
+                spQuery = spQuery.Where(p => p.TenantId == null);
+            }
+
+            if (scope.RequiresOwnerFilter)
+            {
+                if (scope.UserId.HasValue)
+                {
+                    salesQuery = salesQuery.Where(s => s.OwnerUserId == scope.UserId.Value);
+                    spQuery = spQuery.Where(p => p.OwnerUserId == scope.UserId.Value);
+                }
+                else
+                {
+                    salesQuery = salesQuery.Where(_ => false);
+                    spQuery = spQuery.Where(_ => false);
+                }
+            }
+        }
+
+        var sales = await salesQuery
             .OrderByDescending(s => s.SalesDate)
             .ThenByDescending(s => s.Id)
             .ToListAsync(cancellationToken);
 
-        var salesPayments = await _salesDb.SalesPayments
-            .AsNoTracking()
+        var salesPayments = await spQuery
             .OrderByDescending(p => p.PaymentDate)
             .ThenByDescending(p => p.Id)
             .ToListAsync(cancellationToken);
 
+        var payBySaleId = salesPayments
+            .Where(p => p.SaleId.HasValue)
+            .GroupBy(p => p.SaleId!.Value)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.PaymentAmount));
+
         foreach (var sale in sales)
         {
-            var receivedFromPayments = salesPayments
-                .Where(p => p.SaleId == sale.Id || string.Equals(p.SalesNo, sale.SalesNo, StringComparison.OrdinalIgnoreCase))
-                .Sum(p => p.PaymentAmount);
+            var receivedFromPayments = payBySaleId.TryGetValue(sale.Id, out var byIdSum)
+                ? byIdSum
+                : salesPayments.Where(p => string.Equals(p.SalesNo, sale.SalesNo, StringComparison.OrdinalIgnoreCase)).Sum(p => p.PaymentAmount);
 
             var isPaid = string.Equals(sale.PaymentStatus, "Paid", StringComparison.OrdinalIgnoreCase);
             var received = isPaid ? sale.NetAmount : Math.Min(sale.NetAmount, receivedFromPayments);
@@ -593,11 +843,28 @@ public class NotificationsService : INotificationsService
     }
 
     private async Task CollectReceiptsAsync(
+        FinanceCallerScope scope,
         Action<NotificationItemDto> addItem,
         CancellationToken cancellationToken)
     {
-        var receipts = await _farmDb.FinanceReceipts
+        var recQuery = _farmDb.FinanceReceipts
             .AsNoTracking()
+            .Where(r => !r.IsDeleted && r.Status != "Cancelled");
+
+        if (scope.IsAuthenticated && !scope.IsPlatformAdmin)
+        {
+            recQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
+                ? recQuery.Where(r => r.TenantId == scope.TenantId)
+                : recQuery.Where(r => r.TenantId == null);
+            if (scope.RequiresOwnerFilter)
+            {
+                recQuery = scope.UserId.HasValue
+                    ? recQuery.Where(r => r.OwnerUserId == scope.UserId.Value || (scope.FarmerId.HasValue && r.FarmerId == scope.FarmerId.Value))
+                    : recQuery.Where(_ => false);
+            }
+        }
+
+        var receipts = await recQuery
             .OrderByDescending(r => r.Date)
             .ThenByDescending(r => r.Id)
             .Take(5)
@@ -632,16 +899,28 @@ public class NotificationsService : INotificationsService
     }
 
     private async Task CollectLowStockAsync(
+        FinanceCallerScope scope,
         Action<NotificationItemDto> addItem,
         CancellationToken cancellationToken)
     {
-        var lowStocks = await _farmDb.Inventory
+        var invQuery = _farmDb.Inventory
             .Include(i => i.Product)
                 .ThenInclude(p => p!.Category)
             .Include(i => i.Product)
                 .ThenInclude(p => p!.Units)
             .AsNoTracking()
-            .Where(i => i.Product != null && i.Product.IsActive && i.Product.ReorderLevel > 0 && i.CurrentStock <= i.Product.ReorderLevel)
+            .Where(i => i.Product != null && i.Product.IsActive && i.Product.ReorderLevel > 0 && i.CurrentStock <= i.Product.ReorderLevel);
+
+        if (scope.IsAuthenticated && !scope.IsPlatformAdmin)
+        {
+            invQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
+                ? invQuery.Where(i => i.TenantId == null || i.TenantId == scope.TenantId)
+                : invQuery.Where(i => i.TenantId == null);
+            if (scope.RequiresOwnerFilter && scope.UserId.HasValue)
+                invQuery = invQuery.Where(i => i.OwnerUserId == null || i.OwnerUserId == scope.UserId.Value);
+        }
+
+        var lowStocks = await invQuery
             .OrderBy(i => i.CurrentStock)
             .ThenByDescending(i => i.Product!.ReorderLevel - i.CurrentStock)
             .ToListAsync(cancellationToken);
@@ -679,13 +958,39 @@ public class NotificationsService : INotificationsService
     }
 
     private async Task CollectCropsAndSeasonsAsync(
+        FinanceCallerScope scope,
         Action<NotificationItemDto> addItem,
         CancellationToken cancellationToken)
     {
-        var seasons = await _farmDb.CropSeasons
+        var seasonsQuery = _farmDb.CropSeasons
             .Include(s => s.Crop)
             .Include(s => s.Farm)
             .AsNoTracking()
+            .AsQueryable();
+
+        var activitiesQuery = _farmDb.CropActivities.AsNoTracking().AsQueryable();
+
+        if (scope.IsAuthenticated && !scope.IsPlatformAdmin)
+        {
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                seasonsQuery = seasonsQuery.Where(s => s.Farm != null && (s.Farm.TenantId == null || s.Farm.TenantId == scope.TenantId));
+                activitiesQuery = activitiesQuery.Where(a => a.TenantId == null || a.TenantId == scope.TenantId);
+            }
+            else
+            {
+                seasonsQuery = seasonsQuery.Where(s => s.Farm == null || s.Farm.TenantId == null);
+                activitiesQuery = activitiesQuery.Where(a => a.TenantId == null);
+            }
+
+            if (scope.RequiresOwnerFilter && scope.UserId.HasValue)
+            {
+                seasonsQuery = seasonsQuery.Where(s => s.Farm != null && (s.Farm.OwnerUserId == scope.UserId.Value || (scope.FarmerId.HasValue && s.Farm.FarmerId == scope.FarmerId.Value)));
+                activitiesQuery = activitiesQuery.Where(a => a.OwnerUserId == null || a.OwnerUserId == scope.UserId.Value);
+            }
+        }
+
+        var seasons = await seasonsQuery
             .OrderByDescending(s => s.CreatedAt)
             .ToListAsync(cancellationToken);
 
@@ -725,8 +1030,7 @@ public class NotificationsService : INotificationsService
             addedCropCount++;
         }
 
-        var activities = await _farmDb.CropActivities
-            .AsNoTracking()
+        var activities = await activitiesQuery
             .OrderByDescending(a => a.ActivityDate)
             .ThenByDescending(a => a.Id)
             .Take(6)
@@ -768,12 +1072,11 @@ public class NotificationsService : INotificationsService
 
         if (addedCropCount == 0)
         {
-            var activeCrops = await _farmDb.Crops
-                .AsNoTracking()
-                .Where(c => c.Status == "Active")
-                .OrderBy(c => c.Id)
-                .Take(4)
-                .ToListAsync(cancellationToken);
+            var cropsQuery = _farmDb.Crops.AsNoTracking().Where(c => c.Status == "Active");
+            if (scope.IsAuthenticated && !scope.IsPlatformAdmin && !string.IsNullOrWhiteSpace(scope.TenantId))
+                cropsQuery = cropsQuery.Where(c => c.TenantId == null || c.TenantId == scope.TenantId);
+
+            var activeCrops = await cropsQuery.OrderBy(c => c.Id).Take(4).ToListAsync(cancellationToken);
 
             foreach (var c in activeCrops)
             {
@@ -799,18 +1102,64 @@ public class NotificationsService : INotificationsService
     }
 
     private async Task CollectRecentTransactionsAsync(
+        FinanceCallerScope scope,
         Action<NotificationItemDto> addItem,
         CancellationToken cancellationToken)
     {
-        var recentSales = await _salesDb.Sales
-            .AsNoTracking()
+        var salesQuery = _salesDb.Sales.AsNoTracking().AsQueryable();
+        var expQuery = _expenseDb.ExpenseTransactions.AsNoTracking().Where(e => !e.IsDeleted && e.Status != "Cancelled");
+
+        if (scope.IsAuthenticated && !scope.IsPlatformAdmin)
+        {
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                salesQuery = salesQuery.Where(s => s.TenantId == scope.TenantId);
+                expQuery = expQuery.Where(e => e.TenantId == scope.TenantId);
+            }
+            else
+            {
+                salesQuery = salesQuery.Where(s => s.TenantId == null);
+                expQuery = expQuery.Where(e => e.TenantId == null);
+            }
+
+            if (scope.RequiresOwnerFilter)
+            {
+                if (scope.UserId.HasValue)
+                {
+                    salesQuery = salesQuery.Where(s => s.OwnerUserId == scope.UserId.Value);
+                    expQuery = expQuery.Where(e => e.OwnerUserId == scope.UserId.Value);
+                }
+                else
+                {
+                    salesQuery = salesQuery.Where(_ => false);
+                    expQuery = expQuery.Where(_ => false);
+                }
+            }
+        }
+
+        var recentSales = await salesQuery
             .OrderByDescending(s => s.SalesDate)
             .ThenByDescending(s => s.Id)
             .Take(2)
             .ToListAsync(cancellationToken);
 
+        var recentSaleIds = recentSales.Select(s => s.Id).ToList();
+        var payModeMap = recentSaleIds.Count == 0
+            ? new Dictionary<int, string>()
+            : (await _salesDb.SalesPayments
+                .AsNoTracking()
+                .Where(p => p.SaleId.HasValue && recentSaleIds.Contains(p.SaleId.Value))
+                .OrderByDescending(p => p.PaymentDate)
+                .ToListAsync(cancellationToken))
+                .GroupBy(p => p.SaleId!.Value)
+                .ToDictionary(g => g.Key, g => g.First().PaymentMode);
+
         foreach (var s in recentSales)
         {
+            var mode = payModeMap.TryGetValue(s.Id, out var m) && !string.IsNullOrWhiteSpace(m)
+                ? m
+                : (string.Equals(s.PaymentStatus, "Pending", StringComparison.OrdinalIgnoreCase) ? "Credit / Pending" : "Bank Transfer");
+
             addItem(new NotificationItemDto
             {
                 Id = $"tx-{s.SalesNo}",
@@ -822,7 +1171,7 @@ public class NotificationsService : INotificationsService
                 Priority = 3,
                 Icon = "📈",
                 Title = $"{s.SalesNo} — Sale of {s.Crop}",
-                Message = $"Income of {FormatInr(s.NetAmount)} ({s.Buyer}, Bank Transfer) recorded on {FormatDateLabel(s.SalesDate)}.",
+                Message = $"Income of {FormatInr(s.NetAmount)} ({s.Buyer}, {mode}) recorded on {FormatDateLabel(s.SalesDate)}.",
                 Date = s.SalesDate.ToString("yyyy-MM-dd"),
                 CreatedAt = s.CreatedAt,
                 Timestamp = ToEpochMs(s.SalesDate),
@@ -830,8 +1179,7 @@ public class NotificationsService : INotificationsService
             });
         }
 
-        var recentExpenses = await _expenseDb.ExpenseTransactions
-            .AsNoTracking()
+        var recentExpenses = await expQuery
             .OrderByDescending(e => e.ExpenseDate)
             .ThenByDescending(e => e.Id)
             .Take(2)
@@ -868,7 +1216,7 @@ public class NotificationsService : INotificationsService
             .AsNoTracking()
             .Where(l => l.UserId == userId)
             .OrderByDescending(l => l.LoginAt)
-            .Take(2)
+            .Take(5)
             .ToListAsync(cancellationToken);
 
         foreach (var l in recentLogins)
@@ -878,7 +1226,7 @@ public class NotificationsService : INotificationsService
             addItem(new NotificationItemDto
             {
                 Id = $"sec-login-{l.Id}",
-                Category = "Loans & Receipts",
+                Category = "Security",
                 TypeLabel = "Security Alert",
                 SourceModule = "Audit Log",
                 TargetNav = "Audit Log",

@@ -37,6 +37,17 @@ namespace AgriMan.Api.Controllers
 
             var query = _context.LoginHistories.AsNoTracking().AsQueryable();
 
+            var isSuperAdmin = User?.IsInRole("Super Admin") == true || User?.IsInRole("SuperAdmin") == true;
+            if (!isSuperAdmin)
+            {
+                var tenantId = User?.FindFirst("TenantId")?.Value ?? User?.FindFirst("tenant_id")?.Value;
+                if (!string.IsNullOrWhiteSpace(tenantId))
+                {
+                    var trimmedTenant = tenantId.Trim();
+                    query = query.Where(l => l.TenantId == trimmedTenant);
+                }
+            }
+
             if (userId.HasValue)
             {
                 query = query.Where(l => l.UserId == userId.Value);
@@ -75,7 +86,9 @@ namespace AgriMan.Api.Controllers
                     IpAddress = l.IpAddress,
                     UserAgent = l.UserAgent,
                     RememberMe = l.RememberMe,
-                    FailureReason = l.FailureReason
+                    FailureReason = l.FailureReason,
+                    TenantId = l.TenantId,
+                    CompanyName = l.CompanyName
                 })
                 .ToListAsync();
 

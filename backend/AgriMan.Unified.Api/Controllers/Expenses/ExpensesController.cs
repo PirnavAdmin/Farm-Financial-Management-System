@@ -78,6 +78,17 @@ public class ExpensesController : ControllerBase
         return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
     }
 
+    private static IQueryable<ExpenseCategory> ApplyCategoryReadScope(IQueryable<ExpenseCategory> query, FinanceCallerScope scope)
+    {
+        if (!scope.IsAuthenticated) return query;
+        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+        {
+            var tid = scope.TenantId;
+            return query.Where(c => c.TenantId == null || c.TenantId == tid);
+        }
+        return query.Where(c => c.TenantId == null);
+    }
+
     private static bool IsFinancePaymentLinked(ExpensePayment p) =>
         !string.IsNullOrWhiteSpace(p.ReferenceNo) &&
         p.ReferenceNo.StartsWith("PAY-", StringComparison.OrdinalIgnoreCase);
@@ -438,6 +449,7 @@ public class ExpensesController : ControllerBase
 
     private async Task<string> GenerateNextExpenseNoAsync(int year, bool forUpdate = false)
     {
+        var scope = GetScope();
         var prefix = $"EXP-{year}-";
         List<string> existingNos;
 
@@ -445,15 +457,38 @@ public class ExpensesController : ControllerBase
         {
             var likePattern = $"{prefix}%";
             // Execute top-level FOR UPDATE directly via SqlQuery without LINQ composition so MySQL doesn't wrap it in a subquery
-            existingNos = await _context.Database
-                .SqlQuery<string>($"SELECT `expense_no` AS `Value` FROM `expense_transactions` WHERE `expense_no` LIKE {likePattern} FOR UPDATE")
-                .ToListAsync();
+            if (scope.IsAuthenticated && !string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                var tid = scope.TenantId;
+                existingNos = await _context.Database
+                    .SqlQuery<string>($"SELECT `expense_no` AS `Value` FROM `expense_transactions` WHERE `tenant_id` = {tid} AND `expense_no` LIKE {likePattern} FOR UPDATE")
+                    .ToListAsync();
+            }
+            else if (scope.IsAuthenticated)
+            {
+                existingNos = await _context.Database
+                    .SqlQuery<string>($"SELECT `expense_no` AS `Value` FROM `expense_transactions` WHERE `tenant_id` IS NULL AND `expense_no` LIKE {likePattern} FOR UPDATE")
+                    .ToListAsync();
+            }
+            else
+            {
+                existingNos = await _context.Database
+                    .SqlQuery<string>($"SELECT `expense_no` AS `Value` FROM `expense_transactions` WHERE `expense_no` LIKE {likePattern} FOR UPDATE")
+                    .ToListAsync();
+            }
         }
         else
         {
-            existingNos = await _context.ExpenseTransactions
+            var query = _context.ExpenseTransactions
                 .AsNoTracking()
-                .Where(t => t.ExpenseNo.StartsWith(prefix))
+                .Where(t => t.ExpenseNo.StartsWith(prefix));
+            if (scope.IsAuthenticated)
+            {
+                query = !string.IsNullOrWhiteSpace(scope.TenantId)
+                    ? query.Where(t => t.TenantId == scope.TenantId)
+                    : query.Where(t => t.TenantId == null);
+            }
+            existingNos = await query
                 .Select(t => t.ExpenseNo)
                 .ToListAsync();
         }
@@ -708,7 +743,14 @@ public class ExpensesController : ControllerBase
                 else
                 {
                     expenseNo = Clamp(explicitExpenseNo, 50);
-                    var exists = await _context.ExpenseTransactions.AnyAsync(e => e.ExpenseNo.ToLower() == expenseNo.ToLower());
+                    var dupQuery = _context.ExpenseTransactions.Where(e => e.ExpenseNo.ToLower() == expenseNo.ToLower());
+                    if (scope.IsAuthenticated)
+                    {
+                        dupQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
+                            ? dupQuery.Where(e => e.TenantId == scope.TenantId)
+                            : dupQuery.Where(e => e.TenantId == null);
+                    }
+                    var exists = await dupQuery.AnyAsync();
                     if (exists)
                     {
                         return (false, Conflict(new { message = $"An expense record with voucher number '{expenseNo}' already exists." }));
@@ -716,9 +758,10 @@ public class ExpensesController : ControllerBase
                 }
 
                 int? categoryId = request.CategoryId;
+                var scopedCategories = ApplyCategoryReadScope(_context.ExpenseCategories.AsNoTracking(), scope);
                 if (categoryId.HasValue)
                 {
-                    var cat = await _context.ExpenseCategories.AsNoTracking().FirstOrDefaultAsync(c => c.Id == categoryId.Value);
+                    var cat = await scopedCategories.FirstOrDefaultAsync(c => c.Id == categoryId.Value);
                     if (cat == null)
                     {
                         return (false, BadRequest(new { message = $"Expense category ID {categoryId.Value} does not exist." }));
@@ -730,8 +773,7 @@ public class ExpensesController : ControllerBase
                 }
                 else if (!string.IsNullOrWhiteSpace(request.ExpenseCategory))
                 {
-                    var matchedCat = await _context.ExpenseCategories
-                        .AsNoTracking()
+                    var matchedCat = await scopedCategories
                         .FirstOrDefaultAsync(c => c.Name.ToLower() == request.ExpenseCategory.Trim().ToLower() ||
                                                   c.Code.ToLower() == request.ExpenseCategory.Trim().ToLower());
                     if (matchedCat != null)
@@ -952,7 +994,7 @@ public class ExpensesController : ControllerBase
             async _ =>
             {
                 var entity = await LoadExpenseForUpdateAsync(id);
-                if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId))
+                if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId, forWrite: true))
                 {
                     return (false, NotFound(new { message = $"Expense record with ID {id} was not found." }));
                 }
@@ -960,7 +1002,14 @@ public class ExpensesController : ControllerBase
                 var trimmedNo = string.IsNullOrWhiteSpace(request.ExpenseNo) ? entity.ExpenseNo : Clamp(request.ExpenseNo, 50);
                 if (!entity.ExpenseNo.Equals(trimmedNo, StringComparison.OrdinalIgnoreCase))
                 {
-                    var duplicate = await _context.ExpenseTransactions.AnyAsync(e => e.Id != id && e.ExpenseNo.ToLower() == trimmedNo.ToLower());
+                    var dupQuery = _context.ExpenseTransactions.Where(e => e.Id != id && e.ExpenseNo.ToLower() == trimmedNo.ToLower());
+                    if (scope.IsAuthenticated)
+                    {
+                        dupQuery = !string.IsNullOrWhiteSpace(scope.TenantId)
+                            ? dupQuery.Where(e => e.TenantId == scope.TenantId)
+                            : dupQuery.Where(e => e.TenantId == null);
+                    }
+                    var duplicate = await dupQuery.AnyAsync();
                     if (duplicate)
                     {
                         return (false, Conflict(new { message = $"Voucher number '{trimmedNo}' is already used by another record." }));
@@ -968,9 +1017,10 @@ public class ExpensesController : ControllerBase
                 }
 
                 int? categoryId = request.CategoryId;
+                var scopedCategories = ApplyCategoryReadScope(_context.ExpenseCategories.AsNoTracking(), scope);
                 if (categoryId.HasValue)
                 {
-                    var cat = await _context.ExpenseCategories.AsNoTracking().FirstOrDefaultAsync(c => c.Id == categoryId.Value);
+                    var cat = await scopedCategories.FirstOrDefaultAsync(c => c.Id == categoryId.Value);
                     if (cat == null)
                     {
                         return (false, BadRequest(new { message = $"Expense category ID {categoryId.Value} does not exist." }));
@@ -982,8 +1032,7 @@ public class ExpensesController : ControllerBase
                 }
                 else if (!string.IsNullOrWhiteSpace(request.ExpenseCategory))
                 {
-                    var matchedCat = await _context.ExpenseCategories
-                        .AsNoTracking()
+                    var matchedCat = await scopedCategories
                         .FirstOrDefaultAsync(c => c.Name.ToLower() == request.ExpenseCategory.Trim().ToLower() ||
                                                   c.Code.ToLower() == request.ExpenseCategory.Trim().ToLower());
                     if (matchedCat != null)
@@ -1435,7 +1484,7 @@ public class ExpensesController : ControllerBase
             async _ =>
             {
                 var entity = await LoadExpenseForUpdateAsync(id);
-                if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId))
+                if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId, forWrite: true))
                     return (false, NotFound(new { message = $"Expense record with ID {id} was not found." }));
 
                 if (string.Equals(entity.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
@@ -1582,12 +1631,15 @@ public class ExpensesController : ControllerBase
             async _ =>
             {
                 var entity = await LoadExpenseForUpdateAsync(id);
-                if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId))
+                if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId, forWrite: true))
                     return (false, NotFound(new { message = $"Expense record with ID {id} was not found." }));
 
                 var payment = entity.Payments.FirstOrDefault(p => p.Id == paymentId);
                 if (payment == null)
                     return (false, NotFound(new { message = $"Expense payment ID {paymentId} was not found." }));
+
+                if (IsFinancePaymentLinked(payment))
+                    return (false, BadRequest(new { message = $"Expense payment #{paymentId} is linked to Finance Payment '{payment.ReferenceNo}'. Cancel or delete that Finance Payment instead to avoid duplicate bank/cash reversals." }));
 
                 if (string.Equals(payment.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
                     return (false, BadRequest(new { message = "This payment is already cancelled." }));
@@ -1804,7 +1856,7 @@ public class ExpensesController : ControllerBase
         var deleteResult = await EfTransactionHelper.ExecuteActionResultAsync(_context, async () =>
         {
             var entity = await LoadExpenseForUpdateAsync(id);
-            if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId))
+            if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId, forWrite: true))
             {
                 return (false, NotFound(new { message = $"Expense record with ID {id} was not found." }));
             }

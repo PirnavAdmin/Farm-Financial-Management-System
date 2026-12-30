@@ -78,6 +78,11 @@ namespace FarmManagementApi.Controllers
                 DefaultUnit = string.IsNullOrWhiteSpace(dto.DefaultUnit) ? "Bags" : dto.DefaultUnit.Trim(),
                 DurationDays = dto.DurationDays ?? 120,
                 Status = string.IsNullOrWhiteSpace(dto.Status) ? "Active" : dto.Status.Trim(),
+                FarmId = dto.FarmId,
+                CultivatedArea = dto.CultivatedArea,
+                PlantingDate = dto.PlantingDate,
+                ExpectedHarvestDate = dto.ExpectedHarvestDate,
+                Description = dto.Description?.Trim(),
                 OwnerUserId = scope.IsAuthenticated ? scope.UserId : null,
                 TenantId = scope.IsAuthenticated ? scope.TenantId : null,
                 CreatedAt = DateTime.UtcNow
@@ -112,7 +117,11 @@ namespace FarmManagementApi.Controllers
 
             if (!string.IsNullOrWhiteSpace(dto.CropCode))
             {
-                existing.CropCode = dto.CropCode.Trim();
+                var trimmedCode = dto.CropCode.Trim();
+                var duplicateCode = await ApplyCropReadScope(_context.Crops.AsNoTracking(), scope)
+                    .AnyAsync(c => c.Id != id && c.CropCode == trimmedCode);
+                if (duplicateCode) return BadRequest(new { message = $"Crop code '{trimmedCode}' is already in use." });
+                existing.CropCode = trimmedCode;
             }
 
             var requestedCatId = dto.CategoryId ?? dto.CropCategoryId;
@@ -126,6 +135,11 @@ namespace FarmManagementApi.Controllers
             if (!string.IsNullOrWhiteSpace(dto.DefaultUnit)) existing.DefaultUnit = dto.DefaultUnit.Trim();
             if (dto.DurationDays.HasValue) existing.DurationDays = dto.DurationDays;
             if (!string.IsNullOrWhiteSpace(dto.Status)) existing.Status = dto.Status.Trim();
+            if (dto.FarmId.HasValue) existing.FarmId = dto.FarmId.Value > 0 ? dto.FarmId.Value : null;
+            if (dto.CultivatedArea.HasValue) existing.CultivatedArea = dto.CultivatedArea;
+            if (dto.PlantingDate.HasValue) existing.PlantingDate = dto.PlantingDate;
+            if (dto.ExpectedHarvestDate.HasValue) existing.ExpectedHarvestDate = dto.ExpectedHarvestDate;
+            if (dto.Description != null) existing.Description = dto.Description.Trim();
 
             await _context.SaveChangesAsync();
             return NoContent();
@@ -176,6 +190,11 @@ namespace FarmManagementApi.Controllers
             public string? DefaultUnit { get; set; }
             public int? DurationDays { get; set; }
             public string? Status { get; set; }
+            public int? FarmId { get; set; }
+            public decimal? CultivatedArea { get; set; }
+            public DateTime? PlantingDate { get; set; }
+            public DateTime? ExpectedHarvestDate { get; set; }
+            public string? Description { get; set; }
         }
 
         [Authorize(Roles = "Administrator,Admin,Manager")]
@@ -241,16 +260,68 @@ namespace FarmManagementApi.Controllers
             return await query.ToListAsync();
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [HttpGet("{id:int}")]
+        public async Task<ActionResult<CropCategory>> GetCategory(int id)
+        {
+            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var cat = await _context.CropCategories.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id);
+            if (cat == null) return NotFound();
+            if (scope.IsAuthenticated && cat.TenantId != null && !string.Equals(cat.TenantId, scope.TenantId, StringComparison.OrdinalIgnoreCase))
+                return NotFound();
+            return Ok(cat);
+        }
+
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost]
         public async Task<ActionResult<CropCategory>> CreateCategory([FromBody] CropCategory category)
         {
+            if (string.IsNullOrWhiteSpace(category?.CategoryName))
+                return BadRequest(new { message = "CategoryName is required." });
             var scope = FinanceScopeResolver.FromPrincipal(User);
+            category.Id = 0;
+            category.CategoryName = category.CategoryName.Trim();
+            category.Status = string.IsNullOrWhiteSpace(category.Status) ? "Active" : category.Status.Trim();
             category.OwnerUserId = scope.IsAuthenticated ? scope.UserId : null;
             category.TenantId = scope.IsAuthenticated ? scope.TenantId : null;
             _context.CropCategories.Add(category);
             await _context.SaveChangesAsync();
-            return Ok(category);
+            return CreatedAtAction(nameof(GetCategory), new { id = category.Id }, category);
+        }
+
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
+        [HttpPut("{id:int}")]
+        public async Task<IActionResult> UpdateCategory(int id, [FromBody] CropCategory dto)
+        {
+            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var existing = await _context.CropCategories.FirstOrDefaultAsync(c => c.Id == id);
+            if (existing == null) return NotFound();
+            if (!scope.CanAccessRecord(existing.OwnerUserId, null, existing.TenantId, forWrite: true))
+                return Forbid();
+
+            if (!string.IsNullOrWhiteSpace(dto.CategoryName)) existing.CategoryName = dto.CategoryName.Trim();
+            if (dto.Description != null) existing.Description = dto.Description.Trim();
+            if (!string.IsNullOrWhiteSpace(dto.Status)) existing.Status = dto.Status.Trim();
+
+            await _context.SaveChangesAsync();
+            return Ok(existing);
+        }
+
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
+        [HttpDelete("{id:int}")]
+        public async Task<IActionResult> DeleteCategory(int id)
+        {
+            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var existing = await _context.CropCategories.FirstOrDefaultAsync(c => c.Id == id);
+            if (existing == null) return NotFound();
+            if (!scope.CanAccessRecord(existing.OwnerUserId, null, existing.TenantId, forWrite: true))
+                return Forbid();
+
+            var inUse = await _context.Crops.AnyAsync(c => c.CategoryId == id);
+            if (inUse) return BadRequest(new { message = "Category is in use by one or more crops." });
+
+            _context.CropCategories.Remove(existing);
+            await _context.SaveChangesAsync();
+            return NoContent();
         }
     }
 
@@ -316,34 +387,92 @@ namespace FarmManagementApi.Controllers
                 .ToListAsync();
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff,Farmer")]
+        [HttpGet("{id:int}")]
+        public async Task<ActionResult<CropSeason>> GetSeason(int id)
+        {
+            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var season = await ApplySeasonScope(_context.CropSeasons.Include(s => s.Farm).Include(s => s.Crop).AsNoTracking(), scope)
+                .FirstOrDefaultAsync(s => s.Id == id);
+            if (season == null) return NotFound();
+            return Ok(season);
+        }
+
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff,Farmer")]
         [HttpPost]
         public async Task<ActionResult<CropSeason>> CreateSeason([FromBody] CropSeason season)
         {
+            if (season.AreaAcres <= 0) return BadRequest(new { message = "AreaAcres must be greater than zero." });
+            if (season.ExpectedHarvestDate.HasValue && season.ExpectedHarvestDate.Value < season.SowingDate)
+                return BadRequest(new { message = "ExpectedHarvestDate cannot be before SowingDate." });
+            if ((season.ExpectedYield ?? 0) < 0 || (season.ActualYield ?? 0) < 0 || (season.ExpectedRevenue ?? 0) < 0 || (season.ActualRevenue ?? 0) < 0)
+                return BadRequest(new { message = "Yield and revenue values cannot be negative." });
+
             var scope = FinanceScopeResolver.FromPrincipal(User);
             var farm = await _context.Farms.AsNoTracking().FirstOrDefaultAsync(f => f.Id == season.FarmId);
             if (farm == null || !scope.CanAccessRecord(farm.OwnerUserId, farm.FarmerId, farm.TenantId, forWrite: true))
                 return Forbid();
 
+            var cropExists = await _context.Crops.AsNoTracking().AnyAsync(c => c.Id == season.CropId);
+            if (!cropExists) return BadRequest(new { message = $"Crop with ID {season.CropId} does not exist." });
+
+            season.Id = 0;
+            if (string.IsNullOrWhiteSpace(season.SeasonCode))
+            {
+                var maxId = (await _context.CropSeasons.AsNoTracking().MaxAsync(s => (int?)s.Id)) ?? 0;
+                season.SeasonCode = $"SEA-{DateTime.UtcNow.Year}-{(maxId + 1):D3}";
+            }
             season.CreatedAt = DateTime.UtcNow;
             _context.CropSeasons.Add(season);
             await _context.SaveChangesAsync();
-            return Ok(season);
+            return CreatedAtAction(nameof(GetSeason), new { id = season.Id }, season);
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
-        [HttpPut("{id}")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
+        [HttpPut("{id:int}")]
         public async Task<IActionResult> UpdateSeason(int id, [FromBody] CropSeason season)
         {
-            if (id != season.Id) return BadRequest();
+            if (season.Id != 0 && id != season.Id) return BadRequest(new { message = "Season ID mismatch." });
+            if (season.AreaAcres <= 0) return BadRequest(new { message = "AreaAcres must be greater than zero." });
+            if (season.ExpectedHarvestDate.HasValue && season.ExpectedHarvestDate.Value < season.SowingDate)
+                return BadRequest(new { message = "ExpectedHarvestDate cannot be before SowingDate." });
+            if ((season.ExpectedYield ?? 0) < 0 || (season.ActualYield ?? 0) < 0 || (season.ExpectedRevenue ?? 0) < 0 || (season.ActualRevenue ?? 0) < 0)
+                return BadRequest(new { message = "Yield and revenue values cannot be negative." });
+
             var scope = FinanceScopeResolver.FromPrincipal(User);
-            var existing = await ApplySeasonScope(_context.CropSeasons.Include(s => s.Farm).AsNoTracking(), scope)
+            var existing = await ApplySeasonScope(_context.CropSeasons.Include(s => s.Farm), scope)
                 .FirstOrDefaultAsync(s => s.Id == id);
             if (existing == null) return NotFound();
 
-            _context.Entry(season).State = EntityState.Modified;
+            // Verify target FarmId also belongs to caller's scope (prevents cross-tenant reassignment IDOR)
+            if (season.FarmId != existing.FarmId)
+            {
+                var targetFarm = await _context.Farms.AsNoTracking().FirstOrDefaultAsync(f => f.Id == season.FarmId);
+                if (targetFarm == null || !scope.CanAccessRecord(targetFarm.OwnerUserId, targetFarm.FarmerId, targetFarm.TenantId, forWrite: true))
+                    return Forbid();
+            }
+
+            if (season.CropId != existing.CropId && !await _context.Crops.AsNoTracking().AnyAsync(c => c.Id == season.CropId))
+                return BadRequest(new { message = $"Crop with ID {season.CropId} does not exist." });
+
+            existing.FarmId = season.FarmId;
+            existing.CropId = season.CropId;
+            existing.VarietyId = season.VarietyId;
+            existing.VarietyName = season.VarietyName?.Trim();
+            if (!string.IsNullOrWhiteSpace(season.SeasonCode)) existing.SeasonCode = season.SeasonCode.Trim();
+            existing.SeasonName = season.SeasonName.Trim();
+            existing.SowingDate = season.SowingDate;
+            existing.ExpectedHarvestDate = season.ExpectedHarvestDate;
+            existing.ActualHarvestDate = season.ActualHarvestDate;
+            existing.AreaAcres = season.AreaAcres;
+            existing.ExpectedYield = season.ExpectedYield;
+            existing.ExpectedRevenue = season.ExpectedRevenue;
+            existing.ActualYield = season.ActualYield;
+            existing.ActualRevenue = season.ActualRevenue;
+            existing.YieldUnit = string.IsNullOrWhiteSpace(season.YieldUnit) ? existing.YieldUnit : season.YieldUnit.Trim();
+            existing.Status = string.IsNullOrWhiteSpace(season.Status) ? existing.Status : season.Status.Trim();
+
             await _context.SaveChangesAsync();
-            return NoContent();
+            return Ok(existing);
         }
 
         [Authorize(Roles = "Administrator,Admin,Manager")]

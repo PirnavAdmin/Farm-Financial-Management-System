@@ -6,7 +6,13 @@
  * flex/overflow clipping, or CSS inheritance pollution from parent app shells.
  */
 
-import { formatINR, formatDate } from './reportsService.js';
+import { formatINR } from './reportsService.js';
+import {
+  buildAppliedFilterPills,
+  formatDateDDMMYYYY,
+  formatTimestampDDMMYYYY,
+  isFullDateColumn
+} from './reportDateUtils.js';
 
 function escapeHtml(str) {
   if (str === null || str === undefined) return '';
@@ -37,21 +43,34 @@ export function generateReportHtml({
   const reportTitle = isDailyIncome ? 'Daily Income Report' : (reportMeta?.name || 'Report Document');
 
   const now = new Date();
-  const dateFormatted = appliedFilters.date ? formatDate(appliedFilters.date) : 'All Dates';
-  const timestamp = `${now.toLocaleDateString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric'
-  })} at ${now.toLocaleTimeString('en-IN', {
-    hour: '2-digit',
-    minute: '2-digit'
-  })}`;
+  const hasRangeFilter = Boolean(
+    reportMeta?.filterConfig?.some((cfg) => cfg.key === 'fromDate' || cfg.key === 'toDate') ||
+    appliedFilters.fromDate ||
+    appliedFilters.toDate
+  );
+  const dateHeaderLabel = hasRangeFilter ? 'Period:' : 'Transaction Date:';
+  const dateFormatted = hasRangeFilter
+    ? (appliedFilters.fromDate || appliedFilters.toDate
+        ? `${appliedFilters.fromDate ? formatDateDDMMYYYY(appliedFilters.fromDate) : 'Start'} – ${appliedFilters.toDate ? formatDateDDMMYYYY(appliedFilters.toDate) : 'Present'}`
+        : 'All Dates')
+    : (appliedFilters.date ? formatDateDDMMYYYY(appliedFilters.date) : 'All Dates');
+  const timestamp = formatTimestampDDMMYYYY(now);
 
-  // Filter bar items
-  const filterDate = appliedFilters.date ? formatDate(appliedFilters.date) : 'All Dates';
-  const filterFarm = appliedFilters.farm || 'All Farms';
-  const filterCrop = appliedFilters.crop || 'All Crops';
-  const filterMode = appliedFilters.paymentMode || 'All Modes';
+  // Filter bar items (all reports dynamically, with DD/MM/YYYY for full dates)
+  const filterPills = (reportMeta?.filterConfig && reportMeta.filterConfig.length > 0)
+    ? buildAppliedFilterPills(reportMeta, appliedFilters)
+    : [
+        { key: 'date', label: 'Date', value: appliedFilters.date ? formatDateDDMMYYYY(appliedFilters.date) : 'All Dates' },
+        { key: 'farm', label: 'Farm / Land', value: appliedFilters.farm || 'All Farms' },
+        { key: 'crop', label: 'Crop', value: appliedFilters.crop || 'All Crops' },
+        { key: 'paymentMode', label: 'Payment Mode', value: appliedFilters.paymentMode || 'All Modes' }
+      ];
+  const filterPillsHtml = filterPills
+    .map(
+      (pill) =>
+        `<span class="filter-pill"><strong>${escapeHtml(pill.label)}:</strong> ${escapeHtml(pill.value)}</span>`
+    )
+    .join('\n      ');
 
   // Build KPI Cards HTML
   let kpiCardsHtml = '';
@@ -63,11 +82,11 @@ export function generateReportHtml({
           <div class="kpi-val">${escapeHtml(formatINR(totalAmount))}</div>
         </div>
         <div class="kpi-card accent-blue">
-          <span class="kpi-label">CASH REALIZED</span>
+          <span class="kpi-label">CASH RECEIVED</span>
           <div class="kpi-val">${escapeHtml(formatINR(cashAmount))}</div>
         </div>
         <div class="kpi-card accent-amber">
-          <span class="kpi-label">BANK / ONLINE TRANSFERS</span>
+          <span class="kpi-label">BANK / ONLINE RECEIVED</span>
           <div class="kpi-val">${escapeHtml(formatINR(bankAmount))}</div>
         </div>
         <div class="kpi-card accent-purple">
@@ -98,7 +117,7 @@ export function generateReportHtml({
       : rows.map((r, i) => `
           <tr>
             <td class="text-center">${i + 1}</td>
-            <td class="text-center">${escapeHtml(r.date || '—')}</td>
+            <td class="text-center">${escapeHtml(formatDateDDMMYYYY(r.date))}</td>
             <td class="text-center font-bold">${escapeHtml(r.incomeNo || '—')}</td>
             <td class="text-left">${escapeHtml(r.farmer || '—')}</td>
             <td class="text-left">${escapeHtml(r.farm || '—')}</td>
@@ -167,6 +186,8 @@ export function generateReportHtml({
               const val = r[c.key];
               const displayVal = c.isCurrency
                 ? formatINR(val)
+                : isFullDateColumn(c)
+                ? formatDateDDMMYYYY(val)
                 : val === undefined || val === null || val === ''
                 ? '—'
                 : val;
@@ -287,8 +308,8 @@ export function generateReportHtml({
     .filters-bar {
       display: flex;
       align-items: center;
-      flex-wrap: nowrap;
-      gap: 8px;
+      flex-wrap: wrap;
+      gap: 6px 8px;
       background: #f8fafc;
       border: 1px solid #e2e8f0;
       border-radius: 6px;
@@ -498,7 +519,7 @@ export function generateReportHtml({
       <div class="header-meta">
         <h1 class="doc-title">${escapeHtml(reportTitle)}</h1>
         <div class="meta-line">
-          <strong>Transaction Date:</strong> ${escapeHtml(dateFormatted)}
+          <strong>${escapeHtml(dateHeaderLabel)}</strong> ${escapeHtml(dateFormatted)}
         </div>
         <div class="meta-line">
           <strong>Generated:</strong> ${escapeHtml(timestamp)}
@@ -513,10 +534,7 @@ export function generateReportHtml({
     <!-- 2. Applied Filters -->
     <div class="filters-bar">
       <span class="filter-label">Applied Filters:</span>
-      <span class="filter-pill"><strong>Date:</strong> ${escapeHtml(filterDate)}</span>
-      <span class="filter-pill"><strong>Farm / Land:</strong> ${escapeHtml(filterFarm)}</span>
-      <span class="filter-pill"><strong>Crop:</strong> ${escapeHtml(filterCrop)}</span>
-      <span class="filter-pill"><strong>Payment Mode:</strong> ${escapeHtml(filterMode)}</span>
+      ${filterPillsHtml}
     </div>
 
     <!-- 3. Summary KPI Cards -->
@@ -560,38 +578,57 @@ export function printDailyIncomeReport(options) {
 
   document.body.appendChild(iframe);
 
-  const doc = iframe.contentWindow.document;
+  const doc = iframe.contentWindow?.document;
+  if (!doc) {
+    try {
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    } catch {}
+    window.print();
+    return;
+  }
   doc.open();
   doc.write(html);
   doc.close();
 
+  let printStarted = false;
+  let afterPrintHandled = false;
+  const cleanupIframe = () => {
+    try {
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    } catch {}
+  };
+  const handleAfterPrint = () => {
+    if (afterPrintHandled) return;
+    afterPrintHandled = true;
+    cleanupIframe();
+    if (typeof options?.onAfterPrint === 'function') {
+      options.onAfterPrint();
+    }
+  };
+
   const doPrint = () => {
-    let afterPrintHandled = false;
-    const handleAfterPrint = () => {
-      if (afterPrintHandled) return;
-      afterPrintHandled = true;
+    if (printStarted) return;
+    printStarted = true;
+    const win = iframe.contentWindow;
+    if (!win) {
+      cleanupIframe();
       try {
-        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-      } catch {}
-      if (typeof options?.onAfterPrint === 'function') {
-        options.onAfterPrint();
+        window.addEventListener('afterprint', handleAfterPrint, { once: true });
+        window.print();
+      } catch {
+        window.removeEventListener('afterprint', handleAfterPrint);
       }
-    };
+      return;
+    }
 
     try {
-      if (iframe.contentWindow) {
-        iframe.contentWindow.onafterprint = handleAfterPrint;
-      }
-      iframe.contentWindow.focus();
-      iframe.contentWindow.print();
+      win.onafterprint = handleAfterPrint;
+      win.focus();
+      win.print();
     } catch (err) {
       console.error('Print iframe error:', err);
     } finally {
-      setTimeout(() => {
-        try {
-          if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-        } catch {}
-      }, 60000);
+      setTimeout(cleanupIframe, 60000);
     }
   };
 

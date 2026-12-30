@@ -1,8 +1,10 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using FarmManagementApi.Data;
 using FarmManagementApi.DTOs;
 using FarmManagementApi.Models;
+using FarmManagementApi.Services.Finance;
 using AgriMan.Api.Services;
 
 namespace FarmManagementApi.Services;
@@ -12,15 +14,45 @@ public class InventoryService : IInventoryService
     private readonly FarmDbContext _context;
     private readonly IAuditService _auditService;
     private readonly ILogger<InventoryService> _logger;
+    private readonly IHttpContextAccessor? _httpContextAccessor;
 
     public InventoryService(
         FarmDbContext context,
         IAuditService auditService,
-        ILogger<InventoryService> logger)
+        ILogger<InventoryService> logger,
+        IHttpContextAccessor? httpContextAccessor = null)
     {
         _context = context;
         _auditService = auditService;
         _logger = logger;
+        _httpContextAccessor = httpContextAccessor;
+    }
+
+    private FinanceCallerScope GetScope() =>
+        FinanceScopeResolver.FromPrincipal(_httpContextAccessor?.HttpContext?.User);
+
+    private IQueryable<Products> ScopedProducts()
+    {
+        var scope = GetScope();
+        var q = _context.Products.AsQueryable();
+        if (!scope.IsAuthenticated || scope.IsPlatformAdmin) return q;
+        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            return q.Where(p => p.TenantId == null || p.TenantId == scope.TenantId);
+        if (scope.UserId.HasValue)
+            return q.Where(p => p.OwnerUserId == null || p.OwnerUserId == scope.UserId.Value);
+        return q;
+    }
+
+    private IQueryable<Inventory> ScopedInventory()
+    {
+        var scope = GetScope();
+        var q = _context.Inventory.AsQueryable();
+        if (!scope.IsAuthenticated || scope.IsPlatformAdmin) return q;
+        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            return q.Where(i => i.TenantId == null || i.TenantId == scope.TenantId);
+        if (scope.UserId.HasValue)
+            return q.Where(i => i.OwnerUserId == null || i.OwnerUserId == scope.UserId.Value);
+        return q;
     }
 
     #region 1. Product Categories
@@ -199,9 +231,11 @@ public class InventoryService : IInventoryService
 
         // Check if linked to any archived/inactive products
         var anyProducts = await _context.Products.AnyAsync(p => p.CategoryId == id);
+        var deactivatedOnly = false;
         if (anyProducts)
         {
             category.IsActive = false;
+            deactivatedOnly = true;
             await _context.SaveChangesAsync();
         }
         else
@@ -213,13 +247,19 @@ public class InventoryService : IInventoryService
         await _auditService.LogActionAsync(
             actorUserId,
             actorName,
-            "DELETE",
+            deactivatedOnly ? "DEACTIVATE" : "DELETE",
             "ProductCategory",
             id.ToString(),
-            $"Deleted/Deactivated product category '{category.Name}'",
+            deactivatedOnly
+                ? $"Deactivated product category '{category.Name}' (linked to archived products)"
+                : $"Deleted product category '{category.Name}'",
             ipAddress);
 
-        return ServiceResult<bool>.Ok(true, $"Product category '{category.Name}' deleted successfully.");
+        return ServiceResult<bool>.Ok(
+            true,
+            deactivatedOnly
+                ? $"Product category '{category.Name}' was deactivated because it is linked to archived products."
+                : $"Product category '{category.Name}' deleted successfully.");
     }
 
     #endregion
@@ -409,9 +449,11 @@ public class InventoryService : IInventoryService
         }
 
         var anyProducts = await _context.Products.AnyAsync(p => p.UnitId == id);
+        var deactivatedOnly = false;
         if (anyProducts)
         {
             unit.IsActive = false;
+            deactivatedOnly = true;
             await _context.SaveChangesAsync();
         }
         else
@@ -423,13 +465,19 @@ public class InventoryService : IInventoryService
         await _auditService.LogActionAsync(
             actorUserId,
             actorName,
-            "DELETE",
+            deactivatedOnly ? "DEACTIVATE" : "DELETE",
             "Unit",
             id.ToString(),
-            $"Deleted/Deactivated unit '{unit.Name}' ({unit.ShortCode})",
+            deactivatedOnly
+                ? $"Deactivated unit '{unit.Name}' ({unit.ShortCode}) (linked to archived products)"
+                : $"Deleted unit '{unit.Name}' ({unit.ShortCode})",
             ipAddress);
 
-        return ServiceResult<bool>.Ok(true, $"Unit '{unit.Name}' deleted successfully.");
+        return ServiceResult<bool>.Ok(
+            true,
+            deactivatedOnly
+                ? $"Unit '{unit.Name}' was deactivated because it is linked to archived products."
+                : $"Unit '{unit.Name}' deleted successfully.");
     }
 
     #endregion
@@ -438,9 +486,19 @@ public class InventoryService : IInventoryService
 
     public async Task<string> GenerateNextProductCodeAsync()
     {
-        var existingCodes = await _context.Products
-            .Select(p => p.Code)
-            .ToListAsync();
+        List<string> existingCodes;
+        if (_context.Database.IsRelational() && _context.Database.CurrentTransaction != null)
+        {
+            existingCodes = await _context.Database
+                .SqlQuery<string>($"SELECT COALESCE(`Code`, '') AS `Value` FROM `products` FOR UPDATE")
+                .ToListAsync();
+        }
+        else
+        {
+            existingCodes = await _context.Products
+                .Select(p => p.Code)
+                .ToListAsync();
+        }
 
         var maxNumber = 0;
         foreach (var code in existingCodes)
@@ -482,7 +540,7 @@ public class InventoryService : IInventoryService
         if (pageSize < 1) pageSize = 20;
         if (pageSize > 100) pageSize = 100;
 
-        var query = _context.Products
+        var query = ScopedProducts()
             .Include(p => p.Category)
             .Include(p => p.Units)
             .AsNoTracking()
@@ -510,6 +568,7 @@ public class InventoryService : IInventoryService
                 p.Name.ToLower().Contains(s) ||
                 p.Code.ToLower().Contains(s) ||
                 (p.Description != null && p.Description.ToLower().Contains(s)) ||
+                (p.ApplicableCrops != null && p.ApplicableCrops.ToLower().Contains(s)) ||
                 (p.Category != null && p.Category.Name.ToLower().Contains(s)));
         }
 
@@ -523,7 +582,7 @@ public class InventoryService : IInventoryService
 
         var productIds = products.Select(p => p.Id).ToList();
 
-        var stocks = await _context.Inventory
+        var stocks = await ScopedInventory()
             .Where(i => productIds.Contains(i.ProductId))
             .GroupBy(i => i.ProductId)
             .Select(g => new
@@ -550,6 +609,7 @@ public class InventoryService : IInventoryService
                 ReorderLevel = p.ReorderLevel,
                 StandardCost = p.StandardCost,
                 Description = p.Description,
+                ApplicableCrops = p.ApplicableCrops,
                 CurrentStock = stock?.CurrentStock ?? 0,
                 ReservedStock = stock?.ReservedStock ?? 0,
                 IsActive = p.IsActive
@@ -569,7 +629,7 @@ public class InventoryService : IInventoryService
 
     public async Task<ServiceResult<ProductDetailDto>> GetProductByIdAsync(int id)
     {
-        var product = await _context.Products
+        var product = await ScopedProducts()
             .Include(p => p.Category)
             .Include(p => p.Units)
             .AsNoTracking()
@@ -580,7 +640,7 @@ public class InventoryService : IInventoryService
             return ServiceResult<ProductDetailDto>.NotFound($"Product with ID {id} was not found.");
         }
 
-        var stock = await _context.Inventory
+        var stock = await ScopedInventory()
             .Where(i => i.ProductId == id)
             .GroupBy(i => i.ProductId)
             .Select(g => new
@@ -603,6 +663,7 @@ public class InventoryService : IInventoryService
             ReorderLevel = product.ReorderLevel,
             StandardCost = product.StandardCost,
             Description = product.Description,
+            ApplicableCrops = product.ApplicableCrops,
             CurrentStock = stock?.CurrentStock ?? 0,
             ReservedStock = stock?.ReservedStock ?? 0,
             IsActive = product.IsActive
@@ -633,17 +694,25 @@ public class InventoryService : IInventoryService
             return ServiceResult<ProductDetailDto>.Fail("InitialStock must be non-negative (>= 0).", 400);
         }
 
-        // 2. Foreign Key existence checks
+        // 2. Foreign Key existence and active status checks
         var category = await _context.ProductCategories.FindAsync(dto.CategoryId);
         if (category == null)
         {
             return ServiceResult<ProductDetailDto>.Fail($"Product category with ID {dto.CategoryId} does not exist.", 400);
+        }
+        if (!category.IsActive)
+        {
+            return ServiceResult<ProductDetailDto>.Fail($"Product category '{category.Name}' is inactive and cannot be assigned to a new product.", 400);
         }
 
         var unit = await _context.Units.FindAsync(dto.UnitId);
         if (unit == null)
         {
             return ServiceResult<ProductDetailDto>.Fail($"Unit with ID {dto.UnitId} does not exist.", 400);
+        }
+        if (!unit.IsActive)
+        {
+            return ServiceResult<ProductDetailDto>.Fail($"Unit '{unit.Name}' is inactive and cannot be assigned to a new product.", 400);
         }
 
         // 3. Sequential PRD-NNN generation, duplicate code check, and atomic creation inside execution strategy
@@ -664,6 +733,7 @@ public class InventoryService : IInventoryService
                 }
             }
 
+            var scope = GetScope();
             var product = new Products
             {
                 Code = productCode,
@@ -673,7 +743,10 @@ public class InventoryService : IInventoryService
                 ReorderLevel = dto.ReorderLevel,
                 StandardCost = dto.StandardCost,
                 Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim(),
-                IsActive = dto.IsActive
+                ApplicableCrops = string.IsNullOrWhiteSpace(dto.ApplicableCrops) ? null : dto.ApplicableCrops.Trim(),
+                IsActive = dto.IsActive,
+                OwnerUserId = scope.UserId ?? actorUserId,
+                TenantId = scope.TenantId
             };
 
             _context.Products.Add(product);
@@ -687,7 +760,9 @@ public class InventoryService : IInventoryService
                 StorageLocation = storageLoc,
                 CurrentStock = dto.InitialStock,
                 ReservedStock = 0,
-                LastUpdated = DateTime.UtcNow
+                LastUpdated = DateTime.UtcNow,
+                OwnerUserId = scope.UserId ?? actorUserId,
+                TenantId = scope.TenantId
             };
             _context.Inventory.Add(inv);
 
@@ -704,7 +779,9 @@ public class InventoryService : IInventoryService
                     ReferenceType = "InitialStock",
                     ReferenceNumber = $"INIT-{product.Code}",
                     Notes = "Initial balance recorded on product creation",
-                    BalanceAfterTransaction = dto.InitialStock
+                    BalanceAfterTransaction = dto.InitialStock,
+                    OwnerUserId = scope.UserId ?? actorUserId,
+                    TenantId = scope.TenantId
                 });
             }
 
@@ -723,6 +800,7 @@ public class InventoryService : IInventoryService
                 ReorderLevel = product.ReorderLevel,
                 StandardCost = product.StandardCost,
                 Description = product.Description,
+                ApplicableCrops = product.ApplicableCrops,
                 CurrentStock = dto.InitialStock,
                 ReservedStock = 0,
                 IsActive = product.IsActive
@@ -755,7 +833,7 @@ public class InventoryService : IInventoryService
         string? actorName = null,
         string? ipAddress = null)
     {
-        var product = await _context.Products.FindAsync(id);
+        var product = await ScopedProducts().FirstOrDefaultAsync(p => p.Id == id);
         if (product == null)
         {
             return ServiceResult<ProductDetailDto>.NotFound($"Product with ID {id} was not found.");
@@ -776,11 +854,19 @@ public class InventoryService : IInventoryService
         {
             return ServiceResult<ProductDetailDto>.Fail($"Product category with ID {dto.CategoryId} does not exist.", 400);
         }
+        if (!category.IsActive && dto.CategoryId != product.CategoryId)
+        {
+            return ServiceResult<ProductDetailDto>.Fail($"Product category '{category.Name}' is inactive and cannot be assigned.", 400);
+        }
 
         var unit = await _context.Units.FindAsync(dto.UnitId);
         if (unit == null)
         {
             return ServiceResult<ProductDetailDto>.Fail($"Unit with ID {dto.UnitId} does not exist.", 400);
+        }
+        if (!unit.IsActive && dto.UnitId != product.UnitId)
+        {
+            return ServiceResult<ProductDetailDto>.Fail($"Unit '{unit.Name}' is inactive and cannot be assigned.", 400);
         }
 
         if (!string.IsNullOrWhiteSpace(dto.Code))
@@ -803,11 +889,12 @@ public class InventoryService : IInventoryService
         product.ReorderLevel = dto.ReorderLevel;
         product.StandardCost = dto.StandardCost;
         product.Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim();
+        product.ApplicableCrops = string.IsNullOrWhiteSpace(dto.ApplicableCrops) ? null : dto.ApplicableCrops.Trim();
         product.IsActive = dto.IsActive;
 
         await _context.SaveChangesAsync();
 
-        var stock = await _context.Inventory
+        var stock = await ScopedInventory()
             .Where(i => i.ProductId == id)
             .GroupBy(i => i.ProductId)
             .Select(g => new
@@ -839,6 +926,7 @@ public class InventoryService : IInventoryService
             ReorderLevel = product.ReorderLevel,
             StandardCost = product.StandardCost,
             Description = product.Description,
+            ApplicableCrops = product.ApplicableCrops,
             CurrentStock = stock?.CurrentStock ?? 0,
             ReservedStock = stock?.ReservedStock ?? 0,
             IsActive = product.IsActive
@@ -854,7 +942,7 @@ public class InventoryService : IInventoryService
         string? actorName = null,
         string? ipAddress = null)
     {
-        var product = await _context.Products
+        var product = await ScopedProducts()
             .Include(p => p.Category)
             .Include(p => p.Units)
             .FirstOrDefaultAsync(p => p.Id == id);
@@ -867,7 +955,7 @@ public class InventoryService : IInventoryService
         product.IsActive = isActive;
         await _context.SaveChangesAsync();
 
-        var stock = await _context.Inventory
+        var stock = await ScopedInventory()
             .Where(i => i.ProductId == id)
             .GroupBy(i => i.ProductId)
             .Select(g => new
@@ -899,6 +987,7 @@ public class InventoryService : IInventoryService
             ReorderLevel = product.ReorderLevel,
             StandardCost = product.StandardCost,
             Description = product.Description,
+            ApplicableCrops = product.ApplicableCrops,
             CurrentStock = stock?.CurrentStock ?? 0,
             ReservedStock = stock?.ReservedStock ?? 0,
             IsActive = product.IsActive
@@ -914,18 +1003,23 @@ public class InventoryService : IInventoryService
         string? ipAddress = null,
         bool permanent = false)
     {
-        var product = await _context.Products.FindAsync(id);
+        var product = await ScopedProducts().FirstOrDefaultAsync(p => p.Id == id);
         if (product == null)
         {
             return ServiceResult<bool>.NotFound($"Product with ID {id} was not found.");
         }
 
-        var hasHistory = await _context.InventoryTransactions.AnyAsync(t => t.ProductId == id)
-            || await _context.StockAdjustments.AnyAsync(sa => sa.ProductId == id);
+        var normalizedName = (product.Name ?? string.Empty).Trim().ToLower();
+        var invRows = await _context.Inventory.Where(i => i.ProductId == id).ToListAsync();
+        var hasStock = invRows.Any(i => i.CurrentStock != 0m || i.ReservedStock != 0m);
+        var hasHistory = hasStock
+            || await _context.InventoryTransactions.AnyAsync(t => t.ProductId == id)
+            || await _context.StockAdjustments.AnyAsync(sa => sa.ProductId == id)
+            || await _context.CropActivities.AnyAsync(ca => ca.ProductId == id)
+            || (!string.IsNullOrEmpty(normalizedName) && await _context.PurchaseItems.AnyAsync(pi => pi.ProductName != null && pi.ProductName.ToLower() == normalizedName));
 
         if (permanent && !hasHistory)
         {
-            var invRows = await _context.Inventory.Where(i => i.ProductId == id).ToListAsync();
             if (invRows.Count > 0)
             {
                 _context.Inventory.RemoveRange(invRows);
@@ -945,7 +1039,7 @@ public class InventoryService : IInventoryService
             return ServiceResult<bool>.Ok(true, $"Product '{product.Name}' permanently deleted.");
         }
 
-        // Soft delete (deactivate) to protect relational integrity with InventoryTransactions, StockAdjustments, Sales, etc.
+        // Soft delete (deactivate) to protect relational integrity with InventoryTransactions, StockAdjustments, Purchases, CropActivities, etc.
         product.IsActive = false;
         await _context.SaveChangesAsync();
 
@@ -959,7 +1053,7 @@ public class InventoryService : IInventoryService
             ipAddress);
 
         var msg = permanent && hasHistory
-            ? $"Product '{product.Name}' has historical stock records and was safely deactivated instead of permanently deleted."
+            ? $"Product '{product.Name}' has active stock or historical records and was safely deactivated instead of permanently deleted."
             : $"Product '{product.Name}' deactivated successfully.";
 
         return ServiceResult<bool>.Ok(true, msg);
@@ -969,32 +1063,51 @@ public class InventoryService : IInventoryService
     {
         if (!_context.Database.IsRelational())
         {
-            return await operation();
+            var nonRelResult = await operation();
+            if (!nonRelResult.Success)
+            {
+                _context.ChangeTracker.Clear();
+            }
+            return nonRelResult;
         }
 
-        var strategy = _context.Database.CreateExecutionStrategy();
-        return await strategy.ExecuteAsync(async () =>
+        const int maxAttempts = 3;
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            _context.ChangeTracker.Clear();
-            await using var tx = await _context.Database.BeginTransactionAsync();
             try
             {
-                var result = await operation();
-                if (!result.Success)
+                var strategy = _context.Database.CreateExecutionStrategy();
+                return await strategy.ExecuteAsync(async () =>
                 {
-                    await tx.RollbackAsync();
-                    return result;
-                }
+                    _context.ChangeTracker.Clear();
+                    await using var tx = await _context.Database.BeginTransactionAsync();
+                    try
+                    {
+                        var result = await operation();
+                        if (!result.Success)
+                        {
+                            await tx.RollbackAsync();
+                            return result;
+                        }
 
-                await tx.CommitAsync();
-                return result;
+                        await tx.CommitAsync();
+                        return result;
+                    }
+                    catch
+                    {
+                        await tx.RollbackAsync();
+                        throw;
+                    }
+                });
             }
-            catch
+            catch (Exception ex) when (attempt < maxAttempts && EfTransactionHelper.IsTransientConcurrencyOrUniqueError(ex))
             {
-                await tx.RollbackAsync();
-                throw;
+                _context.ChangeTracker.Clear();
+                await Task.Delay(25 * attempt);
             }
-        });
+        }
+
+        return ServiceResult<T>.Fail("Operation conflicted with a concurrent update. Please retry.", 409);
     }
 
     #endregion

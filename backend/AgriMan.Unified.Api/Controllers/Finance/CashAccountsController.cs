@@ -402,7 +402,7 @@ namespace FarmManagementApi.Controllers
                     _context.CashAccounts.Add(entity);
                     await _context.SaveChangesAsync();
 
-                    if (current > 0m)
+                    if (opening > 0m)
                     {
                         _context.BankAccountTransactions.Add(new BankAccountTransaction
                         {
@@ -415,13 +415,40 @@ namespace FarmManagementApi.Controllers
                             TransactionType = "Opening Balance",
                             Category = "Cash Account",
                             Description = Clamp($"Opening cash balance for {entity.AccountName}", 300),
-                            Credit = current,
+                            Credit = opening,
                             Debit = 0m,
+                            RunningBalance = opening,
+                            Status = "Completed",
+                            Reconciled = true,
+                            CreatedAt = DateTime.UtcNow
+                        });
+                    }
+
+                    var initialDelta = Math.Round(current - opening, 2, MidpointRounding.AwayFromZero);
+                    if (initialDelta != 0m)
+                    {
+                        _context.BankAccountTransactions.Add(new BankAccountTransaction
+                        {
+                            TransactionNo = $"CSH-{DateTime.UtcNow:yyyyMMdd}-{entity.Id:D3}-ADJ-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}",
+                            AccountKind = "Cash",
+                            CashAccountId = entity.Id,
+                            AccountName = entity.AccountName,
+                            AccountNumber = entity.AccountCode,
+                            TransactionDate = DateTime.UtcNow,
+                            TransactionType = "Initial Balance Adjustment",
+                            Category = "Cash Account",
+                            Description = Clamp($"Initial balance alignment for {entity.AccountName}", 300),
+                            Credit = initialDelta > 0m ? initialDelta : 0m,
+                            Debit = initialDelta < 0m ? Math.Abs(initialDelta) : 0m,
                             RunningBalance = current,
                             Status = "Completed",
                             Reconciled = true,
                             CreatedAt = DateTime.UtcNow
                         });
+                    }
+
+                    if (opening > 0m || initialDelta != 0m)
+                    {
                         await _context.SaveChangesAsync();
                     }
 
@@ -459,7 +486,7 @@ namespace FarmManagementApi.Controllers
                 async _ =>
                 {
                     var entity = await LoadCashAccountForUpdateAsync(id);
-                    if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId))
+                    if (entity == null || !scope.CanAccessRecord(entity.OwnerUserId, entity.FarmerId, entity.TenantId, forWrite: true))
                         return (false, NotFound(new { message = $"Cash account with ID {id} was not found." }));
 
                     var newCode = string.IsNullOrWhiteSpace(updated.AccountCode)
@@ -517,9 +544,9 @@ namespace FarmManagementApi.Controllers
                                 openingTxn.AccountName = entity.AccountName;
                                 openingTxn.AccountNumber = entity.AccountCode;
                                 openingTxn.Description = Clamp($"Opening cash balance for {entity.AccountName}", 300);
-                                openingTxn.Credit = Math.Max(0m, Math.Round(openingTxn.Credit + openingDelta, 2, MidpointRounding.AwayFromZero));
+                                openingTxn.Credit = newOpening;
                                 openingTxn.Debit = 0m;
-                                openingTxn.RunningBalance = openingTxn.Credit;
+                                openingTxn.RunningBalance = newOpening;
                                 openingTxn.UpdatedAt = DateTime.UtcNow;
                             }
                             else

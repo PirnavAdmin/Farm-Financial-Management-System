@@ -11,6 +11,7 @@ import {
   YAxis,
 } from 'recharts'
 import {
+  AlertCircle,
   AlertTriangle,
   ArrowLeft,
   Calculator,
@@ -22,14 +23,19 @@ import {
   Percent,
   Printer,
   RefreshCw,
+  RotateCcw,
   Search,
   Sprout,
   TrendingDown,
   TrendingUp,
   X,
 } from 'lucide-react'
+import '../reports.css'
 import './crop profit.css'
+import { getReportById } from '../reportsCatalog.js'
 import { useLocalization } from '../../LocalizationContext.jsx'
+import DatePickerInput from '../../components/DatePickerInput.jsx'
+import { formatDateDDMMYYYY } from '../reportDateUtils.js'
 import {
   applyMetricOverrides,
   EXPENSE_BUCKET_COLORS,
@@ -81,8 +87,9 @@ function formatAxisTick(value) {
   return `${sign}₹${abs}`
 }
 
-export default function CropProfit({ onBackToReports } = {}) {
+export default function CropProfit({ onBackToReports, onNavigateHome } = {}) {
   const { t } = useLocalization()
+  const catalogMeta = getReportById('crop-wise-profit')
   const [rawRows, setRawRows] = useState([])
   const [dataSource, setDataSource] = useState({ source: 'loading', label: 'Loading live data...' })
   const [loading, setLoading] = useState(true)
@@ -372,38 +379,64 @@ export default function CropProfit({ onBackToReports } = {}) {
   }
 
   return (
-    <div className="cp-page">
-      {/* 1. Header */}
-      <div className="cp-header">
-        <div>
-          <div className="cp-breadcrumb">
-            {onBackToReports && (
-              <button type="button" className="cp-back-btn" onClick={onBackToReports}>
-                <ArrowLeft size={14} />
-                <span>{t('Back to Reports')}</span>
-              </button>
-            )}
-            <span>{t('REPORTS')}</span>
-            <span>/</span>
-            <strong>{t('CROP-WISE PROFIT & LOSS')}</strong>
-            <span className="cp-badge">{t('Core AgriMan Feature')}</span>
-            <span className={`cp-source-pill ${dataSource.source === 'benchmark' ? 'benchmark' : ''}`}>
-              {t(dataSource.label)}
-            </span>
+    <div className="rpt-container cp-page">
+      {/* 1. Breadcrumb */}
+      <nav className="rpt-breadcrumb" aria-label={t('Breadcrumb')}>
+        <button
+          type="button"
+          className="rpt-breadcrumb-link"
+          onClick={onNavigateHome || onBackToReports}
+        >
+          {t('Home')}
+        </button>
+        <span className="rpt-breadcrumb-sep">/</span>
+        <button
+          type="button"
+          className="rpt-breadcrumb-link"
+          onClick={onBackToReports}
+        >
+          {t('Reports')}
+        </button>
+        <span className="rpt-breadcrumb-sep">/</span>
+        <span className="rpt-breadcrumb-current" aria-current="page">
+          {t(catalogMeta?.name || 'Crop-wise Profit')}
+        </span>
+      </nav>
+
+      {/* 2. Header */}
+      <div className="rpt-view-head">
+        <div className="rpt-view-head-main">
+          {onBackToReports && (
+            <button type="button" className="rpt-btn-back" onClick={onBackToReports}>
+              <ArrowLeft size={16} strokeWidth={2} />
+              <span>{t('Back to Reports')}</span>
+            </button>
+          )}
+          <div className="rpt-title-wrap">
+            <div className="rpt-title-icon-badge agriculture">
+              <Sprout size={22} strokeWidth={1.8} aria-hidden="true" />
+            </div>
+            <div>
+              <div className="cp-title-meta-row">
+                <h1 className="rpt-view-title">{t(catalogMeta?.name || 'Crop-wise Profit')}</h1>
+                <span className={`cp-source-pill ${dataSource.source === 'benchmark' ? 'benchmark' : ''}`}>
+                  {t(dataSource.label)}
+                </span>
+              </div>
+              <p className="rpt-view-subtitle">
+                {t(
+                  catalogMeta?.description ||
+                    'Compare revenue, input expenditures, and net return on investment (ROI) across every cultivated crop.'
+                )}
+              </p>
+            </div>
           </div>
-          <h1>
-            <Sprout size={24} color="#245a36" />
-            {t('Crop-wise Profit & Loss')}
-          </h1>
-          <p>
-            {t('Analyze Income, itemized Expenses (Seeds, Fertilizer, Pesticides, Labour, Diesel, Machinery, Transport), Net Profit, Cost & Profit per Acre, Cost & Selling Price per Kg, and ROI % for every crop.')}
-          </p>
         </div>
 
-        <div className="cp-header-actions">
+        <div className="rpt-head-actions cp-header-actions">
           <button
             type="button"
-            className="cp-btn-secondary"
+            className="rpt-btn-secondary"
             onClick={handleOpenWhatIf}
             title={t('Run What-If Profitability Scenario via Backend Calculator')}
           >
@@ -413,7 +446,7 @@ export default function CropProfit({ onBackToReports } = {}) {
 
           <button
             type="button"
-            className={`cp-btn-secondary ${benchmarkMode ? 'active' : ''}`}
+            className={`rpt-btn-secondary ${benchmarkMode ? 'cp-btn-active-bench' : ''}`}
             onClick={() => setBenchmarkMode((v) => !v)}
             title={t('Toggle between live database records and the Cotton 10-acre benchmark dataset')}
           >
@@ -423,19 +456,9 @@ export default function CropProfit({ onBackToReports } = {}) {
 
           <button
             type="button"
-            className="cp-btn-secondary"
-            onClick={() => window.print()}
-            disabled={loading || filtered.length === 0}
-          >
-            <Printer size={15} />
-            <span>{t('Print Statement')}</span>
-          </button>
-
-          <button
-            type="button"
-            className="cp-btn-secondary"
+            className="rpt-btn-export"
             onClick={() => handleExport('excel')}
-            disabled={loading || Boolean(exportingFormat)}
+            disabled={loading || Boolean(apiError) || Boolean(exportingFormat)}
           >
             <FileSpreadsheet size={15} />
             <span>{exportingFormat === 'excel' ? t('Exporting…') : t('Export Excel')}</span>
@@ -443,9 +466,9 @@ export default function CropProfit({ onBackToReports } = {}) {
 
           <button
             type="button"
-            className="cp-btn-secondary"
+            className="rpt-btn-export"
             onClick={() => handleExport('pdf')}
-            disabled={loading || Boolean(exportingFormat)}
+            disabled={loading || Boolean(apiError) || Boolean(exportingFormat)}
           >
             <FileText size={15} />
             <span>{exportingFormat === 'pdf' ? t('Exporting…') : t('Export PDF')}</span>
@@ -453,31 +476,41 @@ export default function CropProfit({ onBackToReports } = {}) {
 
           <button
             type="button"
-            className="cp-btn-primary"
+            className="rpt-btn-export"
             onClick={() => handleExport('csv')}
-            disabled={loading || Boolean(exportingFormat)}
+            disabled={loading || Boolean(apiError) || Boolean(exportingFormat)}
           >
             <Download size={15} />
             <span>{exportingFormat === 'csv' ? t('Exporting…') : t('Export CSV')}</span>
           </button>
+
+          <button
+            type="button"
+            className="rpt-btn-print"
+            onClick={() => window.print()}
+            disabled={loading || Boolean(apiError) || filtered.length === 0}
+          >
+            <Printer size={15} />
+            <span>{t('Print')}</span>
+          </button>
         </div>
       </div>
 
-      {(apiError || exportError) && (
-        <div className="cp-error-banner" role="alert">
+      {(apiError || exportError) && !loading && (
+        <div className="rpt-feedback-banner error" role="alert">
           <div className="cp-error-msg">
             <AlertTriangle size={16} />
             <span>{exportError || apiError?.message}</span>
           </div>
           <div className="cp-error-actions">
             {apiError && (
-              <button type="button" className="cp-btn-secondary" onClick={loadData}>
-                <RefreshCw size={13} />
+              <button type="button" className="rpt-btn-primary" onClick={loadData}>
+                <RefreshCw size={14} />
                 <span>{t('Retry')}</span>
               </button>
             )}
             {exportError && (
-              <button type="button" className="cp-btn-secondary" onClick={() => setExportError('')}>
+              <button type="button" className="rpt-btn-reset" onClick={() => setExportError('')}>
                 {t('Dismiss')}
               </button>
             )}
@@ -552,22 +585,24 @@ export default function CropProfit({ onBackToReports } = {}) {
 
           <div className="cp-filter-group">
             <span>{t('From')}</span>
-            <input
-              aria-label={t('From date')}
-              type="date"
+            <DatePickerInput
+              className="cp-date-picker"
+              ariaLabel={t('From date')}
+              placeholder="DD/MM/YYYY"
               value={dateFrom}
-              onChange={(e) => {
-                setDateFrom(e.target.value)
+              onChange={(iso) => {
+                setDateFrom(iso)
                 setPage(1)
               }}
             />
             <span>{t('To')}</span>
-            <input
-              aria-label={t('To date')}
-              type="date"
+            <DatePickerInput
+              className="cp-date-picker"
+              ariaLabel={t('To date')}
+              placeholder="DD/MM/YYYY"
               value={dateTo}
-              onChange={(e) => {
-                setDateTo(e.target.value)
+              onChange={(iso) => {
+                setDateTo(iso)
                 setPage(1)
               }}
             />
@@ -639,11 +674,42 @@ export default function CropProfit({ onBackToReports } = {}) {
             </select>
           </div>
 
-          <button type="button" className="cp-btn-secondary" onClick={handleResetFilters}>
-            <RefreshCw size={13} />
+          <button type="button" className="rpt-btn-reset" onClick={handleResetFilters}>
+            <RotateCcw size={15} strokeWidth={2} />
             <span>{t('Reset')}</span>
           </button>
         </div>
+
+        {(dateFrom || dateTo || farmFilter !== 'All' || seasonFilter !== 'All' || farmerFilter !== 'All') && (
+          <div className="rpt-applied-filters cp-applied-filters" aria-label={t('Applied Filters')}>
+            <span className="rpt-applied-filter-title">{t('Applied Filters')}:</span>
+            {dateFrom && (
+              <span className="rpt-applied-filter-pill">
+                <strong>{t('From')}:</strong> {formatDateDDMMYYYY(dateFrom)}
+              </span>
+            )}
+            {dateTo && (
+              <span className="rpt-applied-filter-pill">
+                <strong>{t('To')}:</strong> {formatDateDDMMYYYY(dateTo)}
+              </span>
+            )}
+            {farmFilter !== 'All' && (
+              <span className="rpt-applied-filter-pill">
+                <strong>{t('Farm')}:</strong> {farmFilter}
+              </span>
+            )}
+            {seasonFilter !== 'All' && (
+              <span className="rpt-applied-filter-pill">
+                <strong>{t('Season')}:</strong> {seasonFilter}
+              </span>
+            )}
+            {farmerFilter !== 'All' && (
+              <span className="rpt-applied-filter-pill">
+                <strong>{t('Farmer')}:</strong> {farmersList.find((f) => String(f.id) === String(farmerFilter))?.name || farmerFilter}
+              </span>
+            )}
+          </div>
+        )}
 
         <div className="cp-cost-sources-bar">
           <span className="cp-crop-pills-label">{t('Cost Sources:')}</span>
@@ -684,17 +750,34 @@ export default function CropProfit({ onBackToReports } = {}) {
 
       {/* 4. Core Crop P&L Statement + Important Metrics + Breakdown Chart */}
       {loading ? (
-        <div className="cp-card cp-empty-box">
-          <h3>{t('Calculating Crop-wise Profit & Loss...')}</h3>
-          <p>{t('Aggregating Crop Sales, Income, Expenses, Land Area, and Yield records.')}</p>
+        <div className="rpt-table-container">
+          <div className="rpt-loading-state">
+            <div className="rpt-spinner" aria-hidden="true" />
+            <p>{t('Loading Crop-wise Profit records...')}</p>
+          </div>
+        </div>
+      ) : apiError ? (
+        <div className="rpt-table-container">
+          <div className="rpt-error-state" role="alert">
+            <AlertCircle size={32} className="rpt-error-icon" />
+            <h3>{t('Unable to load Crop-wise Profit')}</h3>
+            <p>{apiError.message}</p>
+            <button type="button" className="rpt-btn-primary" onClick={loadData}>
+              <RotateCcw size={15} strokeWidth={2} aria-hidden="true" />
+              <span>{t('Retry')}</span>
+            </button>
+          </div>
         </div>
       ) : !selectedCrop ? (
-        <div className="cp-card cp-empty-box">
-          <h3>{t('No matching crop P&L records found')}</h3>
-          <p>{t('Adjust your filters or switch to Sample Benchmark Preview to inspect the Cotton 10-acre P&L model.')}</p>
-          <button type="button" className="cp-btn-primary" onClick={handleResetFilters}>
-            {t('Clear Filters')}
-          </button>
+        <div className="rpt-table-container">
+          <div className="rpt-empty-state">
+            <h3>{t('No Crop-wise Profit Records Found')}</h3>
+            <p>{t('No crop profitability records matched your selected date, farm, season, or farmer filters.')}</p>
+            <button type="button" className="rpt-btn-reset" onClick={handleResetFilters}>
+              <RotateCcw size={15} strokeWidth={2} aria-hidden="true" />
+              <span>{t('Reset Filters')}</span>
+            </button>
+          </div>
         </div>
       ) : (
         <div className="cp-main-grid">
@@ -1213,7 +1296,7 @@ export default function CropProfit({ onBackToReports } = {}) {
                     <tbody>
                       {drillRows.map((tx) => (
                         <tr key={tx.id}>
-                          <td>{tx.date ? String(tx.date).slice(0, 10) : '—'}</td>
+                          <td>{formatDateDDMMYYYY(tx.date)}</td>
                           <td><strong>{tx.referenceNumber}</strong></td>
                           <td>{tx.source}</td>
                           <td>{tx.party}</td>

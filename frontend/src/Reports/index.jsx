@@ -47,7 +47,7 @@ export default function Reports({
   };
 
   if (selectedReportId === 'crop-wise-profit') {
-    return <CropProfit onBackToReports={handleBackToReports} />;
+    return <CropProfit onBackToReports={handleBackToReports} onNavigateHome={handleNavigateHome} />;
   }
 
   if (selectedReportId) {

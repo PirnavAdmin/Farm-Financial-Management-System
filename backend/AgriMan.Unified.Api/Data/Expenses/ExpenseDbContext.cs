@@ -27,7 +27,7 @@ public class ExpenseDbContext : DbContext
         {
             entity.ToTable("expense_categories");
             entity.HasKey(e => e.Id);
-            entity.HasIndex(e => e.Code).IsUnique();
+            entity.HasIndex(e => new { e.TenantId, e.Code }).IsUnique();
             entity.Property(e => e.Code).HasMaxLength(50).IsRequired();
             entity.Property(e => e.Name).HasMaxLength(100).IsRequired();
             entity.Property(e => e.Description).HasMaxLength(255);
@@ -41,7 +41,7 @@ public class ExpenseDbContext : DbContext
         {
             entity.ToTable("expense_transactions");
             entity.HasKey(e => e.Id);
-            entity.HasIndex(e => e.ExpenseNo).IsUnique();
+            entity.HasIndex(e => new { e.TenantId, e.ExpenseNo }).IsUnique();
             entity.HasIndex(e => e.ExpenseDate);
             entity.HasIndex(e => e.Farmer);
             entity.HasIndex(e => e.Farm);
@@ -424,6 +424,43 @@ CREATE TABLE IF NOT EXISTS `expense_payments` (
                     await context.Database.ExecuteSqlRawAsync("ALTER TABLE `expense_categories` MODIFY COLUMN `CategoryName` VARCHAR(100) NULL");
                     await context.Database.ExecuteSqlRawAsync("UPDATE `expense_categories` SET `name` = `CategoryName` WHERE (`name` IS NULL OR `name` = '') AND `CategoryName` IS NOT NULL");
                     await context.Database.ExecuteSqlRawAsync("UPDATE `expense_categories` SET `code` = UPPER(REPLACE(`CategoryName`, ' ', '_')) WHERE (`code` IS NULL OR `code` = '') AND `CategoryName` IS NOT NULL");
+                }
+
+                // Align unique indexes on expense_categories and expense_transactions to be tenant-scoped
+                var legacyExpenseIndexes = new (string Table, string IndexName)[]
+                {
+                    ("expense_categories", "IX_expense_categories_code"),
+                    ("expense_transactions", "IX_expense_transactions_expense_no")
+                };
+                foreach (var (tbl, idx) in legacyExpenseIndexes)
+                {
+                    var hasIdx = await context.Database
+                        .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = {tbl} AND INDEX_NAME = {idx}")
+                        .ToListAsync();
+                    if (hasIdx.FirstOrDefault() > 0)
+                    {
+#pragma warning disable EF1002 // Constant internal schema alignment DDL
+                        await context.Database.ExecuteSqlRawAsync($"ALTER TABLE `{tbl}` DROP INDEX `{idx}`");
+#pragma warning restore EF1002
+                    }
+                }
+
+                var compositeExpenseIndexes = new (string Table, string IndexName, string Columns)[]
+                {
+                    ("expense_categories", "IX_expense_categories_tenant_id_code", "`tenant_id`, `code`"),
+                    ("expense_transactions", "IX_expense_transactions_tenant_id_expense_no", "`tenant_id`, `expense_no`")
+                };
+                foreach (var (tbl, idx, cols) in compositeExpenseIndexes)
+                {
+                    var hasComp = await context.Database
+                        .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = {tbl} AND INDEX_NAME = {idx}")
+                        .ToListAsync();
+                    if (hasComp.FirstOrDefault() == 0)
+                    {
+#pragma warning disable EF1002 // Constant internal schema alignment DDL
+                        await context.Database.ExecuteSqlRawAsync($"ALTER TABLE `{tbl}` ADD UNIQUE KEY `{idx}` ({cols})");
+#pragma warning restore EF1002
+                    }
                 }
             }
 

@@ -32,6 +32,12 @@ namespace AgriMan.Api.DTOs
         public string? LastLoginFormatted => LastLogin;
         public string? ProfilePhoto { get; set; }
         public string? Photo => ProfilePhoto;
+        public string? TenantId { get; set; }
+        public int? CompanyId { get; set; }
+        public int? FarmerId { get; set; }
+        public string AccountType { get; set; } = "Individual";
+        public string? AltContact { get; set; }
+        public bool IsPrimaryOwner { get; set; }
         public string Initials => string.Join("", (Name ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(s => s[0])).ToUpper();
     }
 
@@ -67,6 +73,13 @@ namespace AgriMan.Api.DTOs
 
         public bool? IsActive { get; set; }
 
+        public string? TenantId { get; set; }
+        public int? CompanyId { get; set; }
+        public int? FarmerId { get; set; }
+        public string? AccountType { get; set; }
+        public string? AltContact { get; set; }
+        public bool? IsPrimaryOwner { get; set; }
+
         [Required(ErrorMessage = "Password is required.")]
         [MinLength(8, ErrorMessage = "Password must be at least 8 characters long.")]
         public string Password { get; set; } = string.Empty;
@@ -82,6 +95,12 @@ namespace AgriMan.Api.DTOs
         public List<string>? Roles { get; set; }
         public List<string>? Permissions { get; set; }
         public bool? IsActive { get; set; }
+        public string? TenantId { get; set; }
+        public int? CompanyId { get; set; }
+        public int? FarmerId { get; set; }
+        public string? AccountType { get; set; }
+        public string? AltContact { get; set; }
+        public bool? IsPrimaryOwner { get; set; }
     }
 
     public class UpdateUserStatusDto
@@ -105,5 +124,6 @@ namespace AgriMan.Api.DTOs
     {
         public string? ProfilePhoto { get; set; }
         public string? Base64Image { get; set; }
+        public string? Photo { get; set; }
     }
 }

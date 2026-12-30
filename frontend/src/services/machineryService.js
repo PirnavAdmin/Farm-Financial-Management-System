@@ -6,32 +6,56 @@ export const SAMPLE_PHOTOS = {
   harvester: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="%23c2410c"><circle cx="50" cy="50" r="48" fill="%23fff7ed"/><rect x="25" y="35" width="40" height="30" rx="4" fill="%23ea580c"/><circle cx="35" cy="70" r="10" fill="%239a3412"/><circle cx="70" cy="70" r="8" fill="%239a3412"/></svg>',
   powerTiller: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="%230284c7"><circle cx="50" cy="50" r="48" fill="%23f0f9ff"/><circle cx="40" cy="65" r="12" fill="%230284c7"/><path d="M40 65l30-30h10" stroke="%230369a1" stroke-width="6" stroke-linecap="round"/></svg>',
   sprayer: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="%230d9488"><circle cx="50" cy="50" r="48" fill="%23f0fdfa"/><rect x="30" y="30" width="30" height="40" rx="6" fill="%230d9488"/><circle cx="65" cy="68" r="8" fill="%23115e59"/><path d="M60 40h20v15" stroke="%23115e59" stroke-width="4"/></svg>',
+  drone: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="%23effaf2"/><circle cx="50" cy="50" r="12" fill="%232e7d32"/><circle cx="22" cy="28" r="10" fill="%23166534"/><circle cx="78" cy="28" r="10" fill="%23166534"/><circle cx="22" cy="72" r="10" fill="%23166534"/><circle cx="78" cy="72" r="10" fill="%23166534"/><path d="M31 35l12 8M69 35l-12 8M31 65l12-8M69 65l-12-8M22 28h56M22 72h56" stroke="%23166534" stroke-width="4"/></svg>',
   receipt: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="%23475569"><circle cx="50" cy="50" r="48" fill="%23f8fafc"/><rect x="30" y="20" width="40" height="60" rx="3" fill="%23ffffff" stroke="%23cbd5e1" stroke-width="3"/><path d="M38 35h24M38 45h24M38 55h16" stroke="%2364748b" stroke-width="3" stroke-linecap="round"/></svg>',
   rentalHandover: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="%2316a34a"><circle cx="50" cy="50" r="48" fill="%23f0fdf4"/><path d="M30 45l15 15 25-25" stroke="%2316a34a" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>'
 };
 
 // ─── Machine Types ──────────────────────────────────────────────────────────
 export const DEFAULT_MACHINE_TYPES = [
+  // Tractors
   'Tractor',
+  'Mini Tractor',
+  'Standard Tractor',
+  'Heavy-Duty Tractor',
   'Power Tiller',
+  // Land preparation
   'Plough',
   'Cultivator',
   'Rotavator',
   'Harrow',
+  'Leveler',
+  // Sowing and planting
   'Seed Drill',
   'Planter',
   'Transplanter',
-  'Fertilizer Spreader',
+  // Crop care
   'Sprayer',
   'Weeder',
-  'Water Pump',
-  'Thresher',
+  'Fertilizer Spreader',
+  // Harvesting
   'Harvester',
-  'Combine Harvester',
+  'Thresher',
   'Reaper',
-  'Baler',
-  'Trailer',
+  'Combine Harvester',
+  // Post-harvest
+  'Sheller',
+  'Cleaner',
+  'Dryer',
   'Grain Dryer',
+  'Chaff Cutter',
+  // Transport and lifting
+  'Trailer',
+  'Trolley',
+  'Water Pump',
+  'Irrigation Pump',
+  // Aerial spraying
+  'Drone',
+  'Drone Spraying Machine',
+  // Other farm equipment
+  'Baler',
+  'Brush Cutter',
+  'Milking Machine',
   'Other'
 ];
 
@@ -69,12 +93,28 @@ export const EXPENSE_TYPES = [
   'Other'
 ];
 
+// Helper to check if a machine type represents an agricultural drone
+export function isDroneType(machineType = '') {
+  return String(machineType || '').trim().toLowerCase().includes('drone');
+}
+
+// Helper to resolve the default sample photo for a machine type
+export function getDefaultPhotoForType(machineType = '') {
+  const t = String(machineType || '').toLowerCase();
+  if (t.includes('drone')) return SAMPLE_PHOTOS.drone;
+  if (t.includes('harvester')) return SAMPLE_PHOTOS.harvester;
+  if (t.includes('tiller')) return SAMPLE_PHOTOS.powerTiller;
+  if (t.includes('sprayer')) return SAMPLE_PHOTOS.sprayer;
+  return SAMPLE_PHOTOS.tractor;
+}
+
 // Helper to normalize legacy machine status values
 export function normalizeStatus(rawStatus) {
   if (!rawStatus) return 'Available';
   const s = String(rawStatus).trim().toLowerCase();
   if (s === 'available') return 'Available';
-  if (s === 'rented' || s === 'in use' || s === 'rented/in use' || s === 'active') return 'Available'; // default active to available unless rented
+  if (s === 'rented' || s === 'in use' || s === 'rented/in use') return 'Rented/In Use';
+  if (s === 'active') return 'Available';
   if (s === 'under maintenance' || s === 'under repair' || s === 'maintenance' || s === 'repair') return 'Under Repair';
   if (s === 'retired' || s === 'inactive' || s === 'sold' || s === 'out of service') return 'Retired';
   return 'Available';
@@ -99,6 +139,14 @@ export function normalizeMachine(raw, index = 0) {
       notes: '',
       modelNumber: '',
       manufacturer: '',
+      serialNumber: '',
+      tankCapacityLitres: null,
+      batteryCapacity: '',
+      numberOfBatteries: null,
+      warrantyExpiryDate: '',
+      equipmentPhoto: '',
+      rentalRate: null,
+      rentalBasis: 'Hourly',
       expenseCount: 0,
       totalExpenses: 0
     };
@@ -178,22 +226,54 @@ export function normalizeMachine(raw, index = 0) {
   const modelNumber = String(raw.modelNumber || raw.model_number || raw.ModelNumber || raw.model || '');
   const manufacturer = String(raw.manufacturer || raw.Manufacturer || raw.brand || '');
   const notes = String(raw.notes || raw.Notes || raw.description || '');
+  const serialNumber = String(raw.serialNumber || raw.serial_number || raw.SerialNumber || '');
+  const tankCapacityLitres = raw.tankCapacityLitres ?? raw.tank_capacity_litres ?? raw.TankCapacityLitres;
+  const batteryCapacity = String(raw.batteryCapacity || raw.battery_capacity || raw.BatteryCapacity || '');
+  const numberOfBatteries = raw.numberOfBatteries ?? raw.number_of_batteries ?? raw.NumberOfBatteries;
+  const warrantyExpiryDate = String(raw.warrantyExpiryDate || raw.warranty_expiry_date || raw.WarrantyExpiryDate || '');
+  const equipmentPhoto = String(raw.equipmentPhoto || raw.equipment_photo || raw.EquipmentPhoto || '');
 
   // Photos array
   let photos = [];
   if (Array.isArray(raw.photos) && raw.photos.length > 0) {
     photos = raw.photos;
-  } else if (raw.photo) {
-    photos = [raw.photo];
-  } else if (raw.image) {
-    photos = [raw.image];
-  } else {
-    // Default appropriate sample photo
-    if (machineType.toLowerCase().includes('harvester')) photos = [SAMPLE_PHOTOS.harvester];
-    else if (machineType.toLowerCase().includes('tiller')) photos = [SAMPLE_PHOTOS.powerTiller];
-    else if (machineType.toLowerCase().includes('sprayer')) photos = [SAMPLE_PHOTOS.sprayer];
-    else photos = [SAMPLE_PHOTOS.tractor];
+  } else if (raw.photosJson || raw.PhotosJson) {
+    try {
+      const parsed = JSON.parse(raw.photosJson || raw.PhotosJson);
+      if (Array.isArray(parsed) && parsed.length > 0) photos = parsed;
+    } catch {
+      // ignore invalid json
+    }
   }
+  if (photos.length === 0) {
+    if (raw.photo) {
+      photos = [raw.photo];
+    } else if (raw.image) {
+      photos = [raw.image];
+    } else {
+      photos = [getDefaultPhotoForType(machineType)];
+    }
+  }
+
+  const seedMatch = SEED_MACHINERY.find(
+    (s) => String(s.id) === String(id) || (machineCode && String(s.machineCode).toLowerCase() === String(machineCode).toLowerCase())
+  );
+  const rawRentalRate =
+    raw.rentalRate ?? raw.rental_rate ?? raw.RentalRate ?? raw.hourlyRate ?? raw.dailyRate ?? raw.rate;
+  const parsedRentalRate =
+    rawRentalRate !== undefined && rawRentalRate !== null && rawRentalRate !== ''
+      ? Number(rawRentalRate)
+      : seedMatch?.rentalRate ?? null;
+  const rentalRate = parsedRentalRate !== null && !isNaN(parsedRentalRate) && parsedRentalRate > 0
+    ? parsedRentalRate
+    : null;
+  const rentalBasis =
+    raw.rentalBasis ||
+    raw.rental_basis ||
+    raw.RentalBasis ||
+    raw.usageBasis ||
+    seedMatch?.rentalBasis ||
+    'Hourly';
 
   const expenseCount = Number(raw.expenseCount ?? raw.ExpenseCount ?? 0) || 0;
   const totalExpenses = Number(raw.totalExpenses ?? raw.TotalExpenses ?? 0) || 0;
@@ -213,7 +293,19 @@ export function normalizeMachine(raw, index = 0) {
     modelNumber,
     manufacturer,
     notes,
+    serialNumber,
+    tankCapacityLitres: tankCapacityLitres === undefined || tankCapacityLitres === null || tankCapacityLitres === ''
+      ? null
+      : Number(tankCapacityLitres) || 0,
+    batteryCapacity,
+    numberOfBatteries: numberOfBatteries === undefined || numberOfBatteries === null || numberOfBatteries === ''
+      ? null
+      : Number(numberOfBatteries) || 0,
+    warrantyExpiryDate: typeof warrantyExpiryDate === 'string' ? warrantyExpiryDate.split('T')[0] : warrantyExpiryDate,
+    equipmentPhoto,
     photos,
+    rentalRate,
+    rentalBasis,
     expenseCount,
     totalExpenses
   };
@@ -250,7 +342,8 @@ export function normalizeRental(raw, index = 0) {
 
   const id = raw.id ?? raw.Id ?? index + 1;
   const rentalCode = raw.rentalCode || raw.RentalCode || `RNT-${String(id).padStart(3, '0')}`;
-  const farmerId = String(raw.farmerId || raw.FarmerId || raw.farmerCode || 'FMR-001');
+  const rawFarmerId = raw.farmerId ?? raw.FarmerId ?? raw.farmerCode ?? '';
+  const farmerId = rawFarmerId !== '' && rawFarmerId !== null && rawFarmerId !== undefined ? String(rawFarmerId) : '';
   const farmerName = String(raw.farmerName || raw.FarmerName || 'Farmer');
   const farmerContact = String(raw.farmerContact || raw.FarmerContact || raw.contactNumber || raw.mobile || '');
   const landArea = Number(raw.landArea ?? raw.LandArea ?? 1) || 0;
@@ -276,10 +369,20 @@ export function normalizeRental(raw, index = 0) {
   let photos = [];
   if (Array.isArray(raw.photos) && raw.photos.length > 0) {
     photos = raw.photos;
-  } else if (raw.photo) {
-    photos = [raw.photo];
-  } else {
-    photos = [SAMPLE_PHOTOS.rentalHandover];
+  } else if (raw.photosJson || raw.PhotosJson) {
+    try {
+      const parsed = JSON.parse(raw.photosJson || raw.PhotosJson);
+      if (Array.isArray(parsed) && parsed.length > 0) photos = parsed;
+    } catch {
+      // ignore invalid json
+    }
+  }
+  if (photos.length === 0) {
+    if (raw.photo) {
+      photos = [raw.photo];
+    } else {
+      photos = [SAMPLE_PHOTOS.rentalHandover];
+    }
   }
 
   return {
@@ -360,7 +463,13 @@ export function normalizeExpense(raw, index = 0) {
   const operator = String(raw.operator || raw.Operator || '');
   const remarks = String(raw.remarks || raw.Remarks || description);
 
-  const receiptPhoto = raw.receiptPhoto || raw.receipt || raw.billPhoto || SAMPLE_PHOTOS.receipt;
+  const receiptPhoto =
+    raw.receiptPhoto ||
+    raw.receiptAttachmentUrl ||
+    raw.ReceiptAttachmentUrl ||
+    raw.receipt ||
+    raw.billPhoto ||
+    SAMPLE_PHOTOS.receipt;
   const additionalPhotos = Array.isArray(raw.additionalPhotos) ? raw.additionalPhotos : [];
 
   return {
@@ -432,6 +541,8 @@ export const SEED_MACHINERY = [
     currentValue: 610000,
     fuelType: 'Diesel',
     status: 'Rented/In Use',
+    rentalBasis: 'Hourly',
+    rentalRate: 850,
     photos: [SAMPLE_PHOTOS.tractor],
     modelNumber: '575 DI (45 HP)',
     manufacturer: 'Mahindra & Mahindra',
@@ -450,6 +561,8 @@ export const SEED_MACHINERY = [
     currentValue: 195000,
     fuelType: 'Diesel',
     status: 'Available',
+    rentalBasis: 'Daily',
+    rentalRate: 1600,
     photos: [SAMPLE_PHOTOS.powerTiller],
     modelNumber: '130 DI (13 HP)',
     manufacturer: 'VST Tillers Tractors Ltd',
@@ -468,6 +581,8 @@ export const SEED_MACHINERY = [
     currentValue: 48000,
     fuelType: 'Petrol',
     status: 'Available',
+    rentalBasis: 'Fixed charge',
+    rentalRate: 1200,
     photos: [SAMPLE_PHOTOS.powerTiller],
     modelNumber: 'F300 4-Stroke OHV',
     manufacturer: 'Honda India Power Products',
@@ -486,6 +601,8 @@ export const SEED_MACHINERY = [
     currentValue: 85000,
     fuelType: 'PTO Driven',
     status: 'Under Repair',
+    rentalBasis: 'Hourly',
+    rentalRate: 450,
     photos: [SAMPLE_PHOTOS.sprayer],
     modelNumber: 'HTP 50 Bar Triple Piston',
     manufacturer: 'Aspee Group',
@@ -504,6 +621,8 @@ export const SEED_MACHINERY = [
     currentValue: 1780000,
     fuelType: 'Diesel',
     status: 'Available',
+    rentalBasis: 'Acreage-based',
+    rentalRate: 2200,
     photos: [SAMPLE_PHOTOS.harvester],
     modelNumber: 'Preet 987 Deluxe (101 HP)',
     manufacturer: 'Preet Agro Industries',
@@ -522,6 +641,8 @@ export const SEED_MACHINERY = [
     currentValue: 110000,
     fuelType: 'PTO Driven',
     status: 'Available',
+    rentalBasis: 'Hourly',
+    rentalRate: 600,
     photos: [SAMPLE_PHOTOS.tractor],
     modelNumber: 'Semi Champion 48-Blade (6ft)',
     manufacturer: 'Shaktiman (Tirth Agro)',
@@ -540,10 +661,38 @@ export const SEED_MACHINERY = [
     currentValue: 5800,
     fuelType: 'Battery / Electric',
     status: 'Retired',
+    rentalBasis: 'Daily',
+    rentalRate: 300,
     photos: [SAMPLE_PHOTOS.sprayer],
     modelNumber: '12V 12Ah Knapsack 16L',
     manufacturer: 'KisanKraft Machine Tools',
     notes: 'Auxiliary knapsack unit kept on standby in store room',
+    expenseCount: 0,
+    totalExpenses: 0
+  },
+  {
+    id: 8,
+    machineCode: 'MCH-008',
+    machineName: 'AGRIMAN DJI Agras Drone',
+    machineType: 'Drone Spraying Machine',
+    registrationNo: '',
+    purchaseDate: '2025-09-12',
+    purchaseCost: 485000,
+    currentValue: 440000,
+    fuelType: 'Battery / Electric',
+    status: 'Available',
+    rentalBasis: 'Acreage-based',
+    rentalRate: 350,
+    photos: [SAMPLE_PHOTOS.drone],
+    modelNumber: 'Agras T40',
+    manufacturer: 'DJI Agriculture',
+    serialNumber: 'AGT40-2025-008',
+    tankCapacityLitres: 40,
+    batteryCapacity: '30000 mAh',
+    numberOfBatteries: 2,
+    warrantyExpiryDate: '2027-09-12',
+    equipmentPhoto: SAMPLE_PHOTOS.drone,
+    notes: 'High-capacity agricultural spraying drone with dual battery operations',
     expenseCount: 0,
     totalExpenses: 0
   }
@@ -826,12 +975,51 @@ function readStorage(key, fallback) {
   return fallback;
 }
 
+function syncMachineStatusesWithRentals(machines, rentals) {
+  const activeMachineIds = new Set(
+    (rentals || [])
+      .filter((r) => r.status === 'Active')
+      .map((r) => String(r.machineryId))
+  );
+  return (machines || []).map((m) => {
+    if (m.status === 'Under Repair' || m.status === 'Retired') return m;
+    const nextStatus = activeMachineIds.has(String(m.id)) ? 'Rented/In Use' : 'Available';
+    return m.status === nextStatus ? m : { ...m, status: nextStatus };
+  });
+}
+
 function writeStorage(key, data) {
   try {
     localStorage.setItem(key, JSON.stringify(data));
   } catch (e) {
     console.warn(`[machineryService] Error writing ${key}:`, e);
   }
+}
+
+function isHttpResponseError(err) {
+  return Boolean(err && err.response);
+}
+
+function rethrowHttpError(err) {
+  const msg =
+    err?.response?.data?.message ||
+    err?.response?.data?.title ||
+    err?.message ||
+    'Request failed';
+  const wrapped = new Error(msg);
+  wrapped.response = err.response;
+  throw wrapped;
+}
+
+function parseOptionalInt(val) {
+  if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'number') return Number.isInteger(val) && val > 0 ? val : null;
+  const trimmed = String(val).trim();
+  if (/^\d+$/.test(trimmed)) {
+    const n = parseInt(trimmed, 10);
+    return n > 0 ? n : null;
+  }
+  return null;
 }
 
 // ─── Machinery & Equipment Service ──────────────────────────────────────────
@@ -911,15 +1099,30 @@ export const machineryService = {
           ? res.data.data
           : null;
 
-      if (Array.isArray(rawData) && rawData.length > 0) {
-        const normalized = rawData.map((item, idx) => normalizeMachine(item, idx));
+      if (Array.isArray(rawData)) {
+        const localMachines = readStorage(STORAGE_KEY_MACHINERY, []).map(normalizeMachine);
+        const localById = new Map(localMachines.map((m) => [String(m.id), m]));
+        const currentRentals = readStorage(STORAGE_KEY_RENTALS, []).map(normalizeRental);
+        const normalized = syncMachineStatusesWithRentals(
+          rawData.map((item, idx) => {
+            const norm = normalizeMachine(item, idx);
+            const localMatch = localById.get(String(norm.id));
+            return {
+              ...norm,
+              rentalRate: norm.rentalRate ?? localMatch?.rentalRate ?? null,
+              rentalBasis: norm.rentalBasis || localMatch?.rentalBasis || 'Hourly'
+            };
+          }),
+          currentRentals
+        );
         normalized.sort((a, b) => compareMachineCodes(a, b, 'asc'));
         if (!params.search && !params.machineType && !params.fuelType && !params.status) {
           writeStorage(STORAGE_KEY_MACHINERY, normalized);
         }
         return normalized;
       }
-    } catch {
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       // offline fallback
     }
 
@@ -931,6 +1134,9 @@ export const machineryService = {
       list = list.filter((m) =>
         (m.machineName || '').toLowerCase().includes(term) ||
         (m.registrationNo || '').toLowerCase().includes(term) ||
+        (m.serialNumber || '').toLowerCase().includes(term) ||
+        (m.modelNumber || '').toLowerCase().includes(term) ||
+        (m.manufacturer || '').toLowerCase().includes(term) ||
         (m.machineCode || '').toLowerCase().includes(term) ||
         (m.machineType || '').toLowerCase().includes(term)
       );
@@ -974,19 +1180,41 @@ export const machineryService = {
       currentValue: machineData.currentValue !== '' && machineData.currentValue !== undefined
         ? Number(machineData.currentValue)
         : Number(machineData.purchaseCost) || 0,
-      fuelType: machineData.fuelType || 'Diesel',
+      fuelType: machineData.fuelType || (isDroneType(machineData.machineType) ? 'Battery / Electric' : 'Diesel'),
       status: normalizeStatus(machineData.status || 'Available'),
-      photos: Array.isArray(machineData.photos) && machineData.photos.length > 0 ? machineData.photos : [SAMPLE_PHOTOS.tractor],
+      photos: Array.isArray(machineData.photos) && machineData.photos.length > 0
+        ? machineData.photos
+        : [getDefaultPhotoForType(machineData.machineType)],
       modelNumber: machineData.modelNumber ? machineData.modelNumber.trim() : '',
       manufacturer: machineData.manufacturer ? machineData.manufacturer.trim() : '',
-      notes: machineData.notes ? machineData.notes.trim() : ''
+      notes: machineData.notes ? machineData.notes.trim() : '',
+      serialNumber: machineData.serialNumber ? machineData.serialNumber.trim() : '',
+      tankCapacityLitres: machineData.tankCapacityLitres !== '' && machineData.tankCapacityLitres !== undefined && machineData.tankCapacityLitres !== null
+        ? Number(machineData.tankCapacityLitres)
+        : null,
+      batteryCapacity: machineData.batteryCapacity ? machineData.batteryCapacity.trim() : '',
+      numberOfBatteries: machineData.numberOfBatteries !== '' && machineData.numberOfBatteries !== undefined && machineData.numberOfBatteries !== null
+        ? Number(machineData.numberOfBatteries)
+        : null,
+      warrantyExpiryDate: machineData.warrantyExpiryDate || null,
+      equipmentPhoto: machineData.equipmentPhoto || '',
+      rentalRate: machineData.rentalRate !== undefined && machineData.rentalRate !== null && machineData.rentalRate !== ''
+        ? Number(machineData.rentalRate)
+        : null,
+      rentalBasis: machineData.rentalBasis || (isDroneType(machineData.machineType) ? 'Acreage-based' : 'Hourly')
+    };
+
+    const apiPayload = {
+      ...payload,
+      photosJson: JSON.stringify(payload.photos || [])
     };
 
     let createdRecord = null;
     try {
-      const res = await api.post('/api/Machinery', payload);
+      const res = await api.post('/api/Machinery', apiPayload);
       if (res.data) createdRecord = normalizeMachine(res.data);
-    } catch {
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       // offline fallback
     }
 
@@ -1023,14 +1251,34 @@ export const machineryService = {
       photos: Array.isArray(machineData.photos) ? machineData.photos : existing.photos,
       modelNumber: machineData.modelNumber !== undefined ? machineData.modelNumber : existing.modelNumber,
       manufacturer: machineData.manufacturer !== undefined ? machineData.manufacturer : existing.manufacturer,
-      notes: machineData.notes !== undefined ? machineData.notes : existing.notes
+      notes: machineData.notes !== undefined ? machineData.notes : existing.notes,
+      serialNumber: machineData.serialNumber !== undefined ? machineData.serialNumber : existing.serialNumber,
+      tankCapacityLitres: machineData.tankCapacityLitres !== undefined
+        ? (machineData.tankCapacityLitres === '' || machineData.tankCapacityLitres === null ? null : Number(machineData.tankCapacityLitres))
+        : existing.tankCapacityLitres,
+      batteryCapacity: machineData.batteryCapacity !== undefined ? machineData.batteryCapacity : existing.batteryCapacity,
+      numberOfBatteries: machineData.numberOfBatteries !== undefined
+        ? (machineData.numberOfBatteries === '' || machineData.numberOfBatteries === null ? null : Number(machineData.numberOfBatteries))
+        : existing.numberOfBatteries,
+      warrantyExpiryDate: machineData.warrantyExpiryDate !== undefined
+        ? (machineData.warrantyExpiryDate || null)
+        : (existing.warrantyExpiryDate || null),
+      equipmentPhoto: machineData.equipmentPhoto !== undefined ? machineData.equipmentPhoto : existing.equipmentPhoto,
+      rentalRate: machineData.rentalRate !== undefined ? machineData.rentalRate : existing.rentalRate,
+      rentalBasis: machineData.rentalBasis !== undefined ? machineData.rentalBasis : existing.rentalBasis
+    };
+
+    const apiPayload = {
+      ...payload,
+      photosJson: JSON.stringify(payload.photos || [])
     };
 
     let updatedRecord = null;
     try {
-      const res = await api.put(`/api/Machinery/${id}`, payload);
+      const res = await api.put(`/api/Machinery/${id}`, apiPayload);
       if (res.data) updatedRecord = normalizeMachine(res.data);
-    } catch {
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       // offline fallback
     }
 
@@ -1048,7 +1296,8 @@ export const machineryService = {
   deleteMachine: async (id) => {
     try {
       await api.delete(`/api/Machinery/${id}`);
-    } catch {
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       // offline fallback
     }
     const list = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine);
@@ -1070,6 +1319,27 @@ export const machineryService = {
   },
 
   getMachinerySummary: async () => {
+    try {
+      const res = await api.get('/api/Machinery/summary');
+      if (res.data) {
+        return {
+          totalMachines: Number(res.data.totalMachines ?? res.data.TotalMachines ?? 0),
+          availableMachines: Number(res.data.availableMachines ?? res.data.AvailableMachines ?? 0),
+          rentedMachines: Number(res.data.rentedMachines ?? res.data.RentedMachines ?? 0),
+          underRepairMachines: Number(res.data.underMaintenanceMachines ?? res.data.UnderMaintenanceMachines ?? 0),
+          retiredMachines: Number(res.data.inactiveMachines ?? res.data.InactiveMachines ?? 0),
+          totalPurchaseCost: Number(res.data.totalPurchaseCost ?? res.data.TotalPurchaseCost ?? 0),
+          totalCurrentValue: Number(res.data.totalCurrentValue ?? res.data.TotalCurrentValue ?? 0),
+          totalExpenseRecords: Number(res.data.totalExpenseRecords ?? res.data.TotalExpenseRecords ?? 0),
+          totalExpenseAmount: Number(res.data.totalExpenseAmount ?? res.data.TotalExpenseAmount ?? 0),
+          totalRentalRevenue: Number(res.data.totalRentalRevenue ?? res.data.TotalRentalRevenue ?? 0)
+        };
+      }
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
+
     const machines = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine);
     const expenses = readStorage(STORAGE_KEY_EXPENSES, SEED_EXPENSES).map(normalizeExpense);
     const rentals = readStorage(STORAGE_KEY_RENTALS, SEED_RENTALS).map(normalizeRental);
@@ -1086,7 +1356,7 @@ export const machineryService = {
       totalExpenseAmount: expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0),
       totalRentalRecords: rentals.length,
       activeRentals: rentals.filter((r) => r.status === 'Active').length,
-      totalRentalRevenue: rentals.reduce((sum, r) => sum + (Number(r.totalCharge) || 0), 0)
+      totalRentalRevenue: rentals.filter((r) => r.status !== 'Cancelled').reduce((sum, r) => sum + (Number(r.totalCharge) || 0), 0)
     };
   },
 
@@ -1094,6 +1364,36 @@ export const machineryService = {
   // 3. FARMER MACHINERY RENTALS CRUD & OVERLAP LOGIC
   // ─────────────────────────────────────────────────────────────────────────
   getRentals: async (params = {}) => {
+    try {
+      const queryParams = {};
+      if (params.search) queryParams.search = params.search;
+      if (params.status && params.status !== 'All') queryParams.status = params.status;
+      if (params.machineryId && params.machineryId !== 'All') queryParams.machineryId = params.machineryId;
+      if (params.farmerId) queryParams.farmerId = params.farmerId;
+
+      const res = await api.get('/api/machinery-rentals', { params: queryParams });
+      const rawData =
+        Array.isArray(res.data)
+          ? res.data
+          : Array.isArray(res.data?.items)
+          ? res.data.items
+          : Array.isArray(res.data?.Items)
+          ? res.data.Items
+          : null;
+
+      if (Array.isArray(rawData)) {
+        const normalized = rawData.map(normalizeRental);
+        normalized.sort((a, b) => new Date(b.startDateTime) - new Date(a.startDateTime));
+        if (!params.search && !params.status && !params.machineryId && !params.farmerId) {
+          writeStorage(STORAGE_KEY_RENTALS, normalized);
+        }
+        return normalized;
+      }
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
+
     let list = readStorage(STORAGE_KEY_RENTALS, SEED_RENTALS).map(normalizeRental);
     list.sort((a, b) => new Date(b.startDateTime) - new Date(a.startDateTime));
 
@@ -1117,6 +1417,13 @@ export const machineryService = {
   },
 
   getRentalById: async (id) => {
+    try {
+      const res = await api.get(`/api/machinery-rentals/${id}`);
+      if (res.data && (res.data.id || res.data.Id)) return normalizeRental(res.data);
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
     const list = readStorage(STORAGE_KEY_RENTALS, SEED_RENTALS).map(normalizeRental);
     return list.find((r) => String(r.id) === String(id)) || null;
   },
@@ -1258,106 +1565,164 @@ export const machineryService = {
 
   createRental: async (rentalData) => {
     // 1. Check overlap validation before creating
-    const check = machineryService.checkMachineAvailability(
-      rentalData.machineryId,
-      rentalData.startDateTime,
-      rentalData.endDateTime
-    );
-    if (!check.available) {
-      throw new Error(check.message);
+    const isTerminalStatus = rentalData.status === 'Completed' || rentalData.status === 'Cancelled';
+    if (!isTerminalStatus) {
+      const check = machineryService.checkMachineAvailability(
+        rentalData.machineryId,
+        rentalData.startDateTime,
+        rentalData.endDateTime
+      );
+      if (!check.available) {
+        throw new Error(check.message);
+      }
     }
 
     const list = readStorage(STORAGE_KEY_RENTALS, SEED_RENTALS).map(normalizeRental);
     const nextId = list.reduce((max, r) => Math.max(max, Number(r.id) || 0), 0) + 1;
     const nextCode = `RNT-${String(nextId).padStart(3, '0')}`;
 
-    const created = normalizeRental({
-      ...rentalData,
-      id: nextId,
-      rentalCode: rentalData.rentalCode || nextCode
-    });
+    const apiPayload = {
+      rentalCode: rentalData.rentalCode || '',
+      machineryId: Number(rentalData.machineryId),
+      machineName: rentalData.machineName || '',
+      farmerId: parseOptionalInt(rentalData.farmerId),
+      farmerName: (rentalData.farmerName || '').trim(),
+      farmerContact: rentalData.farmerContact ? String(rentalData.farmerContact).trim() : null,
+      landArea: rentalData.landArea !== '' && rentalData.landArea !== null && rentalData.landArea !== undefined ? Number(rentalData.landArea) : null,
+      landUnit: rentalData.landUnit || 'Acres',
+      startDateTime: rentalData.startDateTime,
+      endDateTime: rentalData.endDateTime,
+      usageBasis: rentalData.usageBasis || 'Hourly',
+      hourlyDuration: Number(rentalData.hourlyDuration) || 0,
+      rate: Number(rentalData.rate) || 0,
+      totalCharge: Number(rentalData.totalCharge) || 0,
+      purpose: rentalData.purpose ? String(rentalData.purpose).trim() : null,
+      photosJson: Array.isArray(rentalData.photos) ? JSON.stringify(rentalData.photos) : null,
+      notes: rentalData.notes ? String(rentalData.notes).trim() : null,
+      status: rentalData.status || 'Active',
+      paymentStatus: rentalData.paymentStatus || 'Pending',
+      bankAccountId: parseOptionalInt(rentalData.bankAccountId),
+      cashAccountId: parseOptionalInt(rentalData.cashAccountId)
+    };
 
-    const updatedList = [created, ...list];
+    let created = null;
+    try {
+      const res = await api.post('/api/machinery-rentals', apiPayload);
+      if (res.data) created = normalizeRental(res.data);
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
+
+    if (!created) {
+      created = normalizeRental({
+        ...rentalData,
+        id: nextId,
+        rentalCode: rentalData.rentalCode || nextCode
+      });
+    }
+
+    const updatedList = [created, ...list.filter((r) => String(r.id) !== String(created.id))];
     writeStorage(STORAGE_KEY_RENTALS, updatedList);
 
-    // Sync machine status to "Rented/In Use" if rental is Active
-    if (created.status === 'Active') {
-      const allMachines = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine);
-      const mIdx = allMachines.findIndex((m) => String(m.id) === String(created.machineryId));
-      if (mIdx !== -1) {
-        allMachines[mIdx].status = 'Rented/In Use';
-        writeStorage(STORAGE_KEY_MACHINERY, allMachines);
+    // Sync machine status and persist initial rental rate if machine had none
+    const allMachines = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine).map((m) => {
+      if (String(m.id) === String(created.machineryId) && (!m.rentalRate || Number(m.rentalRate) <= 0) && Number(created.rate) > 0) {
+        return { ...m, rentalRate: Number(created.rate), rentalBasis: created.usageBasis || m.rentalBasis || 'Hourly' };
       }
-    }
+      return m;
+    });
+    writeStorage(STORAGE_KEY_MACHINERY, syncMachineStatusesWithRentals(allMachines, updatedList));
 
     return created;
   },
 
   updateRental: async (id, rentalData) => {
-    // Check overlap validation excluding self
-    const check = machineryService.checkMachineAvailability(
-      rentalData.machineryId,
-      rentalData.startDateTime,
-      rentalData.endDateTime,
-      id
-    );
-    if (!check.available) {
-      throw new Error(check.message);
+    const isTerminalStatus = rentalData.status === 'Completed' || rentalData.status === 'Cancelled';
+    if (!isTerminalStatus) {
+      // Check overlap validation excluding self
+      const check = machineryService.checkMachineAvailability(
+        rentalData.machineryId,
+        rentalData.startDateTime,
+        rentalData.endDateTime,
+        id
+      );
+      if (!check.available) {
+        throw new Error(check.message);
+      }
     }
 
     const list = readStorage(STORAGE_KEY_RENTALS, SEED_RENTALS).map(normalizeRental);
     const existing = list.find((r) => String(r.id) === String(id));
     if (!existing) throw new Error('Rental record not found');
 
-    const updated = normalizeRental({
-      ...existing,
-      ...rentalData,
-      id: existing.id
-    });
+    const merged = { ...existing, ...rentalData, id: existing.id };
+    const apiPayload = {
+      id: Number(existing.id) || 0,
+      rentalCode: merged.rentalCode || '',
+      machineryId: Number(merged.machineryId),
+      machineName: merged.machineName || '',
+      farmerId: parseOptionalInt(merged.farmerId),
+      farmerName: (merged.farmerName || '').trim(),
+      farmerContact: merged.farmerContact ? String(merged.farmerContact).trim() : null,
+      landArea: merged.landArea !== '' && merged.landArea !== null && merged.landArea !== undefined ? Number(merged.landArea) : null,
+      landUnit: merged.landUnit || 'Acres',
+      startDateTime: merged.startDateTime,
+      endDateTime: merged.endDateTime,
+      usageBasis: merged.usageBasis || 'Hourly',
+      hourlyDuration: Number(merged.hourlyDuration) || 0,
+      rate: Number(merged.rate) || 0,
+      totalCharge: Number(merged.totalCharge) || 0,
+      purpose: merged.purpose ? String(merged.purpose).trim() : null,
+      photosJson: Array.isArray(merged.photos) ? JSON.stringify(merged.photos) : null,
+      notes: merged.notes ? String(merged.notes).trim() : null,
+      status: merged.status || 'Active',
+      paymentStatus: merged.paymentStatus || 'Pending',
+      bankAccountId: parseOptionalInt(merged.bankAccountId),
+      cashAccountId: parseOptionalInt(merged.cashAccountId)
+    };
+
+    let updated = null;
+    try {
+      const res = await api.put(`/api/machinery-rentals/${id}`, apiPayload);
+      if (res.data) updated = normalizeRental(res.data);
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
+
+    if (!updated) {
+      updated = normalizeRental(merged);
+    }
 
     const updatedList = list.map((r) => (String(r.id) === String(id) ? updated : r));
     writeStorage(STORAGE_KEY_RENTALS, updatedList);
 
-    // Update machine status if completed or active
-    const allMachines = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine);
-    const mIdx = allMachines.findIndex((m) => String(m.id) === String(updated.machineryId));
-    if (mIdx !== -1) {
-      if (updated.status === 'Completed' || updated.status === 'Cancelled') {
-        // Only reset if no other active rental exists for this machine
-        const hasOtherActive = updatedList.some(
-          (r) => String(r.machineryId) === String(updated.machineryId) && r.status === 'Active' && String(r.id) !== String(id)
-        );
-        if (!hasOtherActive) {
-          allMachines[mIdx].status = 'Available';
-          writeStorage(STORAGE_KEY_MACHINERY, allMachines);
-        }
-      } else if (updated.status === 'Active') {
-        allMachines[mIdx].status = 'Rented/In Use';
-        writeStorage(STORAGE_KEY_MACHINERY, allMachines);
+    // Sync machine statuses and persist rental rate if machine had none
+    const allMachines = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine).map((m) => {
+      if (String(m.id) === String(updated.machineryId) && (!m.rentalRate || Number(m.rentalRate) <= 0) && Number(updated.rate) > 0) {
+        return { ...m, rentalRate: Number(updated.rate), rentalBasis: updated.usageBasis || m.rentalBasis || 'Hourly' };
       }
-    }
+      return m;
+    });
+    writeStorage(STORAGE_KEY_MACHINERY, syncMachineStatusesWithRentals(allMachines, updatedList));
 
     return updated;
   },
 
   deleteRental: async (id) => {
+    try {
+      await api.delete(`/api/machinery-rentals/${id}`);
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
     const list = readStorage(STORAGE_KEY_RENTALS, SEED_RENTALS).map(normalizeRental);
-    const target = list.find((r) => String(r.id) === String(id));
     const filtered = list.filter((r) => String(r.id) !== String(id));
     writeStorage(STORAGE_KEY_RENTALS, filtered);
 
-    // If target was active, restore machine status
-    if (target && target.status === 'Active') {
-      const hasOther = filtered.some((r) => String(r.machineryId) === String(target.machineryId) && r.status === 'Active');
-      if (!hasOther) {
-        const allMachines = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine);
-        const mIdx = allMachines.findIndex((m) => String(m.id) === String(target.machineryId));
-        if (mIdx !== -1 && allMachines[mIdx].status === 'Rented/In Use') {
-          allMachines[mIdx].status = 'Available';
-          writeStorage(STORAGE_KEY_MACHINERY, allMachines);
-        }
-      }
-    }
+    const allMachines = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine);
+    writeStorage(STORAGE_KEY_MACHINERY, syncMachineStatusesWithRentals(allMachines, filtered));
     return true;
   },
 
@@ -1367,15 +1732,20 @@ export const machineryService = {
   getAllExpenses: async (params = {}) => {
     try {
       const res = await api.get('/api/machinery-expenses', { params });
-      const items = res.data?.items || res.data?.Items || (Array.isArray(res.data) ? res.data : []);
-      if (Array.isArray(items) && items.length > 0) {
+      const items = res.data?.items ?? res.data?.Items ?? (Array.isArray(res.data) ? res.data : null);
+      if (Array.isArray(items)) {
+        const normalized = items.map(normalizeExpense);
+        if (!params.search && !params.expenseType && !params.machineryId && !params.fromDate && !params.toDate) {
+          writeStorage(STORAGE_KEY_EXPENSES, normalized);
+        }
         return {
-          totalExpenseRecords: items.length,
-          totalAmount: items.reduce((s, x) => s + (Number(x.amount) || 0), 0),
-          items: items.map(normalizeExpense)
+          totalExpenseRecords: Number(res.data?.totalExpenseRecords ?? normalized.length),
+          totalAmount: Number(res.data?.totalAmount ?? normalized.reduce((s, x) => s + (Number(x.amount) || 0), 0)),
+          items: normalized
         };
       }
-    } catch {
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       // offline fallback
     }
 
@@ -1414,6 +1784,13 @@ export const machineryService = {
   },
 
   getExpenseById: async (id) => {
+    try {
+      const res = await api.get(`/api/machinery-expenses/${id}`);
+      if (res.data && (res.data.id || res.data.Id)) return normalizeExpense(res.data);
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
     const list = readStorage(STORAGE_KEY_EXPENSES, SEED_EXPENSES).map(normalizeExpense);
     return list.find((e) => String(e.id) === String(id)) || null;
   },
@@ -1423,13 +1800,60 @@ export const machineryService = {
     const nextId = allExpenses.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
     const nextCode = `EXP-${String(nextId).padStart(3, '0')}`;
 
-    const created = normalizeExpense({
-      ...expenseData,
-      id: nextId,
-      expenseCode: expenseData.expenseCode || nextCode
-    });
+    const receiptUrl =
+      typeof expenseData.receiptPhoto === 'string' &&
+      !expenseData.receiptPhoto.startsWith('data:') &&
+      expenseData.receiptPhoto.length <= 300
+        ? expenseData.receiptPhoto
+        : (typeof expenseData.receiptAttachmentUrl === 'string' && expenseData.receiptAttachmentUrl.length <= 300
+            ? expenseData.receiptAttachmentUrl
+            : null);
 
-    const updatedList = [created, ...allExpenses];
+    const apiPayload = {
+      expenseCode: expenseData.expenseCode || null,
+      machineryId: parseOptionalInt(expenseData.machineryId),
+      machineName: expenseData.machineName || null,
+      expenseType: (expenseData.expenseType || 'Fuel').trim(),
+      date: expenseData.date,
+      amount: Number(expenseData.amount) || 0,
+      quantity: expenseData.quantity !== '' && expenseData.quantity !== null && expenseData.quantity !== undefined ? Number(expenseData.quantity) : null,
+      unit: expenseData.unit ? String(expenseData.unit).trim() : null,
+      supplier: expenseData.supplier ? String(expenseData.supplier).trim() : null,
+      description: expenseData.description ? String(expenseData.description).trim() : null,
+      notes: expenseData.notes ? String(expenseData.notes).trim() : null,
+      receiptAttachmentUrl: receiptUrl,
+      paymentMode: expenseData.paymentMode || null,
+      bankAccountId: parseOptionalInt(expenseData.bankAccountId),
+      cashAccountId: parseOptionalInt(expenseData.cashAccountId),
+      paymentStatus: expenseData.paymentStatus || 'Paid',
+      referenceNo: expenseData.referenceNo || null,
+      operator: expenseData.operator ? String(expenseData.operator).trim() : null,
+      farmerId: parseOptionalInt(expenseData.farmerId),
+      farmId: parseOptionalInt(expenseData.farmId),
+      farmName: expenseData.farmName || null,
+      cropId: parseOptionalInt(expenseData.cropId),
+      cropName: expenseData.cropName || null,
+      remarks: expenseData.remarks ? String(expenseData.remarks).trim() : (expenseData.description ? String(expenseData.description).trim() : null)
+    };
+
+    let created = null;
+    try {
+      const res = await api.post('/api/machinery-expenses', apiPayload);
+      if (res.data) created = normalizeExpense({ ...expenseData, ...res.data });
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
+
+    if (!created) {
+      created = normalizeExpense({
+        ...expenseData,
+        id: nextId,
+        expenseCode: expenseData.expenseCode || nextCode
+      });
+    }
+
+    const updatedList = [created, ...allExpenses.filter((e) => String(e.id) !== String(created.id))];
     writeStorage(STORAGE_KEY_EXPENSES, updatedList);
 
     // Sync machine expense counter
@@ -1449,11 +1873,55 @@ export const machineryService = {
     const existing = allExpenses.find((e) => String(e.id) === String(id));
     if (!existing) throw new Error('Machinery expense record not found');
 
-    const updated = normalizeExpense({
-      ...existing,
-      ...expenseData,
-      id: existing.id
-    });
+    const merged = { ...existing, ...expenseData, id: existing.id };
+    const receiptUrl =
+      typeof merged.receiptPhoto === 'string' &&
+      !merged.receiptPhoto.startsWith('data:') &&
+      merged.receiptPhoto.length <= 300
+        ? merged.receiptPhoto
+        : (typeof merged.receiptAttachmentUrl === 'string' && merged.receiptAttachmentUrl.length <= 300
+            ? merged.receiptAttachmentUrl
+            : null);
+
+    const apiPayload = {
+      expenseCode: merged.expenseCode || null,
+      machineryId: parseOptionalInt(merged.machineryId),
+      machineName: merged.machineName || null,
+      expenseType: (merged.expenseType || 'Fuel').trim(),
+      date: merged.date,
+      amount: Number(merged.amount) || 0,
+      quantity: merged.quantity !== '' && merged.quantity !== null && merged.quantity !== undefined ? Number(merged.quantity) : null,
+      unit: merged.unit ? String(merged.unit).trim() : null,
+      supplier: merged.supplier ? String(merged.supplier).trim() : null,
+      description: merged.description ? String(merged.description).trim() : null,
+      notes: merged.notes ? String(merged.notes).trim() : null,
+      receiptAttachmentUrl: receiptUrl,
+      paymentMode: merged.paymentMode || null,
+      bankAccountId: parseOptionalInt(merged.bankAccountId),
+      cashAccountId: parseOptionalInt(merged.cashAccountId),
+      paymentStatus: merged.paymentStatus || 'Paid',
+      referenceNo: merged.referenceNo || null,
+      operator: merged.operator ? String(merged.operator).trim() : null,
+      farmerId: parseOptionalInt(merged.farmerId),
+      farmId: parseOptionalInt(merged.farmId),
+      farmName: merged.farmName || null,
+      cropId: parseOptionalInt(merged.cropId),
+      cropName: merged.cropName || null,
+      remarks: merged.remarks ? String(merged.remarks).trim() : (merged.description ? String(merged.description).trim() : null)
+    };
+
+    let updated = null;
+    try {
+      const res = await api.put(`/api/machinery-expenses/${id}`, apiPayload);
+      if (res.data) updated = normalizeExpense({ ...merged, ...res.data });
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
+
+    if (!updated) {
+      updated = normalizeExpense(merged);
+    }
 
     const updatedList = allExpenses.map((e) => (String(e.id) === String(id) ? updated : e));
     writeStorage(STORAGE_KEY_EXPENSES, updatedList);
@@ -1461,6 +1929,12 @@ export const machineryService = {
   },
 
   deleteExpense: async (id) => {
+    try {
+      await api.delete(`/api/machinery-expenses/${id}`);
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
     const allExpenses = readStorage(STORAGE_KEY_EXPENSES, SEED_EXPENSES).map(normalizeExpense);
     const filtered = allExpenses.filter((e) => String(e.id) !== String(id));
     writeStorage(STORAGE_KEY_EXPENSES, filtered);
@@ -1468,6 +1942,21 @@ export const machineryService = {
   },
 
   getExpensesForMachine: async (machineryId) => {
+    try {
+      const res = await api.get(`/api/Machinery/${machineryId}/expenses`);
+      const items = res.data?.items ?? res.data?.Items ?? (Array.isArray(res.data) ? res.data : null);
+      if (Array.isArray(items)) {
+        const normalized = items.map(normalizeExpense);
+        return {
+          totalExpenseRecords: Number(res.data?.totalExpenseRecords ?? normalized.length),
+          totalAmount: Number(res.data?.totalAmount ?? normalized.reduce((s, x) => s + (Number(x.amount) || 0), 0)),
+          items: normalized
+        };
+      }
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
     const allExpenses = readStorage(STORAGE_KEY_EXPENSES, SEED_EXPENSES).map(normalizeExpense);
     const filtered = allExpenses.filter((e) => String(e.machineryId) === String(machineryId));
     return {
@@ -1478,6 +1967,15 @@ export const machineryService = {
   },
 
   getExpenseTypes: async () => {
+    try {
+      const res = await api.get('/api/machinery-expenses/types');
+      if (Array.isArray(res.data) && res.data.length > 0) {
+        return res.data;
+      }
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
     return EXPENSE_TYPES;
   },
 
@@ -1485,6 +1983,17 @@ export const machineryService = {
   // 5. FLEET ROI ANALYTICS
   // ─────────────────────────────────────────────────────────────────────────
   getFleetRoi: async () => {
+    try {
+      const res = await api.get('/api/Machinery/roi');
+      const items = res.data?.data ?? (Array.isArray(res.data) ? res.data : null);
+      if (Array.isArray(items)) {
+        return items;
+      }
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      // offline fallback
+    }
+
     const machines = readStorage(STORAGE_KEY_MACHINERY, SEED_MACHINERY).map(normalizeMachine);
     const expenses = readStorage(STORAGE_KEY_EXPENSES, SEED_EXPENSES).map(normalizeExpense);
 

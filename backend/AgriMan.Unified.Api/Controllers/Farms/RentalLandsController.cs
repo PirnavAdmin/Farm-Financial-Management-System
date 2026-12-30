@@ -1,5 +1,6 @@
 using FarmManagementApi.Data;
 using FarmManagementApi.Models;
+using FarmManagementApi.Services.Finance;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -7,11 +8,13 @@ using Microsoft.EntityFrameworkCore;
 namespace FarmManagementApi.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 [Route("api/RentalLand")]
 public class RentalLandsController : ControllerBase
 {
     private const long MaxDocumentSize = 10 * 1024 * 1024;
+    private const int MaxDocumentsPerRental = 5;
     private static readonly HashSet<string> AllowedDocumentExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".pdf", ".doc", ".docx", ".jpg", ".jpeg", ".png"
@@ -26,18 +29,45 @@ public class RentalLandsController : ControllerBase
         _environment = environment;
     }
 
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+
+    private IQueryable<RentalLandRecord> ScopedRentals(FinanceCallerScope scope)
+    {
+        var query = _context.RentalLands.AsQueryable();
+        if (!scope.IsAuthenticated) return query;
+        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+        {
+            var tid = scope.TenantId;
+            query = query.Where(r => r.TenantId == tid);
+        }
+        else
+        {
+            query = query.Where(r => r.TenantId == null);
+        }
+        if (scope.RequiresOwnerFilter)
+        {
+            if (scope.UserId.HasValue && scope.FarmerId.HasValue)
+                query = query.Where(r => r.OwnerUserId == scope.UserId.Value || r.FarmerId == scope.FarmerId.Value);
+            else if (scope.UserId.HasValue)
+                query = query.Where(r => r.OwnerUserId == scope.UserId.Value);
+            else if (scope.FarmerId.HasValue)
+                query = query.Where(r => r.FarmerId == scope.FarmerId.Value);
+            else
+                query = query.Where(_ => false);
+        }
+        return query;
+    }
+
     [HttpGet]
     public async Task<ActionResult<IEnumerable<RentalLandRecord>>> GetAll([FromQuery] int? farmerId = null)
     {
-        var query = _context.RentalLands
+        var query = ScopedRentals(GetScope())
             .Include(r => r.Documents)
-            .AsNoTracking()
-            .AsQueryable();
+            .Include(r => r.CropAllocations)
+            .AsNoTracking();
 
         if (farmerId.HasValue && farmerId.Value > 0)
-        {
             query = query.Where(r => r.FarmerId == farmerId.Value);
-        }
 
         var records = await query.OrderByDescending(r => r.Id).ToListAsync();
         return Ok(records);
@@ -46,24 +76,22 @@ public class RentalLandsController : ControllerBase
     [HttpGet("{id:int}")]
     public async Task<ActionResult<RentalLandRecord>> GetById(int id)
     {
-        var record = await _context.RentalLands
+        var record = await ScopedRentals(GetScope())
             .Include(r => r.Documents)
+            .Include(r => r.CropAllocations)
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == id);
 
-        if (record == null)
-        {
-            return NotFound(new { message = $"Rental land record with ID {id} not found." });
-        }
-
+        if (record == null) return NotFound(new { message = $"Rental land record with ID {id} not found." });
         return Ok(record);
     }
 
     [HttpGet("farmer/{farmerId:int}")]
     public async Task<ActionResult<IEnumerable<RentalLandRecord>>> GetByFarmer(int farmerId)
     {
-        var list = await _context.RentalLands
+        var list = await ScopedRentals(GetScope())
             .Include(r => r.Documents)
+            .Include(r => r.CropAllocations)
             .AsNoTracking()
             .Where(r => r.FarmerId == farmerId)
             .OrderByDescending(r => r.Id)
@@ -73,47 +101,65 @@ public class RentalLandsController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     public async Task<ActionResult<RentalLandRecord>> Create([FromBody] RentalLandRecord model)
     {
+        var scope = GetScope();
         NormalizeAliases(model);
-        var allocationError = await ValidateRentalAllocationAsync(model, excludedRecordId: null);
-        if (allocationError != null)
+        var allocationError = await ValidateRentalAllocationAsync(model, excludedRecordId: null, scope);
+        if (allocationError != null) return BadRequest(new { message = allocationError });
+
+        var record = new RentalLandRecord
         {
-            return BadRequest(new { message = allocationError });
-        }
+            FarmerId = model.FarmerId,
+            TenantName = model.TenantName.Trim(),
+            TenantCountryCode = string.IsNullOrWhiteSpace(model.TenantCountryCode) ? "+91" : model.TenantCountryCode.Trim(),
+            TenantMobile = model.TenantMobile?.Trim() ?? string.Empty,
+            SurveyNumber = model.SurveyNumber?.Trim() ?? string.Empty,
+            LandArea = model.LandArea,
+            AreaUnit = string.IsNullOrWhiteSpace(model.AreaUnit) ? "Acres" : model.AreaUnit.Trim(),
+            Village = model.Village?.Trim() ?? string.Empty,
+            Mandal = model.Mandal?.Trim() ?? string.Empty,
+            District = model.District?.Trim() ?? string.Empty,
+            State = model.State?.Trim() ?? string.Empty,
+            PinCode = model.PinCode?.Trim() ?? string.Empty,
+            RentAmount = model.RentAmount,
+            RentFrequency = string.IsNullOrWhiteSpace(model.RentFrequency) ? "Monthly" : model.RentFrequency.Trim(),
+            LeaseStartDate = model.LeaseStartDate ?? string.Empty,
+            LeaseEndDate = model.LeaseEndDate ?? string.Empty,
+            LeasePeriod = model.LeasePeriod ?? string.Empty,
+            Status = string.IsNullOrWhiteSpace(model.Status) ? "Active" : model.Status.Trim(),
+            Remarks = model.Remarks?.Trim(),
+            OwnerUserId = scope.IsAuthenticated ? scope.UserId : null,
+            TenantId = scope.IsAuthenticated ? scope.TenantId : null,
+            CreatedAt = DateTime.UtcNow
+        };
 
-        model.Id = 0;
-        model.CreatedAt = DateTime.UtcNow;
-        model.Documents = new List<RentalLandDocument>();
-
-        _context.RentalLands.Add(model);
+        _context.RentalLands.Add(record);
         await _context.SaveChangesAsync();
 
-        return CreatedAtAction(nameof(GetById), new { id = model.Id }, model);
+        return CreatedAtAction(nameof(GetById), new { id = record.Id }, record);
     }
 
     [HttpPut("{id:int}")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     public async Task<ActionResult<RentalLandRecord>> Update(int id, [FromBody] RentalLandRecord model)
     {
-        var existingRecord = await _context.RentalLands
+        var scope = GetScope();
+        var existingRecord = await ScopedRentals(scope)
             .Include(r => r.Documents)
+            .Include(r => r.CropAllocations)
             .FirstOrDefaultAsync(r => r.Id == id);
 
-        if (existingRecord == null)
-        {
-            return NotFound(new { message = $"Rental land record with ID {id} not found." });
-        }
+        if (existingRecord == null) return NotFound(new { message = $"Rental land record with ID {id} not found." });
 
         NormalizeAliases(model);
         model.FarmerId ??= existingRecord.FarmerId;
-        var allocationError = await ValidateRentalAllocationAsync(model, excludedRecordId: id);
-        if (allocationError != null)
-        {
-            return BadRequest(new { message = allocationError });
-        }
+        var allocationError = await ValidateRentalAllocationAsync(model, excludedRecordId: id, scope);
+        if (allocationError != null) return BadRequest(new { message = allocationError });
 
         existingRecord.FarmerId = model.FarmerId;
-        existingRecord.TenantName = model.TenantName;
+        existingRecord.TenantName = model.TenantName.Trim();
         existingRecord.TenantCountryCode = model.TenantCountryCode;
         existingRecord.TenantMobile = model.TenantMobile;
         existingRecord.SurveyNumber = model.SurveyNumber;
@@ -137,59 +183,108 @@ public class RentalLandsController : ControllerBase
     }
 
     [HttpDelete("{id:int}")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
     public async Task<IActionResult> Delete(int id)
     {
-        var record = await _context.RentalLands
+        var record = await ScopedRentals(GetScope())
             .Include(r => r.Documents)
             .FirstOrDefaultAsync(r => r.Id == id);
 
-        if (record == null)
-        {
-            return NotFound(new { message = $"Rental land record with ID {id} not found." });
-        }
+        if (record == null) return NotFound(new { message = $"Rental land record with ID {id} not found." });
 
-        foreach (var document in record.Documents)
-        {
-            var filePath = GetDocumentPath(id, document);
-            if (System.IO.File.Exists(filePath))
-            {
-                System.IO.File.Delete(filePath);
-            }
-        }
-
+        var docPaths = record.Documents.Select(d => GetDocumentPath(id, d)).ToList();
         _context.RentalLands.Remove(record);
         await _context.SaveChangesAsync();
+
+        // Delete physical files only AFTER DB deletion commits
+        foreach (var filePath in docPaths)
+        {
+            if (System.IO.File.Exists(filePath)) System.IO.File.Delete(filePath);
+        }
+
         return Ok(new { message = "Rental land record deleted successfully." });
     }
 
-    [Authorize]
+    // =========================================================================
+    // RENTAL LAND CROP ALLOCATIONS CRUD
+    // =========================================================================
+    [HttpGet("{id:int}/crop-allocations")]
+    public async Task<IActionResult> GetCropAllocations(int id)
+    {
+        var exists = await ScopedRentals(GetScope()).AnyAsync(r => r.Id == id);
+        if (!exists) return NotFound(new { message = $"Rental land record with ID {id} not found." });
+
+        var list = await _context.RentalLandCropAllocations
+            .AsNoTracking()
+            .Where(a => a.RentalLandId == id)
+            .OrderByDescending(a => a.Id)
+            .ToListAsync();
+        return Ok(list);
+    }
+
+    [HttpPost("{id:int}/crop-allocations")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
+    public async Task<IActionResult> CreateCropAllocation(int id, [FromBody] RentalLandCropAllocation dto)
+    {
+        var rental = await ScopedRentals(GetScope()).AsNoTracking().FirstOrDefaultAsync(r => r.Id == id);
+        if (rental == null) return NotFound(new { message = $"Rental land record with ID {id} not found." });
+        if (string.IsNullOrWhiteSpace(dto.CropName)) return BadRequest(new { message = "CropName is required." });
+        if (dto.AllocatedArea <= 0) return BadRequest(new { message = "AllocatedArea must be greater than zero." });
+
+        var allocation = new RentalLandCropAllocation
+        {
+            RentalLandId = id,
+            CropId = dto.CropId,
+            CropName = dto.CropName.Trim(),
+            SeasonName = dto.SeasonName?.Trim(),
+            AllocatedArea = dto.AllocatedArea,
+            AreaUnit = string.IsNullOrWhiteSpace(dto.AreaUnit) ? rental.AreaUnit : dto.AreaUnit.Trim(),
+            Remarks = dto.Remarks?.Trim(),
+            CreatedAt = DateTime.UtcNow
+        };
+        _context.RentalLandCropAllocations.Add(allocation);
+        await _context.SaveChangesAsync();
+        return StatusCode(StatusCodes.Status201Created, allocation);
+    }
+
+    [HttpDelete("{id:int}/crop-allocations/{allocationId:int}")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
+    public async Task<IActionResult> DeleteCropAllocation(int id, int allocationId)
+    {
+        var exists = await ScopedRentals(GetScope()).AnyAsync(r => r.Id == id);
+        if (!exists) return NotFound(new { message = $"Rental land record with ID {id} not found." });
+
+        var alloc = await _context.RentalLandCropAllocations.FirstOrDefaultAsync(a => a.Id == allocationId && a.RentalLandId == id);
+        if (alloc == null) return NotFound(new { message = "Crop allocation not found." });
+
+        _context.RentalLandCropAllocations.Remove(alloc);
+        await _context.SaveChangesAsync();
+        return NoContent();
+    }
+
+    // =========================================================================
+    // RENTAL LAND DOCUMENTS
+    // =========================================================================
     [HttpPost("{id:int}/documents")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(MaxDocumentSize + 1024 * 1024)]
     public async Task<ActionResult<RentalLandDocument>> UploadDocument([FromRoute] int id, IFormFile file)
     {
         if (file == null || file.Length == 0)
-        {
             return BadRequest(new { message = "Choose a non-empty agreement file to upload." });
-        }
-
         if (file.Length > MaxDocumentSize)
-        {
             return BadRequest(new { message = "Each agreement file must be 10 MB or smaller." });
-        }
 
         var originalFileName = Path.GetFileName(file.FileName.Replace('\\', '/'));
         var extension = Path.GetExtension(originalFileName);
         if (!AllowedDocumentExtensions.Contains(extension))
-        {
             return BadRequest(new { message = "Agreement files must be PDF, Word, JPG, or PNG files." });
-        }
 
-        var exists = await _context.RentalLands.AnyAsync(r => r.Id == id);
-        if (!exists)
-        {
-            return NotFound(new { message = $"Rental land record with ID {id} not found." });
-        }
+        var rental = await ScopedRentals(GetScope()).Include(r => r.Documents).FirstOrDefaultAsync(r => r.Id == id);
+        if (rental == null) return NotFound(new { message = $"Rental land record with ID {id} not found." });
+        if (rental.Documents.Count >= MaxDocumentsPerRental)
+            return BadRequest(new { message = $"Maximum of {MaxDocumentsPerRental} agreement documents allowed per rental record." });
 
         var document = new RentalLandDocument
         {
@@ -215,26 +310,41 @@ public class RentalLandsController : ControllerBase
         return Ok(document);
     }
 
-    [Authorize]
     [HttpGet("{id:int}/documents/{documentId:guid}")]
     public async Task<IActionResult> DownloadDocument(int id, Guid documentId)
     {
+        var rentalExists = await ScopedRentals(GetScope()).AsNoTracking().AnyAsync(r => r.Id == id);
+        if (!rentalExists) return NotFound(new { message = "Rental agreement document was not found." });
+
         var document = await _context.RentalLandDocuments
             .AsNoTracking()
             .FirstOrDefaultAsync(d => d.RentalLandId == id && d.Id == documentId);
 
-        if (document == null)
-        {
-            return NotFound(new { message = "Rental agreement document was not found." });
-        }
+        if (document == null) return NotFound(new { message = "Rental agreement document was not found." });
 
         var filePath = GetDocumentPath(id, document);
         if (!System.IO.File.Exists(filePath))
-        {
             return NotFound(new { message = "The stored rental agreement file could not be found." });
-        }
 
         return PhysicalFile(filePath, "application/octet-stream", document.FileName);
+    }
+
+    [HttpDelete("{id:int}/documents/{documentId:guid}")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
+    public async Task<IActionResult> DeleteDocument(int id, Guid documentId)
+    {
+        var rentalExists = await ScopedRentals(GetScope()).AsNoTracking().AnyAsync(r => r.Id == id);
+        if (!rentalExists) return NotFound(new { message = "Rental agreement document was not found." });
+
+        var document = await _context.RentalLandDocuments.FirstOrDefaultAsync(d => d.RentalLandId == id && d.Id == documentId);
+        if (document == null) return NotFound(new { message = "Rental agreement document was not found." });
+
+        var filePath = GetDocumentPath(id, document);
+        _context.RentalLandDocuments.Remove(document);
+        await _context.SaveChangesAsync();
+
+        if (System.IO.File.Exists(filePath)) System.IO.File.Delete(filePath);
+        return Ok(new { message = "Rental agreement document deleted." });
     }
 
     private static void NormalizeAliases(RentalLandRecord model)
@@ -247,27 +357,23 @@ public class RentalLandsController : ControllerBase
             model.RentAmount = model.Rent;
     }
 
-    private async Task<string?> ValidateRentalAllocationAsync(RentalLandRecord model, int? excludedRecordId)
+    private async Task<string?> ValidateRentalAllocationAsync(RentalLandRecord model, int? excludedRecordId, FinanceCallerScope scope)
     {
         if (!model.FarmerId.HasValue || model.FarmerId.Value <= 0)
-        {
             return "A valid farmer is required to record rental land.";
-        }
 
-        var farmerTotalAcres = await _context.Farmers
-            .Where(farmer => farmer.Id == model.FarmerId.Value)
-            .Select(farmer => (decimal?)farmer.TotalLand)
-            .FirstOrDefaultAsync();
-        if (!farmerTotalAcres.HasValue)
-        {
+        if (model.RentAmount < 0)
+            return "Rent amount cannot be negative.";
+
+        if (DateTime.TryParse(model.LeaseStartDate, out var start) && DateTime.TryParse(model.LeaseEndDate, out var end) && start > end)
+            return "Lease start date cannot be after lease end date.";
+
+        var farmer = await _context.Farmers.AsNoTracking().FirstOrDefaultAsync(f => f.Id == model.FarmerId.Value);
+        if (farmer == null || !scope.CanAccessRecord(farmer.OwnerUserId, farmer.Id, farmer.TenantId, forWrite: true))
             return "The selected farmer was not found. Refresh the farmer profile and try again.";
-        }
 
         var landArea = decimal.Round(model.LandArea, 2, MidpointRounding.AwayFromZero);
-        if (landArea <= 0)
-        {
-            return "Rental land area must be greater than zero.";
-        }
+        if (landArea <= 0) return "Rental land area must be greater than zero.";
 
         var existingRecords = await _context.RentalLands
             .AsNoTracking()
@@ -275,12 +381,13 @@ public class RentalLandsController : ControllerBase
                 && (!excludedRecordId.HasValue || record.Id != excludedRecordId.Value))
             .Select(record => new { record.LandArea, record.AreaUnit })
             .ToListAsync();
+
         var alreadyAllocatedAcres = existingRecords.Sum(record => ToAcres(record.LandArea, record.AreaUnit));
         var requestedAcres = ToAcres(landArea, model.AreaUnit);
-        if (alreadyAllocatedAcres + requestedAcres > farmerTotalAcres.Value)
+        if (alreadyAllocatedAcres + requestedAcres > farmer.TotalLand)
         {
-            var availableAcres = Math.Max(0, farmerTotalAcres.Value - alreadyAllocatedAcres);
-            return $"Rental land cannot exceed the remaining {availableAcres:0.##} acres of this farmer’s {farmerTotalAcres.Value:0.##} acres.";
+            var availableAcres = Math.Max(0, farmer.TotalLand - alreadyAllocatedAcres);
+            return $"Rental land cannot exceed the remaining {availableAcres:0.##} acres of this farmer’s {farmer.TotalLand:0.##} acres.";
         }
 
         model.LandArea = landArea;

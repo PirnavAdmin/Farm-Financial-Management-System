@@ -1917,14 +1917,9 @@ export default function Expenses() {
       const today = new Date()
       const firstOfMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`
 
-      const [listData, allMetrics, paidList, monthList, pendingList, partialList, overdueList] = await Promise.all([
+      const [listData, allMetrics] = await Promise.all([
         listExpenses(params),
         getExpenseSummary({}).catch(() => null),
-        listExpenses({ status: 'Paid', pageSize: 1 }).catch(() => null),
-        listExpenses({ startDate: firstOfMonth, pageSize: 1 }).catch(() => null),
-        listExpenses({ status: 'Pending', pageSize: 1 }).catch(() => null),
-        listExpenses({ status: 'Partially Paid', pageSize: 500 }).catch(() => null),
-        listExpenses({ status: 'Overdue', pageSize: 1 }).catch(() => null),
       ])
 
       if (reqId !== loadSeqRef.current) return
@@ -1935,8 +1930,23 @@ export default function Expenses() {
       setTotalCount(Number(listData?.totalRecords ?? listData?.totalCount ?? normalized.length) || 0)
       setTotalPages(Number(listData?.totalPages ?? listData?.pageCount) || Math.max(1, Math.ceil(normalized.length / pageSize)))
 
-      const cards = computeSummaryCards(allMetrics || listData, paidList, monthList, pendingList, partialList, overdueList)
-      setSummary(cards)
+      const hasDirectSummary =
+        allMetrics != null &&
+        (allMetrics.paidAmount != null || allMetrics.pendingPayables != null || allMetrics.thisMonthAmount != null)
+
+      if (hasDirectSummary) {
+        setSummary(computeSummaryCards(allMetrics))
+      } else {
+        const [paidList, monthList, pendingList, partialList, overdueList] = await Promise.all([
+          listExpenses({ status: 'Paid', pageSize: 1 }).catch(() => null),
+          listExpenses({ startDate: firstOfMonth, pageSize: 1 }).catch(() => null),
+          listExpenses({ status: 'Pending', pageSize: 1 }).catch(() => null),
+          listExpenses({ status: 'Partially Paid', pageSize: 500 }).catch(() => null),
+          listExpenses({ status: 'Overdue', pageSize: 1 }).catch(() => null),
+        ])
+        if (reqId !== loadSeqRef.current) return
+        setSummary(computeSummaryCards(allMetrics || listData, paidList, monthList, pendingList, partialList, overdueList))
+      }
     } catch (err) {
       if (reqId !== loadSeqRef.current) return
       setLoadError(err.friendlyMessage || err.message || 'Unable to load expenses from the API.')

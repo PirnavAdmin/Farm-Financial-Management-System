@@ -668,6 +668,20 @@ export function buildExpensePayload(formValues, categories = [], farmers = []) {
 
 export function computeSummaryCards(allMetrics, paidMetrics, thisMonthMetrics, pendingMetrics, partialMetrics, overdueMetrics) {
   const totalExpenses = Number(allMetrics?.totalAmount ?? allMetrics?.metrics?.totalAmount ?? 0)
+  const summaryNode = allMetrics?.metrics ?? allMetrics
+
+  // Prefer authoritative single-request fields from GET /api/expenses/summary when present
+  const hasDirectSummary =
+    summaryNode != null &&
+    (summaryNode.paidAmount != null || summaryNode.pendingPayables != null || summaryNode.thisMonthAmount != null)
+
+  if (hasDirectSummary) {
+    const paidExpenses = Math.round(Number(summaryNode.paidAmount ?? 0) * 100) / 100
+    const pendingPayables = Math.round(Number(summaryNode.pendingPayables ?? 0) * 100) / 100
+    const thisMonth = Math.round(Number(summaryNode.thisMonthAmount ?? 0) * 100) / 100
+    return { totalExpenses, paidExpenses, pendingPayables, thisMonth }
+  }
+
   const basePaid = Number(paidMetrics?.totalAmount ?? paidMetrics?.metrics?.totalAmount ?? 0)
   const thisMonth = Number(thisMonthMetrics?.totalAmount ?? thisMonthMetrics?.metrics?.totalAmount ?? 0)
   const pendingAmt = Number(pendingMetrics?.totalAmount ?? pendingMetrics?.metrics?.totalAmount ?? 0)

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using FarmManagementApi.Models;
+using AgriMan.Unified.Api.Models.AiPro;
 
 namespace FarmManagementApi.Data
 {
@@ -18,6 +19,7 @@ namespace FarmManagementApi.Data
         public DbSet<FarmDocument> FarmDocuments => Set<FarmDocument>();
         public DbSet<RentalLandRecord> RentalLands => Set<RentalLandRecord>();
         public DbSet<RentalLandDocument> RentalLandDocuments => Set<RentalLandDocument>();
+        public DbSet<RentalLandCropAllocation> RentalLandCropAllocations => Set<RentalLandCropAllocation>();
         public DbSet<IrrigationSource> IrrigationSources => Set<IrrigationSource>();
         public DbSet<SoilType> SoilTypes => Set<SoilType>();
 
@@ -55,6 +57,7 @@ namespace FarmManagementApi.Data
         public DbSet<CropSeason> CropSeasons => Set<CropSeason>();
         public DbSet<CropVariety> CropVarieties => Set<CropVariety>();
         public DbSet<CropActivity> CropActivities => Set<CropActivity>();
+        public DbSet<CropActivityAttachment> CropActivityAttachments => Set<CropActivityAttachment>();
 
         // 7. Loans & Finance DbSets
         public DbSet<Loan> Loans => Set<Loan>();
@@ -73,6 +76,11 @@ namespace FarmManagementApi.Data
         // 8. Notifications & User Preferences DbSets
         public DbSet<NotificationState> NotificationStates => Set<NotificationState>();
         public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
+        public DbSet<NotificationRecord> NotificationRecords => Set<NotificationRecord>();
+
+        // 9. AGRIMAN AI Pro (Module 22) Conversation & Message Persistence DbSets
+        public DbSet<AiProConversation> AiProConversations => Set<AiProConversation>();
+        public DbSet<AiProChatMessage> AiProChatMessages => Set<AiProChatMessage>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -592,6 +600,7 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.StorageLocation).HasMaxLength(100).HasDefaultValue("Main Warehouse").IsRequired();
                 entity.Property(e => e.CurrentStock).HasColumnType("decimal(18,2)").HasDefaultValue(0);
                 entity.Property(e => e.ReservedStock).HasColumnType("decimal(18,2)").HasDefaultValue(0);
+                entity.Property(e => e.RowVersion).IsConcurrencyToken().HasDefaultValue(1);
                 entity.Property(e => e.LastUpdated).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
 
                 entity.HasOne(i => i.Product)
@@ -676,6 +685,19 @@ namespace FarmManagementApi.Data
                 entity.HasKey(e => e.Id);
                 entity.HasIndex(e => e.RentalLandId);
                 entity.Property(e => e.UploadedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+            });
+
+            modelBuilder.Entity<RentalLandCropAllocation>(entity =>
+            {
+                entity.ToTable("rental_land_crop_allocations");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.RentalLandId);
+                entity.Property(e => e.AllocatedArea).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.HasOne(a => a.RentalLand)
+                      .WithMany(r => r.CropAllocations)
+                      .HasForeignKey(a => a.RentalLandId)
+                      .OnDelete(DeleteBehavior.Cascade);
             });
 
             // ==========================================
@@ -780,6 +802,18 @@ namespace FarmManagementApi.Data
                 entity.Property(e => e.MaterialQuantity).HasColumnType("decimal(18,2)");
                 entity.Property(e => e.StorageLocation).HasMaxLength(100);
                 entity.Property(e => e.StockTransactionNo).HasMaxLength(100);
+            });
+
+            modelBuilder.Entity<CropActivityAttachment>(entity =>
+            {
+                entity.ToTable("crop_activity_attachments");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.CropActivityId);
+                entity.Property(e => e.UploadedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                entity.HasOne(a => a.CropActivity)
+                      .WithMany(c => c.Attachments)
+                      .HasForeignKey(a => a.CropActivityId)
+                      .OnDelete(DeleteBehavior.Cascade);
             });
 
             // ==========================================
@@ -916,6 +950,42 @@ namespace FarmManagementApi.Data
                 entity.HasKey(e => e.Id);
                 entity.HasIndex(e => e.UserId).IsUnique();
             });
+
+            modelBuilder.Entity<NotificationRecord>(entity =>
+            {
+                entity.ToTable("notifications");
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.NotificationKey);
+                entity.HasIndex(e => new { e.UserId, e.TenantId, e.IsDeleted });
+            });
+
+            modelBuilder.Entity<AiProConversation>(entity =>
+            {
+                entity.ToTable("ai_pro_conversations");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Id).HasMaxLength(100);
+                entity.Property(e => e.Title).HasMaxLength(160).IsRequired();
+                entity.Property(e => e.Language).HasMaxLength(10);
+                entity.Property(e => e.TenantId).HasMaxLength(64);
+                entity.HasIndex(e => new { e.UserId, e.TenantId, e.IsDeleted, e.UpdatedAtUtc });
+                entity.HasMany(e => e.Messages)
+                      .WithOne(m => m.Conversation)
+                      .HasForeignKey(m => m.ConversationId)
+                      .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<AiProChatMessage>(entity =>
+            {
+                entity.ToTable("ai_pro_chat_messages");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.ConversationId).HasMaxLength(100).IsRequired();
+                entity.Property(e => e.Role).HasMaxLength(20).IsRequired();
+                entity.Property(e => e.Topic).HasMaxLength(50);
+                entity.Property(e => e.DataSource).HasMaxLength(60);
+                entity.Property(e => e.AttachmentName).HasMaxLength(255);
+                entity.Property(e => e.Feedback).HasMaxLength(10);
+                entity.HasIndex(e => new { e.ConversationId, e.CreatedAtUtc });
+            });
         }
 
         public static async Task EnsureLoanTablesCreatedAsync(FarmDbContext context)
@@ -956,7 +1026,7 @@ CREATE TABLE IF NOT EXISTS `loans` (
     `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `UpdatedAt` DATETIME NULL,
     PRIMARY KEY (`Id`),
-    UNIQUE KEY `UX_loans_LoanNo` (`LoanNo`)
+    UNIQUE KEY `IX_loans_TenantId_LoanNo` (`TenantId`, `LoanNo`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `loan_disbursements` (
@@ -1099,10 +1169,11 @@ CREATE TABLE IF NOT EXISTS `cash_accounts` (
     `CurrentBalance` DECIMAL(18,2) NOT NULL DEFAULT 0,
     `Status` VARCHAR(30) NOT NULL DEFAULT 'Active',
     `Remarks` VARCHAR(500) NULL,
+    `TenantId` VARCHAR(64) NULL,
     `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `UpdatedAt` DATETIME NULL,
     PRIMARY KEY (`Id`),
-    UNIQUE KEY `UX_cash_accounts_AccountCode` (`AccountCode`)
+    UNIQUE KEY `IX_cash_accounts_TenantId_AccountCode` (`TenantId`, `AccountCode`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `payment_modes` (
@@ -1243,21 +1314,45 @@ CREATE TABLE IF NOT EXISTS `bank_account_transactions` (
                 // Seed default Cash Accounts if empty
                 if (!await context.CashAccounts.AnyAsync())
                 {
-                    context.CashAccounts.AddRange(
-                        new CashAccount
-                        {
-                            AccountCode = "CASH-001",
-                            AccountName = "Farm Cash",
-                            Location = "Main Farm Office",
-                            Custodian = "Farm Manager",
-                            OpeningBalance = 25000m,
-                            CurrentBalance = 38500m,
-                            Status = "Active",
-                            Remarks = "Primary petty cash account for field labour wages and local purchases",
-                            CreatedAt = DateTime.UtcNow
-                        }
-                    );
+                    var seededCash = new CashAccount
+                    {
+                        AccountCode = "CASH-001",
+                        AccountName = "Farm Cash",
+                        Location = "Main Farm Office",
+                        Custodian = "Farm Manager",
+                        OpeningBalance = 25000m,
+                        CurrentBalance = 25000m,
+                        Status = "Active",
+                        Remarks = "Primary petty cash account for field labour wages and local purchases",
+                        CreatedAt = DateTime.UtcNow
+                    };
+                    context.CashAccounts.Add(seededCash);
                     await context.SaveChangesAsync();
+
+                    if (!await context.BankAccountTransactions.AnyAsync(t => t.CashAccountId == seededCash.Id))
+                    {
+                        context.BankAccountTransactions.Add(new BankAccountTransaction
+                        {
+                            TransactionNo = $"CSH-OB-{seededCash.Id:D3}",
+                            AccountKind = "Cash",
+                            CashAccountId = seededCash.Id,
+                            AccountName = seededCash.AccountName,
+                            AccountNumber = seededCash.AccountCode,
+                            TransactionDate = seededCash.CreatedAt,
+                            TransactionType = "Opening Balance",
+                            Category = "Cash Account",
+                            Mode = "Opening",
+                            Description = $"Opening cash balance for {seededCash.AccountName}",
+                            Credit = seededCash.OpeningBalance,
+                            Debit = 0m,
+                            RunningBalance = seededCash.OpeningBalance,
+                            Status = "Completed",
+                            Reconciled = true,
+                            ReconciledDate = DateTime.UtcNow,
+                            CreatedAt = DateTime.UtcNow
+                        });
+                        await context.SaveChangesAsync();
+                    }
                 }
 
                 // Seed default Payment Modes if empty
@@ -1281,8 +1376,8 @@ CREATE TABLE IF NOT EXISTS `bank_account_transactions` (
                 {
                     var seededBanks = new[]
                     {
-                        new BankAccount { BankName = "HDFC Bank", AccountName = "AGRIMAN Farm Account", AccountNumber = "50200084821", Ifsc = "HDFC0001042", Branch = "Vijayawada", AccountType = "Current", OpeningBalance = 200000, CurrentBalance = 682450, Status = "Active" },
-                        new BankAccount { BankName = "State Bank of India", AccountName = "Kisan Credit Account", AccountNumber = "31980029141", Ifsc = "SBIN0004128", Branch = "Guntur", AccountType = "Current", OpeningBalance = 150000, CurrentBalance = 312000, Status = "Active" }
+                        new BankAccount { BankName = "HDFC Bank", AccountName = "AGRIMAN Farm Account", AccountNumber = "50200084821", Ifsc = "HDFC0001042", Branch = "Vijayawada", AccountType = "Current", OpeningBalance = 200000, CurrentBalance = 200000, Status = "Active" },
+                        new BankAccount { BankName = "State Bank of India", AccountName = "Kisan Credit Account", AccountNumber = "31980029141", Ifsc = "SBIN0004128", Branch = "Guntur", AccountType = "Current", OpeningBalance = 150000, CurrentBalance = 150000, Status = "Active" }
                     };
                     context.BankAccounts.AddRange(seededBanks);
                     await context.SaveChangesAsync();
@@ -1390,10 +1485,11 @@ CREATE TABLE IF NOT EXISTS `finance_payments` (
     `Status` VARCHAR(30) NOT NULL DEFAULT 'Completed',
     `CancellationReason` VARCHAR(300) NULL,
     `CancelledAt` DATETIME NULL,
+    `TenantId` VARCHAR(64) NULL,
     `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `UpdatedAt` DATETIME NULL,
     PRIMARY KEY (`Id`),
-    UNIQUE KEY `UQ_finance_payments_PaymentNo` (`PaymentNo`),
+    UNIQUE KEY `IX_finance_payments_TenantId_PaymentNo` (`TenantId`, `PaymentNo`),
     KEY `IX_finance_payments_Date` (`Date`),
     KEY `IX_finance_payments_Status` (`Status`),
     KEY `IX_finance_payments_PaymentMode` (`PaymentMode`)
@@ -1434,10 +1530,11 @@ CREATE TABLE IF NOT EXISTS `finance_receipts` (
     `Status` VARCHAR(30) NOT NULL DEFAULT 'Completed',
     `CancellationReason` VARCHAR(300) NULL,
     `CancelledAt` DATETIME NULL,
+    `TenantId` VARCHAR(64) NULL,
     `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `UpdatedAt` DATETIME NULL,
     PRIMARY KEY (`Id`),
-    UNIQUE KEY `UQ_finance_receipts_ReceiptNo` (`ReceiptNo`),
+    UNIQUE KEY `IX_finance_receipts_TenantId_ReceiptNo` (`TenantId`, `ReceiptNo`),
     KEY `IX_finance_receipts_Date` (`Date`),
     KEY `IX_finance_receipts_Status` (`Status`),
     KEY `IX_finance_receipts_PaymentMode` (`PaymentMode`)
@@ -1931,6 +2028,7 @@ CREATE TABLE IF NOT EXISTS `inventory` (
     `StorageLocation` VARCHAR(100) NOT NULL DEFAULT 'Main Warehouse',
     `CurrentStock` DECIMAL(18,2) NOT NULL DEFAULT 0,
     `ReservedStock` DECIMAL(18,2) NOT NULL DEFAULT 0,
+    `RowVersion` INT NOT NULL DEFAULT 1,
     `LastUpdated` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`Id`),
     UNIQUE KEY `UX_inventory_Product_Location` (`ProductId`, `StorageLocation`),
@@ -1993,6 +2091,11 @@ CREATE TABLE IF NOT EXISTS `stock_adjustments` (
                     {
                         await context.Database.ExecuteSqlRawAsync("ALTER TABLE `products` MODIFY COLUMN `ProductName` VARCHAR(150) NULL");
                         await context.Database.ExecuteSqlRawAsync("UPDATE `products` SET `Name` = `ProductName` WHERE (`Name` IS NULL OR `Name` = '') AND `ProductName` IS NOT NULL");
+                    }
+
+                    if (!await ColumnExistsAsync(context, "inventory", "RowVersion"))
+                    {
+                        await context.Database.ExecuteSqlRawAsync("ALTER TABLE `inventory` ADD COLUMN `RowVersion` INT NOT NULL DEFAULT 1");
                     }
                 }
                 catch (Exception ex)
@@ -2076,8 +2179,40 @@ CREATE TABLE IF NOT EXISTS `rental_land_documents` (
     PRIMARY KEY (`Id`),
     KEY `IX_rental_land_documents_RentalLandId` (`RentalLandId`),
     CONSTRAINT `FK_rental_land_documents_rental_lands` FOREIGN KEY (`RentalLandId`) REFERENCES `rental_lands` (`Id`) ON DELETE CASCADE
+CREATE TABLE IF NOT EXISTS `rental_land_crop_allocations` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `RentalLandId` INT NOT NULL,
+    `CropId` INT NULL,
+    `CropName` VARCHAR(150) NOT NULL DEFAULT '',
+    `SeasonName` VARCHAR(100) NOT NULL DEFAULT '',
+    `AllocatedArea` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `AreaUnit` VARCHAR(30) NOT NULL DEFAULT 'Acres',
+    `SowingDate` DATETIME NULL,
+    `ExpectedHarvestDate` DATETIME NULL,
+    `ExpectedYield` DECIMAL(18,2) NULL,
+    `Status` VARCHAR(30) NOT NULL DEFAULT 'Active',
+    `Notes` VARCHAR(500) NULL,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    KEY `IX_rental_land_crop_allocations_RentalLandId` (`RentalLandId`),
+    CONSTRAINT `FK_rental_land_crop_allocations_rental_lands` FOREIGN KEY (`RentalLandId`) REFERENCES `rental_lands` (`Id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `crop_activity_attachments` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `CropActivityId` INT NOT NULL,
+    `FileName` VARCHAR(255) NOT NULL DEFAULT '',
+    `StorageFileName` VARCHAR(255) NOT NULL DEFAULT '',
+    `ContentType` VARCHAR(120) NULL,
+    `FileSize` BIGINT NOT NULL DEFAULT 0,
+    `UploadedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    KEY `IX_crop_activity_attachments_CropActivityId` (`CropActivityId`),
+    CONSTRAINT `FK_crop_activity_attachments_crop_activities` FOREIGN KEY (`CropActivityId`) REFERENCES `crop_activities` (`Id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
                 await context.Database.ExecuteSqlRawAsync(sql);
+                await EnsureColumnExistsAsync(context, "rental_lands", "OwnerUserId", "ALTER TABLE `rental_lands` ADD COLUMN `OwnerUserId` INT NULL");
+                await EnsureColumnExistsAsync(context, "rental_lands", "TenantId", "ALTER TABLE `rental_lands` ADD COLUMN `TenantId` VARCHAR(64) NULL");
             }
             catch (Exception ex)
             {
@@ -2096,8 +2231,10 @@ CREATE TABLE IF NOT EXISTS `notification_states` (
     `NotificationKey` VARCHAR(150) NOT NULL,
     `IsRead` TINYINT(1) NOT NULL DEFAULT 0,
     `IsCleared` TINYINT(1) NOT NULL DEFAULT 0,
+    `IsDeleted` TINYINT(1) NOT NULL DEFAULT 0,
     `ReadAt` DATETIME NULL,
     `ClearedAt` DATETIME NULL,
+    `DeletedAt` DATETIME NULL,
     `FirstSeenAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `UpdatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`Id`),
@@ -2115,12 +2252,86 @@ CREATE TABLE IF NOT EXISTS `notification_preferences` (
     `UpdatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`Id`),
     UNIQUE KEY `UX_notification_preferences_UserId` (`UserId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `notifications` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `NotificationKey` VARCHAR(150) NOT NULL,
+    `UserId` INT NULL,
+    `TenantId` VARCHAR(100) NULL,
+    `Category` VARCHAR(80) NOT NULL DEFAULT 'General',
+    `TypeLabel` VARCHAR(80) NOT NULL DEFAULT 'System Alert',
+    `SourceModule` VARCHAR(80) NOT NULL DEFAULT 'System',
+    `TargetNav` VARCHAR(80) NOT NULL DEFAULT 'Dashboard',
+    `Severity` VARCHAR(30) NOT NULL DEFAULT 'info',
+    `Priority` INT NOT NULL DEFAULT 2,
+    `Icon` VARCHAR(16) NOT NULL DEFAULT '🔔',
+    `Title` VARCHAR(250) NOT NULL,
+    `Message` VARCHAR(1000) NOT NULL,
+    `IsRead` TINYINT(1) NOT NULL DEFAULT 0,
+    `IsDeleted` TINYINT(1) NOT NULL DEFAULT 0,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    KEY `IX_notifications_NotificationKey` (`NotificationKey`),
+    KEY `IX_notifications_User_Tenant_Del` (`UserId`, `TenantId`, `IsDeleted`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
+                await context.Database.ExecuteSqlRawAsync(sql);
+                await EnsureColumnExistsAsync(context, "notification_states", "IsDeleted", "ALTER TABLE `notification_states` ADD COLUMN `IsDeleted` TINYINT(1) NOT NULL DEFAULT 0");
+                await EnsureColumnExistsAsync(context, "notification_states", "DeletedAt", "ALTER TABLE `notification_states` ADD COLUMN `DeletedAt` DATETIME NULL");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[Notifications Schema Ensure Note]: {ex.Message}");
+            }
+        }
+
+        public static async Task EnsureAiProChatSchemaAsync(FarmDbContext context)
+        {
+            if (!context.Database.IsRelational())
+            {
+                return;
+            }
+
+            try
+            {
+                const string sql = @"
+CREATE TABLE IF NOT EXISTS `ai_pro_conversations` (
+    `Id` VARCHAR(100) NOT NULL,
+    `Title` VARCHAR(160) NOT NULL DEFAULT 'New Conversation',
+    `Language` VARCHAR(10) NOT NULL DEFAULT 'en',
+    `UserId` INT NULL,
+    `TenantId` VARCHAR(64) NULL,
+    `IsDeleted` TINYINT(1) NOT NULL DEFAULT 0,
+    `CreatedAtUtc` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `UpdatedAtUtc` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    KEY `IX_ai_pro_conversations_User_Tenant` (`UserId`, `TenantId`, `IsDeleted`, `UpdatedAtUtc`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `ai_pro_chat_messages` (
+    `Id` BIGINT NOT NULL AUTO_INCREMENT,
+    `ConversationId` VARCHAR(100) NOT NULL,
+    `Role` VARCHAR(20) NOT NULL DEFAULT 'user',
+    `Text` LONGTEXT NOT NULL,
+    `Topic` VARCHAR(50) NULL,
+    `DataSource` VARCHAR(60) NULL,
+    `IsLiveData` TINYINT(1) NOT NULL DEFAULT 1,
+    `AttachmentName` VARCHAR(255) NULL,
+    `HighlightsJson` LONGTEXT NULL,
+    `ActionsJson` LONGTEXT NULL,
+    `PendingActionJson` LONGTEXT NULL,
+    `SuggestedFollowUpsJson` LONGTEXT NULL,
+    `Feedback` VARCHAR(10) NULL,
+    `CreatedAtUtc` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    KEY `IX_ai_pro_chat_messages_Conv_Created` (`ConversationId`, `CreatedAtUtc`),
+    CONSTRAINT `FK_ai_pro_chat_messages_Conversation` FOREIGN KEY (`ConversationId`) REFERENCES `ai_pro_conversations` (`Id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
                 await context.Database.ExecuteSqlRawAsync(sql);
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"[Notifications Schema Ensure Note]: {ex.Message}");
+                Console.WriteLine($"[AiPro Chat Schema Ensure Note]: {ex.Message}");
             }
         }
 
@@ -2199,12 +2410,54 @@ CREATE TABLE IF NOT EXISTS `bank_reconciliations` (
 
             try
             {
-                var idxRows = await context.Database
-                    .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'bank_accounts' AND COLUMN_NAME = 'AccountNumber' AND NON_UNIQUE = 0")
-                    .ToListAsync();
-                if (idxRows.FirstOrDefault() == 0)
+                // Replace legacy global unique indexes with tenant-scoped composite unique indexes
+                var legacyIndexes = new (string Table, string IndexName)[]
                 {
-                    await context.Database.ExecuteSqlRawAsync("ALTER TABLE `bank_accounts` ADD UNIQUE KEY `UX_bank_accounts_AccountNumber` (`AccountNumber`)");
+                    ("bank_accounts", "UX_bank_accounts_AccountNumber"),
+                    ("bank_accounts", "IX_bank_accounts_AccountNumber"),
+                    ("cash_accounts", "UX_cash_accounts_AccountCode"),
+                    ("cash_accounts", "IX_cash_accounts_AccountCode"),
+                    ("loans", "UX_loans_LoanNo"),
+                    ("loans", "IX_loans_LoanNo"),
+                    ("finance_payments", "UQ_finance_payments_PaymentNo"),
+                    ("finance_payments", "IX_finance_payments_PaymentNo"),
+                    ("finance_receipts", "UQ_finance_receipts_ReceiptNo"),
+                    ("finance_receipts", "IX_finance_receipts_ReceiptNo")
+                };
+
+                foreach (var (tbl, idx) in legacyIndexes)
+                {
+                    var hasLegacy = await context.Database
+                        .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = {tbl} AND INDEX_NAME = {idx}")
+                        .ToListAsync();
+                    if (hasLegacy.FirstOrDefault() > 0)
+                    {
+#pragma warning disable EF1002 // Constant internal schema alignment DDL
+                        await context.Database.ExecuteSqlRawAsync($"ALTER TABLE `{tbl}` DROP INDEX `{idx}`");
+#pragma warning restore EF1002
+                    }
+                }
+
+                var compositeIndexes = new (string Table, string IndexName, string Columns)[]
+                {
+                    ("bank_accounts", "IX_bank_accounts_TenantId_AccountNumber", "`TenantId`, `AccountNumber`"),
+                    ("cash_accounts", "IX_cash_accounts_TenantId_AccountCode", "`TenantId`, `AccountCode`"),
+                    ("loans", "IX_loans_TenantId_LoanNo", "`TenantId`, `LoanNo`"),
+                    ("finance_payments", "IX_finance_payments_TenantId_PaymentNo", "`TenantId`, `PaymentNo`"),
+                    ("finance_receipts", "IX_finance_receipts_TenantId_ReceiptNo", "`TenantId`, `ReceiptNo`")
+                };
+
+                foreach (var (tbl, idx, cols) in compositeIndexes)
+                {
+                    var hasComposite = await context.Database
+                        .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = {tbl} AND INDEX_NAME = {idx}")
+                        .ToListAsync();
+                    if (hasComposite.FirstOrDefault() == 0)
+                    {
+#pragma warning disable EF1002 // Constant internal schema alignment DDL
+                        await context.Database.ExecuteSqlRawAsync($"ALTER TABLE `{tbl}` ADD UNIQUE KEY `{idx}` ({cols})");
+#pragma warning restore EF1002
+                    }
                 }
 
                 var idemIdxRows = await context.Database
@@ -2236,7 +2489,14 @@ CREATE TABLE IF NOT EXISTS `bank_reconciliations` (
                 ("labour_work_types", "owner_user_id", "tenant_id"),
                 ("labour_attendance", "owner_user_id", "tenant_id"),
                 ("labour_payments", "owner_user_id", "tenant_id"),
-                ("income_categories", "OwnerUserId", "TenantId")
+                ("income_categories", "OwnerUserId", "TenantId"),
+                ("crop_varieties", "OwnerUserId", "TenantId"),
+                ("crop_activities", "OwnerUserId", "TenantId"),
+                ("products", "OwnerUserId", "TenantId"),
+                ("inventory", "OwnerUserId", "TenantId"),
+                ("inventory_transactions", "OwnerUserId", "TenantId"),
+                ("stock_adjustments", "OwnerUserId", "TenantId"),
+                ("supplier_transactions", "owner_user_id", "tenant_id")
             };
 
             foreach (var (table, ownerCol, tenantCol) in tables)
@@ -2255,6 +2515,32 @@ CREATE TABLE IF NOT EXISTS `bank_reconciliations` (
                 {
                     Console.WriteLine($"[TenantColumns Schema Note ({table})]: {ex.Message}");
                 }
+            }
+
+            // Extra audit-fix columns on existing tables
+            var extraCols = new (string Table, string Col, string Sql)[]
+            {
+                ("farmer_bank_accounts", "BranchName", "ALTER TABLE `farmer_bank_accounts` ADD COLUMN `BranchName` VARCHAR(120) NULL"),
+                ("farmer_bank_accounts", "PhoneNumber", "ALTER TABLE `farmer_bank_accounts` ADD COLUMN `PhoneNumber` VARCHAR(20) NULL"),
+                ("crops", "FarmId", "ALTER TABLE `crops` ADD COLUMN `FarmId` INT NULL"),
+                ("crops", "CultivatedArea", "ALTER TABLE `crops` ADD COLUMN `CultivatedArea` DECIMAL(18,2) NULL"),
+                ("crops", "PlantingDate", "ALTER TABLE `crops` ADD COLUMN `PlantingDate` DATETIME NULL"),
+                ("crops", "ExpectedHarvestDate", "ALTER TABLE `crops` ADD COLUMN `ExpectedHarvestDate` DATETIME NULL"),
+                ("crops", "Description", "ALTER TABLE `crops` ADD COLUMN `Description` VARCHAR(500) NULL"),
+                ("crop_categories", "Status", "ALTER TABLE `crop_categories` ADD COLUMN `Status` VARCHAR(20) NOT NULL DEFAULT 'Active'"),
+                ("crop_seasons", "SeasonCode", "ALTER TABLE `crop_seasons` ADD COLUMN `SeasonCode` VARCHAR(50) NULL"),
+                ("crop_seasons", "VarietyId", "ALTER TABLE `crop_seasons` ADD COLUMN `VarietyId` INT NULL"),
+                ("crop_seasons", "VarietyName", "ALTER TABLE `crop_seasons` ADD COLUMN `VarietyName` VARCHAR(150) NULL"),
+                ("crop_seasons", "YieldUnit", "ALTER TABLE `crop_seasons` ADD COLUMN `YieldUnit` VARCHAR(30) NULL"),
+                ("labour_attendance", "attendance_status", "ALTER TABLE `labour_attendance` ADD COLUMN `attendance_status` VARCHAR(30) NOT NULL DEFAULT 'Present'"),
+                ("labour_payments", "bank_account_id", "ALTER TABLE `labour_payments` ADD COLUMN `bank_account_id` INT NULL"),
+                ("labour_payments", "cash_account_id", "ALTER TABLE `labour_payments` ADD COLUMN `cash_account_id` INT NULL"),
+                ("labour_payments", "finance_payment_id", "ALTER TABLE `labour_payments` ADD COLUMN `finance_payment_id` INT NULL"),
+                ("products", "ApplicableCrops", "ALTER TABLE `products` ADD COLUMN `ApplicableCrops` VARCHAR(500) NULL")
+            };
+            foreach (var (table, col, sql) in extraCols)
+            {
+                await EnsureColumnExistsAsync(context, table, col, sql);
             }
         }
     }

@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using FarmManagementApi.Data;
 using FarmManagementApi.DTOs;
 using FarmManagementApi.Models;
+using FarmManagementApi.Services;
 using FarmManagementApi.Services.Finance;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -19,10 +20,12 @@ namespace FarmManagementApi.Controllers
     public class SupplierPaymentsController : ControllerBase
     {
         private readonly FarmDbContext _context;
+        private readonly IBankAccountService? _bankAccountService;
 
-        public SupplierPaymentsController(FarmDbContext context)
+        public SupplierPaymentsController(FarmDbContext context, IBankAccountService? bankAccountService = null)
         {
             _context = context;
+            _bankAccountService = bankAccountService;
         }
 
         private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
@@ -140,6 +143,9 @@ namespace FarmManagementApi.Controllers
         [HttpPost]
         public async Task<IActionResult> CreatePayment([FromBody] CreateSupplierPaymentDto dto)
         {
+            if (dto.AmountPaid <= 0)
+                return BadRequest(new { message = "Amount paid must be greater than zero." });
+
             var scope = GetScope();
             var supplier = await _context.Suppliers.FindAsync(dto.SupplierId);
             if (supplier == null || !scope.CanAccessRecord(supplier.OwnerUserId, supplier.FarmerId, supplier.TenantId, forWrite: true))
@@ -152,8 +158,18 @@ namespace FarmManagementApi.Controllers
             var code = dto.PaymentCode?.Trim();
             if (string.IsNullOrWhiteSpace(code))
             {
-                var count = await _context.SupplierPayments.CountAsync();
-                code = $"SPY-{count + 1:D3}";
+                var existingCodes = await _context.SupplierPayments
+                    .AsNoTracking()
+                    .Where(p => p.PaymentCode.StartsWith("SPY-"))
+                    .Select(p => p.PaymentCode)
+                    .ToListAsync();
+                var maxSeq = 0;
+                foreach (var c in existingCodes)
+                {
+                    if (c.Length > 4 && int.TryParse(c.Substring(4), out var n) && n > maxSeq) maxSeq = n;
+                }
+                var maxId = await _context.SupplierPayments.AsNoTracking().Select(p => (long?)p.Id).MaxAsync() ?? 0;
+                code = $"SPY-{Math.Max(maxSeq, (int)maxId) + 1:D3}";
             }
 
             var payment = new SupplierPayment
@@ -174,8 +190,7 @@ namespace FarmManagementApi.Controllers
 
             _context.SupplierPayments.Add(payment);
 
-            // Out-of-the-box enhancement: If this payment references a transaction or if supplier has pending transactions,
-            // we can auto-settle the earliest pending transactions!
+            // Auto-settle earliest pending supplier transactions
             var pendingTxs = await _context.SupplierTransactions
                 .Where(t => t.SupplierId == dto.SupplierId && t.BalanceAmount > 0)
                 .OrderBy(t => t.TransactionDate)
@@ -195,6 +210,23 @@ namespace FarmManagementApi.Controllers
             }
 
             await _context.SaveChangesAsync();
+
+            // Optionally debit linked bank or cash account
+            if (_bankAccountService != null && (dto.BankAccountId.HasValue || dto.CashAccountId.HasValue))
+            {
+                var kind = dto.BankAccountId.HasValue ? "bank" : "cash";
+                var accId = dto.BankAccountId ?? dto.CashAccountId!.Value;
+                await _bankAccountService.RecordMovementAsync(kind, accId, isWithdrawal: true, new CreateBankTransactionDto
+                {
+                    TransactionDate = payment.PaymentDate,
+                    Amount = payment.AmountPaid,
+                    TransactionType = "Withdrawal",
+                    Description = $"Supplier payment {payment.PaymentCode} to {payment.SupplierName}",
+                    ReferenceNo = payment.ReferenceNo ?? payment.PaymentCode,
+                    Category = "Supplier Payment",
+                    Remarks = payment.Notes
+                });
+            }
 
             var response = new SupplierPaymentResponseDto
             {
@@ -223,6 +255,24 @@ namespace FarmManagementApi.Controllers
             var p = await ApplyPaymentScope(_context.SupplierPayments, scope).FirstOrDefaultAsync(x => x.Id == id);
             if (p == null)
                 return NotFound(new { message = $"Payment record with ID {id} not found." });
+
+            // Reverse settlements on supplier transactions in reverse chronological order
+            var settledTxs = await _context.SupplierTransactions
+                .Where(t => t.SupplierId == p.SupplierId && t.PaidAmount > 0)
+                .OrderByDescending(t => t.TransactionDate)
+                .ThenByDescending(t => t.Id)
+                .ToListAsync();
+
+            decimal remainingToReverse = p.AmountPaid;
+            foreach (var tx in settledTxs)
+            {
+                if (remainingToReverse <= 0) break;
+                var revert = Math.Min(remainingToReverse, tx.PaidAmount);
+                tx.PaidAmount -= revert;
+                tx.BalanceAmount = Math.Max(0m, tx.Amount - tx.PaidAmount);
+                tx.PaymentStatus = tx.PaidAmount <= 0 ? "Pending" : (tx.BalanceAmount <= 0 ? "Paid" : "Partially Paid");
+                remainingToReverse -= revert;
+            }
 
             _context.SupplierPayments.Remove(p);
             await _context.SaveChangesAsync();

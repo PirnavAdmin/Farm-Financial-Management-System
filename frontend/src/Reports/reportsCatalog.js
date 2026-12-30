@@ -3,6 +3,8 @@
 // Authoritative catalog for all 26 reports across 3 categories
 // ============================================================================
 
+import { getTodayIST } from './reportDateUtils.js';
+
 export const REPORT_CATEGORIES = [
   {
     id: 'financial',
@@ -36,7 +38,7 @@ export const REPORTS_CATALOG = [
     endpoint: '/api/Reports/financial/daily-income',
     fallbackReason: 'Connected to live /api/Reports/financial/daily-income, /api/sales, and /api/income.',
     defaultFilters: {
-      date: new Date().toISOString().slice(0, 10),
+      date: getTodayIST(),
       farm: 'All Farms',
       crop: 'All Crops',
       paymentMode: 'All Modes'

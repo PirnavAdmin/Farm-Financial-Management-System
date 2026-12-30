@@ -19,22 +19,26 @@ public class HealthController : ControllerBase
     private readonly SalesDbContext _salesDb;
     private readonly MachineryDbContext _machineryDb;
 
+    private readonly IWebHostEnvironment _environment;
+
     public HealthController(
         ApplicationDbContext authDb,
         FarmDbContext farmDb,
         ExpenseDbContext expenseDb,
         SalesDbContext salesDb,
-        MachineryDbContext machineryDb)
+        MachineryDbContext machineryDb,
+        IWebHostEnvironment environment)
     {
         _authDb = authDb;
         _farmDb = farmDb;
         _expenseDb = expenseDb;
         _salesDb = salesDb;
         _machineryDb = machineryDb;
+        _environment = environment;
     }
 
     /// <summary>
-    /// Check Farmersdb SQL Server connectivity and applied EF Core migrations across all 9 unified modules.
+    /// Check MySQL agriman_db connectivity (migration details restricted to Development or Admin callers).
     /// </summary>
     [HttpGet]
     public async Task<IActionResult> Check(CancellationToken cancellationToken)
@@ -45,8 +49,23 @@ public class HealthController : ControllerBase
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new
             {
                 status = "Unhealthy",
-                database = "Farmersdb",
-                server = "NIRANJAN\\SQLEXPRESS"
+                database = "agriman_db",
+                engine = "MySQL 8"
+            });
+        }
+
+        var includeDetails = _environment.IsDevelopment()
+            || (User?.Identity?.IsAuthenticated == true &&
+                (User.IsInRole("Super Admin") || User.IsInRole("SuperAdmin") || User.IsInRole("Administrator") || User.IsInRole("Admin")));
+
+        if (!includeDetails)
+        {
+            return Ok(new
+            {
+                status = "Healthy",
+                timestamp = DateTime.UtcNow,
+                database = "agriman_db",
+                engine = "MySQL 8"
             });
         }
 
@@ -60,8 +79,8 @@ public class HealthController : ControllerBase
         {
             status = "Healthy",
             timestamp = DateTime.UtcNow,
-            database = "Farmersdb",
-            server = "NIRANJAN\\SQLEXPRESS",
+            database = "agriman_db",
+            engine = "MySQL 8",
             appliedMigrations = new
             {
                 auth = authMigrations,

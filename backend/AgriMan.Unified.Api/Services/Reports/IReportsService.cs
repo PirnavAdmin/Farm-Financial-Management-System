@@ -38,6 +38,11 @@ public interface IReportsService
     Task<ReportResponse<ConsumptionReportSummaryDto, ConsumptionReportRowDto>> GetConsumptionReportAsync(ReportQueryParameters query);
     Task<ReportResponse<LowStockReportSummaryDto, LowStockReportRowDto>> GetLowStockReportAsync(ReportQueryParameters query);
 
-    // Unified CSV Export
+    // Filter Metadata
+    Task<object> GetFilterOptionsAsync();
+
+    // Unified CSV, Excel (.xlsx), and PDF Exports for all 26 reports
     Task<(string FileName, byte[] Content)?> ExportReportCsvAsync(string reportKey, ReportQueryParameters query);
+    Task<(string FileName, byte[] Content)?> ExportReportExcelAsync(string reportKey, ReportQueryParameters query);
+    Task<(string FileName, byte[] Content)?> ExportReportPdfAsync(string reportKey, ReportQueryParameters query);
 }

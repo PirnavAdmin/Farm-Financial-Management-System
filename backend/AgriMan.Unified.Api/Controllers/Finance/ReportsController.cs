@@ -45,14 +45,33 @@ public class ReportsController : ControllerBase
     }
 
     /// <summary>
-    /// Export any Module 19 report as a UTF-8 CSV file by report key (e.g. daily-income, pnl, receivables, crop-profit, stock, low-stock).
+    /// Returns tenant-scoped filter dropdown options (farms, crops, seasons, categories, locations, parties).
+    /// </summary>
+    [HttpGet("filter-options")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetFilterOptions()
+    {
+        return Ok(await _reportsService.GetFilterOptionsAsync());
+    }
+
+    /// <summary>
+    /// Export any Module 19 report as CSV (default), Excel (?format=excel|xlsx), or PDF (?format=pdf).
     /// </summary>
     [HttpGet("export/{reportKey}")]
-    [Produces("text/csv")]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> ExportCsv(string reportKey, [FromQuery] ReportQueryParameters query, CancellationToken cancellationToken)
+    public async Task<IActionResult> ExportCsv(
+        string reportKey,
+        [FromQuery] ReportQueryParameters query,
+        [FromQuery] string? format = null,
+        CancellationToken cancellationToken = default)
     {
+        var fmt = (format ?? "csv").Trim().ToLowerInvariant();
+        if (fmt is "excel" or "xlsx")
+            return await ExportExcel(reportKey, query, cancellationToken);
+        if (fmt == "pdf")
+            return await ExportPdf(reportKey, query, cancellationToken);
+
         var normalizedKey = (reportKey ?? string.Empty).Trim().ToLowerInvariant();
         if (normalizedKey is "crop-wise-pnl" or "crop-profitability")
         {
@@ -75,6 +94,76 @@ public class ReportsController : ControllerBase
         }
 
         return File(exported.Value.Content, "text/csv", exported.Value.FileName);
+    }
+
+    /// <summary>
+    /// Export any Module 19 report as an OpenXML Excel (.xlsx) workbook.
+    /// </summary>
+    [HttpGet("export/{reportKey}/excel")]
+    [Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ExportExcel(
+        string reportKey,
+        [FromQuery] ReportQueryParameters query,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedKey = (reportKey ?? string.Empty).Trim().ToLowerInvariant();
+        if (normalizedKey is "crop-wise-pnl" or "crop-profitability")
+        {
+            var bytes = await _cropProfitability.ExportExcelAsync(new CropProfitabilityQueryParameters
+            {
+                Crop = query.Crop,
+                Farm = query.Farm,
+                Season = query.Season,
+                FromDate = query.FromDate,
+                ToDate = query.ToDate
+            }, cancellationToken);
+            return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"agriman_crop_wise_pnl_{DateTime.UtcNow:yyyyMMdd_HHmmss}.xlsx");
+        }
+
+        var exported = await _reportsService.ExportReportExcelAsync(reportKey ?? string.Empty, query);
+        if (exported == null)
+        {
+            return NotFound(new { message = $"Unknown report key '{reportKey}'. Call GET /api/Reports/catalog for valid keys." });
+        }
+
+        return File(exported.Value.Content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", exported.Value.FileName);
+    }
+
+    /// <summary>
+    /// Export any Module 19 report as a formatted PDF (.pdf) document.
+    /// </summary>
+    [HttpGet("export/{reportKey}/pdf")]
+    [Produces("application/pdf")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ExportPdf(
+        string reportKey,
+        [FromQuery] ReportQueryParameters query,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedKey = (reportKey ?? string.Empty).Trim().ToLowerInvariant();
+        if (normalizedKey is "crop-wise-pnl" or "crop-profitability")
+        {
+            var bytes = await _cropProfitability.ExportPdfAsync(new CropProfitabilityQueryParameters
+            {
+                Crop = query.Crop,
+                Farm = query.Farm,
+                Season = query.Season,
+                FromDate = query.FromDate,
+                ToDate = query.ToDate
+            }, cancellationToken);
+            return File(bytes, "application/pdf", $"agriman_crop_wise_pnl_{DateTime.UtcNow:yyyyMMdd_HHmmss}.pdf");
+        }
+
+        var exported = await _reportsService.ExportReportPdfAsync(reportKey ?? string.Empty, query);
+        if (exported == null)
+        {
+            return NotFound(new { message = $"Unknown report key '{reportKey}'. Call GET /api/Reports/catalog for valid keys." });
+        }
+
+        return File(exported.Value.Content, "application/pdf", exported.Value.FileName);
     }
 
     // =========================================================================

@@ -24,7 +24,7 @@ public class SalesDbContext : DbContext
             entity.ToTable("Buyers");
             entity.HasKey(e => e.Id);
 
-            entity.HasIndex(e => e.BuyerCode).IsUnique();
+            entity.HasIndex(e => new { e.TenantId, e.BuyerCode }).IsUnique();
             entity.HasIndex(e => e.BuyerName);
             entity.HasIndex(e => e.Status);
 
@@ -45,7 +45,7 @@ public class SalesDbContext : DbContext
             entity.ToTable("Sales");
             entity.HasKey(e => e.Id);
 
-            entity.HasIndex(e => e.SalesNo).IsUnique();
+            entity.HasIndex(e => new { e.TenantId, e.SalesNo }).IsUnique();
             entity.HasIndex(e => e.SalesDate);
             entity.HasIndex(e => e.Buyer);
             entity.HasIndex(e => e.PaymentStatus);
@@ -147,7 +147,7 @@ public class SalesDbContext : DbContext
             entity.ToTable("SalesPayments");
             entity.HasKey(e => e.Id);
 
-            entity.HasIndex(e => e.PaymentNo).IsUnique();
+            entity.HasIndex(e => new { e.TenantId, e.PaymentNo }).IsUnique();
             entity.HasIndex(e => e.SaleId);
             entity.HasIndex(e => e.SalesNo);
             entity.HasIndex(e => e.Buyer);
@@ -179,7 +179,7 @@ public class SalesDbContext : DbContext
             entity.ToTable("MarketPrices");
             entity.HasKey(e => e.Id);
 
-            entity.HasIndex(e => new { e.PriceDate, e.NormalizedCropKey }).IsUnique();
+            entity.HasIndex(e => new { e.TenantId, e.PriceDate, e.NormalizedCropKey, e.State, e.District }).IsUnique();
             entity.HasIndex(e => e.PriceDate);
 
             entity.Property(e => e.PriceDate).IsRequired().HasMaxLength(20);

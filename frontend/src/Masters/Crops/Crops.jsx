@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { cropService } from '../../services/cropService';
 import { labourService } from '../../services/labourService';
+import { productService } from '../../services/productService';
 import api from '../../services/api';
 import {
   formatDateDDMMYYYY,
@@ -34,9 +35,11 @@ import {
   getCropDurationText,
   getTimeRemainingInfo,
   compareCalendarDates,
+  parseCalendarDate,
   parseAmountValue,
   parseLeadingNumber
 } from '../../utils/cropSeasonTimeline';
+import WorkDateInput from '../../Agriculture/Labour Attendance/WorkDateInput.jsx';
 import { useLocalization } from '../../LocalizationContext.jsx';
 import ComboInput from '../../Sales/ComboInput.jsx';
 import './crops.css';
@@ -214,6 +217,8 @@ function CropsInner({ initialTab = 'crop-management', onNavigate }) {
   const [varietiesList, setVarietiesList] = useState([]);
   const [seasonsList, setSeasonsList] = useState([]);
   const [activitiesList, setActivitiesList] = useState([]);
+  const [farmsList, setFarmsList] = useState([]);
+  const [productsList, setProductsList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -574,6 +579,8 @@ function CropsInner({ initialTab = 'crop-management', onNavigate }) {
     labourWorkers: '',
     machinery: '',
     materialsUsed: '',
+    productId: '',
+    materialQuantity: '',
     totalCost: '',
     status: '',
     supervisor: '',
@@ -619,15 +626,18 @@ function CropsInner({ initialTab = 'crop-management', onNavigate }) {
         const records = Array.isArray(data) ? data : data?.items || data?.results || data?.records || [];
         return { records: Array.isArray(records) ? records : [], error: null };
       }).catch(error => ({ records: [], error }));
-      const [crops, categories, varieties, seasons, activities, farmsResult, landDetailsResult] = await Promise.all([
+      const [crops, categories, varieties, seasons, activities, farmsResult, landDetailsResult, productsRes] = await Promise.all([
         cropService.getCrops(),
         cropService.getCategories(),
         cropService.getVarieties(),
         cropService.getSeasons(),
         cropService.getActivities ? cropService.getActivities() : Promise.resolve([]),
         fetchLandRecords('/api/Farms'),
-        fetchLandRecords('/api/FarmLandDetails')
+        fetchLandRecords('/api/FarmLandDetails'),
+        productService.getProducts().catch(() => [])
       ]);
+      setFarmsList(farmsResult.records || []);
+      setProductsList(Array.isArray(productsRes) ? productsRes : (productsRes?.items || productsRes?.data || []));
       const sourceErrors = [
         farmsResult.error && 'Farm records could not be loaded.',
         landDetailsResult.error && 'Farm land details could not be loaded.',
@@ -816,7 +826,27 @@ function CropsInner({ initialTab = 'crop-management', onNavigate }) {
     safeSeasons.forEach((s) => add(s.cropName || s.crop));
     safeActivities.forEach((a) => add(a.crop));
     safeVarieties.forEach((v) => add(v.cropName));
-    ['Paddy (Rice)', 'Cotton', 'Chilli', 'Groundnut', 'Maize', 'Tomato', 'Sugarcane'].forEach(add);
+    [
+      'Paddy (Rice)', 'Cotton', 'Chilli', 'Groundnut', 'Maize', 'Tomato', 'Sugarcane',
+      // Rice
+      'Basmati', 'Brown Rice', 'Red Rice', 'Black Rice', 'Aromatic Rice', 'Long-Grain Rice', 'Medium-Grain Rice', 'Short-Grain Rice',
+      // Wheat
+      'Bread Wheat', 'Durum Wheat', 'Emmer Wheat', 'Spelt', 'Einkorn', 'Hard Wheat', 'Soft Wheat',
+      // Maize
+      'Dent Corn', 'Flint Corn', 'Sweet Corn', 'Popcorn', 'Waxy Corn', 'Flour Corn', 'Field Corn',
+      // Millets
+      'Pearl Millet', 'Finger Millet (Ragi)', 'Foxtail Millet', 'Proso Millet', 'Little Millet', 'Kodo Millet', 'Barnyard Millet', 'Sorghum (Jowar)',
+      // Pulses
+      'Chickpea', 'Pigeon Pea', 'Mung Bean', 'Urad Bean', 'Lentil', 'Field Pea', 'Cowpea', 'Kidney Bean', 'Black-Eyed Pea', 'Horse Gram', 'Moth Bean', 'Lima Bean',
+      // Oilseeds
+      'Soybean', 'Mustard', 'Sunflower', 'Sesame', 'Rapeseed', 'Safflower', 'Linseed (Flaxseed)', 'Castor', 'Niger Seed',
+      // Vegetables
+      'Potato', 'Onion', 'Garlic', 'Eggplant', 'Okra', 'Cabbage', 'Cauliflower', 'Broccoli', 'Spinach', 'Lettuce', 'Carrot', 'Radish', 'Beetroot', 'Cucumber', 'Pumpkin', 'Bottle Gourd', 'Bitter Gourd', 'Ridge Gourd', 'Green Chilli', 'Capsicum', 'Peas', 'Beans',
+      // Fruits
+      'Mango', 'Banana', 'Guava', 'Papaya', 'Apple', 'Orange', 'Lemon', 'Lime', 'Grape', 'Pomegranate', 'Watermelon', 'Muskmelon', 'Pineapple', 'Jackfruit', 'Litchi', 'Pear', 'Peach', 'Plum', 'Avocado',
+      // Cash crops
+      'Jute', 'Tea', 'Coffee', 'Tobacco', 'Rubber', 'Cocoa', 'Coconut'
+    ].forEach(add);
     return Array.from(seen.values());
   }, [safeCrops, safeSeasons, safeActivities, safeVarieties]);
 
@@ -896,6 +926,69 @@ const resolveCropType = (crop) => {
   return 'Field Crop';
 };
 
+// Helper: Resolve default Variety / Hybrid Name, Duration (Days), and Season for any crop
+const resolveCropVarietyDefaults = (crop) => {
+  const rawName = String(crop?.cropName || crop?.name || '').trim();
+  const name = rawName.toLowerCase();
+
+  const knownMap = [
+    { match: ['paddy', 'rice'], varietyName: 'BPT 5204 (Samba Mahsuri)', durationDays: 145, season: 'Kharif' },
+    { match: ['cotton'], varietyName: 'BT Cotton-2 (Bollgard II)', durationDays: 160, season: 'Kharif' },
+    { match: ['chilli', 'chili'], varietyName: 'Teja Red (G4 Hybrid)', durationDays: 150, season: 'Kharif-Rabi' },
+    { match: ['groundnut', 'peanut'], varietyName: 'TAG-24 (Semi-Dwarf)', durationDays: 110, season: 'Kharif' },
+    { match: ['maize', 'corn'], varietyName: 'Pioneer 3396 Hybrid', durationDays: 105, season: 'Kharif' },
+    { match: ['tomato'], varietyName: 'US 440 Determinate', durationDays: 90, season: 'Rabi' },
+    { match: ['sugarcane'], varietyName: 'Co 86032 (Nayana)', durationDays: 360, season: 'Perennial' },
+    { match: ['apple'], varietyName: 'Royal Delicious', durationDays: 180, season: 'Perennial' },
+    { match: ['potato'], varietyName: 'Kufri Jyoti', durationDays: 85, season: 'Rabi' },
+    { match: ['onion'], varietyName: 'Agrifound Dark Red', durationDays: 120, season: 'Rabi-Kharif' },
+    { match: ['wheat'], varietyName: 'HD-2967', durationDays: 130, season: 'Rabi' },
+    { match: ['turmeric'], varietyName: 'Salem / Duggirala', durationDays: 240, season: 'Kharif' },
+    { match: ['banana'], varietyName: 'Grand Naine (G9)', durationDays: 365, season: 'Perennial' },
+    { match: ['mango'], varietyName: 'Banganapalli / Alphonso', durationDays: 150, season: 'Perennial' },
+    { match: ['soybean'], varietyName: 'JS 335', durationDays: 100, season: 'Kharif' },
+    { match: ['mustard'], varietyName: 'Pusa Bold', durationDays: 125, season: 'Rabi' },
+    { match: ['sunflower'], varietyName: 'KBSH-44', durationDays: 95, season: 'Kharif-Rabi' },
+    { match: ['ginger'], varietyName: 'Nadia / Varada', durationDays: 240, season: 'Kharif' },
+    { match: ['jowar', 'sorghum'], varietyName: 'CSH-16 Hybrid', durationDays: 110, season: 'Kharif-Rabi' },
+    { match: ['bajra', 'millet'], varietyName: 'HHB 67 Improved', durationDays: 75, season: 'Kharif' },
+    { match: ['ragi'], varietyName: 'GPU-28', durationDays: 115, season: 'Kharif' },
+    { match: ['brinjal', 'eggplant'], varietyName: 'Pusa Purple Long', durationDays: 120, season: 'Kharif-Rabi' },
+    { match: ['okra', 'bhendi'], varietyName: 'Arka Anamika', durationDays: 60, season: 'Kharif-Zaid' },
+    { match: ['cabbage'], varietyName: 'Golden Acre', durationDays: 85, season: 'Rabi' },
+    { match: ['cauliflower'], varietyName: 'Pusa Snowball K-1', durationDays: 105, season: 'Rabi' },
+    { match: ['gram', 'chickpea', 'pulse', 'dal'], varietyName: 'JG-11 (Desi)', durationDays: 105, season: 'Rabi' },
+    { match: ['guava'], varietyName: 'Allahabad Safeda', durationDays: 180, season: 'Perennial' },
+    { match: ['citrus', 'lemon', 'orange'], varietyName: 'Nagpur Mandarin', durationDays: 210, season: 'Perennial' },
+    { match: ['tobacco'], varietyName: 'VFC Special', durationDays: 130, season: 'Rabi' }
+  ];
+
+  const matched = knownMap.find((entry) => entry.match.some((kw) => name.includes(kw)));
+  if (matched) {
+    return {
+      varietyName: matched.varietyName,
+      durationDays: matched.durationDays,
+      season: matched.season
+    };
+  }
+
+  const resolvedType = resolveCropType(crop);
+  const defaultSeason =
+    resolvedType === 'Horticulture'
+      ? 'Perennial'
+      : resolvedType === 'Vegetable' || resolvedType === 'Pulses'
+        ? 'Rabi'
+        : 'Kharif';
+  const defaultDuration =
+    resolvedType === 'Horticulture' ? 180 : resolvedType === 'Vegetable' ? 90 : 120;
+
+  return {
+    varietyName: rawName ? `${rawName} (Improved Local)` : 'Improved Local Variety',
+    durationDays: defaultDuration,
+    season: defaultSeason
+  };
+};
+
   // ── Combined Crop Management Dataset (Merging Crop Master & Crop Varieties) ──
   const combinedCropManagementRows = useMemo(() => {
     const rows = [];
@@ -904,6 +997,7 @@ const resolveCropType = (crop) => {
     safeCrops.forEach((c) => {
       const cName = String(c.cropName || '').trim();
       const cId = c.cropCode || (c.id ? `CRP-${String(c.id).padStart(3, '0')}` : 'CRP-001');
+      const defaults = resolveCropVarietyDefaults(c);
 
       // Find all varieties associated with this crop (by cropId or matching cropName)
       const linkedVarieties = safeVarieties.filter((v) => {
@@ -923,16 +1017,16 @@ const resolveCropType = (crop) => {
             cropId: cId,
             cropName: cName,
             cropType: resolvedType,
-            varietyName: v.varietyName || v.name || '—',
-            durationDays: v.durationDays || v.duration || '',
-            season: v.season || 'Kharif',
+            varietyName: v.varietyName || v.name || defaults.varietyName,
+            durationDays: v.durationDays || v.duration || defaults.durationDays,
+            season: v.season || defaults.season,
             status: v.status || c.status || 'Active',
             rawCrop: c,
             rawVariety: v
           });
         });
       } else {
-        // Crop with no variety registered yet
+        // Crop with no variety registered yet — reflect agronomic defaults
         const resolvedType = resolveCropType(c);
         rows.push({
           uniqueKey: `crop-${c.id}-standalone`,
@@ -940,9 +1034,9 @@ const resolveCropType = (crop) => {
           cropId: cId,
           cropName: cName,
           cropType: resolvedType,
-          varietyName: '—',
-          durationDays: '',
-          season: '—',
+          varietyName: defaults.varietyName,
+          durationDays: defaults.durationDays,
+          season: defaults.season,
           status: c.status || 'Active',
           rawCrop: c,
           rawVariety: null
@@ -1055,7 +1149,7 @@ const resolveCropType = (crop) => {
     return acc + num;
   }, 0);
   const totalRevenueNumber = safeSeasons.reduce((acc, curr) => {
-    const clean = String(curr?.expectedRevenue || '').replace(/[^\d]/g, '');
+    const clean = String(curr?.expectedRevenue || '').replace(/[^\d.-]/g, '');
     return acc + (Number(clean) || 0);
   }, 0);
 
@@ -1064,7 +1158,7 @@ const resolveCropType = (crop) => {
   const inProgressActivitiesCount = safeActivities.filter(a => a && a.status === 'In Progress').length;
   const completedActivitiesCount = safeActivities.filter(a => a && a.status === 'Completed').length;
   const totalActivityCost = safeActivities.reduce((acc, curr) => {
-    const clean = String(curr?.totalCost || '').replace(/[^\d]/g, '');
+    const clean = String(curr?.totalCost || '').replace(/[^\d.-]/g, '');
     return acc + (Number(clean) || 0);
   }, 0);
 
@@ -1225,9 +1319,13 @@ const resolveCropType = (crop) => {
       if (s && s.farm && typeof s.farm === 'string') set.add(s.farm.trim());
       if (s && s.farmName && typeof s.farmName === 'string') set.add(s.farmName.trim());
     });
+    (Array.isArray(farmsList) ? farmsList : []).forEach(f => {
+      const name = f?.farmName || f?.name;
+      if (name && typeof name === 'string') set.add(name.trim());
+    });
     ['Farm 1 (South Block)', 'Farm 2 (Canal Belt)', 'Sunrise Farms (East Block)', 'Krishna Delta Parcel', 'Greenfield Farm'].forEach(f => set.add(f));
     return Array.from(set).filter(Boolean);
-  }, [safeCrops, safeSeasons]);
+  }, [safeCrops, safeSeasons, farmsList]);
 
   // Dynamic Tab Meta Information
   const tabMeta = {
@@ -1847,6 +1945,8 @@ const resolveCropType = (crop) => {
         labourWorkers: '',
         machinery: '',
         materialsUsed: '',
+        productId: '',
+        materialQuantity: '',
         totalCost: '',
         status: 'In Progress',
         supervisor: '',
@@ -1943,6 +2043,8 @@ const resolveCropType = (crop) => {
       setActivityFormErrors({});
       setActivityForm({
         ...itemToEdit,
+        productId: itemToEdit.productId ? String(itemToEdit.productId) : '',
+        materialQuantity: itemToEdit.materialQuantity ?? '',
         activityDate: formatDateInputYYYYMMDD(itemToEdit.activityDate),
         attachments: itemToEdit.attachments || []
       });
@@ -1997,21 +2099,27 @@ const resolveCropType = (crop) => {
         }
         if (!seasonForm.sowingDate) {
           errors.sowingDate = 'Sowing date is required.';
+        } else if (!parseCalendarDate(seasonForm.sowingDate)) {
+          errors.sowingDate = 'Please enter a valid sowing date in DD-MM-YYYY format.';
         }
-        if (seasonForm.expectedHarvestDate && seasonForm.sowingDate) {
-          const cmp = compareCalendarDates(seasonForm.expectedHarvestDate, seasonForm.sowingDate);
-          if (cmp === null) {
-            errors.expectedHarvestDate = 'Please enter a valid expected harvest date.';
-          } else if (cmp < 0) {
-            errors.expectedHarvestDate = 'Expected harvest date cannot be earlier than sowing date.';
+        if (seasonForm.expectedHarvestDate) {
+          if (!parseCalendarDate(seasonForm.expectedHarvestDate)) {
+            errors.expectedHarvestDate = 'Please enter a valid expected harvest date in DD-MM-YYYY format.';
+          } else if (seasonForm.sowingDate && parseCalendarDate(seasonForm.sowingDate)) {
+            const cmp = compareCalendarDates(seasonForm.expectedHarvestDate, seasonForm.sowingDate);
+            if (cmp < 0) {
+              errors.expectedHarvestDate = 'Expected harvest date cannot be earlier than sowing date.';
+            }
           }
         }
-        if (seasonForm.actualHarvestDate && seasonForm.sowingDate) {
-          const cmp = compareCalendarDates(seasonForm.actualHarvestDate, seasonForm.sowingDate);
-          if (cmp === null) {
-            errors.actualHarvestDate = 'Please enter a valid actual harvest date.';
-          } else if (cmp < 0) {
-            errors.actualHarvestDate = 'Actual harvest date cannot be earlier than sowing date.';
+        if (seasonForm.actualHarvestDate) {
+          if (!parseCalendarDate(seasonForm.actualHarvestDate)) {
+            errors.actualHarvestDate = 'Please enter a valid actual harvest date in DD-MM-YYYY format.';
+          } else if (seasonForm.sowingDate && parseCalendarDate(seasonForm.sowingDate)) {
+            const cmp = compareCalendarDates(seasonForm.actualHarvestDate, seasonForm.sowingDate);
+            if (cmp < 0) {
+              errors.actualHarvestDate = 'Actual harvest date cannot be earlier than sowing date.';
+            }
           }
         }
         const areaNumber = parseLeadingNumber(seasonForm.area);
@@ -2039,13 +2147,21 @@ const resolveCropType = (crop) => {
         }
         setSeasonFormErrors({});
 
+        const matchedFarm = farmsList.find(f => String(f.id) === String(seasonForm.farmId) || (f.farmName || f.name || '').toLowerCase() === farmVal.toLowerCase());
+        const matchedCrop = safeCrops.find(c => String(c.id) === String(seasonForm.cropId) || (c.cropName || c.name || '').toLowerCase() === cropVal.toLowerCase());
+        const matchedVariety = varietiesList.find(v => (v.varietyName || '').toLowerCase() === String(seasonForm.variety || seasonForm.varietyName || '').trim().toLowerCase());
+
         const recordToSave = {
           ...seasonForm,
           createdAt: editingItem ? (seasonForm.createdAt || seasonForm.CreatedAt) : new Date().toISOString(),
+          farmId: seasonForm.farmId || matchedFarm?.id || 0,
           farm: farmVal,
           farmName: farmVal,
+          cropId: seasonForm.cropId || matchedCrop?.id || 0,
           crop: cropVal,
           cropName: cropVal,
+          varietyId: seasonForm.varietyId || matchedVariety?.id || null,
+          areaAcres: areaNumber,
           status: seasonForm.status || 'In Progress'
         };
         if (editingItem) {
@@ -2109,6 +2225,12 @@ const resolveCropType = (crop) => {
         if (!activityForm.activityDate) {
           errors.activityDate = 'Activity date is required.';
         }
+        if (activityForm.productId) {
+          const qty = Number(activityForm.materialQuantity);
+          if (!activityForm.materialQuantity || !Number.isFinite(qty) || qty <= 0) {
+            errors.materialQuantity = 'Material quantity must be greater than zero when a product is selected.';
+          }
+        }
         if (activityForm.totalCost && String(activityForm.totalCost).trim()) {
           const parsedCost = parseAmountValue(activityForm.totalCost);
           if (parsedCost === null || parsedCost < 0) {
@@ -2122,8 +2244,18 @@ const resolveCropType = (crop) => {
           return;
         }
         setActivityFormErrors({});
+        const matchedProduct = productsList.find(p => String(p.id) === String(activityForm.productId));
+        const matchedActFarm = farmsList.find(f => (f.farmName || f.name || '').toLowerCase() === String(activityForm.farm || '').trim().toLowerCase());
+        const matchedActCrop = safeCrops.find(c => (c.cropName || c.name || '').toLowerCase() === String(activityForm.crop || '').trim().toLowerCase());
+        const matchedActSeason = safeSeasons.find(s => (s.seasonName || s.season || s.seasonCode || '').toLowerCase() === String(activityForm.season || '').trim().toLowerCase());
         const activityToSave = {
           ...activityForm,
+          farmId: activityForm.farmId || matchedActFarm?.id || null,
+          cropId: activityForm.cropId || matchedActCrop?.id || null,
+          seasonId: activityForm.seasonId || matchedActSeason?.id || null,
+          productId: activityForm.productId ? Number(activityForm.productId) : null,
+          materialQuantity: activityForm.productId ? Number(activityForm.materialQuantity) : null,
+          materialsUsed: activityForm.materialsUsed || (matchedProduct ? `${matchedProduct.productName || matchedProduct.name} (${activityForm.materialQuantity} ${matchedProduct.unitName || matchedProduct.unit || ''})`.trim() : ''),
           status: activityForm.status || 'In Progress'
         };
         if (editingItem) {
@@ -2474,7 +2606,9 @@ const resolveCropType = (crop) => {
       {/* 4. Toolbar: Search & Filter Pills */}
       <div className="cr-toolbar">
         <div className="cr-search-wrap">
-          <span className="cr-search-icon">🔍</span>
+          <span className="cr-search-icon" aria-hidden="true">
+            <Search size={15} strokeWidth={2} />
+          </span>
           <input
             type="text"
             className="cr-search"
@@ -2757,17 +2891,16 @@ const resolveCropType = (crop) => {
                 <th><strong>{t('Crop Duration')}</strong></th>
                 <th><strong>{t('Time Remaining')}</strong></th>
                 <th><strong>{t('Yield')}</strong></th>
-                <th><strong>{t('Revenue')}</strong></th>
                 <th><strong>{t('Status')}</strong></th>
                 <th style={{ textAlign: 'center' }}><strong>{t('Actions')}</strong></th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="10" style={{ textAlign: 'center', padding: '32px' }}>{t('Loading seasons...')}</td></tr>
+                <tr><td colSpan="9" style={{ textAlign: 'center', padding: '32px' }}>{t('Loading seasons...')}</td></tr>
               ) : filteredSeasons.length === 0 ? (
                 <tr>
-                  <td colSpan="10" className="cr-empty">
+                  <td colSpan="9" className="cr-empty">
                     <div className="cr-empty-state">
                       <span className="cr-empty-icon">📅</span>
                       <p>{t('No crop season records found')}</p>
@@ -2787,20 +2920,6 @@ const resolveCropType = (crop) => {
                   const actualHarvestText = s.actualHarvestDate ? formatDateDDMMYYYY(s.actualHarvestDate) : null;
                   const cropDurationText = getCropDurationText(s.sowingDate, s.expectedHarvestDate);
                   const timeRemaining = getTimeRemainingInfo(s.expectedHarvestDate, s.status, currentDate);
-                  const sRevenue = typeof s.expectedRevenue === 'number'
-                    ? `₹ ${s.expectedRevenue.toLocaleString('en-IN')}`
-                    : String(s.expectedRevenue || '').startsWith('₹')
-                    ? s.expectedRevenue
-                    : s.expectedRevenue
-                    ? `₹ ${Number(String(s.expectedRevenue).replace(/[^\d]/g, '')).toLocaleString('en-IN')}`
-                    : '—';
-                  const sActualRevenue = typeof s.actualRevenue === 'number'
-                    ? `₹ ${s.actualRevenue.toLocaleString('en-IN')}`
-                    : String(s.actualRevenue || '').startsWith('₹')
-                    ? s.actualRevenue
-                    : s.actualRevenue
-                    ? `₹ ${Number(String(s.actualRevenue).replace(/[^\d]/g, '')).toLocaleString('en-IN')}`
-                    : '—';
 
                   return (
                     <tr key={s.id || sCode}>
@@ -2848,14 +2967,6 @@ const resolveCropType = (crop) => {
                         <div className="cr-stack-cell">
                           <span><strong>Exp:</strong> {s.expectedYield || '—'}</span>
                           <span className="cr-item-meta">Act: {s.actualYield || '—'}</span>
-                        </div>
-                      </td>
-                      <td data-label="Revenue">
-                        <div className="cr-stack-cell">
-                          <span style={{ fontWeight: 700, color: '#15803d' }}>Exp: {sRevenue}</span>
-                          <span className="cr-item-meta" style={{ color: s.actualRevenue ? '#15803d' : '#94a3b8' }}>
-                            Act: {sActualRevenue}
-                          </span>
                         </div>
                       </td>
                       <td data-label="Status">
@@ -3483,12 +3594,12 @@ const resolveCropType = (crop) => {
                 <div className="cr-row-3">
                   <div className="cr-field">
                     <label>{t('Sowing Date')} <span className="cr-req">*</span></label>
-                    <input
-                      type="date"
+                    <WorkDateInput
                       className={seasonFormErrors.sowingDate ? 'err' : ''}
+                      ariaLabel={t('Sowing Date')}
                       value={seasonForm.sowingDate}
-                      onChange={(e) => {
-                        setSeasonForm({ ...seasonForm, sowingDate: e.target.value });
+                      onChange={(val) => {
+                        setSeasonForm({ ...seasonForm, sowingDate: val });
                         setSeasonFormErrors((p) => ({
                           ...p,
                           sowingDate: null,
@@ -3501,12 +3612,12 @@ const resolveCropType = (crop) => {
                   </div>
                   <div className="cr-field">
                     <label>{t('Expected Harvest Date')}</label>
-                    <input
-                      type="date"
+                    <WorkDateInput
                       className={seasonFormErrors.expectedHarvestDate ? 'err' : ''}
+                      ariaLabel={t('Expected Harvest Date')}
                       value={seasonForm.expectedHarvestDate}
-                      onChange={(e) => {
-                        setSeasonForm({ ...seasonForm, expectedHarvestDate: e.target.value });
+                      onChange={(val) => {
+                        setSeasonForm({ ...seasonForm, expectedHarvestDate: val });
                         if (seasonFormErrors.expectedHarvestDate) setSeasonFormErrors((p) => ({ ...p, expectedHarvestDate: null }));
                       }}
                     />
@@ -3514,12 +3625,12 @@ const resolveCropType = (crop) => {
                   </div>
                   <div className="cr-field">
                     <label>{t('Actual Harvest Date')}</label>
-                    <input
-                      type="date"
+                    <WorkDateInput
                       className={seasonFormErrors.actualHarvestDate ? 'err' : ''}
+                      ariaLabel={t('Actual Harvest Date')}
                       value={seasonForm.actualHarvestDate || ''}
-                      onChange={(e) => {
-                        setSeasonForm({ ...seasonForm, actualHarvestDate: e.target.value });
+                      onChange={(val) => {
+                        setSeasonForm({ ...seasonForm, actualHarvestDate: val });
                         if (seasonFormErrors.actualHarvestDate) setSeasonFormErrors((p) => ({ ...p, actualHarvestDate: null }));
                       }}
                     />
@@ -3785,10 +3896,9 @@ const resolveCropType = (crop) => {
                       }}
                     >
                       <option value="">{t('Select Farm Parcel')}</option>
-                      <option value="Farm 1 (South Block)">Farm 1 (South Block)</option>
-                      <option value="Farm 2 (Canal Belt)">Farm 2 (Canal Belt)</option>
-                      <option value="Sunrise Farms (East Block)">Sunrise Farms (East Block)</option>
-                      <option value="Krishna Delta Parcel">Krishna Delta Parcel</option>
+                      {availableFarms.map(f => (
+                        <option key={f} value={f}>{f}</option>
+                      ))}
                     </select>
                     {activityFormErrors.farm && <span className="cr-err">{activityFormErrors.farm}</span>}
                   </div>
@@ -3886,6 +3996,70 @@ const resolveCropType = (crop) => {
                       onChange={(e) => setActivityForm({ ...activityForm, machinery: e.target.value })}
                       placeholder={t('e.g. Mahindra 575 DI Tractor, Power Weeder, Manual')}
                     />
+                  </div>
+                </div>
+
+                <div className="cr-row">
+                  <div className="cr-field">
+                    <label>{t('Input Product (Inventory)')}</label>
+                    <select
+                      value={activityForm.productId || ''}
+                      onChange={(e) => {
+                        const nextProdId = e.target.value;
+                        const prod = productsList.find(p => String(p.id) === String(nextProdId));
+                        setActivityForm({
+                          ...activityForm,
+                          productId: nextProdId,
+                          materialsUsed: prod ? (prod.productName || prod.name || activityForm.materialsUsed) : activityForm.materialsUsed
+                        });
+                        if (activityFormErrors.materialQuantity) setActivityFormErrors((p) => ({ ...p, materialQuantity: null }));
+                      }}
+                    >
+                      <option value="">{t('None / Manual Entry')}</option>
+                      {productsList.map((p) => {
+                        const unit = p.unitName || p.unit || p.Unit || '';
+                        const stock = p.currentStock ?? p.availableStock ?? p.stockQuantity ?? p.quantity ?? null;
+                        return (
+                          <option key={p.id} value={p.id}>
+                            {p.productName || p.name}{unit ? ` (${unit})` : ''}{stock !== null ? ` — Stock: ${stock}` : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                  <div className="cr-field">
+                    <label>
+                      {t('Material Quantity')}
+                      {(() => {
+                        const sel = productsList.find(p => String(p.id) === String(activityForm.productId));
+                        const unit = sel?.unitName || sel?.unit || sel?.Unit || '';
+                        return unit ? ` (${unit})` : '';
+                      })()}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      className={activityFormErrors.materialQuantity ? 'err' : ''}
+                      value={activityForm.materialQuantity ?? ''}
+                      onChange={(e) => {
+                        setActivityForm({ ...activityForm, materialQuantity: e.target.value });
+                        if (activityFormErrors.materialQuantity) setActivityFormErrors((p) => ({ ...p, materialQuantity: null }));
+                      }}
+                      placeholder={t('e.g. 25')}
+                    />
+                    {(() => {
+                      const sel = productsList.find(p => String(p.id) === String(activityForm.productId));
+                      const stock = sel?.currentStock ?? sel?.availableStock ?? sel?.stockQuantity ?? sel?.quantity ?? null;
+                      const unit = sel?.unitName || sel?.unit || sel?.Unit || '';
+                      if (activityFormErrors.materialQuantity) {
+                        return <span className="cr-err">{activityFormErrors.materialQuantity}</span>;
+                      }
+                      if (sel && stock !== null) {
+                        return <span style={{ fontSize: '11px', color: '#64748b' }}>{t('Available stock')}: {stock} {unit}</span>;
+                      }
+                      return null;
+                    })()}
                   </div>
                 </div>
 

@@ -1252,6 +1252,28 @@ export function AuditLogIcon({ className = '', size = 18 }) {
   )
 }
 
+// Settings: Help & Support
+export function HelpSupportIcon({ className = '', size = 18 }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="10" />
+      <path d="M9.3 9a3 3 0 1 1 5.4 1.8c-.8 1.1-2.7 1.4-2.7 3.2" />
+      <circle cx="12" cy="17.5" r=".7" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
 // Generic Submenu Icon Fallback
 export function DefaultSubmenuIcon({ className = '', size = 18 }) {
   return (
@@ -1293,6 +1315,8 @@ export function getMainIcon(label) {
       return NotificationsIcon
     case 'Settings':
       return SettingsIcon
+    case 'Help & Support':
+      return HelpSupportIcon
     default:
       return DashboardIcon
   }
@@ -1445,6 +1469,8 @@ export function getChildIcon(parentLabel, childLabel) {
         return CompanyIcon
       case 'Audit Log':
         return AuditLogIcon
+      case 'Help & Support':
+        return HelpSupportIcon
       default:
         break
     }

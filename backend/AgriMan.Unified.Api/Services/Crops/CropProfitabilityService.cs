@@ -470,6 +470,12 @@ public class CropProfitabilityService : ICropProfitabilityService
         if (hasFarmerFilter)
         {
             var farmerQuery = _farmDb.Farmers.AsNoTracking().AsQueryable();
+            if (callerScope.IsAuthenticated)
+            {
+                farmerQuery = !string.IsNullOrWhiteSpace(callerScope.TenantId)
+                    ? farmerQuery.Where(f => f.TenantId == callerScope.TenantId)
+                    : farmerQuery.Where(f => f.TenantId == null);
+            }
             if (effectiveFarmerId.HasValue)
             {
                 var targetFarmerId = effectiveFarmerId.Value;
@@ -494,11 +500,15 @@ public class CropProfitabilityService : ICropProfitabilityService
                 matchedFarmers.Select(f => f.FarmerName.Trim()).Where(n => n.Length > 0),
                 StringComparer.OrdinalIgnoreCase);
 
+            var farmerFarmsQuery = _farmDb.Farms.AsNoTracking().Where(f => farmerScopedIds.Contains(f.FarmerId));
+            if (callerScope.IsAuthenticated)
+            {
+                farmerFarmsQuery = !string.IsNullOrWhiteSpace(callerScope.TenantId)
+                    ? farmerFarmsQuery.Where(f => f.TenantId == callerScope.TenantId)
+                    : farmerFarmsQuery.Where(f => f.TenantId == null);
+            }
             var farmerFarms = farmerScopedIds.Count > 0
-                ? await _farmDb.Farms
-                    .AsNoTracking()
-                    .Where(f => farmerScopedIds.Contains(f.FarmerId))
-                    .ToListAsync(cancellationToken)
+                ? await farmerFarmsQuery.ToListAsync(cancellationToken)
                 : new List<Farm>();
 
             farmerScopedFarmIds = new HashSet<long>(farmerFarms.Select(f => (long)f.Id));
@@ -512,8 +522,14 @@ public class CropProfitabilityService : ICropProfitabilityService
         bool exactFarmMatch = false;
         if (parameters.FarmId.HasValue)
         {
-            var farmEntity = await _farmDb.Farms
-                .AsNoTracking()
+            var scopedFarmLookup = _farmDb.Farms.AsNoTracking().AsQueryable();
+            if (callerScope.IsAuthenticated)
+            {
+                scopedFarmLookup = !string.IsNullOrWhiteSpace(callerScope.TenantId)
+                    ? scopedFarmLookup.Where(f => f.TenantId == callerScope.TenantId)
+                    : scopedFarmLookup.Where(f => f.TenantId == null);
+            }
+            var farmEntity = await scopedFarmLookup
                 .FirstOrDefaultAsync(f => f.Id == parameters.FarmId.Value, cancellationToken);
             if (farmEntity == null)
             {
@@ -527,15 +543,37 @@ public class CropProfitabilityService : ICropProfitabilityService
             exactFarmMatch = true;
         }
 
-        // Sequential queries on FarmDbContext (EF Core DbContext is not thread-safe for concurrent ops)
-        var masterCrops = await _farmDb.Crops
-            .AsNoTracking()
-            .OrderBy(c => c.Id)
-            .ToListAsync(cancellationToken);
+        // Sequential queries on FarmDbContext (tenant-scoped)
+        var masterCropsQuery = _farmDb.Crops.AsNoTracking().AsQueryable();
+        var farmsQuery = _farmDb.Farms.AsNoTracking().AsQueryable();
+        if (callerScope.IsAuthenticated)
+        {
+            if (!string.IsNullOrWhiteSpace(callerScope.TenantId))
+            {
+                var tid = callerScope.TenantId;
+                masterCropsQuery = masterCropsQuery.Where(c => c.TenantId == null || c.TenantId == tid);
+                farmsQuery = farmsQuery.Where(f => f.TenantId == tid);
+            }
+            else
+            {
+                masterCropsQuery = masterCropsQuery.Where(c => c.TenantId == null);
+                farmsQuery = farmsQuery.Where(f => f.TenantId == null);
+            }
+            if (callerScope.RequiresOwnerFilter)
+            {
+                if (callerScope.UserId.HasValue && callerScope.FarmerId.HasValue)
+                    farmsQuery = farmsQuery.Where(f => f.OwnerUserId == callerScope.UserId.Value || f.FarmerId == callerScope.FarmerId.Value);
+                else if (callerScope.UserId.HasValue)
+                    farmsQuery = farmsQuery.Where(f => f.OwnerUserId == callerScope.UserId.Value);
+                else if (callerScope.FarmerId.HasValue)
+                    farmsQuery = farmsQuery.Where(f => f.FarmerId == callerScope.FarmerId.Value);
+                else
+                    farmsQuery = farmsQuery.Where(_ => false);
+            }
+        }
 
-        var farmsLookup = await _farmDb.Farms
-            .AsNoTracking()
-            .ToDictionaryAsync(f => (long)f.Id, f => f.FarmName.Trim(), cancellationToken);
+        var masterCrops = await masterCropsQuery.OrderBy(c => c.Id).ToListAsync(cancellationToken);
+        var farmsLookup = await farmsQuery.ToDictionaryAsync(f => (long)f.Id, f => f.FarmName.Trim(), cancellationToken);
 
         var seasonsQuery = _farmDb.CropSeasons
             .Include(s => s.Crop)
@@ -543,6 +581,24 @@ public class CropProfitabilityService : ICropProfitabilityService
             .AsNoTracking()
             .Where(s => s.Status != "Cancelled" && s.Status != "Canceled")
             .AsQueryable();
+
+        if (callerScope.IsAuthenticated)
+        {
+            seasonsQuery = !string.IsNullOrWhiteSpace(callerScope.TenantId)
+                ? seasonsQuery.Where(s => s.Farm != null && s.Farm.TenantId == callerScope.TenantId)
+                : seasonsQuery.Where(s => s.Farm != null && s.Farm.TenantId == null);
+            if (callerScope.RequiresOwnerFilter)
+            {
+                if (callerScope.UserId.HasValue && callerScope.FarmerId.HasValue)
+                    seasonsQuery = seasonsQuery.Where(s => s.Farm != null && (s.Farm.OwnerUserId == callerScope.UserId.Value || s.Farm.FarmerId == callerScope.FarmerId.Value));
+                else if (callerScope.UserId.HasValue)
+                    seasonsQuery = seasonsQuery.Where(s => s.Farm != null && s.Farm.OwnerUserId == callerScope.UserId.Value);
+                else if (callerScope.FarmerId.HasValue)
+                    seasonsQuery = seasonsQuery.Where(s => s.Farm != null && s.Farm.FarmerId == callerScope.FarmerId.Value);
+                else
+                    seasonsQuery = seasonsQuery.Where(_ => false);
+            }
+        }
 
         if (farmerScopedIds != null)
         {
@@ -725,7 +781,21 @@ public class CropProfitabilityService : ICropProfitabilityService
         List<LabourAttendance> labourAttendances = new();
         if (parameters.IncludeLabourAttendance)
         {
-            var labourQuery = _farmDb.LabourAttendances.AsNoTracking().AsQueryable();
+            var labourQuery = _farmDb.LabourAttendances.AsNoTracking()
+                .Where(l => l.AttendanceStatus != "Absent" && l.AttendanceStatus != "Not Marked")
+                .AsQueryable();
+            if (callerScope.IsAuthenticated)
+            {
+                labourQuery = !string.IsNullOrWhiteSpace(callerScope.TenantId)
+                    ? labourQuery.Where(l => l.TenantId == callerScope.TenantId)
+                    : labourQuery.Where(l => l.TenantId == null);
+                if (callerScope.RequiresOwnerFilter)
+                {
+                    labourQuery = callerScope.UserId.HasValue
+                        ? labourQuery.Where(l => l.OwnerUserId == callerScope.UserId.Value)
+                        : labourQuery.Where(_ => false);
+                }
+            }
             if (fromDate.HasValue) labourQuery = labourQuery.Where(l => l.AttendanceDate >= fromDate.Value);
             if (toDate.HasValue) labourQuery = labourQuery.Where(l => l.AttendanceDate <= toDate.Value);
             if (resolvedFarmFilter != null)
@@ -748,6 +818,23 @@ public class CropProfitabilityService : ICropProfitabilityService
                 .AsNoTracking()
                 .Where(p => p.CropId.HasValue && p.PaymentStatus != "Cancelled" && p.PaymentStatus != "Canceled")
                 .AsQueryable();
+            if (callerScope.IsAuthenticated)
+            {
+                purchaseQuery = !string.IsNullOrWhiteSpace(callerScope.TenantId)
+                    ? purchaseQuery.Where(p => p.TenantId == callerScope.TenantId)
+                    : purchaseQuery.Where(p => p.TenantId == null);
+                if (callerScope.RequiresOwnerFilter)
+                {
+                    if (callerScope.UserId.HasValue && callerScope.FarmerId.HasValue)
+                        purchaseQuery = purchaseQuery.Where(p => p.OwnerUserId == callerScope.UserId.Value || p.FarmerId == callerScope.FarmerId.Value);
+                    else if (callerScope.UserId.HasValue)
+                        purchaseQuery = purchaseQuery.Where(p => p.OwnerUserId == callerScope.UserId.Value);
+                    else if (callerScope.FarmerId.HasValue)
+                        purchaseQuery = purchaseQuery.Where(p => p.FarmerId == callerScope.FarmerId.Value);
+                    else
+                        purchaseQuery = purchaseQuery.Where(_ => false);
+                }
+            }
             if (fromDate.HasValue) purchaseQuery = purchaseQuery.Where(p => p.PurchaseDate >= fromDate.Value);
             if (toDate.HasValue) purchaseQuery = purchaseQuery.Where(p => p.PurchaseDate <= toDate.Value);
             if (parameters.FarmId.HasValue)
@@ -775,6 +862,18 @@ public class CropProfitabilityService : ICropProfitabilityService
                 .AsNoTracking()
                 .Where(a => a.Status != "Cancelled" && a.Status != "Canceled")
                 .AsQueryable();
+            if (callerScope.IsAuthenticated)
+            {
+                actQuery = !string.IsNullOrWhiteSpace(callerScope.TenantId)
+                    ? actQuery.Where(a => a.TenantId == callerScope.TenantId)
+                    : actQuery.Where(a => a.TenantId == null);
+                if (callerScope.RequiresOwnerFilter)
+                {
+                    actQuery = callerScope.UserId.HasValue
+                        ? actQuery.Where(a => a.OwnerUserId == callerScope.UserId.Value)
+                        : actQuery.Where(_ => false);
+                }
+            }
             if (fromDate.HasValue) actQuery = actQuery.Where(a => a.ActivityDate >= fromDate.Value);
             if (toDate.HasValue) actQuery = actQuery.Where(a => a.ActivityDate <= toDate.Value);
             if (parameters.FarmId.HasValue)
@@ -811,6 +910,12 @@ public class CropProfitabilityService : ICropProfitabilityService
                 .AsNoTracking()
                 .Where(t => t.TransactionType == "StockOut")
                 .AsQueryable();
+            if (callerScope.IsAuthenticated)
+            {
+                invQuery = !string.IsNullOrWhiteSpace(callerScope.TenantId)
+                    ? invQuery.Where(t => t.TenantId == callerScope.TenantId)
+                    : invQuery.Where(t => t.TenantId == null);
+            }
             if (fromDate.HasValue) invQuery = invQuery.Where(t => t.TransactionDate >= fromDate.Value);
             if (toDate.HasValue) invQuery = invQuery.Where(t => t.TransactionDate <= toDate.Value);
 
@@ -930,6 +1035,18 @@ public class CropProfitabilityService : ICropProfitabilityService
                 .AsNoTracking()
                 .Where(m => m.CropId.HasValue || (m.CropName != null && m.CropName != ""))
                 .AsQueryable();
+            if (callerScope.IsAuthenticated)
+            {
+                machQuery = !string.IsNullOrWhiteSpace(callerScope.TenantId)
+                    ? machQuery.Where(m => m.TenantId == callerScope.TenantId)
+                    : machQuery.Where(m => m.TenantId == null);
+                if (callerScope.RequiresOwnerFilter)
+                {
+                    machQuery = callerScope.UserId.HasValue
+                        ? machQuery.Where(m => m.OwnerUserId == callerScope.UserId.Value)
+                        : machQuery.Where(_ => false);
+                }
+            }
             if (fromDate.HasValue) machQuery = machQuery.Where(m => m.Date >= fromDate.Value);
             if (toDate.HasValue) machQuery = machQuery.Where(m => m.Date <= toDate.Value);
 

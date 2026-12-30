@@ -15,6 +15,7 @@ export default function useInventory(screen) {
   const [farmers, setFarmers] = useState([])
   const [farms, setFarms] = useState([])
   const [crops, setCrops] = useState([])
+  const [cropSeasons, setCropSeasons] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -27,6 +28,7 @@ export default function useInventory(screen) {
     setFarmers(data.farmers || [])
     setFarms(data.farms || [])
     setCrops(data.crops || [])
+    setCropSeasons(data.cropSeasons || [])
   }
 
   const reload = useCallback(async () => {
@@ -46,11 +48,12 @@ export default function useInventory(screen) {
 
   useEffect(() => {
     let active = true
-    setLoading(true)
-    setError('')
     loadInventory(screen)
       .then((data) => {
-        if (active) applyData(data)
+        if (active) {
+          setError('')
+          applyData(data)
+        }
       })
       .catch((err) => {
         if (active) {
@@ -71,14 +74,15 @@ export default function useInventory(screen) {
     setSaving(true)
     try {
       const purchaseId = rawRecord?.id ?? rawRecord?.purchaseId
+      let savedRecord
       if (purchaseId) {
-        await updatePurchase(purchaseId, values, inventory, farms, crops, rawRecord, suppliers, farmers)
+        savedRecord = await updatePurchase(purchaseId, values, inventory, farms, crops, rawRecord, suppliers, farmers)
       } else {
-        await createPurchase(values, inventory, farms, crops, suppliers, farmers)
+        savedRecord = await createPurchase(values, inventory, farms, crops, suppliers, farmers)
       }
       await Promise.all([reload(), refreshInventoryData()])
       setError('')
-      return true
+      return savedRecord || true
     } finally {
       savingRef.current = false
       setSaving(false)
@@ -94,5 +98,5 @@ export default function useInventory(screen) {
     throw new Error('Delete is not supported for this inventory screen.')
   }
 
-  return { records, inventory, suppliers, farmers, farms, crops, loading, error, saving, save, remove, reload }
+  return { records, inventory, suppliers, farmers, farms, crops, cropSeasons, loading, error, saving, save, remove, reload }
 }

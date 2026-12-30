@@ -1,4 +1,20 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import {
+  Building2,
+  CheckCircle2,
+  Copy,
+  Download,
+  Eye,
+  FileText,
+  IndianRupee,
+  MoreVertical,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+  X
+} from 'lucide-react';
 import { useLocalization } from '../../LocalizationContext.jsx';
 import {
   supplierService,
@@ -157,9 +173,47 @@ export default function Suppliers({ onNavigate }) {
     });
   }, [suppliersList, searchQuery, statusFilter, typeFilter]);
 
-  // Pagination slice
-  const totalPages = Math.max(1, Math.ceil(filteredSuppliers.length / pageSize));
-  const currentSuppliersPage = filteredSuppliers.slice((page - 1) * pageSize, page * pageSize);
+  // Pagination slice & Sorting
+  const [sortConfig, setSortConfig] = useState({ key: 'code', dir: 'asc' });
+
+  const handleSort = (key) => {
+    setSortConfig((prev) =>
+      prev.key === key
+        ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+        : { key, dir: 'asc' }
+    );
+    setPage(1);
+  };
+
+  const handleCopyText = (label, value, e) => {
+    e.stopPropagation();
+    if (!value) return;
+    navigator.clipboard?.writeText(String(value)).then(() => {
+      showToast(`${label} copied: ${value}`);
+    }).catch(() => {});
+  };
+
+  const sortedSuppliers = useMemo(() => {
+    const list = [...filteredSuppliers];
+    const dir = sortConfig.dir === 'asc' ? 1 : -1;
+    list.sort((a, b) => {
+      if (sortConfig.key === 'openingBalance') {
+        return ((Number(a.openingBalance) || 0) - (Number(b.openingBalance) || 0)) * dir;
+      }
+      if (sortConfig.key === 'name') {
+        const na = String(a.supplierName || a.supplier || '').toLowerCase();
+        const nb = String(b.supplierName || b.supplier || '').toLowerCase();
+        return na.localeCompare(nb) * dir;
+      }
+      const ca = String(a.supplierCode || `SUP-${a.id || 0}`).toLowerCase();
+      const cb = String(b.supplierCode || `SUP-${b.id || 0}`).toLowerCase();
+      return ca.localeCompare(cb, undefined, { numeric: true }) * dir;
+    });
+    return list;
+  }, [filteredSuppliers, sortConfig]);
+
+  const totalPages = Math.max(1, Math.ceil(sortedSuppliers.length / pageSize));
+  const currentSuppliersPage = sortedSuppliers.slice((page - 1) * pageSize, page * pageSize);
 
   // ── Form Validation ────────────────────────────────────────────────────────
   const validateSupplierForm = () => {
@@ -320,8 +374,8 @@ export default function Suppliers({ onNavigate }) {
   };
 
   const summaryCards = useMemo(() => {
-    const card = (label, value, hint, icon, variant = '') => ({
-      label, value, hint, icon, variant
+    const card = (label, value, hint, icon, variant = '', onClick = null, isActiveFilter = false) => ({
+      label, value, hint, icon, variant, onClick, isActiveFilter
     });
 
     const activeSuppliers = filteredSuppliers.filter((supplier) => (
@@ -335,12 +389,46 @@ export default function Suppliers({ onNavigate }) {
     ), 0);
 
     return [
-      card(t('TOTAL SUPPLIERS'), filteredSuppliers.length, `${activeSuppliers.length} ${t('Active vendors')}`, '🏢'),
-      card(t('ACTIVE STATUS'), activeSuppliers.length, `${filteredSuppliers.length - activeSuppliers.length} ${t('Inactive')}`, '✓', 'active'),
-      card(t('OUTSTANDING PAYABLES'), formatINR(totalPayables), t('Net pending settlements'), '₹', 'warning'),
-      card(t('TOTAL PURCHASES INVOICED'), formatINR(totalInvoiced), t('For listed suppliers'), '📑', 'info')
+      card(
+        t('TOTAL SUPPLIERS'),
+        filteredSuppliers.length,
+        `${activeSuppliers.length} ${t('Active vendors')}`,
+        <Building2 size={18} strokeWidth={2} aria-hidden="true" />,
+        '',
+        () => {
+          setStatusFilter('All');
+          setPage(1);
+        },
+        statusFilter === 'All'
+      ),
+      card(
+        t('ACTIVE STATUS'),
+        activeSuppliers.length,
+        `${filteredSuppliers.length - activeSuppliers.length} ${t('Inactive')}`,
+        <CheckCircle2 size={18} strokeWidth={2} aria-hidden="true" />,
+        'active',
+        () => {
+          setStatusFilter((prev) => (prev === 'Active' ? 'All' : 'Active'));
+          setPage(1);
+        },
+        statusFilter === 'Active'
+      ),
+      card(
+        t('OUTSTANDING PAYABLES'),
+        formatINR(totalPayables),
+        t('Opening balance + unpaid invoices'),
+        <IndianRupee size={18} strokeWidth={2} aria-hidden="true" />,
+        'warning'
+      ),
+      card(
+        t('TOTAL PURCHASES INVOICED'),
+        formatINR(totalInvoiced),
+        t('For listed suppliers'),
+        <FileText size={18} strokeWidth={2} aria-hidden="true" />,
+        'info'
+      )
     ];
-  }, [filteredSuppliers, transactionsList, paymentsList, t]);
+  }, [filteredSuppliers, transactionsList, paymentsList, statusFilter, t]);
 
   return (
     <div className="sup-page">
@@ -357,10 +445,12 @@ export default function Suppliers({ onNavigate }) {
         </div>
         <div className="sup-head-actions">
           <button className="sup-btn-secondary" type="button" onClick={handleExportCSV}>
-            <span>⬇</span> {t('Export CSV')}
+            <Download size={14} strokeWidth={2} aria-hidden="true" />
+            {t('Export CSV')}
           </button>
           <button className="sup-btn-primary" type="button" onClick={handleOpenAdd}>
-            <span>＋</span> {t('Add Supplier')}
+            <Plus size={15} strokeWidth={2.5} aria-hidden="true" />
+            {t('Add Supplier')}
           </button>
         </div>
       </div>
@@ -368,7 +458,19 @@ export default function Suppliers({ onNavigate }) {
       {/* ── Summary KPI Cards ─────────────────────────────────────────────── */}
       <div className="sup-stats-grid">
         {summaryCards.map((summary) => (
-          <div className="sup-stat-card" key={summary.label}>
+          <div
+            className={`sup-stat-card ${summary.onClick ? 'clickable' : ''} ${summary.isActiveFilter ? 'selected' : ''}`.trim()}
+            key={summary.label}
+            onClick={summary.onClick || undefined}
+            role={summary.onClick ? 'button' : undefined}
+            tabIndex={summary.onClick ? 0 : undefined}
+            onKeyDown={summary.onClick ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                summary.onClick();
+              }
+            } : undefined}
+          >
             <div className={`sup-stat-icon ${summary.variant}`.trim()}>{summary.icon}</div>
             <div className="sup-stat-info">
               <span className="sup-stat-label">{summary.label}</span>
@@ -384,7 +486,7 @@ export default function Suppliers({ onNavigate }) {
           {/* Toolbar */}
           <div className="sup-toolbar sup-directory-toolbar">
             <div className="sup-search-box">
-              <span>⌕</span>
+              <Search size={15} strokeWidth={2} aria-hidden="true" />
               <input
                 className="sup-search-input"
                 placeholder={t('Search by supplier name, code, mobile, GSTIN, city...')}
@@ -394,6 +496,20 @@ export default function Suppliers({ onNavigate }) {
                   setPage(1);
                 }}
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="sup-search-clear"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setPage(1);
+                  }}
+                  title={t('Clear search')}
+                  aria-label={t('Clear search')}
+                >
+                  <X size={13} strokeWidth={2.2} aria-hidden="true" />
+                </button>
+              )}
             </div>
 
             <div className="sup-directory-filters">
@@ -437,7 +553,8 @@ export default function Suppliers({ onNavigate }) {
                     setPage(1);
                   }}
                 >
-                  ↻ {t('Reset')}
+                  <RotateCcw size={12} strokeWidth={2} aria-hidden="true" />
+                  {t('Reset')}
                 </button>
               )}
             </div>
@@ -448,13 +565,19 @@ export default function Suppliers({ onNavigate }) {
             <table className="sup-table sup-directory-table">
               <thead>
                 <tr>
-                  <th>{t('CODE')}</th>
-                  <th>{t('SUPPLIER NAME & CATEGORY')}</th>
+                  <th className="sup-sortable-th" onClick={() => handleSort('code')}>
+                    {t('CODE')} {sortConfig.key === 'code' ? (sortConfig.dir === 'asc' ? '↑' : '↓') : '↕'}
+                  </th>
+                  <th className="sup-sortable-th" onClick={() => handleSort('name')}>
+                    {t('SUPPLIER NAME & CATEGORY')} {sortConfig.key === 'name' ? (sortConfig.dir === 'asc' ? '↑' : '↓') : '↕'}
+                  </th>
                   <th>{t('MOBILE')}</th>
                   <th>{t('ADDRESS & CITY')}</th>
                   <th>{t('GSTIN')}</th>
                   <th>{t('BANK DETAILS')}</th>
-                  <th>{t('OPENING BAL')}</th>
+                  <th className="sup-sortable-th" onClick={() => handleSort('openingBalance')}>
+                    {t('OPENING BAL')} {sortConfig.key === 'openingBalance' ? (sortConfig.dir === 'asc' ? '↑' : '↓') : '↕'}
+                  </th>
                   <th>{t('STATUS')}</th>
                   <th>{t('ACTIONS')}</th>
                 </tr>
@@ -485,7 +608,12 @@ export default function Suppliers({ onNavigate }) {
                     const isNearBottom = index >= currentSuppliersPage.length - 2 && currentSuppliersPage.length > 2;
 
                     return (
-                      <tr key={s.id}>
+                      <tr
+                        key={s.id}
+                        className="sup-row-clickable"
+                        onClick={() => setViewingSupplier(s)}
+                        title={t('Click to view supplier details')}
+                      >
                         <td>
                           <span className="sup-code-badge">{s.supplierCode || `SUP-${s.id}`}</span>
                         </td>
@@ -498,7 +626,19 @@ export default function Suppliers({ onNavigate }) {
                           </div>
                         </td>
                         <td>
-                          <div>{s.mobile || '—'}</div>
+                          {s.mobile ? (
+                            <button
+                              type="button"
+                              className="sup-copy-inline"
+                              onClick={(e) => handleCopyText('Mobile', s.mobile, e)}
+                              title={t('Click to copy mobile number')}
+                            >
+                              <span>{s.mobile}</span>
+                              <Copy size={11} strokeWidth={2} className="sup-copy-icon" aria-hidden="true" />
+                            </button>
+                          ) : (
+                            '—'
+                          )}
                         </td>
                         <td>
                           <div>{s.address || '—'}</div>
@@ -508,7 +648,14 @@ export default function Suppliers({ onNavigate }) {
                         </td>
                         <td>
                           {s.gstin ? (
-                            <span className="sup-gstin-badge">{s.gstin}</span>
+                            <button
+                              type="button"
+                              className="sup-gstin-badge sup-gstin-copy"
+                              onClick={(e) => handleCopyText('GSTIN', s.gstin, e)}
+                              title={t('Click to copy GSTIN')}
+                            >
+                              {s.gstin}
+                            </button>
                           ) : (
                             <span style={{ color: '#cbd5e1' }}>—</span>
                           )}
@@ -526,7 +673,7 @@ export default function Suppliers({ onNavigate }) {
                         <td>
                           <span className="sup-amount">{formatINR(s.openingBalance)}</span>
                         </td>
-                        <td>
+                        <td onClick={(e) => e.stopPropagation()}>
                           <button
                             className={`sup-status-pill ${s.status === 'Active' ? 'active' : 'inactive'}`}
                             type="button"
@@ -537,7 +684,7 @@ export default function Suppliers({ onNavigate }) {
                             {t(s.status || 'Active')}
                           </button>
                         </td>
-                        <td>
+                        <td onClick={(e) => e.stopPropagation()}>
                           <div className="sup-actions">
                             <button
                               className={`sup-action-btn sup-menu-trigger ${openActionMenuId === s.id ? 'active' : ''}`}
@@ -550,7 +697,7 @@ export default function Suppliers({ onNavigate }) {
                                 setOpenActionMenuId(openActionMenuId === s.id ? null : s.id);
                               }}
                             >
-                              ⋮
+                              <MoreVertical size={15} strokeWidth={2} aria-hidden="true" />
                             </button>
                             {openActionMenuId === s.id && (
                               <div
@@ -565,7 +712,7 @@ export default function Suppliers({ onNavigate }) {
                                     setViewingSupplier(s);
                                   }}
                                 >
-                                  <span className="sup-menu-item-icon">👁</span> {t('View')}
+                                  <Eye size={14} strokeWidth={2} className="sup-menu-item-icon" aria-hidden="true" /> {t('View')}
                                 </button>
                                 <button
                                   type="button"
@@ -575,7 +722,7 @@ export default function Suppliers({ onNavigate }) {
                                     handleOpenEdit(s);
                                   }}
                                 >
-                                  <span className="sup-menu-item-icon">✎</span> {t('Edit')}
+                                  <Pencil size={14} strokeWidth={2} className="sup-menu-item-icon" aria-hidden="true" /> {t('Edit')}
                                 </button>
                                 <button
                                   type="button"
@@ -585,7 +732,7 @@ export default function Suppliers({ onNavigate }) {
                                     setDeleteConfirm({ type: 'supplier', item: s });
                                   }}
                                 >
-                                  <span className="sup-menu-item-icon">⛌</span> {t('Delete')}
+                                  <Trash2 size={14} strokeWidth={2} className="sup-menu-item-icon" aria-hidden="true" /> {t('Delete')}
                                 </button>
                               </div>
                             )}

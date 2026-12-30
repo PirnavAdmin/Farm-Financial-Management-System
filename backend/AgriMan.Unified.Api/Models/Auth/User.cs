@@ -33,6 +33,9 @@ namespace AgriMan.Api.Models
         [MaxLength(25)]
         public string? MobileNumber { get; set; }
 
+        [MaxLength(30)]
+        public string? AltContact { get; set; }
+
         [NotMapped]
         public string? PhoneNumber
         {
@@ -51,6 +54,13 @@ namespace AgriMan.Api.Models
         public string? TenantId { get; set; }
 
         public int? FarmerId { get; set; }
+
+        public int? CompanyId { get; set; }
+
+        [MaxLength(30)]
+        public string AccountType { get; set; } = "Individual"; // Individual | Company
+
+        public bool IsPrimaryOwner { get; set; } = false;
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

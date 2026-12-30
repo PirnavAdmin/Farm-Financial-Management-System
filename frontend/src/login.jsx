@@ -48,7 +48,7 @@ function ArrowRightIcon() {
 }
 
 export default function Login({ onLogin, onBackToHome }) {
-  const { language, setLanguage, t, languages } = useLocalization()
+  const { t } = useLocalization()
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -377,20 +377,6 @@ export default function Login({ onLogin, onBackToHome }) {
                 <span>{t(busy ? 'Signing in...' : 'Sign In')}</span>
                 {!busy && <ArrowRightIcon />}
               </button>
-
-              <label className="btn-secondary-register login-language-picker" htmlFor="login-language">
-                <span>{t('authentication:login.language')}</span>
-                <select
-                  id="login-language"
-                  aria-label={t('landing:navbar.selectLanguage')}
-                  value={language}
-                  onChange={(event) => setLanguage(event.target.value)}
-                >
-                  {languages.map(({ code, label }) => (
-                    <option key={code} value={code}>{label}</option>
-                  ))}
-                </select>
-              </label>
             </form>
           )}
 

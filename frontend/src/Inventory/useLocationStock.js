@@ -5,36 +5,32 @@ import { getProductStockBreakdownApi } from '../services/inventoryService.js'
  * Fetches per-location stock breakdown for the selected inventory product.
  */
 export default function useLocationStock(productId, onLocationsLoaded) {
-  const [locationStocks, setLocationStocks] = useState([])
-  const [loadingStock, setLoadingStock] = useState(false)
+  const [stockState, setStockState] = useState({ loadedForId: null, list: [] })
   const onLoadedRef = useRef(onLocationsLoaded)
-  onLoadedRef.current = onLocationsLoaded
 
   useEffect(() => {
-    let active = true
-    if (!productId) {
-      setLocationStocks([])
-      setLoadingStock(false)
-      return () => { active = false }
-    }
+    onLoadedRef.current = onLocationsLoaded
+  })
 
-    setLoadingStock(true)
+  useEffect(() => {
+    if (!productId) return undefined
+    let active = true
     getProductStockBreakdownApi(productId)
       .then((res) => {
         if (!active) return
         const list = Array.isArray(res?.locations) ? res.locations : []
-        setLocationStocks(list)
+        setStockState({ loadedForId: productId, list })
         if (onLoadedRef.current) onLoadedRef.current(list)
       })
       .catch(() => {
-        if (active) setLocationStocks([])
-      })
-      .finally(() => {
-        if (active) setLoadingStock(false)
+        if (active) setStockState({ loadedForId: productId, list: [] })
       })
 
     return () => { active = false }
   }, [productId])
+
+  const locationStocks = productId && stockState.loadedForId === productId ? stockState.list : []
+  const loadingStock = Boolean(productId) && stockState.loadedForId !== productId
 
   const getLocationEntry = (loc) => {
     if (!loc) return null

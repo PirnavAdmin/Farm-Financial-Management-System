@@ -1,8 +1,10 @@
 using System.Reflection;
 using System.Text;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using AgriMan.Api.Data;
 using AgriMan.Api.Services;
+using AgriMan.Unified.Api.Hubs;
 using FarmManagementApi.Data;
 using AgriMan.Expenses.Api.Data;
 using Agriman.Machinery.Api.Data;
@@ -13,6 +15,7 @@ using SalesApi.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -100,17 +103,36 @@ builder.Services.AddDbContext<MachineryDbContext>(options =>
 builder.Services.AddScoped<IPasswordHasher, PasswordHasher>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
+builder.Services.AddScoped<ISmsService, SmsService>();
 builder.Services.AddScoped<IAuditService, AuditService>();
 builder.Services.AddScoped<ISalesService, SalesService>();
 builder.Services.AddScoped<IMarketPriceService, MarketPriceService>();
 builder.Services.AddHttpClient();
+builder.Services.AddSignalR();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("auth", httpContext =>
+    {
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 25,
+            Window = TimeSpan.FromMinutes(1),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        });
+    });
+});
 builder.Services.AddScoped<FarmManagementApi.Services.IInventoryService, FarmManagementApi.Services.InventoryService>();
 builder.Services.AddScoped<AgriMan.Unified.Api.Services.Crops.ICropProfitabilityService, AgriMan.Unified.Api.Services.Crops.CropProfitabilityService>();
 builder.Services.AddScoped<FarmManagementApi.Services.IBankAccountService, FarmManagementApi.Services.BankAccountService>();
 builder.Services.AddScoped<FarmManagementApi.Services.IPaymentReceiptService, FarmManagementApi.Services.PaymentReceiptService>();
 builder.Services.AddScoped<FarmManagementApi.Services.Reports.IReportsService, FarmManagementApi.Services.Reports.ReportsService>();
 builder.Services.AddScoped<AgriMan.Unified.Api.Services.Notifications.INotificationsService, AgriMan.Unified.Api.Services.Notifications.NotificationsService>();
+builder.Services.AddScoped<AgriMan.Unified.Api.Services.AiPro.IAiProService, AgriMan.Unified.Api.Services.AiPro.AiProService>();
 builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, SettingsAuthorizationHandler>();
+builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, AgriMan.Unified.Api.Services.SuperAdmin.SuperAdminAuthorizationHandler>();
 builder.Services.AddHttpContextAccessor();
 
 // -----------------------------------------------------------------------------
@@ -129,7 +151,16 @@ builder.Services.AddControllers()
 // -----------------------------------------------------------------------------
 // 4. JWT AUTHENTICATION
 // -----------------------------------------------------------------------------
-var jwtKey = builder.Configuration["Jwt:Key"] ?? "AGRIMAN_SUPER_SECURE_JWT_SECRET_KEY_FOR_AUTHENTICATION_2026_!@#$%^";
+var configuredJwtKey = builder.Configuration["Jwt:Key"] ?? Environment.GetEnvironmentVariable("JWT_SECRET_KEY");
+if (string.IsNullOrWhiteSpace(configuredJwtKey))
+{
+    if (!builder.Environment.IsDevelopment())
+    {
+        throw new InvalidOperationException("Jwt:Key (or JWT_SECRET_KEY) must be configured in non-development environments.");
+    }
+    configuredJwtKey = "AGRIMAN_DEV_ONLY_FALLBACK_JWT_KEY_DO_NOT_USE_IN_PROD_2026_!@#$%^";
+}
+var jwtKey = configuredJwtKey;
 var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "AGRIMAN_API";
 var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "AGRIMAN_Frontend";
 
@@ -140,7 +171,7 @@ builder.Services.AddAuthentication(options =>
 })
 .AddJwtBearer(options =>
 {
-    options.RequireHttpsMetadata = false;
+    options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
     options.SaveToken = true;
     options.TokenValidationParameters = new TokenValidationParameters
     {
@@ -153,10 +184,26 @@ builder.Services.AddAuthentication(options =>
         ValidateLifetime = true,
         ClockSkew = TimeSpan.Zero
     };
+    // Allow SignalR WebSocket clients to authenticate with ?access_token= on /hubs/notifications
+    options.Events = new JwtBearerEvents
+    {
+        OnMessageReceived = context =>
+        {
+            var accessToken = context.Request.Query["access_token"];
+            var path = context.HttpContext.Request.Path;
+            if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs/notifications"))
+            {
+                context.Token = accessToken;
+            }
+            return Task.CompletedTask;
+        }
+    };
 });
 
 builder.Services.AddAuthorization(options =>
 {
+    options.AddPolicy("SettingsLookupsRead", policy =>
+        policy.Requirements.Add(new SettingsPermissionRequirement("Roles.Manage", "roles.view", "roles.manage", "Users.View", "users.view", "Users.Create", "Users.Edit")));
     options.AddPolicy("SettingsAuditRead", policy =>
         policy.Requirements.Add(new SettingsPermissionRequirement("AuditLogs.View", "audit.view")));
     options.AddPolicy("SettingsCompanyRead", policy =>
@@ -183,19 +230,34 @@ builder.Services.AddAuthorization(options =>
         policy.Requirements.Add(new SettingsPermissionRequirement("Expenses.Manage", "expenses.manage", "Finance.Manage")));
     options.AddPolicy("FinanceReportsRead", policy =>
         policy.Requirements.Add(new SettingsPermissionRequirement("Reports.View", "reports.view", "Finance.View")));
+    options.AddPolicy("SuperAdminOnly", policy =>
+        policy.Requirements.Add(new AgriMan.Unified.Api.Services.SuperAdmin.SuperAdminRequirement()));
 });
 
 // -----------------------------------------------------------------------------
-// 5. CORS CONFIGURATION (Frontend & ngrok Integration)
+// 5. CORS CONFIGURATION (Config-driven origins with Development fallback)
 // -----------------------------------------------------------------------------
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>();
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowAll", policy =>
     {
-        policy.AllowAnyOrigin()
-              .AllowAnyMethod()
-              .AllowAnyHeader()
-              .WithExposedHeaders("ngrok-skip-browser-warning", "Content-Disposition", "X-Total-Count", "X-Page", "X-Page-Size");
+        if (allowedOrigins != null && allowedOrigins.Length > 0)
+        {
+            policy.WithOrigins(allowedOrigins)
+                  .AllowAnyMethod()
+                  .AllowAnyHeader()
+                  .AllowCredentials()
+                  .WithExposedHeaders("ngrok-skip-browser-warning", "Content-Disposition", "X-Total-Count", "X-Page", "X-Page-Size");
+        }
+        else
+        {
+            policy.SetIsOriginAllowed(_ => true)
+                  .AllowAnyMethod()
+                  .AllowAnyHeader()
+                  .AllowCredentials()
+                  .WithExposedHeaders("ngrok-skip-browser-warning", "Content-Disposition", "X-Total-Count", "X-Page", "X-Page-Size");
+        }
     });
 });
 
@@ -372,6 +434,20 @@ builder.Services.AddSwaggerGen(c =>
         Description = "Module 20: Unified live project alerts (payments, receivables, low stock, crops, loans), read/unread state, and user notification preferences."
     });
 
+    c.SwaggerDoc("super-admin", new OpenApiInfo
+    {
+        Title = "21. Super Admin Platform API - agriman_db",
+        Version = "v1",
+        Description = "Module 21: Multi-company onboarding, platform users, role CRUD permission matrix, modules, shared agri data, integrations, monitoring, audit logs, and platform settings."
+    });
+
+    c.SwaggerDoc("ai-pro", new OpenApiInfo
+    {
+        Title = "22. AGRIMAN AI Pro API - agriman_db",
+        Version = "v1",
+        Description = "Module 22: Live data-grounded AI assistant, cross-module intelligence dashboards, and action workflow lookups."
+    });
+
     // Filter endpoints into dropdown views
     c.DocInclusionPredicate((docName, apiDesc) =>
     {
@@ -458,6 +534,14 @@ builder.Services.AddSwaggerGen(c =>
         if (docName == "notifications")
         {
             return name.StartsWith("Notification");
+        }
+        if (docName == "super-admin")
+        {
+            return name.StartsWith("SuperAdmin");
+        }
+        if (docName == "ai-pro")
+        {
+            return name.StartsWith("AiPro");
         }
 
         return false;
@@ -581,6 +665,12 @@ builder.Services.AddSwaggerGen(c =>
         // 20. Notifications & Preferences (Module 20)
         if (controllerName.Equals("Notifications", StringComparison.OrdinalIgnoreCase)) return new[] { "20. Notifications & Preferences (Module 20)" };
 
+        // 21. Super Admin Platform (Module 21)
+        if (controllerName.StartsWith("SuperAdmin", StringComparison.OrdinalIgnoreCase)) return new[] { "21. Super Admin Platform (Module 21)" };
+
+        // 22. AGRIMAN AI Pro (Module 22)
+        if (controllerName.Equals("AiPro", StringComparison.OrdinalIgnoreCase)) return new[] { "22. AGRIMAN AI Pro (Module 22)" };
+
         return new[] { controllerName };
     });
 
@@ -624,23 +714,24 @@ builder.Services.AddSwaggerGen(c =>
 var app = builder.Build();
 
 // -----------------------------------------------------------------------------
-// 7. AUTO DATABASE READINESS & SEED DATA INITIALIZATION INTO [Farmersdb]
+// 7. AUTO DATABASE READINESS & SEED DATA INITIALIZATION INTO [agriman_db]
 // -----------------------------------------------------------------------------
 using (var scope = app.Services.CreateScope())
 {
     var services = scope.ServiceProvider;
     var logger = services.GetRequiredService<ILogger<Program>>();
 
-    // 1. Auth & User Database Tables -> Farmersdb
+    // 1. Auth, Users, SuperAdmin & Support Tables -> agriman_db (schema alignment BEFORE seeding)
     try
     {
         var authDb = services.GetRequiredService<ApplicationDbContext>();
-        await AgriMan.Api.Data.DbInitializer.InitializeAsync(authDb);
-        logger.LogInformation("[Farmersdb] 1. Auth & Users module ready.");
+        await ApplicationDbContext.EnsureAuthSettingsSchemaAsync(authDb);
+        await AgriMan.Api.Data.DbInitializer.InitializeAsync(authDb, builder.Configuration);
+        logger.LogInformation("[agriman_db] 1. Auth, Users, SuperAdmin & Support module ready.");
     }
     catch (Exception ex)
     {
-        logger.LogWarning("[Farmersdb] 1. Auth & Users notice: " + ex.Message);
+        logger.LogWarning("[agriman_db] 1. Auth & Users notice: " + ex.Message);
     }
 
     // 2. Farm Management Database Tables -> agriman_db
@@ -710,7 +801,7 @@ using (var scope = app.Services.CreateScope())
         logger.LogWarning("[agriman_db] 4. Sales notice: " + ex.Message);
     }
 
-    // 5. Machinery & Operating Expenses Database Tables -> agriman_db
+    // 5. Machinery, Operating Expenses & Rentals Database Tables -> agriman_db
     try
     {
         var machineryDb = services.GetRequiredService<MachineryDbContext>();
@@ -718,7 +809,8 @@ using (var scope = app.Services.CreateScope())
         {
             await machineryDb.Database.MigrateAsync();
         }
-        logger.LogInformation("[agriman_db] 5. Machinery & Operating Expenses module ready.");
+        await MachineryDbContext.EnsureMachinerySchemaAsync(machineryDb);
+        logger.LogInformation("[agriman_db] 5. Machinery, Operating Expenses & Rentals module ready.");
     }
     catch (Exception ex)
     {
@@ -732,9 +824,11 @@ using (var scope = app.Services.CreateScope())
         await FarmManagementApi.Data.FarmDbContext.EnsureCropProfitabilitySchemaAsync(farmDb);
         await FarmManagementApi.Data.FarmDbContext.EnsureRentalLandSchemaAsync(farmDb);
         await FarmManagementApi.Data.FarmDbContext.EnsureNotificationsSchemaAsync(farmDb);
+        await FarmManagementApi.Data.FarmDbContext.EnsureAiProChatSchemaAsync(farmDb);
         var authDbForSettings = services.GetRequiredService<ApplicationDbContext>();
         await ApplicationDbContext.EnsureAuthSettingsSchemaAsync(authDbForSettings);
-        logger.LogInformation("[agriman_db] 2c. Module 17 (Payment & Receipt), Crop Profitability & Notifications schemas verified.");
+        await AgriMan.Unified.Api.Data.SuperAdmin.SuperAdminDbInitializer.InitializeAsync(authDbForSettings);
+        logger.LogInformation("[agriman_db] 2c. Module 17 (Payment & Receipt), Crop Profitability, Notifications, AI Pro Chat & SuperAdmin schemas verified.");
     }
     catch (Exception ex)
     {
@@ -782,18 +876,18 @@ app.Use(async (context, next) =>
     await next();
 });
 
-// Block unauthenticated direct static access to sensitive uploaded loan & expense documents
-// (must be downloaded via authenticated GET /api/Loan/{loanId}/documents/{docId}/download or /api/expenses/{id}/attachment)
+// Block unauthenticated direct static access to sensitive uploaded loan, expense, and farm documents
 app.Use(async (context, next) =>
 {
     if (context.Request.Path.StartsWithSegments("/uploads/loans", StringComparison.OrdinalIgnoreCase) ||
-        context.Request.Path.StartsWithSegments("/uploads/expenses", StringComparison.OrdinalIgnoreCase))
+        context.Request.Path.StartsWithSegments("/uploads/expenses", StringComparison.OrdinalIgnoreCase) ||
+        context.Request.Path.StartsWithSegments("/uploads/documents", StringComparison.OrdinalIgnoreCase))
     {
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         context.Response.ContentType = "application/json";
         await context.Response.WriteAsJsonAsync(new
         {
-            message = "Direct static access to sensitive financial documents is prohibited. Use the authenticated download endpoint."
+            message = "Direct static access to sensitive documents is prohibited. Use the authenticated download endpoint."
         });
         return;
     }
@@ -828,6 +922,8 @@ app.UseSwaggerUI(c =>
     c.SwaggerEndpoint("/swagger/crop-profitability/swagger.json", "18. Crop-wise Profit & Loss (Module 18)");
     c.SwaggerEndpoint("/swagger/reports/swagger.json", "19. Reports Module - Financial, Agriculture & Inventory (Module 19)");
     c.SwaggerEndpoint("/swagger/notifications/swagger.json", "20. Notifications & Preferences (Module 20)");
+    c.SwaggerEndpoint("/swagger/super-admin/swagger.json", "21. Super Admin Platform (Module 21)");
+    c.SwaggerEndpoint("/swagger/ai-pro/swagger.json", "22. AGRIMAN AI Pro (Module 22)");
 
     c.RoutePrefix = "swagger";
     c.DocumentTitle = "AGRIMAN Unified Platform - All Modules (agriman_db)";
@@ -883,10 +979,13 @@ app.MapGet("/health", () => Results.Ok(new
     salesUi = "/index.html"
 })).ExcludeFromDescription();
 
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<AgriMan.Unified.Api.Services.SuperAdmin.ModuleAccessMiddleware>();
 
 app.MapControllers();
+app.MapHub<NotificationsHub>("/hubs/notifications");
 
 app.Run();
 

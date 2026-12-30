@@ -28,6 +28,8 @@ namespace AgriMan.Api.Models
 
         public bool IsUsed { get; set; } = false;
 
+        public int FailedAttempts { get; set; } = 0;
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         public DateTime ExpiresAt { get; set; } = DateTime.UtcNow.AddMinutes(15);

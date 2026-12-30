@@ -36,6 +36,7 @@ import { REPORTS_CATALOG } from './Reports/reportsCatalog.js'
 import AuditLog from './Settings/Audit Log/audit log.jsx'
 import Company from './Settings/Company/company.jsx'
 import Roles from './Settings/Roles/roles.jsx'
+import HelpSupport from './Settings/Help Support/help support.jsx'
 import Labour from './Agriculture/Labour Attendance/Labour.jsx'
 import CropActivitiesPage from './Agriculture/Crop Activities/index.jsx'
 import CropSeasonsPage from './Agriculture/Crop Seasons/index.jsx'
@@ -46,10 +47,38 @@ import Sidebar, { defaultSidebarMenuGroups } from './Sidebar/Sidebar.jsx'
 import Navbar from './Navbar/Navbar.jsx'
 import {
   PUBLIC_ROUTES,
+  SUPER_ADMIN_PUBLIC_ROUTE,
   findSidebarGroupForScreen,
   getPathForScreen,
+  getPathForSuperAdminScreen,
   resolveLocationState,
+  resolveReportFromParam,
 } from './routes.js'
+import SuperAdminLogin from './SuperAdmin/SuperAdminLogin.jsx'
+import SuperAdminPortal from './SuperAdmin/SuperAdminPortal.jsx'
+import {
+  SA_SESSION_EXPIRED_EVENT,
+  clearSuperAdminSession,
+  hasSuperAdminToken,
+  superAdminService,
+} from './services/superAdminService.js'
+import { clearCompanyRegistrationDraft } from './SuperAdmin/superAdminCompanyUtils.js'
+import {
+  extractUserPermissions,
+  extractUserRoles,
+  filterSidebarMenuByAccess,
+  getModuleAccessStatus,
+} from './utils/rbacUtils.js'
+import FloatingAiAssistant from './AIPro/FloatingAiAssistant.jsx'
+import AiProWorkspace from './AIPro/AiProWorkspace.jsx'
+
+const formatScreenTitle = (name) => {
+  if (String(name || '').startsWith('Reports/') || String(name || '').startsWith('Reports:')) {
+    const report = resolveReportFromParam(name)
+    return report ? `Reports › ${report.name}` : 'Reports'
+  }
+  return name
+}
 
 
 const isReportScreen = (name) => {
@@ -114,7 +143,7 @@ class ModuleErrorBoundary extends Component {
         <section className="page-content">
           <div style={{ padding: '40px 24px', textAlign: 'center', background: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', margin: '24px auto', maxWidth: '600px', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }}>
             <div style={{ fontSize: '36px', marginBottom: '12px' }}>⚠️</div>
-            <h2 style={{ color: '#1e3325', margin: '0 0 8px', fontSize: '20px' }}>Unable to display {this.props.active}</h2>
+            <h2 style={{ color: '#1e3325', margin: '0 0 8px', fontSize: '20px' }}>Unable to display {formatScreenTitle(this.props.active)}</h2>
             <p style={{ color: '#64748b', fontSize: '13px', margin: '0 0 20px', lineHeight: 1.5 }}>
               {this.state.error?.message || 'An unexpected error occurred while loading this view.'}
             </p>
@@ -135,9 +164,54 @@ class ModuleErrorBoundary extends Component {
   }
 }
 
+function readStoredEnabledModules() {
+  try {
+    const raw =
+      localStorage.getItem('agriman_enabled_modules') ||
+      sessionStorage.getItem('agriman_enabled_modules')
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function readStoredUserPermissions() {
+  try {
+    const raw =
+      localStorage.getItem('agriman_user_permissions') ||
+      sessionStorage.getItem('agriman_user_permissions')
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function readStoredUserRoles() {
+  try {
+    const raw =
+      localStorage.getItem('agriman_user_roles') ||
+      sessionStorage.getItem('agriman_user_roles')
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
 function App() {
   const { t } = useLocalization()
   const [loggedIn, setLoggedIn] = useState(() => {
+    return Boolean(localStorage.getItem('agriman_access_token') || sessionStorage.getItem('agriman_access_token'))
+  })
+  const [enabledModules, setEnabledModules] = useState(readStoredEnabledModules)
+  const [userPermissions, setUserPermissions] = useState(readStoredUserPermissions)
+  const [userRoles, setUserRoles] = useState(readStoredUserRoles)
+  const [permissionsLoading, setPermissionsLoading] = useState(() => {
     return Boolean(localStorage.getItem('agriman_access_token') || sessionStorage.getItem('agriman_access_token'))
   })
   const [userEmail, setUserEmail] = useState(() => {
@@ -158,6 +232,29 @@ function App() {
   })
   const [initialRoute] = useState(() =>
     resolveLocationState(window.location.pathname, window.location.hash)
+  )
+  const [saLoggedIn, setSaLoggedIn] = useState(() => {
+    try {
+      return Boolean(
+        hasSuperAdminToken() ||
+        (import.meta.env?.DEV && sessionStorage.getItem('agriman_sa_dev_bypass') === '1')
+      )
+    } catch {
+      return false
+    }
+  })
+  const [saSessionNotice, setSaSessionNotice] = useState('')
+  const saReturnScreenRef = useRef('')
+  const [saRouteMode, setSaRouteMode] = useState(() => {
+    return (
+      initialRoute.kind === 'super-admin-public' ||
+      initialRoute.kind === 'super-admin' ||
+      initialRoute.kind === 'super-admin-root' ||
+      initialRoute.kind === 'super-admin-unknown'
+    )
+  })
+  const [saActive, setSaActive] = useState(() =>
+    initialRoute.kind === 'super-admin' ? initialRoute.active : 'SA_Dashboard'
   )
   const [active, setActive] = useState(() =>
     initialRoute.kind === 'app' ? initialRoute.active : 'Dashboard'
@@ -294,8 +391,156 @@ function App() {
     }, 220)
   }, [publicRoute, syncUrl])
 
+  const handleNavigateToSuperAdmin = useCallback(() => {
+    const targetPath = saLoggedIn ? getPathForSuperAdminScreen(saActive) : SUPER_ADMIN_PUBLIC_ROUTE
+    setSaRouteMode(true)
+    syncUrl(targetPath)
+    window.scrollTo(0, 0)
+  }, [saActive, saLoggedIn, syncUrl])
+
+  const handleSaLogin = useCallback(({ user, token, refreshToken }) => {
+    const cleanToken = typeof token === 'string' ? token.trim() : ''
+    if (!cleanToken) return
+    try {
+      sessionStorage.removeItem('agriman_sa_dev_bypass')
+      sessionStorage.removeItem('agriman_sa_preview_mode')
+      sessionStorage.setItem('agriman_sa_access_token', cleanToken)
+      if (refreshToken) {
+        sessionStorage.setItem('agriman_sa_refresh_token', refreshToken)
+      } else {
+        sessionStorage.removeItem('agriman_sa_refresh_token')
+      }
+      if (user) {
+        sessionStorage.setItem('agriman_sa_user', JSON.stringify(user))
+      } else {
+        sessionStorage.removeItem('agriman_sa_user')
+      }
+    } catch {
+      // ignore storage errors
+    }
+    const resumeScreen = saReturnScreenRef.current
+    saReturnScreenRef.current = ''
+    const nextSaActive = resumeScreen || 'SA_Dashboard'
+    setSaSessionNotice('')
+    setSaLoggedIn(true)
+    setSaRouteMode(true)
+    setSaActive(nextSaActive)
+    syncUrl(getPathForSuperAdminScreen(nextSaActive), { replace: true })
+    window.scrollTo(0, 0)
+  }, [syncUrl])
+
+  const handleSaDirectAccess = useCallback(() => {
+    if (!import.meta.env?.DEV) return
+    try {
+      sessionStorage.removeItem('agriman_sa_access_token')
+      sessionStorage.removeItem('agriman_sa_refresh_token')
+      sessionStorage.removeItem('agriman_sa_user')
+      sessionStorage.setItem('agriman_sa_dev_bypass', '1')
+    } catch {
+      // ignore storage errors
+    }
+    saReturnScreenRef.current = ''
+    setSaSessionNotice('')
+    setSaLoggedIn(true)
+    setSaRouteMode(true)
+    setSaActive('SA_Dashboard')
+    syncUrl('/super-admin/dashboard', { replace: true })
+    window.scrollTo(0, 0)
+  }, [syncUrl])
+
+  const handleSaLogout = useCallback(() => {
+    saReturnScreenRef.current = ''
+    superAdminService.logout()
+    clearSuperAdminSession()
+    clearCompanyRegistrationDraft()
+    setSaSessionNotice('')
+    setSaLoggedIn(false)
+    setSaRouteMode(true)
+    setSaActive('SA_Dashboard')
+    syncUrl(SUPER_ADMIN_PUBLIC_ROUTE, { replace: true })
+    window.scrollTo(0, 0)
+  }, [syncUrl])
+
+  useEffect(() => {
+    const handleSaExpired = (event) => {
+      const msg =
+        event?.detail?.message || 'Your Super Admin session has expired. Please sign in again.'
+      const resolvedCurrent = resolveLocationState(window.location.pathname, window.location.hash)
+      if (resolvedCurrent.kind === 'super-admin') {
+        saReturnScreenRef.current = resolvedCurrent.active
+      }
+      clearSuperAdminSession()
+      setSaSessionNotice(msg)
+      setSaLoggedIn(false)
+      setSaRouteMode(true)
+      syncUrl(SUPER_ADMIN_PUBLIC_ROUTE, { replace: true })
+      window.scrollTo(0, 0)
+    }
+    window.addEventListener(SA_SESSION_EXPIRED_EVENT, handleSaExpired)
+    return () => window.removeEventListener(SA_SESSION_EXPIRED_EVENT, handleSaExpired)
+  }, [syncUrl])
+
+  useEffect(() => {
+    if (!saRouteMode || !saLoggedIn || !hasSuperAdminToken()) return undefined
+    let active = true
+    ;(async () => {
+      try {
+        await superAdminService.ensureValidSession()
+      } catch {
+        // Handled cleanly by SA_SESSION_EXPIRED_EVENT on auth failure; transient network errors stay in-place
+      }
+      if (!active) return
+    })()
+    return () => {
+      active = false
+    }
+  }, [saRouteMode, saLoggedIn])
+
+  const handleSelectSaScreen = useCallback((activeKey) => {
+    const targetPath = getPathForSuperAdminScreen(activeKey)
+    setSaActive(activeKey)
+    setSaRouteMode(true)
+    syncUrl(targetPath)
+    window.scrollTo(0, 0)
+  }, [syncUrl])
+
+  const handleBackFromSuperAdmin = useCallback(() => {
+    setSaRouteMode(false)
+    setPublicRoute('landing')
+    syncUrl(PUBLIC_ROUTES.landing)
+    window.scrollTo(0, 0)
+  }, [syncUrl])
+
   const applyRouteFromBrowser = useCallback(() => {
     const resolved = resolveLocationState(window.location.pathname, window.location.hash)
+
+    // Handle Super Admin routes before any Farm Owner/public redirects
+    if (
+      resolved.kind === 'super-admin-public' ||
+      resolved.kind === 'super-admin' ||
+      resolved.kind === 'super-admin-root' ||
+      resolved.kind === 'super-admin-unknown'
+    ) {
+      setSaRouteMode(true)
+      if (resolved.kind === 'super-admin-public') {
+        syncUrl(SUPER_ADMIN_PUBLIC_ROUTE, { replace: true })
+        return
+      }
+      if (!saLoggedIn) {
+        syncUrl(SUPER_ADMIN_PUBLIC_ROUTE, { replace: true })
+        return
+      }
+      if (resolved.kind === 'super-admin') {
+        setSaActive(resolved.active)
+        syncUrl(resolved.canonicalPath, { replace: true })
+      } else {
+        setSaActive('SA_Dashboard')
+        syncUrl('/super-admin/dashboard', { replace: true })
+      }
+      return
+    }
+
+    setSaRouteMode(false)
     if (!loggedIn) {
       if (resolved.kind === 'public') {
         syncUrl(resolved.canonicalPath, { replace: true })
@@ -319,7 +564,7 @@ function App() {
       syncUrl('/dashboard', { replace: true })
       setActive('Dashboard')
     }
-  }, [loggedIn, syncUrl])
+  }, [loggedIn, saLoggedIn, syncUrl])
 
   useEffect(() => {
     applyRouteFromBrowser()
@@ -355,17 +600,36 @@ function App() {
         const displayName = user.fullName || user.name || user.email || user.phoneNumber || storage.getItem('agriman_user_email') || 'User'
         const email = user.email || user.Email || storage.getItem('agriman_account_email') || ''
         const role = user.role || storage.getItem('agriman_user_role') || 'User'
+        const nextEnabledModules = Array.isArray(user.enabledModules) ? user.enabledModules : null
+        const nextPermissions = extractUserPermissions(user)
+        const nextRoles = extractUserRoles(user, role)
         storage.setItem('agriman_user_email', displayName)
         storage.setItem('agriman_user_name', displayName)
         if (email) storage.setItem('agriman_account_email', email)
         storage.setItem('agriman_user_role', role)
+        if (nextEnabledModules) {
+          storage.setItem('agriman_enabled_modules', JSON.stringify(nextEnabledModules))
+        } else {
+          storage.removeItem('agriman_enabled_modules')
+        }
+        if (nextPermissions) {
+          storage.setItem('agriman_user_permissions', JSON.stringify(nextPermissions))
+        } else {
+          storage.removeItem('agriman_user_permissions')
+        }
+        storage.setItem('agriman_user_roles', JSON.stringify(nextRoles))
         setUserEmail(displayName)
         setAccountEmail(email)
         setUserName(displayName)
         setUserRole(role)
+        setUserRoles(nextRoles)
+        setEnabledModules(nextEnabledModules)
+        setUserPermissions(nextPermissions)
+        setPermissionsLoading(false)
         setLoggedIn(true)
       } catch (requestError) {
         if (!mounted) return
+        setPermissionsLoading(false)
         if (requestError.status === 401 || requestError.status === 400) {
           for (const currentStorage of [localStorage, sessionStorage]) {
             currentStorage.removeItem('agriman_access_token')
@@ -374,12 +638,18 @@ function App() {
             currentStorage.removeItem('agriman_user_name')
             currentStorage.removeItem('agriman_account_email')
             currentStorage.removeItem('agriman_user_role')
+            currentStorage.removeItem('agriman_user_roles')
+            currentStorage.removeItem('agriman_user_permissions')
+            currentStorage.removeItem('agriman_enabled_modules')
           }
           setLoggedIn(false)
           setUserEmail('User')
           setAccountEmail('')
           setUserName('User')
           setUserRole('User')
+          setUserRoles([])
+          setUserPermissions(null)
+          setEnabledModules(null)
         }
       }
     }
@@ -482,6 +752,9 @@ function App() {
     const displayName = user.fullName || user.name || user.email || user.phoneNumber || identifier || 'User'
     const email = user.email || user.Email || identifier || ''
     const role = user.role || 'User'
+    const nextEnabledModules = Array.isArray(user?.enabledModules) ? user.enabledModules : null
+    const nextPermissions = extractUserPermissions(user)
+    const nextRoles = extractUserRoles(user, role)
     for (const currentStorage of [localStorage, sessionStorage]) {
       currentStorage.removeItem('agriman_access_token')
       currentStorage.removeItem('agriman_refresh_token')
@@ -489,6 +762,9 @@ function App() {
       currentStorage.removeItem('agriman_user_name')
       currentStorage.removeItem('agriman_account_email')
       currentStorage.removeItem('agriman_user_role')
+      currentStorage.removeItem('agriman_user_roles')
+      currentStorage.removeItem('agriman_user_permissions')
+      currentStorage.removeItem('agriman_enabled_modules')
     }
     storage.setItem('agriman_access_token', token)
     if (refreshToken) storage.setItem('agriman_refresh_token', refreshToken)
@@ -496,10 +772,21 @@ function App() {
     storage.setItem('agriman_user_name', user.fullName || user.name || displayName)
     if (email) storage.setItem('agriman_account_email', email)
     storage.setItem('agriman_user_role', role)
+    storage.setItem('agriman_user_roles', JSON.stringify(nextRoles))
+    if (nextEnabledModules) {
+      storage.setItem('agriman_enabled_modules', JSON.stringify(nextEnabledModules))
+    }
+    if (nextPermissions) {
+      storage.setItem('agriman_user_permissions', JSON.stringify(nextPermissions))
+    }
     setUserEmail(displayName)
     setAccountEmail(email)
     setUserName(user.fullName || user.name || displayName)
     setUserRole(role)
+    setUserRoles(nextRoles)
+    setEnabledModules(nextEnabledModules)
+    setUserPermissions(nextPermissions)
+    setPermissionsLoading(false)
     setActive('Dashboard')
     setExpanded({})
     syncUrl('/dashboard', { replace: true })
@@ -518,11 +805,18 @@ function App() {
       storage.removeItem('agriman_user_name')
       storage.removeItem('agriman_account_email')
       storage.removeItem('agriman_user_role')
+      storage.removeItem('agriman_user_roles')
+      storage.removeItem('agriman_user_permissions')
+      storage.removeItem('agriman_enabled_modules')
     }
     setUserEmail('User')
     setAccountEmail('')
     setUserName('User')
     setUserRole('User')
+    setUserRoles([])
+    setUserPermissions(null)
+    setEnabledModules(null)
+    setPermissionsLoading(false)
     syncUrl(PUBLIC_ROUTES.login, { replace: true })
   }
 
@@ -533,7 +827,11 @@ function App() {
       label === 'Labour' ||
       label === 'Labour Master' ||
       label === 'Labour Payments'
-    const normalizedLabel = isLabourRoute ? 'Labour Management' : label
+    const normalizedLabel = isLabourRoute
+      ? 'Labour Management'
+      : label === 'Settings'
+      ? 'Users'
+      : label
 
     if (isLabourRoute) {
       setLabourInitialTab(
@@ -545,7 +843,7 @@ function App() {
       )
     }
 
-    const targetPath = getPathForScreen(label)
+    const targetPath = getPathForScreen(normalizedLabel)
     const resolvedTarget = resolveLocationState(targetPath, '')
     const canonicalActive = resolvedTarget.kind === 'app' ? resolvedTarget.active : normalizedLabel
 
@@ -568,6 +866,28 @@ function App() {
 
   const userInitials = getInitials(userName, userEmail)
 
+  // Isolated Super Admin Portal render branch (strictly outside InventoryProvider)
+  if (saRouteMode) {
+    if (!saLoggedIn) {
+      return (
+        <SuperAdminLogin
+          onLogin={handleSaLogin}
+          onDirectAccess={import.meta.env?.DEV ? handleSaDirectAccess : undefined}
+          onBackToHome={handleBackFromSuperAdmin}
+          sessionNotice={saSessionNotice}
+        />
+      )
+    }
+    return (
+      <SuperAdminPortal
+        key={hasSuperAdminToken() ? 'sa-live' : 'sa-preview'}
+        active={saActive}
+        onSelectScreen={handleSelectSaScreen}
+        onExitPreview={handleSaLogout}
+      />
+    )
+  }
+
   if (!loggedIn) {
     return (
       <div className="public-route-wrapper">
@@ -583,12 +903,30 @@ function App() {
           ) : (
             <LandingPage
               onNavigateToLogin={handleNavigateToLogin}
+              onNavigateToSuperAdmin={handleNavigateToSuperAdmin}
             />
           )}
         </div>
       </div>
     )
   }
+
+  const visibleMenuGroups = filterSidebarMenuByAccess(defaultSidebarMenuGroups, {
+    enabledModules,
+    userPermissions,
+    role: userRole,
+    roles: userRoles,
+    permissionsLoading,
+  })
+  const activeAccess = getModuleAccessStatus({
+    screenName: active,
+    enabledModules,
+    userPermissions,
+    role: userRole,
+    roles: userRoles,
+    permissionsLoading,
+  })
+  const isActiveModuleBlocked = !activeAccess.allowed
 
   return (
     <InventoryProvider>
@@ -602,6 +940,7 @@ function App() {
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
         notificationCount={unreadNotifCount}
+        menuGroups={visibleMenuGroups}
       />
 
       <main ref={mainContentRef} className={`main-content${headerHidden ? ' header-is-hidden' : ''}`}>
@@ -619,7 +958,43 @@ function App() {
         />
 
         <ModuleErrorBoundary active={active} footerText={t('Built for the people who grow our future.')}>
-        {active === 'Farmers' ? (
+        {isActiveModuleBlocked ? (
+          <section className="page-content">
+            <div className="module-view-container">
+              <div className="welcome-card">
+                <div className="welcome-copy">
+                  <span className="welcome-tag">
+                    {activeAccess.reason === 'loading'
+                      ? 'CHECKING ACCESS'
+                      : activeAccess.reason === 'permission_denied'
+                        ? 'ACCESS DENIED'
+                        : 'MODULE ACCESS RESTRICTED'}
+                  </span>
+                  <h2>
+                    {activeAccess.reason === 'loading'
+                      ? 'Verifying your permissions...'
+                      : activeAccess.reason === 'permission_denied'
+                        ? `You do not have permission to view ${active}`
+                        : `${active} is currently unavailable`}
+                  </h2>
+                  <p>
+                    {activeAccess.reason === 'loading'
+                      ? 'Please wait while we load your latest role and user permissions.'
+                      : activeAccess.reason === 'permission_denied'
+                        ? 'Your account does not have View access for this section. Contact your administrator if you need access.'
+                        : 'This module has been disabled for your company or platform-wide by a Super Admin. Existing historical records remain preserved.'}
+                  </p>
+                  {activeAccess.reason !== 'loading' && (
+                    <button type="button" className="primary-button" onClick={() => selectItem('Dashboard')}>
+                      Return to Dashboard <span>→</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+            <footer className="page-footer">© 2026 Agriman <span>{t('Built for the people who grow our future.')}</span></footer>
+          </section>
+        ) : active === 'Farmers' ? (
           <section className="page-content">
             <Farmers profileEmail={accountEmail} profileName={userName} />
             <footer className="page-footer">© 2026 Agriman <span>{t('Built for the people who grow our future.')}</span></footer>
@@ -692,6 +1067,8 @@ function App() {
               <Company />
             ) : active === 'Audit Log' ? (
               <AuditLog />
+            ) : active === 'Help & Support' ? (
+              <HelpSupport />
             ) : active === 'Users' ? (
             <Users />
           ) : active === 'Farms' ? (
@@ -704,6 +1081,8 @@ function App() {
               : <Machinery onNavigate={selectItem} />
           ) : active === 'Notifications' ? (
               <Notifications onNavigate={selectItem} />
+          ) : active === 'AI Pro' ? (
+              <AiProWorkspace />
           ) : active === 'Dashboard' ? (
               <Dashboard onNavigate={selectItem} userName={userName} profileEmail={accountEmail} />
             ) : (
@@ -735,6 +1114,9 @@ function App() {
         )}
         </ModuleErrorBoundary>
       </main>
+      {active !== 'AI Pro' && (
+        <FloatingAiAssistant onOpenWorkspace={() => selectItem('AI Pro')} />
+      )}
     </div>
     </InventoryProvider>
   )

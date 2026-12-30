@@ -1,20 +1,60 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FarmManagementApi.Data;
 using FarmManagementApi.Models;
+using FarmManagementApi.Services.Finance;
 
 namespace FarmManagementApi.Controllers
 {
+    [Authorize]
     [ApiController]
     [Route("api/[controller]")]
     [Tags("05. Crop & Season Management (Module 5)")]
     public class CropActivitiesController : ControllerBase
     {
-        private readonly FarmDbContext _context;
+        private const long MaxAttachmentBytes = 10 * 1024 * 1024;
+        private static readonly HashSet<string> AllowedAttachmentExts = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".pdf", ".jpg", ".jpeg", ".png", ".webp", ".doc", ".docx"
+        };
 
-        public CropActivitiesController(FarmDbContext context)
+        private readonly FarmDbContext _context;
+        private readonly IWebHostEnvironment? _env;
+
+        public CropActivitiesController(FarmDbContext context, IWebHostEnvironment? env = null)
         {
             _context = context;
+            _env = env;
+        }
+
+        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+
+        private static IQueryable<CropActivity> ApplyActivityScope(IQueryable<CropActivity> query, FinanceCallerScope scope)
+        {
+            if (!scope.IsAuthenticated) return query;
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                var tid = scope.TenantId;
+                query = query.Where(a => a.TenantId == tid);
+            }
+            else
+            {
+                query = query.Where(a => a.TenantId == null);
+            }
+            if (scope.RequiresOwnerFilter)
+            {
+                if (scope.UserId.HasValue)
+                {
+                    var u = scope.UserId.Value;
+                    query = query.Where(a => a.OwnerUserId == u);
+                }
+                else
+                {
+                    query = query.Where(_ => false);
+                }
+            }
+            return query;
         }
 
         [HttpGet]
@@ -26,7 +66,7 @@ namespace FarmManagementApi.Controllers
             [FromQuery] string? status,
             [FromQuery] string? search)
         {
-            var query = _context.CropActivities.AsQueryable();
+            var query = ApplyActivityScope(_context.CropActivities.Include(a => a.Attachments).AsNoTracking(), GetScope());
 
             if (!string.IsNullOrWhiteSpace(farm) && !farm.Equals("All", StringComparison.OrdinalIgnoreCase))
                 query = query.Where(a => a.Farm.Contains(farm));
@@ -41,7 +81,10 @@ namespace FarmManagementApi.Controllers
                 query = query.Where(a => a.ActivityType.Contains(activityType));
 
             if (!string.IsNullOrWhiteSpace(status) && !status.Equals("All", StringComparison.OrdinalIgnoreCase))
-                query = query.Where(a => a.Status.Equals(status, StringComparison.OrdinalIgnoreCase));
+            {
+                var st = status.Trim().ToLower();
+                query = query.Where(a => a.Status.ToLower() == st);
+            }
 
             if (!string.IsNullOrWhiteSpace(search))
                 query = query.Where(a => a.ActivityCode.Contains(search) || a.ActivityType.Contains(search) || a.Supervisor.Contains(search) || a.Notes.Contains(search));
@@ -49,22 +92,36 @@ namespace FarmManagementApi.Controllers
             return await query.OrderByDescending(a => a.ActivityDate).ToListAsync();
         }
 
-        [HttpGet("{id}")]
+        [HttpGet("{id:int}")]
         public async Task<ActionResult<CropActivity>> GetActivity(int id)
         {
-            var act = await _context.CropActivities.FindAsync(id);
+            var act = await ApplyActivityScope(_context.CropActivities.Include(a => a.Attachments).AsNoTracking(), GetScope())
+                .FirstOrDefaultAsync(a => a.Id == id);
             if (act == null) return NotFound();
             return act;
         }
 
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff,Farmer")]
         [HttpPost]
         public async Task<ActionResult<CropActivity>> CreateActivity([FromBody] CropActivity activity)
         {
+            var scope = GetScope();
+            if (activity.FarmId.HasValue && activity.FarmId.Value > 0)
+            {
+                var farm = await _context.Farms.AsNoTracking().FirstOrDefaultAsync(f => f.Id == activity.FarmId.Value);
+                if (farm == null || !scope.CanAccessRecord(farm.OwnerUserId, farm.FarmerId, farm.TenantId, forWrite: true))
+                    return Forbid();
+            }
+
+            activity.Id = 0;
+            activity.OwnerUserId = scope.IsAuthenticated ? scope.UserId : null;
+            activity.TenantId = scope.IsAuthenticated ? scope.TenantId : null;
+
             if (string.IsNullOrWhiteSpace(activity.ActivityCode))
             {
                 var year = DateTime.UtcNow.Year;
-                var count = await _context.CropActivities.CountAsync() + 1;
-                activity.ActivityCode = $"ACT-{year}-{count:D2}";
+                var maxId = (await _context.CropActivities.AsNoTracking().MaxAsync(a => (int?)a.Id)) ?? 0;
+                activity.ActivityCode = $"ACT-{year}-{(maxId + 1):D3}";
             }
             activity.CreatedAt = DateTime.UtcNow;
 
@@ -102,10 +159,12 @@ namespace FarmManagementApi.Controllers
             return CreatedAtAction(nameof(GetActivity), new { id = activity.Id }, activity);
         }
 
-        [HttpPut("{id}")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff")]
+        [HttpPut("{id:int}")]
         public async Task<IActionResult> UpdateActivity(int id, [FromBody] CropActivity activity)
         {
             if (activity.Id != 0 && id != activity.Id) return BadRequest(new { message = "Activity ID mismatch." });
+            var scope = GetScope();
 
             var strategy = _context.Database.CreateExecutionStrategy();
             var outcome = await strategy.ExecuteAsync<(bool Found, string? Error, CropActivity? Updated)>(async () =>
@@ -114,7 +173,7 @@ namespace FarmManagementApi.Controllers
                 await using var tx = await _context.Database.BeginTransactionAsync();
                 try
                 {
-                    var existing = await _context.CropActivities.FirstOrDefaultAsync(a => a.Id == id);
+                    var existing = await ApplyActivityScope(_context.CropActivities, scope).FirstOrDefaultAsync(a => a.Id == id);
                     if (existing == null)
                     {
                         await tx.RollbackAsync();
@@ -167,9 +226,11 @@ namespace FarmManagementApi.Controllers
             return Ok(outcome.Updated);
         }
 
-        [HttpDelete("{id}")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
+        [HttpDelete("{id:int}")]
         public async Task<IActionResult> DeleteActivity(int id)
         {
+            var scope = GetScope();
             var strategy = _context.Database.CreateExecutionStrategy();
             var deleted = await strategy.ExecuteAsync(async () =>
             {
@@ -177,7 +238,7 @@ namespace FarmManagementApi.Controllers
                 await using var tx = await _context.Database.BeginTransactionAsync();
                 try
                 {
-                    var act = await _context.CropActivities.FirstOrDefaultAsync(a => a.Id == id);
+                    var act = await ApplyActivityScope(_context.CropActivities, scope).FirstOrDefaultAsync(a => a.Id == id);
                     if (act == null)
                     {
                         await tx.RollbackAsync();
@@ -232,6 +293,7 @@ namespace FarmManagementApi.Controllers
             }
 
             inv.CurrentStock -= qty;
+            inv.RowVersion += 1;
             inv.LastUpdated = DateTime.UtcNow;
 
             var year = DateTime.UtcNow.Year;
@@ -300,6 +362,7 @@ namespace FarmManagementApi.Controllers
                 else
                 {
                     inv.CurrentStock += restoreQty;
+                    inv.RowVersion += 1;
                     inv.LastUpdated = DateTime.UtcNow;
                 }
             }
@@ -330,6 +393,88 @@ namespace FarmManagementApi.Controllers
             }
 
             return $"{prefix}{(maxSeq + 1).ToString($"D{padWidth}")}";
+        }
+
+        // =========================================================================
+        // CROP ACTIVITY ATTACHMENTS (UPLOAD / DOWNLOAD / DELETE)
+        // =========================================================================
+        [HttpPost("{id:int}/attachments")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff")]
+        [Consumes("multipart/form-data")]
+        [RequestSizeLimit(MaxAttachmentBytes + 1024 * 1024)]
+        public async Task<IActionResult> UploadAttachment(int id, IFormFile file)
+        {
+            if (file == null || file.Length == 0) return BadRequest(new { message = "Attachment file is required." });
+            if (file.Length > MaxAttachmentBytes) return BadRequest(new { message = "Attachment must be 10 MB or smaller." });
+
+            var originalName = Path.GetFileName(file.FileName.Replace('\\', '/'));
+            var ext = Path.GetExtension(originalName);
+            if (!AllowedAttachmentExts.Contains(ext))
+                return BadRequest(new { message = "Allowed formats: PDF, JPG, JPEG, PNG, WEBP, DOC, DOCX." });
+
+            var exists = await ApplyActivityScope(_context.CropActivities.AsNoTracking(), GetScope()).AnyAsync(a => a.Id == id);
+            if (!exists) return NotFound(new { message = $"Crop activity {id} not found." });
+
+            var root = _env?.ContentRootPath ?? AppContext.BaseDirectory;
+            var dir = Path.Combine(root, "App_Data", "crop-activity-attachments", id.ToString());
+            Directory.CreateDirectory(dir);
+            var stored = $"{Guid.NewGuid():N}{ext.ToLowerInvariant()}";
+            var path = Path.Combine(dir, stored);
+
+            await using (var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                await file.CopyToAsync(fs);
+            }
+
+            var attachment = new CropActivityAttachment
+            {
+                CropActivityId = id,
+                FileName = originalName,
+                ContentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType,
+                FileSize = file.Length,
+                StorageFileName = stored,
+                UploadedAt = DateTime.UtcNow
+            };
+            _context.CropActivityAttachments.Add(attachment);
+            await _context.SaveChangesAsync();
+
+            return Ok(attachment);
+        }
+
+        [HttpGet("{id:int}/attachments/{attachmentId:int}/download")]
+        public async Task<IActionResult> DownloadAttachment(int id, int attachmentId)
+        {
+            var exists = await ApplyActivityScope(_context.CropActivities.AsNoTracking(), GetScope()).AnyAsync(a => a.Id == id);
+            if (!exists) return NotFound();
+
+            var attachment = await _context.CropActivityAttachments.AsNoTracking()
+                .FirstOrDefaultAsync(a => a.Id == attachmentId && a.CropActivityId == id);
+            if (attachment == null) return NotFound();
+
+            var root = _env?.ContentRootPath ?? AppContext.BaseDirectory;
+            var path = Path.Combine(root, "App_Data", "crop-activity-attachments", id.ToString(), attachment.StorageFileName);
+            if (!System.IO.File.Exists(path)) return NotFound();
+
+            return PhysicalFile(path, "application/octet-stream", attachment.FileName);
+        }
+
+        [HttpDelete("{id:int}/attachments/{attachmentId:int}")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
+        public async Task<IActionResult> DeleteAttachment(int id, int attachmentId)
+        {
+            var exists = await ApplyActivityScope(_context.CropActivities.AsNoTracking(), GetScope()).AnyAsync(a => a.Id == id);
+            if (!exists) return NotFound();
+
+            var attachment = await _context.CropActivityAttachments.FirstOrDefaultAsync(a => a.Id == attachmentId && a.CropActivityId == id);
+            if (attachment == null) return NotFound();
+
+            var root = _env?.ContentRootPath ?? AppContext.BaseDirectory;
+            var path = Path.Combine(root, "App_Data", "crop-activity-attachments", id.ToString(), attachment.StorageFileName);
+            _context.CropActivityAttachments.Remove(attachment);
+            await _context.SaveChangesAsync();
+
+            if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+            return NoContent();
         }
     }
 }

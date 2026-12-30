@@ -35,6 +35,14 @@ namespace FarmManagementApi.Models
         [MaxLength(500)]
         public string? Description { get; set; }
 
+        [MaxLength(500)]
+        public string? ApplicableCrops { get; set; }
+
+        public int? OwnerUserId { get; set; }
+
+        [MaxLength(64)]
+        public string? TenantId { get; set; }
+
         public bool IsActive { get; set; } = true;
     }
 }

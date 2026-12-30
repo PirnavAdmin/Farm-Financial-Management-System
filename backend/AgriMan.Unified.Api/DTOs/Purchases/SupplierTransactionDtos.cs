@@ -23,8 +23,10 @@ namespace FarmManagementApi.DTOs
         public string? ItemsSummary { get; set; }
 
         [Required]
+        [Range(0.01, double.MaxValue, ErrorMessage = "Amount must be greater than zero.")]
         public decimal Amount { get; set; }
 
+        [Range(0, double.MaxValue, ErrorMessage = "Paid amount cannot be negative.")]
         public decimal PaidAmount { get; set; } = 0.00m;
 
         public decimal BalanceAmount { get; set; } = 0.00m;

@@ -32,6 +32,12 @@ namespace AgriMan.Api.Models
         [MaxLength(60)]
         public string? IpAddress { get; set; }
 
+        [MaxLength(64)]
+        public string? TenantId { get; set; }
+
+        [MaxLength(150)]
+        public string? CompanyName { get; set; }
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     }
 }

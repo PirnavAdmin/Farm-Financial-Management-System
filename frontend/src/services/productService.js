@@ -423,10 +423,11 @@ export function normalizeProduct(raw, index = 0, categories = SEED_PRODUCT_CATEG
 
 export function sortAndSequenceProducts(productsList = []) {
   return [...productsList].sort((a, b) => {
-    const idA = Number(a?.id) || 0;
-    const idB = Number(b?.id) || 0;
-    if (idA !== idB) return idA - idB;
-    return String(a?.code || '').localeCompare(String(b?.code || ''), undefined, { numeric: true });
+    const codeA = String(a?.code || '').trim();
+    const codeB = String(b?.code || '').trim();
+    const cmp = codeA.localeCompare(codeB, undefined, { numeric: true, sensitivity: 'base' });
+    if (cmp !== 0) return cmp;
+    return (Number(a?.id) || 0) - (Number(b?.id) || 0);
   });
 }
 
@@ -463,18 +464,13 @@ function extractApiError(err) {
 // ─── Product Service Implementation ───────────────────────────────────────────
 export const productService = {
   // 0. Generate Next Sequential Product Code (from backend endpoint first)
-  generateNextCode: async (currentList = null) => {
-    try {
-      const response = await api.get('/api/Products/next-code', { timeout: 6000 });
-      const nextCode = response.data?.nextCode || response.data?.code;
-      if (nextCode) return String(nextCode).trim();
-    } catch {
-      // Fallback cleanly when offline
+  generateNextCode: async () => {
+    const response = await api.get('/api/Products/next-code', { timeout: 6000 });
+    const nextCode = response.data?.nextCode || response.data?.code;
+    if (!nextCode) {
+      throw new Error('Backend did not return the next product code.');
     }
-    const list = Array.isArray(currentList)
-      ? currentList
-      : sortAndSequenceProducts(getStorage(STORAGE_KEY_PRODUCTS, []));
-    return generateProductCode(list);
+    return String(nextCode).trim();
   },
 
   // 1. Get Categories
@@ -555,18 +551,21 @@ export const productService = {
     const units = await productService.getUnits();
     const existingList = getStorage(STORAGE_KEY_PRODUCTS, SEED_PRODUCTS);
 
-    const trimmedCode = (productData.code || generateProductCode(existingList)).trim();
+    const autoAssign = Boolean(productData.autoAssignCode);
+    const trimmedCode = (productData.code || '').trim();
     const trimmedName = (productData.name || '').trim();
 
-    if (!trimmedCode) throw new Error('Product code is required.');
+    if (!autoAssign && !trimmedCode) throw new Error('Product code is required.');
     if (!trimmedName || trimmedName.length < 2) throw new Error('Product name is required (min 2 characters).');
 
-    // Duplicate check
-    const isDuplicate = existingList.some(
-      (p) => p.code?.trim().toLowerCase() === trimmedCode.toLowerCase()
-    );
-    if (isDuplicate) {
-      throw new Error(`A product with code "${trimmedCode}" already exists. Please choose a unique code.`);
+    // Duplicate check for explicit codes
+    if (trimmedCode) {
+      const isDuplicate = existingList.some(
+        (p) => p.code?.trim().toLowerCase() === trimmedCode.toLowerCase()
+      );
+      if (isDuplicate) {
+        throw new Error(`A product with code "${trimmedCode}" already exists. Please choose a unique code.`);
+      }
     }
 
     const categoryId = Number(productData.categoryId) || 1;
@@ -575,7 +574,7 @@ export const productService = {
     const unitObj = units.find((u) => u.id === unitId) || units[0];
 
     const payload = {
-      code: trimmedCode,
+      ...(autoAssign ? {} : { code: trimmedCode }),
       name: trimmedName,
       categoryId,
       unitId,
@@ -587,50 +586,25 @@ export const productService = {
       isActive: productData.status !== 'Inactive'
     };
 
-    let created = null;
     try {
       const response = await api.post('/api/Products', payload);
-      if (response.data) {
-        created = normalizeProduct(
-          { ...response.data, description: productData.description || '' },
-          0,
-          categories,
-          units
-        );
+      if (!response.data) {
+        throw new Error('The Products API did not return the created product.');
       }
+      const created = normalizeProduct(
+        { ...response.data, description: productData.description || response.data.description || '' },
+        0,
+        categories,
+        units
+      );
+      created.status = created.isActive === false ? 'Inactive' : (productData.status || created.status || 'Active');
+
+      const updatedList = sortAndSequenceProducts([...existingList, created]);
+      setStorage(STORAGE_KEY_PRODUCTS, updatedList);
+      return created;
     } catch (err) {
-      if (err.response) {
-        throw new Error(extractApiError(err));
-      }
-      // If network fails, proceed with local persistence
+      throw new Error(extractApiError(err));
     }
-
-    if (!created) {
-      const nextId = Math.max(0, ...existingList.map((p) => Number(p.id) || 0)) + 1;
-      created = {
-        id: nextId,
-        code: trimmedCode,
-        name: trimmedName,
-        categoryId,
-        categoryName: catObj?.name || 'Seeds',
-        unitId,
-        unitName: unitObj?.name || 'Bags',
-        unitShortCode: unitObj?.shortCode || 'bag',
-        standardCost: Number(productData.standardCost) || 0,
-        reorderLevel: Number(productData.reorderLevel) || 0,
-        description: (productData.description || '').trim(),
-        status: productData.status || 'Active',
-        isActive: productData.status !== 'Inactive'
-      };
-    } else {
-      created.description = (productData.description || '').trim();
-      created.status = productData.status || 'Active';
-      created.isActive = productData.status !== 'Inactive';
-    }
-
-    const updatedList = sortAndSequenceProducts([...existingList, created]);
-    setStorage(STORAGE_KEY_PRODUCTS, updatedList);
-    return created;
   },
 
   // 6. Update Product
@@ -656,9 +630,6 @@ export const productService = {
 
     const categoryId = Number(productData.categoryId) || 1;
     const unitId = Number(productData.unitId) || 5;
-    const catObj = categories.find((c) => c.id === categoryId) || categories[0];
-    const unitObj = units.find((u) => u.id === unitId) || units[0];
-
     const isActive = productData.status !== 'Inactive';
 
     const payload = {
@@ -672,51 +643,26 @@ export const productService = {
       isActive
     };
 
-    let updated = null;
     try {
       const response = await api.put(`/api/Products/${id}`, payload);
-      if (response.data) {
-        updated = normalizeProduct(
-          { ...response.data, description: productData.description || '' },
-          0,
-          categories,
-          units
-        );
+      if (!response.data) {
+        throw new Error('The Products API did not return the updated product.');
       }
-    } catch (err) {
-      if (err.response) {
-        throw new Error(extractApiError(err));
-      }
-      // If network fails, update local cache
-    }
-
-    if (!updated) {
-      const existing = existingList.find((p) => String(p.id) === String(id));
-      updated = {
-        ...(existing || {}),
-        id: Number(id),
-        code: trimmedCode || existing?.code || `PRD-${id}`,
-        name: trimmedName,
-        categoryId,
-        categoryName: catObj?.name || existing?.categoryName || 'Seeds',
-        unitId,
-        unitName: unitObj?.name || existing?.unitName || 'Bags',
-        unitShortCode: unitObj?.shortCode || existing?.unitShortCode || 'bag',
-        standardCost: Number(productData.standardCost) || 0,
-        reorderLevel: Number(productData.reorderLevel) || 0,
-        description: (productData.description ?? existing?.description ?? '').trim(),
-        status: isActive ? 'Active' : 'Inactive',
-        isActive
-      };
-    } else {
-      updated.description = (productData.description || '').trim();
+      const updated = normalizeProduct(
+        { ...response.data, description: productData.description || response.data.description || '' },
+        0,
+        categories,
+        units
+      );
       updated.status = isActive ? 'Active' : 'Inactive';
       updated.isActive = isActive;
-    }
 
-    const updatedList = existingList.map((p) => (String(p.id) === String(id) ? updated : p));
-    setStorage(STORAGE_KEY_PRODUCTS, updatedList);
-    return updated;
+      const updatedList = existingList.map((p) => (String(p.id) === String(id) ? updated : p));
+      setStorage(STORAGE_KEY_PRODUCTS, updatedList);
+      return updated;
+    } catch (err) {
+      throw new Error(extractApiError(err));
+    }
   },
 
   // 7. Delete / Safe Deactivate Product
@@ -740,10 +686,7 @@ export const productService = {
         message = response.data.message;
       }
     } catch (err) {
-      if (err.response) {
-        throw new Error(extractApiError(err));
-      }
-      // Local fallback when offline
+      throw new Error(extractApiError(err));
     }
 
     let updatedList;

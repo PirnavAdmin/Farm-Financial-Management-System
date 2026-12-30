@@ -220,6 +220,31 @@ function setStorage(key, data) {
   }
 }
 
+function isHttpResponseError(err) {
+  return Boolean(err && err.response);
+}
+
+function rethrowHttpError(err) {
+  const msg =
+    err?.response?.data?.message ||
+    err?.response?.data?.title ||
+    err?.friendlyMessage ||
+    err?.message ||
+    'Request failed';
+  const wrapped = new Error(msg);
+  wrapped.response = err.response;
+  wrapped.friendlyMessage = msg;
+  throw wrapped;
+}
+
+function parseCostDecimal(val) {
+  if (val === null || val === undefined || val === '') return 0;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  const cleaned = String(val).replace(/[^0-9.-]/g, '');
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? Math.round(num * 100) / 100 : 0;
+}
+
 export const cropActivityService = {
   getActivities: async (params = {}) => {
     const localRaw = getStorage('agriman_crop_activities', SEED_ACTIVITIES);
@@ -232,7 +257,7 @@ export const cropActivityService = {
     try {
       const res = await api.get('/api/CropActivities', { params });
       const data = Array.isArray(res.data) ? res.data : res.data?.data;
-      if (Array.isArray(data) && data.length > 0) {
+      if (Array.isArray(data)) {
         const merged = data.map((item) => {
           const hasAttachments = Array.isArray(item.attachments) && item.attachments.length > 0;
           if (hasAttachments) return item;
@@ -244,6 +269,7 @@ export const cropActivityService = {
         return sorted;
       }
     } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
       console.warn('[cropActivityService] API getActivities failed, using storage:', err);
     }
     return [...localRaw].sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
@@ -261,8 +287,8 @@ export const cropActivityService = {
           ? live
           : { ...live, attachments: localMatch.attachments };
       }
-    } catch {
-      // Fallback
+    } catch (err) {
+      if (isHttpResponseError(err)) rethrowHttpError(err);
     }
     return localMatch;
   },
@@ -272,12 +298,17 @@ export const cropActivityService = {
     try {
       const payload = {
         ...newAct,
-        totalCost: Number(String(newAct.totalCost || '').replace(/[^0-9.-]/g, '')) || 0
+        productId: newAct.productId ? Number(newAct.productId) : null,
+        materialQuantity: newAct.materialQuantity !== '' && newAct.materialQuantity !== null && newAct.materialQuantity !== undefined
+          ? Number(newAct.materialQuantity)
+          : null,
+        totalCost: parseCostDecimal(newAct.totalCost)
       };
       const res = await api.post('/api/CropActivities', payload);
       result = res.data?.data || res.data;
     } catch (err) {
-      console.warn('[cropActivityService] API createActivity failed, using storage:', err);
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      console.warn('[cropActivityService] API createActivity offline fallback:', err);
     }
 
     const list = getStorage('agriman_crop_activities', SEED_ACTIVITIES);
@@ -303,12 +334,17 @@ export const cropActivityService = {
     try {
       const payload = {
         ...updatedAct,
-        totalCost: Number(String(updatedAct.totalCost || '').replace(/[^0-9.-]/g, '')) || 0
+        productId: updatedAct.productId ? Number(updatedAct.productId) : null,
+        materialQuantity: updatedAct.materialQuantity !== '' && updatedAct.materialQuantity !== null && updatedAct.materialQuantity !== undefined
+          ? Number(updatedAct.materialQuantity)
+          : null,
+        totalCost: parseCostDecimal(updatedAct.totalCost)
       };
       const res = await api.put(`/api/CropActivities/${id}`, payload);
       result = res.data?.data || res.data;
     } catch (err) {
-      console.warn('[cropActivityService] API updateActivity failed, using storage:', err);
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      console.warn('[cropActivityService] API updateActivity offline fallback:', err);
     }
 
     const merged = {
@@ -328,7 +364,8 @@ export const cropActivityService = {
     try {
       await api.delete(`/api/CropActivities/${id}`);
     } catch (err) {
-      console.warn('[cropActivityService] API deleteActivity failed, using storage:', err);
+      if (isHttpResponseError(err)) rethrowHttpError(err);
+      console.warn('[cropActivityService] API deleteActivity offline fallback:', err);
     }
     const list = getStorage('agriman_crop_activities', SEED_ACTIVITIES);
     const updated = list.filter(a => a.id !== id);

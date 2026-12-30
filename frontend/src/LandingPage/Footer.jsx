@@ -39,7 +39,7 @@ function CtaBottomCurve() {
   );
 }
 
-export default function Footer({ onNavigateToLogin, onNavClick }) {
+export default function Footer({ onNavigateToLogin, onNavClick, onNavigateToSuperAdmin }) {
   const { t } = useLocalization();
   return (
     <footer className="footer-wrapper">
@@ -273,6 +273,21 @@ export default function Footer({ onNavigateToLogin, onNavClick }) {
           </p>
 
           <div className="footer-tagline-wrap">
+            <a
+              href="/super-admin/login"
+              className="footer-sa-link"
+              onClick={(e) => {
+                e.preventDefault();
+                if (onNavigateToSuperAdmin) {
+                  onNavigateToSuperAdmin();
+                } else {
+                  window.history.pushState(null, '', '/super-admin/login');
+                  window.dispatchEvent(new PopStateEvent('popstate'));
+                }
+              }}
+            >
+              Super Admin Access
+            </a>
             <span className="footer-bottom-sep" aria-hidden="true" />
             <svg className="footer-tagline-leaf" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
               <path d="M4 18C8 8 18 4 22 4C22 14 14 20 4 18Z" fill="#08752D" />

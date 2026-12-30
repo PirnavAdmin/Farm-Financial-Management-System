@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using FarmManagementApi.Services;
 using FarmManagementApi.Services.Finance;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,7 @@ public class SalesService : ISalesService
     private readonly SalesDbContext _context;
     private readonly ILogger<SalesService> _logger;
     private readonly IHttpContextAccessor? _httpContextAccessor;
+    private readonly IBankAccountService? _bankAccountService;
 
     private static readonly HashSet<string> AllowedPaymentStatuses = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -25,11 +27,16 @@ public class SalesService : ISalesService
         "Active", "Inactive"
     };
 
-    public SalesService(SalesDbContext context, ILogger<SalesService> logger, IHttpContextAccessor? httpContextAccessor = null)
+    public SalesService(
+        SalesDbContext context,
+        ILogger<SalesService> logger,
+        IHttpContextAccessor? httpContextAccessor = null,
+        IBankAccountService? bankAccountService = null)
     {
         _context = context;
         _logger = logger;
         _httpContextAccessor = httpContextAccessor;
+        _bankAccountService = bankAccountService;
     }
 
     private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(_httpContextAccessor);
@@ -343,6 +350,7 @@ public class SalesService : ISalesService
         Dictionary<int, List<SalesPayment>> PaymentsBySaleId, Dictionary<string, List<SalesPayment>> PaymentsByNo)>
         LoadRelatedForSalesAsync(List<Sale> sales)
     {
+        var scope = GetScope();
         var saleIds = sales.Select(s => s.Id).ToList();
         var saleNos = sales.Select(s => s.SalesNo.ToLower()).Distinct().ToList();
 
@@ -352,8 +360,7 @@ public class SalesService : ISalesService
             .OrderBy(i => i.Id)
             .ToListAsync();
 
-        var payments = await _context.SalesPayments
-            .AsNoTracking()
+        var payments = await ApplyPaymentScope(_context.SalesPayments.AsNoTracking(), scope)
             .Where(p => (p.SaleId.HasValue && saleIds.Contains(p.SaleId.Value)) || saleNos.Contains(p.SalesNo.ToLower()))
             .OrderByDescending(p => p.PaymentDate)
             .ThenByDescending(p => p.Id)
@@ -646,6 +653,7 @@ public class SalesService : ISalesService
         if (dto.Commission < 0 || dto.Transport < 0)
             return ServiceResult<SaleResponseDto>.Fail("Commission and Transport charges cannot be negative.");
 
+        var scope = GetScope();
         var salesDate = dto.SalesDate ?? DateTime.UtcNow;
         var salesNo = dto.SalesNo?.Trim();
         if (string.IsNullOrWhiteSpace(salesNo))
@@ -654,7 +662,8 @@ public class SalesService : ISalesService
         }
         else
         {
-            var exists = await _context.Sales.AnyAsync(s => s.SalesNo.ToLower() == salesNo.ToLower());
+            var exists = await ApplySaleScope(_context.Sales.AsNoTracking(), scope)
+                .AnyAsync(s => s.SalesNo.ToLower() == salesNo.ToLower());
             if (exists)
                 return ServiceResult<SaleResponseDto>.Fail($"Sales record with SalesNo '{salesNo}' already exists.");
         }
@@ -673,9 +682,7 @@ public class SalesService : ISalesService
                 if (itemDto.Quantity <= 0 || itemDto.Rate <= 0)
                     return ServiceResult<SaleResponseDto>.Fail("Every line item must have Quantity > 0 and Rate > 0.");
 
-                var lineAmount = itemDto.Amount.HasValue && itemDto.Amount.Value > 0
-                    ? Math.Round(itemDto.Amount.Value, 2)
-                    : Math.Round(itemDto.Quantity * itemDto.Rate, 2);
+                var lineAmount = Math.Round(itemDto.Quantity * itemDto.Rate, 2);
 
                 builtItems.Add(new SalesItem
                 {
@@ -703,9 +710,7 @@ public class SalesService : ISalesService
             rate = dto.Rate;
             primaryCrop = dto.Crop.Trim();
             primaryUnit = string.IsNullOrWhiteSpace(dto.Unit) ? "kg" : dto.Unit.Trim();
-            grossAmount = dto.GrossAmount.HasValue && dto.GrossAmount.Value > 0
-                ? Math.Round(dto.GrossAmount.Value, 2)
-                : Math.Round(quantity * rate, 2);
+            grossAmount = Math.Round(quantity * rate, 2);
 
             builtItems.Add(new SalesItem
             {
@@ -722,9 +727,7 @@ public class SalesService : ISalesService
         if (dto.Commission + dto.Transport > grossAmount)
             return ServiceResult<SaleResponseDto>.Fail("Commission + Transport cannot exceed Gross Amount.");
 
-        var netAmount = dto.NetAmount.HasValue && dto.NetAmount.Value > 0 && !hasMultiItems
-            ? Math.Round(dto.NetAmount.Value, 2)
-            : Math.Round(grossAmount - dto.Commission - dto.Transport, 2);
+        var netAmount = Math.Round(grossAmount - dto.Commission - dto.Transport, 2);
 
         if (netAmount < 0)
             return ServiceResult<SaleResponseDto>.Fail("Net Amount cannot be negative.");
@@ -744,7 +747,6 @@ public class SalesService : ISalesService
             paymentStatus = NormalizePaymentStatus(dto.PaymentStatus);
         }
 
-        var scope = GetScope();
         var sale = new Sale
         {
             SalesNo = salesNo,
@@ -767,40 +769,44 @@ public class SalesService : ISalesService
             CreatedAt = DateTime.UtcNow
         };
 
-        _context.Sales.Add(sale);
-        await _context.SaveChangesAsync();
-
-        foreach (var item in builtItems)
-        {
-            item.SaleId = sale.Id;
-        }
-        _context.SalesItems.AddRange(builtItems);
-
         var createdPayments = new List<SalesPayment>();
-        if (dto.InitialPaymentAmount.HasValue && dto.InitialPaymentAmount.Value > 0)
+        await EfTransactionHelper.ExecuteInTransactionAsync(_context, async () =>
         {
-            var paymentNo = await GenerateUniquePaymentNoAsync(salesDate);
-            var payment = new SalesPayment
-            {
-                SaleId = sale.Id,
-                BuyerId = buyerId,
-                PaymentNo = paymentNo,
-                PaymentDate = salesDate,
-                Buyer = sale.Buyer,
-                SalesNo = sale.SalesNo,
-                PaymentAmount = Math.Round(dto.InitialPaymentAmount.Value, 2),
-                PaymentMode = string.IsNullOrWhiteSpace(dto.PaymentMode) ? "Bank" : dto.PaymentMode.Trim(),
-                ReferenceNo = dto.ReferenceNo?.Trim(),
-                Remarks = $"Initial payment recorded with sale {sale.SalesNo}",
-                OwnerUserId = sale.OwnerUserId,
-                TenantId = sale.TenantId,
-                CreatedAt = DateTime.UtcNow
-            };
-            _context.SalesPayments.Add(payment);
-            createdPayments.Add(payment);
-        }
+            _context.Sales.Add(sale);
+            await _context.SaveChangesAsync();
 
-        await _context.SaveChangesAsync();
+            foreach (var item in builtItems)
+            {
+                item.SaleId = sale.Id;
+            }
+            _context.SalesItems.AddRange(builtItems);
+
+            if (dto.InitialPaymentAmount.HasValue && dto.InitialPaymentAmount.Value > 0)
+            {
+                var paymentNo = await GenerateUniquePaymentNoAsync(salesDate);
+                var payment = new SalesPayment
+                {
+                    SaleId = sale.Id,
+                    BuyerId = buyerId,
+                    PaymentNo = paymentNo,
+                    PaymentDate = salesDate,
+                    Buyer = sale.Buyer,
+                    SalesNo = sale.SalesNo,
+                    PaymentAmount = Math.Round(dto.InitialPaymentAmount.Value, 2),
+                    PaymentMode = string.IsNullOrWhiteSpace(dto.PaymentMode) ? "Bank" : dto.PaymentMode.Trim(),
+                    ReferenceNo = dto.ReferenceNo?.Trim(),
+                    Remarks = $"Initial payment recorded with sale {sale.SalesNo}",
+                    OwnerUserId = sale.OwnerUserId,
+                    TenantId = sale.TenantId,
+                    CreatedAt = DateTime.UtcNow
+                };
+                _context.SalesPayments.Add(payment);
+                createdPayments.Add(payment);
+            }
+
+            await _context.SaveChangesAsync();
+            return true;
+        });
 
         _logger.LogInformation("Created Sale ID {Id} ({SalesNo}) with {ItemCount} item(s).", sale.Id, sale.SalesNo, builtItems.Count);
         return ServiceResult<SaleResponseDto>.Ok(MapSale(sale, builtItems, createdPayments), StatusCodes.Status201Created);
@@ -817,7 +823,8 @@ public class SalesService : ISalesService
         if (!string.IsNullOrWhiteSpace(dto.SalesNo) && !dto.SalesNo.Trim().Equals(sale.SalesNo, StringComparison.OrdinalIgnoreCase))
         {
             var newSalesNo = dto.SalesNo.Trim();
-            var conflict = await _context.Sales.AnyAsync(s => s.Id != id && s.SalesNo.ToLower() == newSalesNo.ToLower());
+            var conflict = await ApplySaleScope(_context.Sales.AsNoTracking(), scope)
+                .AnyAsync(s => s.Id != id && s.SalesNo.ToLower() == newSalesNo.ToLower());
             if (conflict)
                 return ServiceResult<SaleResponseDto>.Fail($"SalesNo '{newSalesNo}' is already taken by another record.");
             sale.SalesNo = newSalesNo;
@@ -841,9 +848,7 @@ public class SalesService : ISalesService
                 if (itemDto.Quantity <= 0 || itemDto.Rate <= 0)
                     return ServiceResult<SaleResponseDto>.Fail("Every line item must have Quantity > 0 and Rate > 0.");
 
-                var lineAmount = itemDto.Amount.HasValue && itemDto.Amount.Value > 0
-                    ? Math.Round(itemDto.Amount.Value, 2)
-                    : Math.Round(itemDto.Quantity * itemDto.Rate, 2);
+                var lineAmount = Math.Round(itemDto.Quantity * itemDto.Rate, 2);
 
                 replacementItems.Add(new SalesItem
                 {
@@ -876,9 +881,7 @@ public class SalesService : ISalesService
             sale.Quantity = dto.Quantity;
             sale.Unit = string.IsNullOrWhiteSpace(dto.Unit) ? "kg" : dto.Unit.Trim();
             sale.Rate = dto.Rate;
-            grossAmount = dto.GrossAmount.HasValue && dto.GrossAmount.Value > 0
-                ? Math.Round(dto.GrossAmount.Value, 2)
-                : Math.Round(dto.Quantity * dto.Rate, 2);
+            grossAmount = Math.Round(dto.Quantity * dto.Rate, 2);
 
             if (existingItems.Count == 1)
             {
@@ -917,9 +920,7 @@ public class SalesService : ISalesService
         if (dto.Commission + dto.Transport > grossAmount)
             return ServiceResult<SaleResponseDto>.Fail("Commission + Transport cannot exceed Gross Amount.");
 
-        var netAmount = dto.NetAmount.HasValue && dto.NetAmount.Value > 0 && !hasMultiItems
-            ? Math.Round(dto.NetAmount.Value, 2)
-            : Math.Round(grossAmount - dto.Commission - dto.Transport, 2);
+        var netAmount = Math.Round(grossAmount - dto.Commission - dto.Transport, 2);
 
         sale.SalesDate = dto.SalesDate ?? sale.SalesDate;
         sale.BuyerId = await ResolveBuyerIdAsync(dto.BuyerId, dto.Buyer);
@@ -932,8 +933,8 @@ public class SalesService : ISalesService
         sale.Remarks = dto.Remarks ?? sale.Remarks;
         sale.UpdatedAt = DateTime.UtcNow;
 
-        // Sync SalesNo / Buyer on existing payments if changed
-        var relatedPayments = await _context.SalesPayments
+        // Sync SalesNo / Buyer on existing payments if changed (tenant-scoped)
+        var relatedPayments = await ApplyPaymentScope(_context.SalesPayments, scope)
             .Where(p => p.SaleId == sale.Id || p.SalesNo.ToLower() == oldSalesNo.ToLower())
             .ToListAsync();
 
@@ -990,14 +991,18 @@ public class SalesService : ISalesService
         var items = await _context.SalesItems
             .Where(i => i.SaleId == sale.Id || i.SalesNo.ToLower() == salesNoLower)
             .ToListAsync();
-        var payments = await _context.SalesPayments
+        var payments = await ApplyPaymentScope(_context.SalesPayments, scope)
             .Where(p => p.SaleId == sale.Id || p.SalesNo.ToLower() == salesNoLower)
             .ToListAsync();
 
-        _context.SalesItems.RemoveRange(items);
-        _context.SalesPayments.RemoveRange(payments);
-        _context.Sales.Remove(sale);
-        await _context.SaveChangesAsync();
+        await EfTransactionHelper.ExecuteInTransactionAsync(_context, async () =>
+        {
+            _context.SalesItems.RemoveRange(items);
+            _context.SalesPayments.RemoveRange(payments);
+            _context.Sales.Remove(sale);
+            await _context.SaveChangesAsync();
+            return true;
+        });
 
         _logger.LogInformation("Deleted Sale ID {Id} ({SalesNo}) along with {Items} items and {Payments} payments.",
             id, sale.SalesNo, items.Count, payments.Count);
@@ -1017,15 +1022,6 @@ public class SalesService : ISalesService
         var sb = new StringBuilder();
         sb.AppendLine("SalesNo,SalesDate,Buyer,Farm,Crop,Quantity,Unit,Rate,GrossAmount,Commission,Transport,NetAmount,PaidAmount,BalanceAmount,PaymentStatus");
 
-        static string Escape(string? val)
-        {
-            if (string.IsNullOrEmpty(val)) return "";
-            var escaped = val.Replace("\"", "\"\"");
-            return escaped.Contains(',') || escaped.Contains('"') || escaped.Contains('\n')
-                ? $"\"{escaped}\""
-                : escaped;
-        }
-
         foreach (var s in sales)
         {
             var payments = MatchPayments(s, paymentsById, paymentsByNo);
@@ -1033,13 +1029,13 @@ public class SalesService : ISalesService
             var balance = Math.Max(0m, Math.Round(s.NetAmount - paid, 2));
 
             sb.AppendLine(string.Join(",",
-                Escape(s.SalesNo),
+                FinanceCsvHelper.Escape(s.SalesNo),
                 s.SalesDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                Escape(s.Buyer),
-                Escape(s.Farm),
-                Escape(s.Crop),
+                FinanceCsvHelper.Escape(s.Buyer),
+                FinanceCsvHelper.Escape(s.Farm),
+                FinanceCsvHelper.Escape(s.Crop),
                 s.Quantity.ToString("0.00", CultureInfo.InvariantCulture),
-                Escape(s.Unit),
+                FinanceCsvHelper.Escape(s.Unit),
                 s.Rate.ToString("0.00", CultureInfo.InvariantCulture),
                 s.GrossAmount.ToString("0.00", CultureInfo.InvariantCulture),
                 s.Commission.ToString("0.00", CultureInfo.InvariantCulture),
@@ -1047,7 +1043,7 @@ public class SalesService : ISalesService
                 s.NetAmount.ToString("0.00", CultureInfo.InvariantCulture),
                 paid.ToString("0.00", CultureInfo.InvariantCulture),
                 balance.ToString("0.00", CultureInfo.InvariantCulture),
-                Escape(NormalizePaymentStatus(s.PaymentStatus))));
+                FinanceCsvHelper.Escape(NormalizePaymentStatus(s.PaymentStatus))));
         }
 
         return sb.ToString();
@@ -1295,9 +1291,10 @@ public class SalesService : ISalesService
                 StatusCodes.Status404NotFound);
 
         var previousPaid = await GetRecordedPaidForSaleAsync(sale);
-        var remainingBalance = Math.Max(0m, Math.Round(sale.NetAmount - previousPaid, 2));
+        var effectivePreviousPaid = ComputeEffectivePaidAmount(sale, previousPaid);
+        var remainingBalance = Math.Max(0m, Math.Round(sale.NetAmount - effectivePreviousPaid, 2));
 
-        if (remainingBalance <= 0.01m && NormalizePaymentStatus(sale.PaymentStatus) == "Paid")
+        if (remainingBalance <= 0.01m || NormalizePaymentStatus(sale.PaymentStatus) == "Paid")
             return ServiceResult<SalesPaymentResponseDto>.Fail($"Sale '{sale.SalesNo}' is already fully paid.");
 
         if (dto.PaymentAmount > remainingBalance + 0.01m)
@@ -1312,7 +1309,8 @@ public class SalesService : ISalesService
         }
         else
         {
-            var duplicateNo = await _context.SalesPayments.AnyAsync(p => p.PaymentNo.ToLower() == paymentNo.ToLower());
+            var duplicateNo = await ApplyPaymentScope(_context.SalesPayments.AsNoTracking(), scope)
+                .AnyAsync(p => p.PaymentNo.ToLower() == paymentNo.ToLower());
             if (duplicateNo)
                 return ServiceResult<SalesPaymentResponseDto>.Fail($"Payment number '{paymentNo}' already exists.");
         }
@@ -1337,13 +1335,15 @@ public class SalesService : ISalesService
             CreatedAt = DateTime.UtcNow
         };
 
-        _context.SalesPayments.Add(payment);
-
         var newTotalPaid = Math.Round(previousPaid + payment.PaymentAmount, 2);
-        sale.PaymentStatus = ComputePaymentStatus(sale.NetAmount, newTotalPaid);
-        sale.UpdatedAt = DateTime.UtcNow;
-
-        await _context.SaveChangesAsync();
+        await EfTransactionHelper.ExecuteInTransactionAsync(_context, async () =>
+        {
+            _context.SalesPayments.Add(payment);
+            sale.PaymentStatus = ComputePaymentStatus(sale.NetAmount, newTotalPaid);
+            sale.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+            return true;
+        });
 
         var newRemaining = Math.Max(0m, Math.Round(sale.NetAmount - newTotalPaid, 2));
         _logger.LogInformation("Recorded SalesPayment {PaymentNo} for {SalesNo}: {Amount} ({Status})",
@@ -1364,7 +1364,7 @@ public class SalesService : ISalesService
         if (dto.PaymentAmount <= 0)
             return ServiceResult<SalesPaymentResponseDto>.Fail("Payment amount must be greater than 0.");
 
-        var sale = await _context.Sales.FirstOrDefaultAsync(s =>
+        var sale = await ApplySaleScope(_context.Sales, scope).FirstOrDefaultAsync(s =>
             (payment.SaleId.HasValue && s.Id == payment.SaleId.Value) ||
             s.SalesNo.ToLower() == payment.SalesNo.ToLower());
 
@@ -1373,7 +1373,7 @@ public class SalesService : ISalesService
 
         if (sale != null)
         {
-            var otherPaymentsSum = await _context.SalesPayments
+            var otherPaymentsSum = await ApplyPaymentScope(_context.SalesPayments, scope)
                 .Where(p => p.Id != id && (p.SaleId == sale.Id || p.SalesNo.ToLower() == sale.SalesNo.ToLower()))
                 .SumAsync(p => (decimal?)p.PaymentAmount) ?? 0m;
 
@@ -1420,18 +1420,22 @@ public class SalesService : ISalesService
         var saleId = payment.SaleId;
         var salesNo = payment.SalesNo;
 
-        _context.SalesPayments.Remove(payment);
-        await _context.SaveChangesAsync();
-
-        var sale = await _context.Sales.FirstOrDefaultAsync(s =>
-            (saleId.HasValue && s.Id == saleId.Value) ||
-            s.SalesNo.ToLower() == salesNo.ToLower());
-
-        if (sale != null)
+        await EfTransactionHelper.ExecuteInTransactionAsync(_context, async () =>
         {
-            await RecalculateSalePaymentStatusAsync(sale);
+            _context.SalesPayments.Remove(payment);
             await _context.SaveChangesAsync();
-        }
+
+            var sale = await ApplySaleScope(_context.Sales, scope).FirstOrDefaultAsync(s =>
+                (saleId.HasValue && s.Id == saleId.Value) ||
+                s.SalesNo.ToLower() == salesNo.ToLower());
+
+            if (sale != null)
+            {
+                await RecalculateSalePaymentStatusAsync(sale);
+                await _context.SaveChangesAsync();
+            }
+            return true;
+        });
 
         return ServiceResult<bool>.Ok(true, StatusCodes.Status204NoContent);
     }
@@ -1537,7 +1541,7 @@ public class SalesService : ISalesService
         }
         if (dto.SalesDate.HasValue) sale.SalesDate = dto.SalesDate.Value;
 
-        var existingPayments = await _context.SalesPayments
+        var existingPayments = await ApplyPaymentScope(_context.SalesPayments, scope)
             .Where(p => p.SaleId == sale.Id || p.SalesNo.ToLower() == sno)
             .OrderBy(p => p.Id)
             .ToListAsync();
@@ -1545,48 +1549,59 @@ public class SalesService : ISalesService
         var currentReceived = existingPayments.Sum(p => p.PaymentAmount);
         var diff = Math.Round(dto.AmountReceived - currentReceived, 2);
 
-        if (diff > 0.01m)
+        await EfTransactionHelper.ExecuteInTransactionAsync(_context, async () =>
         {
-            var paymentNo = await GenerateUniquePaymentNoAsync(dto.SalesDate ?? DateTime.UtcNow);
-            _context.SalesPayments.Add(new SalesPayment
+            if (diff > 0.01m)
             {
-                SaleId = sale.Id,
-                BuyerId = sale.BuyerId,
-                PaymentNo = paymentNo,
-                PaymentDate = dto.SalesDate ?? DateTime.UtcNow,
-                Buyer = sale.Buyer,
-                SalesNo = sale.SalesNo,
-                PaymentAmount = diff,
-                PaymentMode = string.IsNullOrWhiteSpace(dto.PaymentMode) ? "Bank" : dto.PaymentMode.Trim(),
-                ReferenceNo = dto.ReferenceNo?.Trim(),
-                Remarks = string.IsNullOrWhiteSpace(dto.Remarks)
-                    ? $"Receivable settlement for {sale.SalesNo}"
-                    : dto.Remarks.Trim(),
-                CreatedAt = DateTime.UtcNow
-            });
-        }
-        else if (diff < -0.01m && existingPayments.Count > 0)
-        {
-            // Adjust the latest payment voucher downward if total received was corrected
-            var latest = existingPayments[^1];
-            var adjusted = Math.Round(latest.PaymentAmount + diff, 2);
-            if (adjusted <= 0)
-            {
-                _context.SalesPayments.Remove(latest);
+                var paymentNo = await GenerateUniquePaymentNoAsync(dto.SalesDate ?? DateTime.UtcNow);
+                _context.SalesPayments.Add(new SalesPayment
+                {
+                    SaleId = sale.Id,
+                    BuyerId = sale.BuyerId,
+                    PaymentNo = paymentNo,
+                    PaymentDate = dto.SalesDate ?? DateTime.UtcNow,
+                    Buyer = sale.Buyer,
+                    SalesNo = sale.SalesNo,
+                    PaymentAmount = diff,
+                    PaymentMode = string.IsNullOrWhiteSpace(dto.PaymentMode) ? "Bank" : dto.PaymentMode.Trim(),
+                    ReferenceNo = dto.ReferenceNo?.Trim(),
+                    Remarks = string.IsNullOrWhiteSpace(dto.Remarks)
+                        ? $"Receivable settlement for {sale.SalesNo}"
+                        : dto.Remarks.Trim(),
+                    OwnerUserId = sale.OwnerUserId,
+                    TenantId = sale.TenantId,
+                    CreatedAt = DateTime.UtcNow
+                });
             }
-            else
+            else if (diff < -0.01m && existingPayments.Count > 0)
             {
-                latest.PaymentAmount = adjusted;
-                latest.UpdatedAt = DateTime.UtcNow;
+                // Walk backward across existing payments to cleanly absorb multi-payment reductions
+                var remainingReduction = Math.Abs(diff);
+                for (var i = existingPayments.Count - 1; i >= 0 && remainingReduction > 0.01m; i--)
+                {
+                    var pay = existingPayments[i];
+                    if (pay.PaymentAmount <= remainingReduction + 0.01m)
+                    {
+                        remainingReduction = Math.Max(0m, Math.Round(remainingReduction - pay.PaymentAmount, 2));
+                        _context.SalesPayments.Remove(pay);
+                    }
+                    else
+                    {
+                        pay.PaymentAmount = Math.Round(pay.PaymentAmount - remainingReduction, 2);
+                        pay.UpdatedAt = DateTime.UtcNow;
+                        remainingReduction = 0m;
+                    }
+                }
             }
-        }
 
-        sale.PaymentStatus = !string.IsNullOrWhiteSpace(dto.PaymentStatus)
-            ? NormalizePaymentStatus(dto.PaymentStatus)
-            : ComputePaymentStatus(sale.NetAmount, dto.AmountReceived);
-        sale.UpdatedAt = DateTime.UtcNow;
+            sale.PaymentStatus = !string.IsNullOrWhiteSpace(dto.PaymentStatus)
+                ? NormalizePaymentStatus(dto.PaymentStatus)
+                : ComputePaymentStatus(sale.NetAmount, dto.AmountReceived);
+            sale.UpdatedAt = DateTime.UtcNow;
 
-        await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync();
+            return true;
+        });
 
         var refreshed = await GetReceivablesAsync(search: sale.SalesNo);
         var item = refreshed.Items.FirstOrDefault(r => r.SalesNo.Equals(sale.SalesNo, StringComparison.OrdinalIgnoreCase));
@@ -1692,6 +1707,7 @@ public class SalesService : ISalesService
         if (dto.OpeningBalance < 0)
             return ServiceResult<BuyerResponseDto>.Fail("Opening balance cannot be negative.");
 
+        var scope = GetScope();
         var buyerCode = dto.BuyerCode?.Trim();
         if (string.IsNullOrWhiteSpace(buyerCode))
         {
@@ -1699,7 +1715,8 @@ public class SalesService : ISalesService
         }
         else
         {
-            var exists = await _context.Buyers.AnyAsync(b => b.BuyerCode.ToLower() == buyerCode.ToLower());
+            var exists = await ApplyBuyerScope(_context.Buyers.AsNoTracking(), scope)
+                .AnyAsync(b => b.BuyerCode.ToLower() == buyerCode.ToLower());
             if (exists)
                 return ServiceResult<BuyerResponseDto>.Fail($"Buyer code '{buyerCode}' already exists.");
         }
@@ -1707,12 +1724,13 @@ public class SalesService : ISalesService
         var normalizedMobile = new string(dto.Mobile.Where(char.IsDigit).ToArray());
         if (!string.IsNullOrEmpty(normalizedMobile))
         {
-            var existingMobiles = await _context.Buyers.AsNoTracking().Select(b => b.Mobile).ToListAsync();
+            var existingMobiles = await ApplyBuyerScope(_context.Buyers.AsNoTracking(), scope)
+                .Select(b => b.Mobile)
+                .ToListAsync();
             if (existingMobiles.Any(m => new string(m.Where(char.IsDigit).ToArray()) == normalizedMobile))
                 return ServiceResult<BuyerResponseDto>.Fail($"A buyer with mobile '{dto.Mobile.Trim()}' already exists.");
         }
 
-        var scope = GetScope();
         var buyer = new Buyer
         {
             BuyerCode = buyerCode,
@@ -1748,7 +1766,8 @@ public class SalesService : ISalesService
         if (!string.IsNullOrWhiteSpace(dto.BuyerCode) && !dto.BuyerCode.Trim().Equals(buyer.BuyerCode, StringComparison.OrdinalIgnoreCase))
         {
             var newCode = dto.BuyerCode.Trim();
-            var codeConflict = await _context.Buyers.AnyAsync(b => b.Id != id && b.BuyerCode.ToLower() == newCode.ToLower());
+            var codeConflict = await ApplyBuyerScope(_context.Buyers.AsNoTracking(), scope)
+                .AnyAsync(b => b.Id != id && b.BuyerCode.ToLower() == newCode.ToLower());
             if (codeConflict)
                 return ServiceResult<BuyerResponseDto>.Fail($"Buyer code '{newCode}' is already in use.");
             buyer.BuyerCode = newCode;
@@ -1757,8 +1776,7 @@ public class SalesService : ISalesService
         var normalizedMobile = new string(dto.Mobile.Where(char.IsDigit).ToArray());
         if (!string.IsNullOrEmpty(normalizedMobile))
         {
-            var otherMobiles = await _context.Buyers
-                .AsNoTracking()
+            var otherMobiles = await ApplyBuyerScope(_context.Buyers.AsNoTracking(), scope)
                 .Where(b => b.Id != id)
                 .Select(b => b.Mobile)
                 .ToListAsync();
@@ -1779,10 +1797,10 @@ public class SalesService : ISalesService
         }
         buyer.UpdatedAt = DateTime.UtcNow;
 
-        // Keep buyer name in sync on linked sales/payments if renamed
+        // Keep buyer name in sync on linked sales/payments ONLY within the same tenant/owner scope
         if (!oldName.Equals(buyer.BuyerName, StringComparison.Ordinal))
         {
-            var linkedSales = await _context.Sales
+            var linkedSales = await ApplySaleScope(_context.Sales, scope)
                 .Where(s => s.BuyerId == buyer.Id || s.Buyer.ToLower() == oldName.ToLower())
                 .ToListAsync();
             foreach (var s in linkedSales)
@@ -1791,7 +1809,7 @@ public class SalesService : ISalesService
                 s.Buyer = buyer.BuyerName;
             }
 
-            var linkedPayments = await _context.SalesPayments
+            var linkedPayments = await ApplyPaymentScope(_context.SalesPayments, scope)
                 .Where(p => p.BuyerId == buyer.Id || p.Buyer.ToLower() == oldName.ToLower())
                 .ToListAsync();
             foreach (var p in linkedPayments)
@@ -1832,11 +1850,19 @@ public class SalesService : ISalesService
         if (buyer == null)
             return ServiceResult<bool>.Fail($"Buyer with ID {id} not found.", StatusCodes.Status404NotFound);
 
-        // Preserve historical sales & payments by clearing the optional BuyerId FK
-        var linkedSales = await _context.Sales.Where(s => s.BuyerId == id).ToListAsync();
+        var buyerDetails = await GetBuyerByIdAsync(id);
+        if (buyerDetails != null && buyerDetails.OutstandingBalance > 0.01m)
+        {
+            return ServiceResult<bool>.Fail(
+                $"Cannot delete buyer '{buyer.BuyerName}' while an outstanding receivable balance of {buyerDetails.OutstandingBalance:N2} remains. Settle or deactivate the buyer instead.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        // Preserve historical sales & payments by clearing the optional BuyerId FK within scope
+        var linkedSales = await ApplySaleScope(_context.Sales, scope).Where(s => s.BuyerId == id).ToListAsync();
         foreach (var s in linkedSales) s.BuyerId = null;
 
-        var linkedPayments = await _context.SalesPayments.Where(p => p.BuyerId == id).ToListAsync();
+        var linkedPayments = await ApplyPaymentScope(_context.SalesPayments, scope).Where(p => p.BuyerId == id).ToListAsync();
         foreach (var p in linkedPayments) p.BuyerId = null;
 
         _context.Buyers.Remove(buyer);

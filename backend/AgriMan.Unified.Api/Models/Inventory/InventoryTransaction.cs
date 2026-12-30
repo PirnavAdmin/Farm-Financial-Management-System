@@ -1,4 +1,5 @@
-﻿using System.ComponentModel.DataAnnotations.Schema;
+﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace FarmManagementApi.Models;
 
@@ -19,4 +20,7 @@ public class InventoryTransaction
     public int? CropId { get; set; }
     public string? Notes { get; set; }
     public decimal BalanceAfterTransaction { get; set; }
+    public int? OwnerUserId { get; set; }
+    [MaxLength(64)]
+    public string? TenantId { get; set; }
 }

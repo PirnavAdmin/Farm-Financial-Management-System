@@ -37,6 +37,15 @@ public class MarketPrice
     [MaxLength(200)]
     public string Market { get; set; } = string.Empty;
 
+    [MaxLength(100)]
+    public string? State { get; set; }
+
+    [MaxLength(100)]
+    public string? District { get; set; }
+
+    [MaxLength(64)]
+    public string? TenantId { get; set; }
+
     [MaxLength(50)]
     public string? MarketDate { get; set; }
 

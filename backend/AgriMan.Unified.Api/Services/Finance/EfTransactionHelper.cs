@@ -19,6 +19,10 @@ namespace FarmManagementApi.Services.Finance
                 || msg.Contains("1062", StringComparison.OrdinalIgnoreCase);
         }
 
+        public static bool IsTransientConcurrencyOrUniqueError(Exception ex)
+            => ex is DbUpdateConcurrencyException
+               || (ex is DbUpdateException dbEx && IsDuplicateKeyException(dbEx));
+
         public static Task<IActionResult> ExecuteAsync(
             DbContext context,
             Func<Task<(bool Commit, IActionResult Result)>> operation)
@@ -38,6 +42,22 @@ namespace FarmManagementApi.Services.Finance
             DbContext context,
             Func<Task<(bool Commit, TResult Result)>> operation)
             => ExecuteCoreAsync(context, operation);
+
+        public static async Task ExecuteInTransactionAsync(
+            DbContext context,
+            Func<Task> operation)
+        {
+            await ExecuteCoreAsync(context, async () =>
+            {
+                await operation();
+                return (true, true);
+            });
+        }
+
+        public static Task<TResult> ExecuteInTransactionAsync<TResult>(
+            DbContext context,
+            Func<Task<TResult>> operation)
+            => ExecuteCoreAsync(context, async () => (true, await operation()));
 
         /// <summary>
         /// Generic transactional retry helper for service-layer methods (e.g., returning ServiceResult&lt;T&gt;)

@@ -58,10 +58,8 @@ export const defaultSidebarMenuGroups = [
   },
   { label: 'Reports' },
   { label: 'Notifications' },
-  {
-    label: 'Settings',
-    children: ['Users', 'Roles', 'Company', 'Audit Log']
-  }
+  { label: 'Settings' },
+  { label: 'Help & Support' }
 ]
 
 export default function Sidebar({
@@ -178,6 +176,8 @@ export default function Sidebar({
           // Direct match or one of its children is active
           const isDirectActive =
             active === group.label ||
+            (group.label === 'Settings' &&
+              ['Users', 'Roles', 'Company', 'Audit Log'].includes(active)) ||
             (group.label === 'Reports' &&
               (active === 'Reports' ||
                 active.startsWith('Reports/') ||

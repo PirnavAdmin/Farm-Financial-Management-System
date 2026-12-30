@@ -113,5 +113,44 @@ public class RentalLandRecord
 
     public List<RentalLandDocument> Documents { get; set; } = new();
 
+    public List<RentalLandCropAllocation> CropAllocations { get; set; } = new();
+
+    public int? OwnerUserId { get; set; }
+
+    [MaxLength(64)]
+    public string? TenantId { get; set; }
+
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+[Table("rental_land_crop_allocations")]
+public class RentalLandCropAllocation
+{
+    [Key]
+    public int Id { get; set; }
+
+    public int RentalLandId { get; set; }
+
+    [JsonIgnore]
+    public RentalLandRecord? RentalLand { get; set; }
+
+    public int? CropId { get; set; }
+
+    [Required]
+    [MaxLength(120)]
+    public string CropName { get; set; } = string.Empty;
+
+    [MaxLength(100)]
+    public string? SeasonName { get; set; }
+
+    [Column(TypeName = "decimal(18,2)")]
+    public decimal AllocatedArea { get; set; }
+
+    [MaxLength(30)]
+    public string AreaUnit { get; set; } = "Acres";
+
+    [MaxLength(500)]
+    public string? Remarks { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

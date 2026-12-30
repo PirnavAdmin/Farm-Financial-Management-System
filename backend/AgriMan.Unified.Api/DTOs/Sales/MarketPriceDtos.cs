@@ -11,6 +11,8 @@ public class MarketPriceRowDto
     public string Unit { get; set; } = "Quintal";
     public decimal? MinPrice { get; set; }
     public decimal? MaxPrice { get; set; }
+    public string? State { get; set; }
+    public string? District { get; set; }
     public string Market { get; set; } = string.Empty;
     public string MarketDate { get; set; } = string.Empty;
     public string Source { get; set; } = "Daily Market Rate";
@@ -42,6 +44,12 @@ public class UpsertMarketPriceRequestDto
 
     [MaxLength(200)]
     public string? Market { get; set; }
+
+    [MaxLength(100)]
+    public string? State { get; set; }
+
+    [MaxLength(100)]
+    public string? District { get; set; }
 
     [MaxLength(20)]
     public string? Date { get; set; } // Optional yyyy-MM-dd, defaults to today (IST)
