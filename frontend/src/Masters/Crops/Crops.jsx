@@ -1310,10 +1310,31 @@ const resolveCropVarietyDefaults = (crop) => {
   }, [safeCategories, searchQuery, statusFilter]);
 
   // Available Farm Parcels extracted dynamically from crops and recorded seasons
+  const toPositiveInt = (val) => {
+    const num = Number(val);
+    return Number.isInteger(num) && num > 0 ? num : null;
+  };
+
+  // Real DB farm options for Crop Season create/edit (never include fake placeholder farms)
+  const seasonFarmOptions = useMemo(() => {
+    const seen = new Set();
+    return (Array.isArray(farmsList) ? farmsList : [])
+      .map(f => ({
+        id: toPositiveInt(f?.id ?? f?.farmId ?? f?.Id),
+        name: String(f?.farmName || f?.name || f?.FarmName || '').trim()
+      }))
+      .filter(f => {
+        if (!f.id || !f.name) return false;
+        if (seen.has(f.id)) return false;
+        seen.add(f.id);
+        return true;
+      });
+  }, [farmsList]);
+
   const availableFarms = useMemo(() => {
     const set = new Set();
     safeCrops.forEach(c => {
-      if (c && c.farm && typeof c.farm === 'string') set.add(c.farm.trim());
+      if (c && c.farm && typeof c.farm === 'string' && c.farm !== 'Not assigned') set.add(c.farm.trim());
     });
     safeSeasons.forEach(s => {
       if (s && s.farm && typeof s.farm === 'string') set.add(s.farm.trim());
@@ -1323,7 +1344,6 @@ const resolveCropVarietyDefaults = (crop) => {
       const name = f?.farmName || f?.name;
       if (name && typeof name === 'string') set.add(name.trim());
     });
-    ['Farm 1 (South Block)', 'Farm 2 (Canal Belt)', 'Sunrise Farms (East Block)', 'Krishna Delta Parcel', 'Greenfield Farm'].forEach(f => set.add(f));
     return Array.from(set).filter(Boolean);
   }, [safeCrops, safeSeasons, farmsList]);
 
@@ -1895,10 +1915,13 @@ const resolveCropVarietyDefaults = (crop) => {
       setSeasonFormErrors({});
       setSeasonForm({
         seasonCode: `CS-${new Date().getFullYear()}-${String(nextNum).padStart(2, '0')}`,
+        farmId: '',
         farm: '',
         farmName: '',
+        cropId: '',
         crop: '',
         cropName: '',
+        varietyId: null,
         variety: '',
         varietyName: '',
         season: '',
@@ -1986,14 +2009,20 @@ const resolveCropVarietyDefaults = (crop) => {
       setEditingItem(itemToEdit);
       setSeasonFormErrors({});
       const sCode = itemToEdit.seasonCode || itemToEdit.code || (typeof itemToEdit.id === 'string' && itemToEdit.id.startsWith('CS-') ? itemToEdit.id : `CS-2025-${String(itemToEdit.id || 1).padStart(2, '0')}`);
-      const sFarm = itemToEdit.farm || itemToEdit.farmName || 'Farm 1 (South Block)';
-      const sCrop = itemToEdit.crop || itemToEdit.cropName || 'Cotton';
-      const sVariety = itemToEdit.variety || itemToEdit.varietyName || 'Standard';
+      const sFarm = itemToEdit.farm || itemToEdit.farmName || '';
+      const sCrop = itemToEdit.crop || itemToEdit.cropName || '';
+      const sVariety = itemToEdit.variety || itemToEdit.varietyName || '';
+      const matchedEditFarm = seasonFarmOptions.find(f => f.id === toPositiveInt(itemToEdit.farmId))
+        || seasonFarmOptions.find(f => sFarm && f.name.toLowerCase() === sFarm.trim().toLowerCase());
+      const matchedEditCrop = safeCrops.find(c => toPositiveInt(c.id) && toPositiveInt(c.id) === toPositiveInt(itemToEdit.cropId))
+        || safeCrops.find(c => toPositiveInt(c.id) && sCrop && String(c.cropName || c.name || '').trim().toLowerCase() === sCrop.trim().toLowerCase());
       setSeasonForm({
         ...itemToEdit,
         seasonCode: sCode,
-        farm: sFarm,
-        farmName: sFarm,
+        farmId: matchedEditFarm ? matchedEditFarm.id : (toPositiveInt(itemToEdit.farmId) || ''),
+        farm: matchedEditFarm ? matchedEditFarm.name : sFarm,
+        farmName: matchedEditFarm ? matchedEditFarm.name : sFarm,
+        cropId: matchedEditCrop ? toPositiveInt(matchedEditCrop.id) : (toPositiveInt(itemToEdit.cropId) || ''),
         crop: sCrop,
         cropName: sCrop,
         variety: sVariety,
@@ -2139,6 +2168,23 @@ const resolveCropVarietyDefaults = (crop) => {
           }
         }
 
+        const selectedFarmId = toPositiveInt(seasonForm.farmId);
+        const matchedFarm = (selectedFarmId ? seasonFarmOptions.find(f => f.id === selectedFarmId) : null)
+          || seasonFarmOptions.find(f => f.name.toLowerCase() === farmVal.toLowerCase());
+        const resolvedFarmId = matchedFarm?.id || selectedFarmId;
+
+        const selectedCropId = toPositiveInt(seasonForm.cropId);
+        const matchedCrop = (selectedCropId ? safeCrops.find(c => toPositiveInt(c.id) === selectedCropId) : null)
+          || safeCrops.find(c => toPositiveInt(c.id) && (c.cropName || c.name || '').trim().toLowerCase() === cropVal.toLowerCase());
+        const resolvedCropId = toPositiveInt(matchedCrop?.id) || selectedCropId;
+
+        if (!resolvedFarmId) {
+          errors.farm = 'Please select a valid farm from Masters → Farms.';
+        }
+        if (!resolvedCropId) {
+          errors.crop = 'Please select a valid crop from Masters → Crops.';
+        }
+
         if (Object.keys(errors).length > 0) {
           setSeasonFormErrors(errors);
           showToast('Please fix the highlighted fields before saving.', 'error');
@@ -2147,20 +2193,19 @@ const resolveCropVarietyDefaults = (crop) => {
         }
         setSeasonFormErrors({});
 
-        const matchedFarm = farmsList.find(f => String(f.id) === String(seasonForm.farmId) || (f.farmName || f.name || '').toLowerCase() === farmVal.toLowerCase());
-        const matchedCrop = safeCrops.find(c => String(c.id) === String(seasonForm.cropId) || (c.cropName || c.name || '').toLowerCase() === cropVal.toLowerCase());
         const matchedVariety = varietiesList.find(v => (v.varietyName || '').toLowerCase() === String(seasonForm.variety || seasonForm.varietyName || '').trim().toLowerCase());
+        const resolvedFarmName = matchedFarm?.name || farmVal;
 
         const recordToSave = {
           ...seasonForm,
           createdAt: editingItem ? (seasonForm.createdAt || seasonForm.CreatedAt) : new Date().toISOString(),
-          farmId: seasonForm.farmId || matchedFarm?.id || 0,
-          farm: farmVal,
-          farmName: farmVal,
-          cropId: seasonForm.cropId || matchedCrop?.id || 0,
+          farmId: resolvedFarmId,
+          farm: resolvedFarmName,
+          farmName: resolvedFarmName,
+          cropId: resolvedCropId,
           crop: cropVal,
           cropName: cropVal,
-          varietyId: seasonForm.varietyId || matchedVariety?.id || null,
+          varietyId: toPositiveInt(seasonForm.varietyId) || toPositiveInt(matchedVariety?.id) || null,
           areaAcres: areaNumber,
           status: seasonForm.status || 'In Progress'
         };
@@ -3486,15 +3531,24 @@ const resolveCropVarietyDefaults = (crop) => {
                     <label>{t('Farm Parcel')} <span className="cr-req">*</span></label>
                     <select
                       className={seasonFormErrors.farm ? 'err' : ''}
-                      value={seasonForm.farm || seasonForm.farmName || ''}
+                      value={seasonForm.farmId ? String(seasonForm.farmId) : ''}
                       onChange={(e) => {
-                        setSeasonForm({ ...seasonForm, farm: e.target.value, farmName: e.target.value });
+                        const selectedId = toPositiveInt(e.target.value);
+                        const selectedFarm = seasonFarmOptions.find(f => f.id === selectedId);
+                        setSeasonForm({
+                          ...seasonForm,
+                          farmId: selectedFarm ? selectedFarm.id : '',
+                          farm: selectedFarm ? selectedFarm.name : '',
+                          farmName: selectedFarm ? selectedFarm.name : ''
+                        });
                         if (seasonFormErrors.farm) setSeasonFormErrors((p) => ({ ...p, farm: null }));
                       }}
                     >
-                      <option value="">{t('Select Farm Parcel')}</option>
-                      {availableFarms.map(f => (
-                        <option key={f} value={f}>{f}</option>
+                      <option value="">
+                        {seasonFarmOptions.length ? t('Select Farm Parcel') : t('No farms available — add a farm in Masters → Farms')}
+                      </option>
+                      {seasonFarmOptions.map(f => (
+                        <option key={f.id} value={String(f.id)}>{f.name}</option>
                       ))}
                     </select>
                     {seasonFormErrors.farm && <span className="cr-err">{seasonFormErrors.farm}</span>}
@@ -3510,13 +3564,18 @@ const resolveCropVarietyDefaults = (crop) => {
                       value={seasonForm.crop || seasonForm.cropName || ''}
                       onChange={(e) => {
                         const selectedCrop = e.target.value;
+                        const matchCrop = safeCrops.find(
+                          (c) => toPositiveInt(c.id) && String(c.cropName || c.name || '').trim().toLowerCase() === String(selectedCrop || '').trim().toLowerCase()
+                        );
                         const matchVar = safeVarieties.find(
                           (v) => v.cropName?.trim().toLowerCase() === String(selectedCrop || '').trim().toLowerCase()
                         );
                         setSeasonForm({
                           ...seasonForm,
+                          cropId: matchCrop ? toPositiveInt(matchCrop.id) : '',
                           crop: selectedCrop,
                           cropName: selectedCrop,
+                          varietyId: matchVar ? toPositiveInt(matchVar.id) : null,
                           variety: matchVar ? matchVar.varietyName : (seasonForm.variety || ''),
                           varietyName: matchVar ? matchVar.varietyName : (seasonForm.variety || '')
                         });
@@ -3531,7 +3590,19 @@ const resolveCropVarietyDefaults = (crop) => {
                     <label>{t('Variety / Hybrid')}</label>
                     <select
                       value={seasonForm.variety || seasonForm.varietyName || ''}
-                      onChange={(e) => setSeasonForm({ ...seasonForm, variety: e.target.value, varietyName: e.target.value })}
+                      onChange={(e) => {
+                        const selectedVariety = e.target.value;
+                        const matchVar = safeVarieties.find(
+                          (v) => String(v.varietyName || '').trim().toLowerCase() === String(selectedVariety || '').trim().toLowerCase()
+                            && (!seasonForm.crop || String(v.cropName || '').trim().toLowerCase() === String(seasonForm.crop).trim().toLowerCase())
+                        );
+                        setSeasonForm({
+                          ...seasonForm,
+                          varietyId: matchVar ? toPositiveInt(matchVar.id) : null,
+                          variety: selectedVariety,
+                          varietyName: selectedVariety
+                        });
+                      }}
                     >
                       <option value="">{t('Select Variety / Cultivar')}</option>
                       {safeVarieties

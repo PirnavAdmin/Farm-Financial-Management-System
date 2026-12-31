@@ -407,11 +407,18 @@ namespace FarmManagementApi.Controllers
             if ((season.ExpectedYield ?? 0) < 0 || (season.ActualYield ?? 0) < 0 || (season.ExpectedRevenue ?? 0) < 0 || (season.ActualRevenue ?? 0) < 0)
                 return BadRequest(new { message = "Yield and revenue values cannot be negative." });
 
+            if (season.FarmId <= 0)
+                return BadRequest(new { message = "Please select a valid farm (FarmId must be greater than zero)." });
+
             var scope = FinanceScopeResolver.FromPrincipal(User);
             var farm = await _context.Farms.AsNoTracking().FirstOrDefaultAsync(f => f.Id == season.FarmId);
-            if (farm == null || !scope.CanAccessRecord(farm.OwnerUserId, farm.FarmerId, farm.TenantId, forWrite: true))
-                return Forbid();
+            if (farm == null)
+                return BadRequest(new { message = $"Farm with ID {season.FarmId} does not exist." });
+            if (!scope.CanAccessRecord(farm.OwnerUserId, farm.FarmerId, farm.TenantId, forWrite: true))
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "You do not have permission to create a crop season for this farm." });
 
+            if (season.CropId <= 0)
+                return BadRequest(new { message = "Please select a valid crop (CropId must be greater than zero)." });
             var cropExists = await _context.Crops.AsNoTracking().AnyAsync(c => c.Id == season.CropId);
             if (!cropExists) return BadRequest(new { message = $"Crop with ID {season.CropId} does not exist." });
 
@@ -444,13 +451,19 @@ namespace FarmManagementApi.Controllers
             if (existing == null) return NotFound();
 
             // Verify target FarmId also belongs to caller's scope (prevents cross-tenant reassignment IDOR)
+            if (season.FarmId <= 0)
+                return BadRequest(new { message = "Please select a valid farm (FarmId must be greater than zero)." });
             if (season.FarmId != existing.FarmId)
             {
                 var targetFarm = await _context.Farms.AsNoTracking().FirstOrDefaultAsync(f => f.Id == season.FarmId);
-                if (targetFarm == null || !scope.CanAccessRecord(targetFarm.OwnerUserId, targetFarm.FarmerId, targetFarm.TenantId, forWrite: true))
-                    return Forbid();
+                if (targetFarm == null)
+                    return BadRequest(new { message = $"Farm with ID {season.FarmId} does not exist." });
+                if (!scope.CanAccessRecord(targetFarm.OwnerUserId, targetFarm.FarmerId, targetFarm.TenantId, forWrite: true))
+                    return StatusCode(StatusCodes.Status403Forbidden, new { message = "You do not have permission to assign this crop season to the selected farm." });
             }
 
+            if (season.CropId <= 0)
+                return BadRequest(new { message = "Please select a valid crop (CropId must be greater than zero)." });
             if (season.CropId != existing.CropId && !await _context.Crops.AsNoTracking().AnyAsync(c => c.Id == season.CropId))
                 return BadRequest(new { message = $"Crop with ID {season.CropId} does not exist." });
 
