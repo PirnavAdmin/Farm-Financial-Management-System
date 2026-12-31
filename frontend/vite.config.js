@@ -48,8 +48,8 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           secure: false,
           agent: proxyAgent,
-          proxyTimeout: 20000,
-          timeout: 20000,
+          proxyTimeout: 60000,
+          timeout: 60000,
           headers: {
             'ngrok-skip-browser-warning': 'true'
           }

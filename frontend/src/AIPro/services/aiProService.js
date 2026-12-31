@@ -730,7 +730,10 @@ export const aiProService = {
             payload.attachmentMimeType = attachmentMimeType
           }
         }
-        const res = await api.post('/api/ai-pro/chat', payload, { signal })
+        const res = await api.post('/api/ai-pro/chat', payload, {
+          signal,
+          timeout: attachmentData ? 60000 : 30000,
+        })
         const backendTopic = String(res.data?.topic || '').toLowerCase()
         const isAiLlmReply = String(res.data?.dataSource || '').startsWith('ai-')
         if (localTopic === 'advisory' && backendTopic !== 'advisory' && !isAiLlmReply) {
