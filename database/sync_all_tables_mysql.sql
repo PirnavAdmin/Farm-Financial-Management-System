@@ -977,6 +977,25 @@ CREATE TABLE IF NOT EXISTS `rental_land_documents` (
     CONSTRAINT `FK_rental_land_documents_rental_lands` FOREIGN KEY (`RentalLandId`) REFERENCES `rental_lands` (`Id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `rental_land_crop_allocations` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `RentalLandId` INT NOT NULL,
+    `CropId` INT DEFAULT NULL,
+    `CropName` VARCHAR(150) NOT NULL DEFAULT '',
+    `SeasonName` VARCHAR(100) NOT NULL DEFAULT '',
+    `AllocatedArea` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    `AreaUnit` VARCHAR(30) NOT NULL DEFAULT 'Acres',
+    `SowingDate` DATETIME DEFAULT NULL,
+    `ExpectedHarvestDate` DATETIME DEFAULT NULL,
+    `ExpectedYield` DECIMAL(18,2) DEFAULT NULL,
+    `Status` VARCHAR(30) NOT NULL DEFAULT 'Active',
+    `Notes` VARCHAR(500) DEFAULT NULL,
+    `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`Id`),
+    KEY `IX_rental_land_crop_allocations_RentalLandId` (`RentalLandId`),
+    CONSTRAINT `FK_rental_land_crop_allocations_rental_lands` FOREIGN KEY (`RentalLandId`) REFERENCES `rental_lands` (`Id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ----------------------------------------------------------
 -- 20. Notifications (notification_states, notification_preferences)
 -- ----------------------------------------------------------
