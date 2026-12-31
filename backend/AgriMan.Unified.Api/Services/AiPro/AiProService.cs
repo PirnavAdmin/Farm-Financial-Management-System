@@ -2046,7 +2046,7 @@ public class AiProService : IAiProService
                Regex.IsMatch(lower, @"\b(suggest|recommend)\b.*\b(crop|crops|winter|rabi|summer|kharif)\b");
     }
 
-    private static string BuildAdvisoryReply(string prompt, string lang, AiProIntelligenceDto intel, AiProCropOverviewDto cropOverview)
+    private static string BuildAdvisoryReply(string prompt, string lang, AiProIntelligenceResponse intel, CropProfitabilityOverviewDto cropOverview)
     {
         var lower = (prompt ?? string.Empty).ToLowerInvariant();
         var topCrop = cropOverview.Crops
