@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { BarChart3, MessageSquare, Sparkles, Wand2 } from 'lucide-react'
+import { BarChart3, MessageSquare, Minimize2, RotateCcw, Sparkles, Wand2, X } from 'lucide-react'
 import { aiProService } from './services/aiProService.js'
 import PreviewDataBadge from './components/PreviewDataBadge.jsx'
 import ConversationSidebar from './components/ConversationSidebar.jsx'
@@ -11,6 +11,8 @@ import './aiPro.css'
 
 const STORAGE_KEY = 'agriman_aipro_conversations_v2'
 const NAV_INTENT_KEY = 'agriman_aipro_nav_intent'
+const PREV_ROUTE_KEY = 'agriman_aipro_prev_route'
+const REOPEN_DRAWER_KEY = 'agriman_aipro_reopen_drawer'
 
 function readInitialNavIntent() {
   try {
@@ -93,6 +95,8 @@ export default function AiProWorkspace() {
   const [showVoiceBar, setShowVoiceBar] = useState(false)
   const [micState, setMicState] = useState('idle')
   const [ttsSpeaking, setTtsSpeaking] = useState(false)
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
 
   const abortRef = useRef(null)
   const recognitionRef = useRef(null)
@@ -718,6 +722,46 @@ export default function AiProWorkspace() {
 
   const lastAssistantReply = [...(activeConv?.messages || [])].reverse().find((m) => m.role === 'assistant')
 
+  const navigateBack = (reopenDrawer = false) => {
+    let targetPath = '/dashboard'
+    try {
+      const saved = sessionStorage.getItem(PREV_ROUTE_KEY)
+      if (saved && saved.startsWith('/') && saved !== '/ai-pro') {
+        targetPath = saved
+      }
+      if (reopenDrawer) {
+        sessionStorage.setItem(REOPEN_DRAWER_KEY, '1')
+      } else {
+        sessionStorage.removeItem(REOPEN_DRAWER_KEY)
+      }
+    } catch {
+      // ignore storage errors
+    }
+    window.history.pushState(null, '', targetPath)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }
+
+  const handleRefreshWorkspace = async () => {
+    if (refreshing) return
+    setRefreshing(true)
+    setRefreshKey((k) => k + 1)
+    try {
+      if (section === 'chat') {
+        const serverConvs = await aiProService.getConversations(20)
+        if (Array.isArray(serverConvs) && serverConvs.length > 0) {
+          setConversations(serverConvs)
+          if (!serverConvs.some((c) => c.id === activeId)) {
+            setActiveId(serverConvs[0].id)
+          }
+        }
+      }
+    } catch {
+      // keep existing local state if refresh fails
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
   return (
     <div className="ai-pro-root">
       <div className="ai-pro-topbar">
@@ -732,20 +776,62 @@ export default function AiProWorkspace() {
           </p>
         </div>
 
-        <nav className="ai-pro-nav-tabs" aria-label="AI Pro sections">
-          <button type="button" className={`ai-pro-nav-tab${section === 'chat' ? ' active' : ''}`} onClick={() => setSection('chat')}>
-            <MessageSquare size={15} aria-hidden="true" />
-            <span>Chat</span>
-          </button>
-          <button type="button" className={`ai-pro-nav-tab${section === 'intelligence' ? ' active' : ''}`} onClick={() => setSection('intelligence')}>
-            <BarChart3 size={15} aria-hidden="true" />
-            <span>Intelligence</span>
-          </button>
-          <button type="button" className={`ai-pro-nav-tab${section === 'actions' ? ' active' : ''}`} onClick={() => setSection('actions')}>
-            <Wand2 size={15} aria-hidden="true" />
-            <span>Action Centre</span>
-          </button>
-        </nav>
+        <div className="ai-pro-topbar-right">
+          <nav className="ai-pro-nav-tabs" aria-label="AI Pro sections">
+            <button type="button" className={`ai-pro-nav-tab${section === 'chat' ? ' active' : ''}`} onClick={() => setSection('chat')}>
+              <MessageSquare size={15} aria-hidden="true" />
+              <span>Chat</span>
+            </button>
+            <button type="button" className={`ai-pro-nav-tab${section === 'intelligence' ? ' active' : ''}`} onClick={() => setSection('intelligence')}>
+              <BarChart3 size={15} aria-hidden="true" />
+              <span>Intelligence</span>
+            </button>
+            <button type="button" className={`ai-pro-nav-tab${section === 'actions' ? ' active' : ''}`} onClick={() => setSection('actions')}>
+              <Wand2 size={15} aria-hidden="true" />
+              <span>Action Centre</span>
+            </button>
+          </nav>
+
+          <div className="ai-pro-window-controls" role="group" aria-label="AI Pro window controls">
+            <button
+              type="button"
+              className="ai-pro-win-btn ai-pro-win-lang"
+              title="Switch language (English / Telugu)"
+              aria-label="Switch language"
+              onClick={() => setLanguage((prev) => (prev === 'en' ? 'te' : 'en'))}
+            >
+              {language === 'te' ? 'EN' : 'తె'}
+            </button>
+            <button
+              type="button"
+              className="ai-pro-win-btn"
+              title="Refresh AI Pro"
+              aria-label="Refresh AI Pro"
+              onClick={handleRefreshWorkspace}
+              disabled={refreshing}
+            >
+              <RotateCcw size={15} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="ai-pro-win-btn"
+              title="Minimise to floating assistant"
+              aria-label="Minimise AI Pro"
+              onClick={() => navigateBack(true)}
+            >
+              <Minimize2 size={15} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="ai-pro-win-btn ai-pro-win-close"
+              title="Close AI Pro"
+              aria-label="Close AI Pro"
+              onClick={() => navigateBack(false)}
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
       </div>
 
       {section === 'chat' && (
@@ -801,8 +887,8 @@ export default function AiProWorkspace() {
         </div>
       )}
 
-      {section === 'intelligence' && <IntelligenceDashboard key={intelligenceSubTab} initialSubTab={intelligenceSubTab} />}
-      {section === 'actions' && <AiActionCentre key={actionWorkflowKey} initialWorkflowKey={actionWorkflowKey} />}
+      {section === 'intelligence' && <IntelligenceDashboard key={`${intelligenceSubTab}-${refreshKey}`} initialSubTab={intelligenceSubTab} />}
+      {section === 'actions' && <AiActionCentre key={`${actionWorkflowKey}-${refreshKey}`} initialWorkflowKey={actionWorkflowKey} />}
     </div>
   )
 }

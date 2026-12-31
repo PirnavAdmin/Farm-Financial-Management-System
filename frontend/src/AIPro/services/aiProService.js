@@ -154,11 +154,11 @@ function resolveRequestedLanguage(message, fallbackLanguage = 'en') {
 }
 
 function isAdvisoryQuestion(lower, hasAttachment = false) {
-  const hasQuestionCue = /\b(suggest|recommend|recommendation|advice|tips|guide|best|which|what|how to|when to|schedule|improve|control|prevent|reduce|increase|manage|use|spray|treat|treatment|cure|remedy|solution|identify|diagnose|in telugu)\b|సూచించ|సలహా|ఎలా|ఏ పంట|ఏ మందు/i.test(lower)
-  const hasDataLookupCue = /\b(my|show|list|pnl|p&l|roi|balance|status|report|total|how much|add|record|create|enter|log)\b|నా\s|మొత్తం/i.test(lower)
-  const hasAgronomyTopic = /\b(winter|rabi|summer|zaid|kharif|monsoon|crop|crops|variety|seed|seeds|product|products|pesticide|pesticides|herbicide|fungicide|insecticide|chemical|medicine|fertilizer|urea|dap|mop|potash|npk|soil|irrigat|water|drip|pest|disease|whitefly|bollworm|armyworm|caterpillar|worm|larva|thrips|blight|fungus|spray|harvest|storage|mandi|selling)\b|పంట|రబీ|ఖరీఫ్|ఎరువు|నీరు|పురుగు|తెగులు/i.test(lower)
+  const hasQuestionCue = /\b(suggest|recommend|recommendation|advice|tips|guide|best|which|what|when|how to|when to|schedule|improve|control|prevent|reduce|increase|manage|use|spray|treat|treatment|cure|remedy|solution|identify|diagnose|in telugu|estimation|estimate|estimated|expected|approx|approximate|average|avg|budget|costing|per acre|yield|returns?|profit for|season|suitable|good|grow|sow|plant)\b|సూచించ|సలహా|ఎలా|ఏ పంట|ఏ మందు|అంచనా|సీజన్|కాలం/i.test(lower)
+  const hasDataLookupCue = /\b(my|show|list|pnl|p&l|live|project|actual|recorded|balance|status|report|total|how much|add|record|create|enter|log)\b|నా\s|మొత్తం/i.test(lower)
+  const hasAgronomyTopic = /\b(season|winter|rabi|summer|zaid|kharif|monsoon|rainy|crop|crops|paddy|rice|cotton|chilli|mirchi|maize|corn|groundnut|tomato|wheat|sugarcane|turmeric|variety|seed|seeds|product|products|pesticide|pesticides|herbicide|fungicide|insecticide|chemical|medicine|fertilizer|urea|dap|mop|potash|npk|soil|irrigat|water|drip|pest|disease|whitefly|bollworm|armyworm|caterpillar|worm|larva|thrips|blight|fungus|spray|harvest|storage|mandi|selling|profit|cost|yield|income)\b|పంట|రబీ|ఖరీఫ్|ఎరువు|నీరు|పురుగు|తెగులు|వరి|పత్తి|మిర్చి|మొక్కజొన్న|వేరుశనగ|లాభం|ఖర్చు|సీజన్|వేసవి|చలికాలం|వర్షాకాలం/i.test(lower)
   if (hasAttachment && (hasQuestionCue || hasAgronomyTopic || !lower)) return true
-  return (hasQuestionCue && hasAgronomyTopic && !hasDataLookupCue) || /\b(suggest|recommend)\b.*\b(crop|crops|product|products|winter|rabi|summer|kharif)\b/i.test(lower)
+  return (hasQuestionCue && hasAgronomyTopic && !hasDataLookupCue) || /\b(suggest|recommend)\b.*\b(crop|crops|product|products|winter|rabi|summer|kharif|season)\b/i.test(lower) || /\b(estimation|estimate|estimated|expected)\b.*\b(profit|cost|yield|income)\b/i.test(lower)
 }
 
 function buildAdvisoryReply(prompt, language, intel, attachmentName = null) {
@@ -168,6 +168,25 @@ function buildAdvisoryReply(prompt, language, intel, attachmentName = null) {
     return language === 'te'
       ? `మీరు పెట్టిన ఫోటో (${attachmentName}) కోసం సులభమైన సలహాలు:\n• ఆకు లేదా కాయ తినే పురుగులు (గొంగళి పురుగు): ఎకరానికి 80–100 గ్రాముల Emamectin Benzoate 5% SG లేదా 3 మి.లీ/లీటర్ వేప నూనె (Neem Oil) పిచికారీ చేయండి.\n• రసం పీల్చే పురుగులు (తెల్లదోమ / పేనుబంక): Imidacloprid 17.8% SL లేదా Thiamethoxam 25% WG వాడండి, పొలంలో పసుపు జిగురు అట్టలు పెట్టండి.\n• ఆకు మచ్చలు / కుళ్ళు తెగులు: Mancozeb 75% WP (లీటర్ నీటికి 2 గ్రాములు) పిచికారీ చేయండి.`
       : `Simple Care Guide for your photo (${attachmentName}):\n• Leaf or Pod Worms (Caterpillars): Spray Emamectin Benzoate 5% SG (80–100 g/acre) or Neem Oil (3 ml/litre of water) in the morning or evening.\n• Small Sap-Sucking Insects (Whitefly / Thrips): Use Yellow sticky traps and spray Imidacloprid 17.8% SL or Thiamethoxam 25% WG.\n• Leaf Spots or Fungus: Spray Mancozeb 75% WP (2 g/litre of water).`
+  }
+
+  if (/more profit|most profit|high profit|best profit|profitable crop|highest profit|ఎక్కువ లాభం|లాభదాయకమైన పంట/i.test(lower)) {
+    return language === 'te'
+      ? `సాధారణంగా ఎక్కువ లాభం ఇచ్చే పంటలు (ఎకరానికి అంచనా):\n• మిర్చి (Chilli): ₹1,20,000 – ₹2,50,000 / ఎకరం (అత్యధిక లాభం, పురుగులు & నీటి నిర్వహణ అవసరం).\n• పసుపు (Turmeric): ₹80,000 – ₹1,50,000 / ఎకరం (210–240 రోజుల పంట).\n• కూరగాయలు (టమాటో, ఉల్లిపాయ, బెండకాయ): ₹50,000 – ₹1,20,000 / ఎకరం (డ్రిప్ నీటితో 80–110 రోజుల్లో త్వరగా ఆదాయం).\n• పత్తి (Cotton): ₹25,000 – ₹50,000 / ఎకరం (ఖరీఫ్ నల్ల నేలలకు ఉత్తమం).\n• వరి (Paddy) & మొక్కజొన్న (Maize): ₹25,000 – ₹50,000 / ఎకరం (తక్కువ రిస్క్, స్థిరమైన మార్కెట్ ధర).`
+      : `Crops That Generally Give More Profit (Per Acre Estimate):\n• Chilli: ₹1,20,000 – ₹2,50,000 / acre (highest profit, needs good pest & water care).\n• Turmeric: ₹80,000 – ₹1,50,000 / acre (210–240 day spice crop).\n• Vegetables (Tomato, Onion, Okra): ₹50,000 – ₹1,20,000 / acre (quick 80–110 day income with drip water).\n• Cotton: ₹25,000 – ₹50,000 / acre (best in Kharif black soils).\n• Paddy & Maize: ₹25,000 – ₹50,000 / acre (lower risk and steady market demand).`
+  }
+
+  if (/estimation|estimate|estimated|expected|approx|approximate|budget|costing|per acre|profit for|average profit|yield estimate|అంచనా/i.test(lower)) {
+    if (/paddy|rice|వరి/i.test(lower)) {
+      return language === 'te'
+        ? `వరి (Paddy) ఎకరానికి అంచనా లాభం:\n• మొత్తం ఖర్చు: ₹25,000 – ₹32,000 / ఎకరం\n• అంచనా దిగుబడి: 25 – 32 క్వింటాళ్లు / ఎకరం\n• అంచనా మార్కెట్ ధర: ₹2,200 – ₹2,500 / క్వింటాల్\n• అంచనా నికర లాభం: ₹25,000 – ₹46,000 / ఎకరం`
+        : `Estimated Profit for Paddy (Per Acre — General Estimate):\n• Total Cost: ₹25,000 – ₹32,000 / acre\n• Expected Yield: 25 – 32 quintals / acre\n• Average Selling Price: ₹2,200 – ₹2,500 / quintal\n• Estimated Net Profit: ₹25,000 – ₹46,000 / acre`
+    }
+    if (/cotton|పత్తి/i.test(lower)) {
+      return language === 'te'
+        ? `పత్తి (Cotton) ఎకరానికి అంచనా లాభం:\n• మొత్తం ఖర్చు: ₹30,000 – ₹40,000 / ఎకరం\n• అంచనా దిగుబడి: 8 – 12 క్వింటాళ్లు / ఎకరం\n• అంచనా నికర లాభం: ₹22,000 – ₹50,000 / ఎకరం`
+        : `Estimated Profit for Cotton (Per Acre — General Estimate):\n• Total Cost: ₹30,000 – ₹40,000 / acre\n• Expected Yield: 8 – 12 quintals / acre\n• Estimated Net Profit: ₹22,000 – ₹50,000 / acre`
+    }
   }
 
   if (/product|products|pesticide|pesticides|herbicide|fungicide|insecticide|chemical|medicine/i.test(lower)) {
@@ -736,16 +755,25 @@ export const aiProService = {
         })
         const backendTopic = String(res.data?.topic || '').toLowerCase()
         const isAiLlmReply = String(res.data?.dataSource || '').startsWith('ai-')
-        if (localTopic === 'advisory' && backendTopic !== 'advisory' && !isAiLlmReply) {
-          const advisoryFallback = await buildLiveChatFromExistingApis({ message, language: effectiveLang, attachmentName, variantIndex })
+        const replyText = String(res.data?.reply || '')
+        const teluguChars = (replyText.match(/[\u0C00-\u0C7F]/g) || []).length
+        const missingRequestedTelugu = effectiveLang === 'te' && teluguChars < replyText.length * 0.25
+        if (localTopic === 'advisory' && !isAiLlmReply && (backendTopic !== 'advisory' || missingRequestedTelugu)) {
+          const directAdvisory = buildAdvisoryReply(message, effectiveLang, null, attachmentName)
           return {
             ...res.data,
-            reply: advisoryFallback.reply,
+            reply: directAdvisory,
             topic: 'advisory',
+            dataSource: 'agriman-advisory-guide',
+            isLiveData: false,
+            language: effectiveLang,
             highlights: [],
             actions: [],
             pendingAction: null,
-            suggestedFollowUps: advisoryFallback.suggestedFollowUps,
+            suggestedFollowUps:
+              effectiveLang === 'te'
+                ? ['వేసవి పంటలు తెలుగులో', 'ఏ పంట ఎక్కువ లాభం ఇస్తుంది?']
+                : ['Estimation profit for cotton', 'Which crop gives more profit?'],
           }
         }
         return enrichResponseWithChatCapabilities(message, res.data)

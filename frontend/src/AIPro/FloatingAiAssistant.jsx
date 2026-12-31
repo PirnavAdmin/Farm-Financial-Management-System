@@ -7,6 +7,8 @@ import './aiPro.css'
 
 const FAB_STORAGE_KEY = 'agriman_aipro_fab_chat_v2'
 const NAV_INTENT_KEY = 'agriman_aipro_nav_intent'
+const PREV_ROUTE_KEY = 'agriman_aipro_prev_route'
+const REOPEN_DRAWER_KEY = 'agriman_aipro_reopen_drawer'
 
 function getInitialWelcome(language = 'en') {
   return [
@@ -39,7 +41,17 @@ function loadFabMessages() {
 }
 
 export default function FloatingAiAssistant({ onOpenWorkspace }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(() => {
+    try {
+      if (sessionStorage.getItem(REOPEN_DRAWER_KEY) === '1') {
+        sessionStorage.removeItem(REOPEN_DRAWER_KEY)
+        return true
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return false
+  })
   const [input, setInput] = useState('')
   const [language, setLanguage] = useState('en')
   const [typing, setTyping] = useState(false)
@@ -176,6 +188,9 @@ export default function FloatingAiAssistant({ onOpenWorkspace }) {
   const handleNavigateAction = (action) => {
     try {
       sessionStorage.setItem(NAV_INTENT_KEY, JSON.stringify(action))
+      if (window.location.pathname && window.location.pathname !== '/ai-pro') {
+        sessionStorage.setItem(PREV_ROUTE_KEY, window.location.pathname)
+      }
     } catch {
       // ignore storage errors
     }
@@ -261,6 +276,13 @@ export default function FloatingAiAssistant({ onOpenWorkspace }) {
                 title="Open full AI workspace"
                 aria-label="Open full AI workspace"
                 onClick={() => {
+                  try {
+                    if (window.location.pathname && window.location.pathname !== '/ai-pro') {
+                      sessionStorage.setItem(PREV_ROUTE_KEY, window.location.pathname)
+                    }
+                  } catch {
+                    // ignore storage errors
+                  }
                   setOpen(false)
                   onOpenWorkspace?.()
                 }}

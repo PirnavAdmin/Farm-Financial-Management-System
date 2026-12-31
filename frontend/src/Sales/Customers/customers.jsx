@@ -479,26 +479,25 @@ export default function Customers({ onNavigate }) {
           <table className="sales-table customers-table">
             <thead>
               <tr>
-                <th style={{ width: '9%' }}>{t('BUYER CODE')}</th>
-                <th style={{ width: '14%', textAlign: 'center' }} className="buyer-name-col">{t('BUYER NAME')}</th>
-                <th style={{ width: '10%' }}>{t('MOBILE')}</th>
-                <th style={{ width: '17%' }}>{t('ADDRESS')}</th>
-                <th style={{ width: '14%' }}>{t('BUSINESS NAME')}</th>
-                <th style={{ width: '15%', textAlign: 'center' }} className="gstin-col">{t('GSTIN')}</th>
-                <th style={{ width: '13%', textAlign: 'center' }} className="opening-balance-col">{t('OPENING BALANCE')}</th>
-                <th style={{ width: '8%', textAlign: 'center' }} className="actions-col">{t('ACTIONS')}</th>
+                <th style={{ width: '10%' }}>{t('BUYER CODE')}</th>
+                <th style={{ width: '16%', textAlign: 'center' }} className="buyer-name-col">{t('BUYER NAME')}</th>
+                <th style={{ width: '12%' }}>{t('MOBILE')}</th>
+                <th style={{ width: '21%' }}>{t('ADDRESS')}</th>
+                <th style={{ width: '16%' }}>{t('BUSINESS NAME')}</th>
+                <th style={{ width: '16%', textAlign: 'center' }} className="gstin-col">{t('GSTIN')}</th>
+                <th style={{ width: '9%', textAlign: 'center' }} className="actions-col">{t('ACTIONS')}</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="8" style={{ textAlign: 'center', padding: '24px' }}>
+                  <td colSpan="7" style={{ textAlign: 'center', padding: '24px' }}>
                     <div style={{ color: '#64748b', fontSize: '13px' }}>{t('Loading buyers...')}</div>
                   </td>
                 </tr>
               ) : loadError ? (
                 <tr>
-                  <td colSpan="8">
+                  <td colSpan="7">
                     <div className="users-empty" style={{ padding: '28px' }}>
                       <span>⚠️</span>
                       <strong>{t('Unable to load buyers')}</strong>
@@ -511,7 +510,7 @@ export default function Customers({ onNavigate }) {
                 </tr>
               ) : pageRows.length === 0 ? (
                 <tr>
-                  <td colSpan="8">
+                  <td colSpan="7">
                     <div className="users-empty" style={{ padding: '28px' }}>
                       <span>⌕</span>
                       <strong>{t('No buyer records found')}</strong>
@@ -545,18 +544,12 @@ export default function Customers({ onNavigate }) {
                         '—'
                       )}
                     </td>
-                    <td className="sales-bold-amount opening-balance-col">{formatCurrency(buyer.openingBalance || 0)}</td>
                     <td className="actions-col">
                       <div className="sales-actions-cell" style={{ justifyContent: 'center' }}>
                         <TableActionMenu
                           items={[
                             { label: t('View Details'), icon: 'view', onClick: () => openViewDetails(buyer) },
                             { label: t('Edit Buyer'), icon: 'edit', onClick: () => openEditModal(buyer) },
-                            {
-                              label: (buyer.status || 'Active') === 'Active' ? t('Deactivate') : t('Activate'),
-                              icon: 'edit',
-                              onClick: () => handleToggleStatus(buyer)
-                            },
                             { label: t('Delete Buyer'), icon: 'delete', danger: true, onClick: () => setDeleteConfirm(buyer) },
                           ]}
                         />
@@ -685,7 +678,7 @@ export default function Customers({ onNavigate }) {
                   </label>
                 </div>
 
-                <div className="sales-form-grid-2" style={{ marginTop: '8px' }}>
+                <div style={{ marginTop: '8px' }}>
                   <label>
                     {t('GSTIN')}
                     <input
@@ -697,20 +690,6 @@ export default function Customers({ onNavigate }) {
                       onChange={handleFormChange}
                     />
                     {formErrors.gstin && <small className="field-error">{formErrors.gstin}</small>}
-                  </label>
-
-                  <label>
-                    {t('Opening Balance (₹)')}
-                    <input
-                      type="number"
-                      name="openingBalance"
-                      step="any"
-                      min="0"
-                      placeholder={t('e.g. 25000')}
-                      value={formData.openingBalance}
-                      onChange={handleFormChange}
-                    />
-                    {formErrors.openingBalance && <small className="field-error">{formErrors.openingBalance}</small>}
                   </label>
                 </div>
 
@@ -814,13 +793,9 @@ export default function Customers({ onNavigate }) {
                     <small>{t('BUSINESS NAME')}</small>
                     <strong>{viewDetails.businessName || '—'}</strong>
                   </div>
-                  <div className="sales-detail-item">
+                  <div className="sales-detail-item" style={{ gridColumn: 'span 2' }}>
                     <small>{t('GSTIN')}</small>
                     <span>{viewDetails.gstin || t('Unregistered')}</span>
-                  </div>
-                  <div className="sales-detail-item">
-                    <small>{t('OPENING BALANCE')}</small>
-                    <strong style={{ color: '#b45309' }}>{formatCurrency(viewDetails.openingBalance || 0)}</strong>
                   </div>
                 </div>
 
