@@ -381,100 +381,114 @@ public class SuperAdminCompaniesController : ControllerBase
             });
         }
 
-        await using var transaction = _context.Database.IsRelational()
-            ? await _context.Database.BeginTransactionAsync(cancellationToken)
-            : null;
-
-        var code = await GenerateNextCompanyCodeAsync(cancellationToken);
-        var tenantId = $"tenant-{code.ToLowerInvariant()}-{Guid.NewGuid().ToString("N")[..8]}";
-        var userCode = await GenerateNextUserCodeAsync(cancellationToken);
+        User? ownerUser = null;
+        TenantCompany? company = null;
+        var enabledModules = new List<string>();
+        string tenantId = string.Empty;
+        string rawPassword = string.Empty;
         var tempPasswordIssued = string.IsNullOrWhiteSpace(suppliedPassword);
-        var rawPassword = tempPasswordIssued ? GenerateTempPassword() : suppliedPassword!;
-
         var platformSettings = await _context.PlatformSettings.AsNoTracking().FirstOrDefaultAsync(cancellationToken);
         var autoApprove = request.AutoApprove || (platformSettings != null && !platformSettings.RequireCompanyApproval);
         var initialStatus = autoApprove ? "Active" : "Pending Approval";
         var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
         var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
 
-        var ownerUser = new User
+        var strategy = _context.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            UserCode = userCode,
-            Name = ownerName,
-            Email = ownerEmail,
-            MobileNumber = ownerMobile,
-            AltContact = altContact,
-            PasswordHash = _passwordHasher.HashPassword(rawPassword),
-            TenantId = tenantId,
-            IsActive = true,
-            CreatedAt = DateTime.UtcNow
-        };
-        _context.Users.Add(ownerUser);
-        await _context.SaveChangesAsync(cancellationToken);
+            _context.ChangeTracker.Clear();
 
-        _context.UserRoles.Add(new UserRole { UserId = ownerUser.Id, RoleId = farmOwnerRole.Id });
+            await using var transaction = _context.Database.IsRelational()
+                ? await _context.Database.BeginTransactionAsync(cancellationToken)
+                : null;
 
-        var company = new TenantCompany
-        {
-            Code = code,
-            TenantId = tenantId,
-            Name = companyName,
-            Type = companyType,
-            RegistrationNumber = regNumber,
-            OwnerUserId = ownerUser.Id,
-            OwnerName = ownerName,
-            Email = companyEmail,
-            Phone = companyPhone,
-            AltContact = altContact,
-            Address = address,
-            PhotoName = photoName,
-            Status = initialStatus,
-            RegistrationDate = DateTime.UtcNow,
-            ApprovedAt = autoApprove ? DateTime.UtcNow : null,
-            ApprovedByUserId = autoApprove ? actorId : null,
-            CreatedAt = DateTime.UtcNow
-        };
-        _context.TenantCompanies.Add(company);
-        await _context.SaveChangesAsync(cancellationToken);
+            var code = await GenerateNextCompanyCodeAsync(cancellationToken);
+            tenantId = $"tenant-{code.ToLowerInvariant()}-{Guid.NewGuid().ToString("N")[..8]}";
+            var userCode = await GenerateNextUserCodeAsync(cancellationToken);
+            rawPassword = tempPasswordIssued ? GenerateTempPassword() : suppliedPassword!;
 
-        ownerUser.CompanyId = company.Id;
-        await _context.SaveChangesAsync(cancellationToken);
-
-        // Enable all globally enabled platform modules for the new company
-        var enabledModules = await _context.PlatformModules
-            .AsNoTracking()
-            .Where(m => m.IsEnabled)
-            .Select(m => m.Key)
-            .ToListAsync(cancellationToken);
-
-        if (enabledModules.Count > 0)
-        {
-            _context.CompanyModules.AddRange(enabledModules.Select(key => new CompanyModule
+            ownerUser = new User
             {
-                CompanyId = company.Id,
-                ModuleKey = key,
-                IsEnabled = true,
-                UpdatedAt = DateTime.UtcNow
-            }));
+                UserCode = userCode,
+                Name = ownerName,
+                Email = ownerEmail,
+                MobileNumber = ownerMobile,
+                AltContact = altContact,
+                PasswordHash = _passwordHasher.HashPassword(rawPassword),
+                TenantId = tenantId,
+                IsActive = true,
+                CreatedAt = DateTime.UtcNow
+            };
+            _context.Users.Add(ownerUser);
             await _context.SaveChangesAsync(cancellationToken);
-        }
 
-        if (transaction != null)
-        {
-            await transaction.CommitAsync(cancellationToken);
-        }
+            _context.UserRoles.Add(new UserRole { UserId = ownerUser.Id, RoleId = farmOwnerRole.Id });
 
-        var displayRegType = IsCompanyOrganizationType(company.Type) ? "Company" : "Individual";
+            company = new TenantCompany
+            {
+                Code = code,
+                TenantId = tenantId,
+                Name = companyName,
+                Type = companyType,
+                RegistrationNumber = regNumber,
+                OwnerUserId = ownerUser.Id,
+                OwnerName = ownerName,
+                Email = companyEmail,
+                Phone = companyPhone,
+                AltContact = altContact,
+                Address = address,
+                PhotoName = photoName,
+                Status = initialStatus,
+                RegistrationDate = DateTime.UtcNow,
+                ApprovedAt = autoApprove ? DateTime.UtcNow : null,
+                ApprovedByUserId = autoApprove ? actorId : null,
+                CreatedAt = DateTime.UtcNow
+            };
+            _context.TenantCompanies.Add(company);
+            await _context.SaveChangesAsync(cancellationToken);
+
+            ownerUser.CompanyId = company.Id;
+            await _context.SaveChangesAsync(cancellationToken);
+
+            // Enable all globally enabled platform modules for the new company
+            enabledModules = await _context.PlatformModules
+                .AsNoTracking()
+                .Where(m => m.IsEnabled)
+                .Select(m => m.Key)
+                .ToListAsync(cancellationToken);
+
+            if (enabledModules.Count > 0)
+            {
+                _context.CompanyModules.AddRange(enabledModules.Select(key => new CompanyModule
+                {
+                    CompanyId = company.Id,
+                    ModuleKey = key,
+                    IsEnabled = true,
+                    UpdatedAt = DateTime.UtcNow
+                }));
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+
+            if (transaction != null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+        });
+
+        var createdCompany = company!;
+        var createdOwner = ownerUser!;
+
+        var displayRegType = IsCompanyOrganizationType(createdCompany.Type) ? "Company" : "Individual";
         await _auditService.LogActionAsync(
             actorId,
             actorName,
             "CREATE",
             "TenantCompany",
-            company.Code,
-            $"Company ID: {company.Code} | Name: {company.Name} | Type: {displayRegType} | Primary Owner: {ownerUser.Name} | Status: {company.Status} | Default Modules: {enabledModules.Count} | Result: Success",
+            createdCompany.Code,
+            $"Company ID: {createdCompany.Code} | Name: {createdCompany.Name} | Type: {displayRegType} | Primary Owner: {createdOwner.Name} | Status: {createdCompany.Status} | Default Modules: {enabledModules.Count} | Result: Success",
             ip);
 
-        var companyDto = MapCompany(company, 1, enabledModules.Count);
+        var companyDto = MapCompany(createdCompany, 1, enabledModules.Count);
         companyDto.EnabledModuleKeys = enabledModules;
 
         return StatusCode(StatusCodes.Status201Created, new CreateCompanyResultDto
@@ -482,21 +496,21 @@ public class SuperAdminCompaniesController : ControllerBase
             Company = companyDto,
             OwnerUser = new SuperAdminUserDto
             {
-                Id = ownerUser.Id,
-                UserCode = ownerUser.UserCode,
+                Id = createdOwner.Id,
+                UserCode = createdOwner.UserCode,
                 AccountType = isIndividual ? "Individual" : "Company",
-                CompanyId = company.Id,
+                CompanyId = createdCompany.Id,
                 TenantId = tenantId,
-                CompanyName = company.Name,
-                Name = ownerUser.Name,
-                Email = ownerUser.Email,
-                Mobile = ownerUser.MobileNumber ?? string.Empty,
-                AltContact = ownerUser.AltContact,
+                CompanyName = createdCompany.Name,
+                Name = createdOwner.Name,
+                Email = createdOwner.Email,
+                Mobile = createdOwner.MobileNumber ?? string.Empty,
+                AltContact = createdOwner.AltContact,
                 Role = farmOwnerRole.Name,
                 IsPrimaryOwner = true,
-                Status = ownerUser.IsActive ? "Active" : "Inactive",
+                Status = createdOwner.IsActive ? "Active" : "Inactive",
                 LastLogin = "Never",
-                CreatedAt = ownerUser.CreatedAt
+                CreatedAt = createdOwner.CreatedAt
             },
             TempPasswordIssued = tempPasswordIssued
         });
@@ -910,6 +924,7 @@ public class SuperAdminCompaniesController : ControllerBase
         var maxNum = 0;
         foreach (var code in codes)
         {
+            if (string.IsNullOrWhiteSpace(code)) continue;
             var digits = new string(code.Where(char.IsDigit).ToArray());
             if (int.TryParse(digits, out var n) && n > maxNum) maxNum = n;
         }
@@ -925,6 +940,7 @@ public class SuperAdminCompaniesController : ControllerBase
         var maxNum = 0;
         foreach (var code in codes)
         {
+            if (string.IsNullOrWhiteSpace(code)) continue;
             var digits = new string(code.Where(char.IsDigit).ToArray());
             if (int.TryParse(digits, out var n) && n > maxNum) maxNum = n;
         }

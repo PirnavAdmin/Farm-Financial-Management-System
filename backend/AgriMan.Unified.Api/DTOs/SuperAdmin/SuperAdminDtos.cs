@@ -128,6 +128,78 @@ public class OwnerOnboardingDto
     public string? Password { get; set; }
 }
 
+public class OnboardingLandParcelDto
+{
+    [Required, MaxLength(150)]
+    public string Name { get; set; } = string.Empty;
+
+    [Required, MaxLength(100)]
+    public string SurveyNumber { get; set; } = string.Empty;
+
+    public decimal TotalArea { get; set; }
+
+    [MaxLength(50)]
+    public string AreaUnit { get; set; } = "Acres";
+
+    [MaxLength(50)]
+    public string OwnershipType { get; set; } = "Owned"; // Owned | Leased-in | Leased-out
+
+    [MaxLength(100)]
+    public string? LandUsage { get; set; }
+
+    [MaxLength(500)]
+    public string? Remarks { get; set; }
+}
+
+public class OnboardingFarmDto
+{
+    [Required, MaxLength(150)]
+    public string Name { get; set; } = string.Empty;
+
+    public decimal? TotalArea { get; set; }
+
+    [MaxLength(50)]
+    public string AreaUnit { get; set; } = "Acres";
+
+    [MaxLength(300)]
+    public string? Address { get; set; }
+
+    [MaxLength(10)]
+    public string? PinCode { get; set; }
+
+    [MaxLength(100)]
+    public string? Village { get; set; }
+
+    [MaxLength(100)]
+    public string? Mandal { get; set; }
+
+    [MaxLength(100)]
+    public string? District { get; set; }
+
+    [MaxLength(100)]
+    public string? State { get; set; }
+
+    public List<OnboardingLandParcelDto> Parcels { get; set; } = new();
+}
+
+public class OnboardingFarmResultDto
+{
+    public string FarmCode { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public decimal TotalAreaAcres { get; set; }
+    public int ParcelCount { get; set; }
+}
+
+public class OnboardingLandSummaryDto
+{
+    public int TotalFarms { get; set; }
+    public int TotalParcels { get; set; }
+    public decimal OwnedAcres { get; set; }
+    public decimal LeasedInAcres { get; set; }
+    public decimal LeasedOutAcres { get; set; }
+    public decimal OperationalAcres { get; set; }
+}
+
 public class CreateSuperAdminCompanyRequestDto
 {
     [Required]
@@ -136,6 +208,7 @@ public class CreateSuperAdminCompanyRequestDto
     public IndividualOnboardingDto? Individual { get; set; }
     public CompanyOnboardingDto? Company { get; set; }
     public OwnerOnboardingDto? Owner { get; set; }
+    public List<OnboardingFarmDto>? Farms { get; set; }
     public bool AutoApprove { get; set; } = false;
 }
 

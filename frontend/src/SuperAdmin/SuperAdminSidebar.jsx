@@ -1,15 +1,12 @@
 import React from 'react'
 import {
   Activity,
-  Blocks,
   Building2,
   ClipboardList,
   LayoutDashboard,
   Plug,
   Settings,
-  ShieldCheck,
   Sprout,
-  Users,
   X,
 } from 'lucide-react'
 
@@ -21,12 +18,9 @@ const NAV_GROUPS = [
     ],
   },
   {
-    label: 'MANAGE',
+    label: 'ACCOUNT MANAGEMENT',
     items: [
-      { key: 'SA_Companies', label: 'Companies', icon: Building2 },
-      { key: 'SA_Users', label: 'Users', icon: Users },
-      { key: 'SA_Roles', label: 'Roles', icon: ShieldCheck },
-      { key: 'SA_Modules', label: 'Modules', icon: Blocks },
+      { key: 'SA_Companies', label: 'Companies & Individuals', icon: Building2 },
     ],
   },
   {
@@ -46,10 +40,15 @@ const NAV_GROUPS = [
   },
 ]
 
-export const SUPER_ADMIN_SCREEN_LABELS = NAV_GROUPS.flatMap((g) => g.items).reduce((acc, item) => {
-  acc[item.key] = item.label
-  return acc
-}, {})
+export const SUPER_ADMIN_SCREEN_LABELS = {
+  ...NAV_GROUPS.flatMap((g) => g.items).reduce((acc, item) => {
+    acc[item.key] = item.label
+    return acc
+  }, {}),
+  SA_Users: 'Users',
+  SA_Roles: 'Roles',
+  SA_Modules: 'Modules',
+}
 
 export default function SuperAdminSidebar({ active, onSelect, mobileOpen, onCloseMobile }) {
   return (

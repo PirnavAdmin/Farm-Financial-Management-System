@@ -4830,3 +4830,144 @@
   color: #dc2626;
   line-height: 1.35;
 }
+
+/* ─── Farm & Land Onboarding Step (Scoped) ──────────────────────────────── */
+.sa-fl-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sa-fl-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sa-fl-summary-tile {
+  background: #f8fafc;
+  border: 1px solid var(--sa-border);
+  border-radius: 10px;
+  padding: 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sa-fl-summary-highlight {
+  background: #f0fdf4;
+  border-color: #86efac;
+}
+
+.sa-fl-summary-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--sa-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.sa-fl-summary-val {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--sa-text-primary);
+}
+
+.sa-fl-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sa-fl-title {
+  font-size: 14px;
+  color: var(--sa-text-primary);
+}
+
+.sa-fl-farms-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sa-fl-farm-card {
+  border: 1px solid var(--sa-border);
+  border-radius: 12px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.sa-fl-farm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  background: #f8fafc;
+  border-bottom: 1px solid var(--sa-border);
+  flex-wrap: wrap;
+}
+
+.sa-fl-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--sa-text-primary);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.sa-fl-farm-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sa-fl-farm-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sa-fl-parcels-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--sa-border);
+}
+
+.sa-fl-parcel-card {
+  border: 1px solid var(--sa-border);
+  border-radius: 10px;
+  padding: 12px;
+  background: #fcfdfd;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sa-fl-parcel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+@media (max-width: 900px) {
+  .sa-fl-summary-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .sa-fl-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

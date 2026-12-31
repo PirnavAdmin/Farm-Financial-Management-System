@@ -265,10 +265,16 @@ export default function Companies({ onManageUsers, onManageModules }) {
     if (!isLive || wizardSubmitting) return
     setWizardSubmitting(true)
     setWizardError('')
+    const isIndividual = payload.registrationType === 'individual'
+    const draftFarmsCount = Number(payload._draftFarmsCount || 0)
+    const apiPayload = { ...payload }
+    delete apiPayload._draftFarmsCount
+
     try {
-      const res = await superAdminService.createCompany(payload)
+      const res = await superAdminService.createCompany(apiPayload)
       const created = res?.company || res
       const ownerName = res?.ownerUser?.name || created?.ownerName || ''
+      const accountStatus = created?.status || 'Pending Approval'
       const modCount =
         typeof created?.enabledModuleCount === 'number'
           ? created.enabledModuleCount
@@ -290,14 +296,17 @@ export default function Companies({ onManageUsers, onManageModules }) {
       })
       await previewCtx?.refreshAll?.()
 
-      const successTitle =
-        payload.registrationType === 'individual'
-          ? 'Individual Farm Owner registered successfully!'
-          : 'Company registered successfully!'
+      const successTitle = isIndividual
+        ? 'Individual Account created successfully.'
+        : 'Company registered successfully!'
       const summaryParts = [
         created?.name && created?.code ? `${created.name} (${created.code})` : created?.name || '',
         ownerName ? `Owner: ${ownerName}` : '',
+        `Status: ${accountStatus}`,
         modCount !== null ? `${modCount} modules` : '',
+        isIndividual && draftFarmsCount > 0
+          ? 'Note: farm/parcel persistence requires backend onboarding API'
+          : '',
       ].filter(Boolean)
       showToast({
         variant: 'success',
@@ -305,9 +314,16 @@ export default function Companies({ onManageUsers, onManageModules }) {
         message: summaryParts.join(' • '),
       })
     } catch (err) {
-      const msg = buildCompanyFriendlyError(err, 'create')
+      const msg = buildCompanyFriendlyError(
+        err,
+        isIndividual ? 'create_individual' : 'create'
+      )
       setWizardError(msg)
-      showToast({ variant: 'error', title: 'Registration failed', message: msg })
+      showToast({
+        variant: 'error',
+        title: isIndividual ? 'Individual registration failed' : 'Registration failed',
+        message: msg,
+      })
     } finally {
       setWizardSubmitting(false)
     }
@@ -439,9 +455,9 @@ export default function Companies({ onManageUsers, onManageModules }) {
     <div className="sa-companies-page">
       <div className="sa-page-header sa-mod-page-header sa-cmp-page-header">
         <div className="sa-cmp-header-left">
-          <h1 className="sa-page-title">Companies</h1>
+          <h1 className="sa-page-title">Companies &amp; Individuals</h1>
           <p className="sa-page-desc">
-            Manage registered companies, primary administrators and company access.
+            Register farm owners and manage account onboarding.
           </p>
         </div>
         <div className="sa-page-actions sa-cmp-header-actions">
@@ -464,7 +480,7 @@ export default function Companies({ onManageUsers, onManageModules }) {
             }}
           >
             <Plus size={15} aria-hidden="true" />
-            <span>Add Company</span>
+            <span>Add Account</span>
           </button>
         </div>
       </div>

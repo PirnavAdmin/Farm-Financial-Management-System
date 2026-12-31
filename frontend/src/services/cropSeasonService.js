@@ -251,20 +251,29 @@ function toSeasonApiPayload(season) {
 
 export const cropSeasonService = {
   getSeasons: async () => {
+    const localRaw = getStorage('agriman_crop_seasons', SEED_SEASONS);
+    const pendingLocal = localRaw.filter((s) => s && s.pendingSync);
+
     try {
       const res = await api.get('/api/CropSeason');
       const data = Array.isArray(res.data) ? res.data : res.data?.data;
       if (Array.isArray(data)) {
-        const normalized = data.map((s, idx) => normalizeSeason(s, idx));
-        setStorage('agriman_crop_seasons', normalized);
-        return normalized;
+        const normalizedServer = data.map((s, idx) => normalizeSeason(s, idx));
+        const serverCodes = new Set(
+          normalizedServer.map((s) => String(s.seasonCode || s.id || '').trim().toLowerCase())
+        );
+        const unsynced = pendingLocal
+          .map((s, idx) => normalizeSeason(s, idx))
+          .filter((p) => !serverCodes.has(String(p.seasonCode || p.id || '').trim().toLowerCase()));
+        const merged = [...unsynced, ...normalizedServer];
+        setStorage('agriman_crop_seasons', merged);
+        return merged;
       }
     } catch (err) {
       if (isHttpResponseError(err)) rethrowHttpError(err);
       console.warn('[cropSeasonService] API getSeasons failed, using storage:', err);
     }
-    const raw = getStorage('agriman_crop_seasons', SEED_SEASONS);
-    return raw.map((s, idx) => normalizeSeason(s, idx));
+    return localRaw.map((s, idx) => normalizeSeason(s, idx));
   },
 
   getSeasonById: async (id) => {
@@ -283,12 +292,13 @@ export const cropSeasonService = {
   },
 
   createSeason: async (newSeason) => {
-    const apiPayload = toSeasonApiPayload(newSeason);
+    const trimmedCode = String(newSeason.seasonCode || '').trim();
+    const apiPayload = toSeasonApiPayload({ ...newSeason, seasonCode: trimmedCode });
     try {
       const res = await api.post('/api/CropSeason', apiPayload);
       const created = res.data?.data || res.data;
       if (created) {
-        const normalized = normalizeSeason({ ...newSeason, ...created });
+        const normalized = normalizeSeason({ ...newSeason, ...created, pendingSync: false, _savedLocally: false });
         const list = getStorage('agriman_crop_seasons', []);
         setStorage('agriman_crop_seasons', [normalized, ...list.filter(s => String(s.id) !== String(normalized.id))]);
         return normalized;
@@ -299,33 +309,45 @@ export const cropSeasonService = {
     }
 
     const list = getStorage('agriman_crop_seasons', SEED_SEASONS);
+    if (trimmedCode) {
+      const dup = list.find(
+        (s) => String(s.seasonCode || s.id || '').trim().toLowerCase() === trimmedCode.toLowerCase()
+      );
+      if (dup) {
+        throw new Error(`Season Record ID "${trimmedCode}" already exists.`);
+      }
+    }
     const seqNums = list.map(s => {
       const parts = String(s.seasonCode || s.id || '').split('-');
       const lastPart = parts[parts.length - 1];
       return Number(lastPart) || 0;
     });
     const nextSeq = seqNums.length ? Math.max(...seqNums) + 1 : 1;
-    const seasonCode = newSeason.seasonCode || `CS-${new Date().getFullYear()}-${String(nextSeq).padStart(2, '0')}`;
+    const seasonCode = trimmedCode || `CS-${new Date().getFullYear()}-${String(nextSeq).padStart(2, '0')}`;
     const record = normalizeSeason({
       ...newSeason,
       id: seasonCode,
       seasonCode,
-      pendingSync: true
+      pendingSync: true,
+      _savedLocally: true
     });
-    setStorage('agriman_crop_seasons', [...list.filter(s => s.id !== record.id && s.seasonCode !== record.seasonCode), record]);
+    setStorage('agriman_crop_seasons', [...list, record]);
     return record;
   },
 
   updateSeason: async (id, updatedSeason) => {
-    const apiPayload = toSeasonApiPayload({ ...updatedSeason, id });
+    const trimmedCode = String(updatedSeason.seasonCode || '').trim();
+    const apiPayload = toSeasonApiPayload({ ...updatedSeason, seasonCode: trimmedCode, id });
     try {
-      const res = await api.put(`/api/CropSeason/${id}`, apiPayload);
-      const saved = res.data?.data || res.data;
-      if (saved) {
-        const normalized = normalizeSeason({ ...updatedSeason, ...saved });
-        const list = getStorage('agriman_crop_seasons', []);
-        setStorage('agriman_crop_seasons', list.map(s => (String(s.id) === String(id) ? normalized : s)));
-        return normalized;
+      if (Number.isInteger(Number(id)) && Number(id) > 0) {
+        const res = await api.put(`/api/CropSeason/${id}`, apiPayload);
+        const saved = res.data?.data || res.data;
+        if (saved) {
+          const normalized = normalizeSeason({ ...updatedSeason, ...saved, pendingSync: false, _savedLocally: false });
+          const list = getStorage('agriman_crop_seasons', []);
+          setStorage('agriman_crop_seasons', list.map(s => (String(s.id) === String(id) ? normalized : s)));
+          return normalized;
+        }
       }
     } catch (err) {
       if (isHttpResponseError(err)) rethrowHttpError(err);
@@ -333,24 +355,43 @@ export const cropSeasonService = {
     }
 
     const list = getStorage('agriman_crop_seasons', SEED_SEASONS);
-    const updated = list.map(s => (String(s.id) === String(id) || s.seasonCode === id ? normalizeSeason({ ...s, ...updatedSeason, pendingSync: true }) : s));
+    if (trimmedCode) {
+      const dup = list.find(
+        (s) =>
+          String(s.id) !== String(id) &&
+          String(s.seasonCode || '').trim().toLowerCase() === trimmedCode.toLowerCase()
+      );
+      if (dup) {
+        throw new Error(`Season Record ID "${trimmedCode}" already exists.`);
+      }
+    }
+    let updatedRecord = null;
+    const updated = list.map(s => {
+      if (String(s.id) === String(id) || s.seasonCode === id) {
+        updatedRecord = normalizeSeason({ ...s, ...updatedSeason, seasonCode: trimmedCode || s.seasonCode, pendingSync: true, _savedLocally: true });
+        return updatedRecord;
+      }
+      return s;
+    });
     setStorage('agriman_crop_seasons', updated);
-    return normalizeSeason(updatedSeason);
+    return updatedRecord || normalizeSeason({ ...updatedSeason, pendingSync: true, _savedLocally: true });
   },
 
   deleteSeason: async (id) => {
     try {
-      await api.delete(`/api/CropSeason/${id}`);
-      const list = getStorage('agriman_crop_seasons', []);
-      setStorage('agriman_crop_seasons', list.filter(s => String(s.id) !== String(id) && s.seasonCode !== id));
-      return true;
+      if (Number.isInteger(Number(id)) && Number(id) > 0) {
+        await api.delete(`/api/CropSeason/${id}`);
+        const list = getStorage('agriman_crop_seasons', []);
+        setStorage('agriman_crop_seasons', list.filter(s => String(s.id) !== String(id) && s.seasonCode !== id));
+        return { deleted: true, _savedLocally: false };
+      }
     } catch (err) {
       if (isHttpResponseError(err)) rethrowHttpError(err);
       console.warn('[cropSeasonService] API deleteSeason offline fallback:', err);
     }
     const list = getStorage('agriman_crop_seasons', SEED_SEASONS);
     setStorage('agriman_crop_seasons', list.filter(s => String(s.id) !== String(id) && s.seasonCode !== id));
-    return true;
+    return { deleted: true, _savedLocally: true };
   }
 };
 
