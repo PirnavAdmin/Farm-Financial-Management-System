@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Activity,
   Ban,
   Blocks,
   Building2,
@@ -19,20 +20,23 @@ import TableActionMenu from '../../components/TableActionMenu.jsx'
 import SaveToast from '../../components/SaveToast.jsx'
 import AddCompanyWizard from '../components/AddCompanyWizard.jsx'
 import CompanyDetailModal from '../components/CompanyDetailModal.jsx'
+import CompanyOverviewDrawer from '../components/CompanyOverviewDrawer.jsx'
 import ConfirmActionModal from '../components/ConfirmActionModal.jsx'
 import superAdminService, { hasSuperAdminToken } from '../../services/superAdminService.js'
 import { useSuperAdminPreview } from '../SuperAdminPreviewContext.jsx'
 import {
   buildCompanyDeleteConfirm,
+  buildCompanyFriendlyError,
   buildCompanyStatusConfirm,
   clearCompanyRegistrationDraft,
   computeCompanyKpis,
   formatCompanyDate,
+  formatCompanyPhone,
   formatRegistrationType,
   loadCompanyRegistrationDraft,
 } from '../superAdminCompanyUtils.js'
 
-const PAGE_SIZE = 10
+const PAGE_SIZE_OPTIONS = [10, 20, 50]
 
 function getCompanyStatusClass(status) {
   const s = String(status || '').trim().toLowerCase()
@@ -50,6 +54,7 @@ export default function Companies({ onManageUsers, onManageModules }) {
   const [summary, setSummary] = useState(null)
   const [totalCount, setTotalCount] = useState(0)
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
 
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -67,6 +72,7 @@ export default function Companies({ onManageUsers, onManageModules }) {
   const [wizardSubmitting, setWizardSubmitting] = useState(false)
   const [wizardError, setWizardError] = useState('')
 
+  const [overview, setOverview] = useState(null) // { company, tab }
   const [modal, setModal] = useState(null) // { mode: 'view' | 'edit', company }
   const [editSubmitting, setEditSubmitting] = useState(false)
   const [editError, setEditError] = useState('')
@@ -93,13 +99,14 @@ export default function Companies({ onManageUsers, onManageModules }) {
 
   const loadCompaniesPage = async ({
     targetPage = page,
+    targetPageSize = pageSize,
     targetSearch = debouncedSearch,
     targetType = typeFilter,
     targetStatus = statusFilter,
   } = {}) => {
     const params = {
       page: targetPage,
-      pageSize: PAGE_SIZE,
+      pageSize: targetPageSize,
     }
     if (targetSearch) params.search = targetSearch
     if (targetType && targetType !== 'All') {
@@ -161,7 +168,7 @@ export default function Companies({ onManageUsers, onManageModules }) {
     ;(async () => {
       setLoading(true)
       try {
-        const params = { page, pageSize: PAGE_SIZE }
+        const params = { page, pageSize }
         if (debouncedSearch) params.search = debouncedSearch
         if (typeFilter && typeFilter !== 'All') params.type = typeFilter
         if (statusFilter && statusFilter !== 'All') params.status = statusFilter
@@ -202,8 +209,7 @@ export default function Companies({ onManageUsers, onManageModules }) {
         setLoadError('')
       } catch (err) {
         if (!active) return
-        const msg = err?.friendlyMessage || err?.message || 'Unable to load companies from server.'
-        setLoadError(msg)
+        setLoadError(buildCompanyFriendlyError(err, 'load'))
       } finally {
         if (active) setLoading(false)
       }
@@ -211,7 +217,7 @@ export default function Companies({ onManageUsers, onManageModules }) {
     return () => {
       active = false
     }
-  }, [isLive, page, debouncedSearch, typeFilter, statusFilter])
+  }, [isLive, page, pageSize, debouncedSearch, typeFilter, statusFilter])
 
   const kpis = useMemo(
     () =>
@@ -227,9 +233,9 @@ export default function Companies({ onManageUsers, onManageModules }) {
   )
 
   const hasActiveFilters = Boolean(search.trim() || typeFilter !== 'All' || statusFilter !== 'All')
-  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE))
-  const startRow = totalCount === 0 ? 0 : (page - 1) * PAGE_SIZE + 1
-  const endRow = Math.min(totalCount, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize))
+  const startRow = totalCount === 0 ? 0 : (page - 1) * pageSize + 1
+  const endRow = Math.min(totalCount, page * pageSize)
 
   const handleRefresh = async () => {
     if (!isLive || refreshing) return
@@ -239,7 +245,7 @@ export default function Companies({ onManageUsers, onManageModules }) {
       await previewCtx?.refreshAll?.()
       showToast({ variant: 'success', title: 'Companies refreshed successfully!' })
     } catch (err) {
-      const msg = err?.friendlyMessage || err?.message || 'Unable to refresh companies.'
+      const msg = buildCompanyFriendlyError(err, 'load')
       setLoadError(msg)
       showToast({ variant: 'error', title: 'Refresh failed', message: msg })
     } finally {
@@ -299,12 +305,16 @@ export default function Companies({ onManageUsers, onManageModules }) {
         message: summaryParts.join(' • '),
       })
     } catch (err) {
-      const msg = err?.friendlyMessage || err?.message || 'Could not complete registration.'
+      const msg = buildCompanyFriendlyError(err, 'create')
       setWizardError(msg)
       showToast({ variant: 'error', title: 'Registration failed', message: msg })
     } finally {
       setWizardSubmitting(false)
     }
+  }
+
+  const openCompanyOverview = (company, tab = 'details') => {
+    setOverview({ company, tab })
   }
 
   const openCompanyModal = async (mode, company) => {
@@ -342,6 +352,11 @@ export default function Companies({ onManageUsers, onManageModules }) {
     try {
       await superAdminService.updateCompany(id, updates)
       setModal(null)
+      setOverview((prev) =>
+        prev && prev.company?.id === id
+          ? { ...prev, company: { ...prev.company, ...updates } }
+          : prev
+      )
       await loadCompaniesPage()
       await previewCtx?.refreshAll?.()
       showToast({
@@ -350,7 +365,7 @@ export default function Companies({ onManageUsers, onManageModules }) {
         message: updates.name,
       })
     } catch (err) {
-      const msg = err?.friendlyMessage || err?.message || 'Could not update company details.'
+      const msg = buildCompanyFriendlyError(err, 'update')
       setEditError(msg)
       showToast({ variant: 'error', title: 'Update failed', message: msg })
     } finally {
@@ -384,11 +399,17 @@ export default function Companies({ onManageUsers, onManageModules }) {
         await superAdminService.deleteCompany(company.id)
         const nextPage = companies.length <= 1 && page > 1 ? page - 1 : page
         setConfirmState(null)
+        setOverview((prev) => (prev?.company?.id === company.id ? null : prev))
         setPage(nextPage)
         await loadCompaniesPage({ targetPage: nextPage })
       } else {
         await superAdminService.updateCompanyStatus(company.id, transition.targetStatus)
         setConfirmState(null)
+        setOverview((prev) =>
+          prev?.company?.id === company.id
+            ? { ...prev, company: { ...prev.company, status: transition.targetStatus } }
+            : prev
+        )
         await loadCompaniesPage()
       }
       await previewCtx?.refreshAll?.()
@@ -398,10 +419,10 @@ export default function Companies({ onManageUsers, onManageModules }) {
         message: `${company.name} (${company.code})`,
       })
     } catch (err) {
-      const msg =
-        err?.friendlyMessage ||
-        err?.message ||
-        (transition.mode === 'delete' ? 'Could not delete company.' : 'Could not update account status.')
+      const msg = buildCompanyFriendlyError(
+        err,
+        transition.mode === 'delete' ? 'delete' : 'status'
+      )
       setConfirmState(null)
       showToast({
         variant: 'error',
@@ -416,17 +437,17 @@ export default function Companies({ onManageUsers, onManageModules }) {
 
   return (
     <div className="sa-companies-page">
-      <div className="sa-page-header sa-mod-page-header">
-        <div>
-          <h1 className="sa-page-title">Company Management</h1>
+      <div className="sa-page-header sa-mod-page-header sa-cmp-page-header">
+        <div className="sa-cmp-header-left">
+          <h1 className="sa-page-title">Companies</h1>
           <p className="sa-page-desc">
-            Manage registered companies, individual farm owners and their administrators.
+            Manage registered companies, primary administrators and company access.
           </p>
         </div>
-        <div className="sa-page-actions">
+        <div className="sa-page-actions sa-cmp-header-actions">
           <button
             type="button"
-            className="sa-btn-secondary"
+            className="sa-btn-secondary sa-cmp-header-btn"
             onClick={handleRefresh}
             disabled={!isLive || loading || refreshing}
           >
@@ -435,7 +456,7 @@ export default function Companies({ onManageUsers, onManageModules }) {
           </button>
           <button
             type="button"
-            className="sa-btn-accent"
+            className="sa-btn-accent sa-cmp-header-btn"
             disabled={!isLive}
             onClick={() => {
               setWizardError('')
@@ -641,14 +662,14 @@ export default function Companies({ onManageUsers, onManageModules }) {
                 <table className="sa-table sa-cmp-table">
                   <thead>
                     <tr>
-                      <th className="sa-th-left">Company / Account ID</th>
+                      <th className="sa-th-left">Company Code</th>
                       <th className="sa-th-left">Company / Individual Name</th>
-                      <th className="sa-th-center">Registration Type</th>
-                      <th className="sa-th-left">Primary Farm Owner</th>
-                      <th className="sa-th-left">Email</th>
+                      <th className="sa-th-center">Type</th>
+                      <th className="sa-th-left">Primary Admin</th>
                       <th className="sa-th-left">Contact Number</th>
-                      <th className="sa-th-left">Address</th>
-                      <th className="sa-th-center">Registration Date</th>
+                      <th className="sa-th-center">Total Users</th>
+                      <th className="sa-th-center">Enabled Modules</th>
+                      <th className="sa-th-center">Created Date</th>
                       <th className="sa-th-center">Status</th>
                       <th className="sa-th-center">Actions</th>
                     </tr>
@@ -661,8 +682,23 @@ export default function Companies({ onManageUsers, onManageModules }) {
                       const isSuspended = c.status === 'Suspended'
 
                       const actionItems = [
-                        { label: 'View Details', icon: 'view', onClick: () => openCompanyModal('view', c) },
+                        { label: 'View Details', icon: 'view', onClick: () => openCompanyOverview(c, 'details') },
                         { label: 'Edit Details', icon: 'edit', onClick: () => openCompanyModal('edit', c) },
+                        {
+                          label: 'View Users',
+                          icon: <Users size={14} aria-hidden="true" />,
+                          onClick: () => openCompanyOverview(c, 'users'),
+                        },
+                        {
+                          label: 'View Modules',
+                          icon: <Blocks size={14} aria-hidden="true" />,
+                          onClick: () => openCompanyOverview(c, 'modules'),
+                        },
+                        {
+                          label: 'Activity History',
+                          icon: <Activity size={14} aria-hidden="true" />,
+                          onClick: () => openCompanyOverview(c, 'activity'),
+                        },
                         onManageUsers
                           ? {
                               label: 'Manage Users',
@@ -715,7 +751,19 @@ export default function Companies({ onManageUsers, onManageModules }) {
                             <span className="sa-mod-code-pill">{c.code}</span>
                           </td>
                           <td className="sa-td-left">
-                            <strong className="sa-cmp-name" title={c.name}>{c.name}</strong>
+                            <button
+                              type="button"
+                              className="sa-cmp-name-btn"
+                              title={`Open overview for ${c.name}`}
+                              onClick={() => openCompanyOverview(c, 'details')}
+                            >
+                              {c.name}
+                            </button>
+                            {c.email && (
+                              <span className="sa-cmp-subtext" title={c.email}>
+                                {c.email}
+                              </span>
+                            )}
                           </td>
                           <td className="sa-td-center">
                             <span
@@ -726,19 +774,15 @@ export default function Companies({ onManageUsers, onManageModules }) {
                               {regType}
                             </span>
                           </td>
-                          <td className="sa-td-left">{c.ownerName}</td>
-                          <td className="sa-td-left">
-                            <span className="sa-cmp-truncate" title={c.email}>
-                              {c.email}
-                            </span>
-                          </td>
+                          <td className="sa-td-left">{c.ownerName || '—'}</td>
                           <td className="sa-td-left" style={{ whiteSpace: 'nowrap' }}>
-                            {c.phone}
+                            {formatCompanyPhone(c.phone)}
                           </td>
-                          <td className="sa-td-left">
-                            <span className="sa-cmp-truncate sa-cmp-addr" title={c.address}>
-                              {c.address}
-                            </span>
+                          <td className="sa-td-center">
+                            {typeof c.userCount === 'number' ? c.userCount : '—'}
+                          </td>
+                          <td className="sa-td-center">
+                            {typeof c.enabledModuleCount === 'number' ? c.enabledModuleCount : '—'}
                           </td>
                           <td className="sa-td-center" style={{ whiteSpace: 'nowrap' }}>
                             {formatCompanyDate(c.registrationDate)}
@@ -788,9 +832,29 @@ export default function Companies({ onManageUsers, onManageModules }) {
 
               {totalCount > 0 && (
                 <div className="sa-cmp-pagination" aria-label="Companies table pagination">
-                  <span className="sa-activity-meta">
-                    Showing {startRow}–{endRow} of {totalCount} accounts
-                  </span>
+                  <div className="sa-cmp-pagination-left">
+                    <span className="sa-activity-meta">
+                      Showing {startRow}–{endRow} of {totalCount} accounts
+                    </span>
+                    <label className="sa-cmp-pagesize-label">
+                      <span>Rows:</span>
+                      <select
+                        className="sa-select sa-cmp-pagesize-select"
+                        aria-label="Rows per page"
+                        value={pageSize}
+                        onChange={(e) => {
+                          setPageSize(Number(e.target.value))
+                          setPage(1)
+                        }}
+                      >
+                        {PAGE_SIZE_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
                   <div className="sa-cmp-pagination-btns">
                     <button
                       type="button"
@@ -828,6 +892,27 @@ export default function Companies({ onManageUsers, onManageModules }) {
           submitting={wizardSubmitting}
           submitError={wizardError}
           onClearSubmitError={() => setWizardError('')}
+        />
+      )}
+
+      {overview && (
+        <CompanyOverviewDrawer
+          key={`${overview.company.id}-${overview.tab}`}
+          company={overview.company}
+          initialTab={overview.tab}
+          onClose={() => setOverview(null)}
+          onEdit={(c) => {
+            setOverview(null)
+            openCompanyModal('edit', c)
+          }}
+          onManageUsers={onManageUsers ? (id) => {
+            setOverview(null)
+            onManageUsers(id)
+          } : undefined}
+          onManageModules={onManageModules ? (id) => {
+            setOverview(null)
+            onManageModules(id)
+          } : undefined}
         />
       )}
 

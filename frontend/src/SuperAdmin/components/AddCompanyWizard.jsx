@@ -14,11 +14,17 @@ import {
 import CameraCaptureModal from './CameraCaptureModal.jsx'
 import superAdminService, { hasSuperAdminToken } from '../../services/superAdminService.js'
 import {
+  COMPANY_VALIDATION_MESSAGES,
   clearCompanyRegistrationDraft,
+  isValidCompanyName,
   isValidEmail,
   isValidMobile,
   isValidPinCode,
   loadCompanyRegistrationDraft,
+  sanitizeCompanyNameInput,
+  sanitizeEmailInput,
+  sanitizeMobileInput,
+  sanitizePinCodeInput,
   saveCompanyRegistrationDraft,
   validatePhotoFile,
 } from '../superAdminCompanyUtils.js'
@@ -69,14 +75,15 @@ function usePinLookup(pinCode, onFill) {
   }, [onFill])
 
   useEffect(() => {
-    const clean = String(pinCode || '').replace(/\D/g, '')
-    latestPinRef.current = clean
+    const raw = String(pinCode || '').trim()
+    const clean = raw.replace(/\D/g, '')
+    latestPinRef.current = raw
 
     let cancelled = false
-    if (clean.length < 6) {
+    if (!/^[1-9]\d{5}$/.test(raw)) {
       queueMicrotask(() => {
-        if (cancelled || latestPinRef.current !== clean) return
-        setStatus({ state: 'idle', text: clean.length > 0 ? 'Enter 6-digit PIN code' : '' })
+        if (cancelled || latestPinRef.current !== raw) return
+        setStatus({ state: 'idle', text: '' })
         setPostOffices([])
       })
       return () => {
@@ -85,7 +92,7 @@ function usePinLookup(pinCode, onFill) {
     }
 
     queueMicrotask(() => {
-      if (cancelled || latestPinRef.current !== clean) return
+      if (cancelled || latestPinRef.current !== raw) return
       setStatus({ state: 'loading', text: 'Looking up PIN code...' })
     })
 
@@ -132,7 +139,7 @@ function usePinLookup(pinCode, onFill) {
 
     lookupPin()
       .then((result) => {
-        if (cancelled || latestPinRef.current !== clean) return
+        if (cancelled || latestPinRef.current !== raw) return
         setPostOffices(result.names)
         onFillRef.current?.({
           village: result.village,
@@ -143,7 +150,7 @@ function usePinLookup(pinCode, onFill) {
         setStatus({ state: 'ok', text: `Auto-filled (${result.district}, ${result.state})` })
       })
       .catch(() => {
-        if (cancelled || latestPinRef.current !== clean) return
+        if (cancelled || latestPinRef.current !== raw) return
         setStatus({ state: 'err', text: 'PIN code not found — enter fields manually.' })
         setPostOffices([])
       })
@@ -156,7 +163,7 @@ function usePinLookup(pinCode, onFill) {
   return { status, postOffices }
 }
 
-function DetailedAddressFields({ prefix, addr, onChange, errors, status, postOffices }) {
+function DetailedAddressFields({ prefix, addr, onChange, onBlurField, errors, status, postOffices }) {
   const [manualVillageMode, setManualVillageMode] = useState(false)
   const showDropdown = postOffices.length > 1 && !manualVillageMode
 
@@ -180,13 +187,18 @@ function DetailedAddressFields({ prefix, addr, onChange, errors, status, postOff
             inputMode="numeric"
             maxLength={6}
             value={addr.pinCode}
+            className={errors[`${prefix}Pin`] ? 'sa-input-invalid' : ''}
+            aria-invalid={Boolean(errors[`${prefix}Pin`])}
             onChange={(e) => {
               setManualVillageMode(false)
-              onChange({ pinCode: e.target.value.replace(/\D/g, '').slice(0, 6) })
+              onChange({ pinCode: sanitizePinCodeInput(e.target.value) })
             }}
+            onBlur={() => onBlurField?.(`${prefix}Pin`)}
             placeholder="6-digit PIN"
           />
-          {errors[`${prefix}Pin`] && <span className="sa-field-error">{errors[`${prefix}Pin`]}</span>}
+          {errors[`${prefix}Pin`] && (
+            <span className="sa-field-error" role="alert">{errors[`${prefix}Pin`]}</span>
+          )}
         </div>
 
         <div className="sa-field-compact sa-field-span-2">
@@ -217,7 +229,10 @@ function DetailedAddressFields({ prefix, addr, onChange, errors, status, postOff
             <select
               id={`${prefix}-village`}
               value={postOffices.includes(addr.village) ? addr.village : postOffices[0]}
+              className={errors[`${prefix}Village`] ? 'sa-input-invalid' : ''}
+              aria-invalid={Boolean(errors[`${prefix}Village`])}
               onChange={(e) => onChange({ village: e.target.value })}
+              onBlur={() => onBlurField?.(`${prefix}Village`)}
             >
               {postOffices.map((name) => (
                 <option key={name} value={name}>
@@ -230,11 +245,16 @@ function DetailedAddressFields({ prefix, addr, onChange, errors, status, postOff
               id={`${prefix}-village`}
               type="text"
               value={addr.village}
+              className={errors[`${prefix}Village`] ? 'sa-input-invalid' : ''}
+              aria-invalid={Boolean(errors[`${prefix}Village`])}
               onChange={(e) => onChange({ village: e.target.value })}
+              onBlur={() => onBlurField?.(`${prefix}Village`)}
               placeholder="Auto-filled from PIN or enter manually"
             />
           )}
-          {errors[`${prefix}Village`] && <span className="sa-field-error">{errors[`${prefix}Village`]}</span>}
+          {errors[`${prefix}Village`] && (
+            <span className="sa-field-error" role="alert">{errors[`${prefix}Village`]}</span>
+          )}
         </div>
 
         <div className="sa-field-compact">
@@ -254,10 +274,15 @@ function DetailedAddressFields({ prefix, addr, onChange, errors, status, postOff
             id={`${prefix}-district`}
             type="text"
             value={addr.district}
+            className={errors[`${prefix}District`] ? 'sa-input-invalid' : ''}
+            aria-invalid={Boolean(errors[`${prefix}District`])}
             onChange={(e) => onChange({ district: e.target.value })}
+            onBlur={() => onBlurField?.(`${prefix}District`)}
             placeholder="Auto-filled from PIN"
           />
-          {errors[`${prefix}District`] && <span className="sa-field-error">{errors[`${prefix}District`]}</span>}
+          {errors[`${prefix}District`] && (
+            <span className="sa-field-error" role="alert">{errors[`${prefix}District`]}</span>
+          )}
         </div>
 
         <div className="sa-field-compact">
@@ -266,10 +291,15 @@ function DetailedAddressFields({ prefix, addr, onChange, errors, status, postOff
             id={`${prefix}-state`}
             type="text"
             value={addr.state}
+            className={errors[`${prefix}State`] ? 'sa-input-invalid' : ''}
+            aria-invalid={Boolean(errors[`${prefix}State`])}
             onChange={(e) => onChange({ state: e.target.value })}
+            onBlur={() => onBlurField?.(`${prefix}State`)}
             placeholder="Auto-filled from PIN"
           />
-          {errors[`${prefix}State`] && <span className="sa-field-error">{errors[`${prefix}State`]}</span>}
+          {errors[`${prefix}State`] && (
+            <span className="sa-field-error" role="alert">{errors[`${prefix}State`]}</span>
+          )}
         </div>
       </div>
     </>
@@ -444,6 +474,14 @@ export default function AddCompanyWizard({
     enabledModules: null,
   })
   const submittingRef = useRef(false)
+  const validationTimersRef = useRef({})
+
+  useEffect(() => {
+    const timers = validationTimersRef.current
+    return () => {
+      Object.values(timers).forEach((t) => window.clearTimeout(t))
+    }
+  }, [])
 
   useEffect(() => {
     saveCompanyRegistrationDraft({
@@ -572,59 +610,170 @@ export default function AddCompanyWizard({
     }
   }
 
-  const validateIndividualStep1 = () => {
-    const next = {}
-    if (!individual.name.trim()) next.indName = 'Farm Owner Name is required.'
-    if (!individual.email.trim()) next.indEmail = 'Email Address is required.'
-    else if (!isValidEmail(individual.email)) next.indEmail = 'Enter a valid email address.'
+  const WIZARD_FIELD_IDS = {
+    indName: 'ind-name',
+    indEmail: 'ind-email',
+    indMobile: 'ind-mobile',
+    indAlt: 'ind-alt',
+    indPin: 'ind-pin',
+    indVillage: 'ind-village',
+    indDistrict: 'ind-district',
+    indState: 'ind-state',
+    companyName: 'cw-name',
+    companyEmail: 'cw-email',
+    companyPhone: 'cw-phone',
+    cmpPin: 'cmp-pin',
+    cmpVillage: 'cmp-village',
+    cmpDistrict: 'cmp-district',
+    cmpState: 'cmp-state',
+    ownerName: 'ow-name',
+    ownerEmail: 'ow-email',
+    ownerMobile: 'ow-mobile',
+    ownerAlt: 'ow-alt',
+  }
 
-    if (!individual.mobile.trim()) next.indMobile = 'Mobile Number is required.'
-    else if (!isValidMobile(individual.mobile)) next.indMobile = 'Enter a valid 10–15 digit mobile number.'
+  const getFieldError = (key, overrides = {}) => {
+    const ind = overrides.individual || individual
+    const cmp = overrides.company || company
+    const ow = overrides.owner || owner
 
-    if (individual.altContact.trim() && !isValidMobile(individual.altContact)) {
-      next.indAlt = 'Enter a valid 10–15 digit contact number.'
+    switch (key) {
+      case 'indName':
+        return isValidCompanyName(ind.name) ? '' : 'Please enter a valid farm owner name.'
+      case 'indEmail':
+        return isValidEmail(ind.email) ? '' : COMPANY_VALIDATION_MESSAGES.email
+      case 'indMobile':
+        return isValidMobile(ind.mobile) ? '' : COMPANY_VALIDATION_MESSAGES.mobile
+      case 'indAlt':
+        return ind.altContact.trim() && !isValidMobile(ind.altContact)
+          ? COMPANY_VALIDATION_MESSAGES.mobile
+          : ''
+      case 'indPin':
+        return isValidPinCode(ind.pinCode) ? '' : COMPANY_VALIDATION_MESSAGES.pinCode
+      case 'indVillage':
+        return ind.village.trim() ? '' : 'Village / Area is required.'
+      case 'indDistrict':
+        return ind.district.trim() ? '' : 'District is required.'
+      case 'indState':
+        return ind.state.trim() ? '' : 'State is required.'
+
+      case 'companyName':
+        return isValidCompanyName(cmp.name) ? '' : COMPANY_VALIDATION_MESSAGES.companyName
+      case 'companyEmail':
+        return isValidEmail(cmp.email) ? '' : COMPANY_VALIDATION_MESSAGES.email
+      case 'companyPhone':
+        return isValidMobile(cmp.phone) ? '' : COMPANY_VALIDATION_MESSAGES.mobile
+      case 'cmpPin':
+        return isValidPinCode(cmp.pinCode) ? '' : COMPANY_VALIDATION_MESSAGES.pinCode
+      case 'cmpVillage':
+        return cmp.village.trim() ? '' : 'Village / Area is required.'
+      case 'cmpDistrict':
+        return cmp.district.trim() ? '' : 'District is required.'
+      case 'cmpState':
+        return cmp.state.trim() ? '' : 'State is required.'
+
+      case 'ownerName':
+        return isValidCompanyName(ow.name) ? '' : 'Please enter a valid farm owner name.'
+      case 'ownerEmail':
+        return isValidEmail(ow.email) ? '' : COMPANY_VALIDATION_MESSAGES.email
+      case 'ownerMobile':
+        return isValidMobile(ow.mobile) ? '' : COMPANY_VALIDATION_MESSAGES.mobile
+      case 'ownerAlt':
+        return ow.altContact.trim() && !isValidMobile(ow.altContact)
+          ? COMPANY_VALIDATION_MESSAGES.mobile
+          : ''
+      default:
+        return ''
     }
-
-    if (!isValidPinCode(individual.pinCode)) next.indPin = 'Enter a valid 6-digit PIN code.'
-    if (!individual.village.trim()) next.indVillage = 'Village / Area is required.'
-    if (!individual.district.trim()) next.indDistrict = 'District is required.'
-    if (!individual.state.trim()) next.indState = 'State is required.'
-    setErrors(next)
-    return Object.keys(next).length === 0
   }
 
-  const validateCompanyStep1 = () => {
-    const next = {}
-    if (!company.name.trim()) next.companyName = 'Company Name is required.'
-    if (!company.email.trim()) next.companyEmail = 'Company Email is required.'
-    else if (!isValidEmail(company.email)) next.companyEmail = 'Enter a valid email address.'
-
-    if (!company.phone.trim()) next.companyPhone = 'Contact Number is required.'
-    else if (!isValidMobile(company.phone)) next.companyPhone = 'Enter a valid 10–15 digit phone number.'
-
-    if (!isValidPinCode(company.pinCode)) next.cmpPin = 'Enter a valid 6-digit PIN code.'
-    if (!company.village.trim()) next.cmpVillage = 'Village / Area is required.'
-    if (!company.district.trim()) next.cmpDistrict = 'District is required.'
-    if (!company.state.trim()) next.cmpState = 'State is required.'
-    setErrors(next)
-    return Object.keys(next).length === 0
+  const updateErrorKey = (key, msg) => {
+    setErrors((prev) => {
+      if (!msg) {
+        if (!prev[key]) return prev
+        const next = { ...prev }
+        delete next[key]
+        return next
+      }
+      return { ...prev, [key]: msg }
+    })
   }
 
-  const validateCompanyStep2 = () => {
+  const clearFieldTimer = (key) => {
+    if (validationTimersRef.current[key]) {
+      window.clearTimeout(validationTimersRef.current[key])
+      delete validationTimersRef.current[key]
+    }
+  }
+
+  const scheduleFieldValidation = (key, overrides, valueToCheck, delayMs = 500) => {
+    clearFieldTimer(key)
+    if (!String(valueToCheck ?? '').trim()) return
+    validationTimersRef.current[key] = window.setTimeout(() => {
+      updateErrorKey(key, getFieldError(key, overrides))
+    }, delayMs)
+  }
+
+  const handleBlurField = (key) => {
+    clearFieldTimer(key)
+    updateErrorKey(key, getFieldError(key))
+  }
+
+  const handleLiveValidation = (key, overrides, valueToCheck, { debounce = false } = {}) => {
+    clearFieldTimer(key)
+    const msg = getFieldError(key, overrides)
+    if (!msg) {
+      // Clear error immediately once valid
+      if (errors[key]) updateErrorKey(key, '')
+      return
+    }
+    if (errors[key]) {
+      updateErrorKey(key, msg)
+    } else if (debounce) {
+      scheduleFieldValidation(key, overrides, valueToCheck, 500)
+    }
+  }
+
+  const validateKeys = (keys) => {
     const next = {}
-    if (!owner.name.trim()) next.ownerName = 'Farm Owner Full Name is required.'
-    if (!owner.email.trim()) next.ownerEmail = 'Email Address is required.'
-    else if (!isValidEmail(owner.email)) next.ownerEmail = 'Enter a valid email address.'
-
-    if (!owner.mobile.trim()) next.ownerMobile = 'Mobile Number is required.'
-    else if (!isValidMobile(owner.mobile)) next.ownerMobile = 'Enter a valid 10–15 digit mobile number.'
-
-    if (owner.altContact.trim() && !isValidMobile(owner.altContact)) {
-      next.ownerAlt = 'Enter a valid 10–15 digit contact number.'
+    for (const key of keys) {
+      const msg = getFieldError(key)
+      if (msg) next[key] = msg
     }
     setErrors(next)
+    const firstInvalid = keys.find((k) => Boolean(next[k]))
+    if (firstInvalid && WIZARD_FIELD_IDS[firstInvalid]) {
+      const el = document.getElementById(WIZARD_FIELD_IDS[firstInvalid])
+      if (el && typeof el.focus === 'function') el.focus()
+    }
     return Object.keys(next).length === 0
   }
+
+  const validateIndividualStep1 = () =>
+    validateKeys([
+      'indName',
+      'indEmail',
+      'indMobile',
+      'indAlt',
+      'indPin',
+      'indVillage',
+      'indDistrict',
+      'indState',
+    ])
+
+  const validateCompanyStep1 = () =>
+    validateKeys([
+      'companyName',
+      'companyEmail',
+      'companyPhone',
+      'cmpPin',
+      'cmpVillage',
+      'cmpDistrict',
+      'cmpState',
+    ])
+
+  const validateCompanyStep2 = () =>
+    validateKeys(['ownerName', 'ownerEmail', 'ownerMobile', 'ownerAlt'])
 
   const handleNext = () => {
     onClearSubmitError?.()
@@ -633,6 +782,15 @@ export default function AddCompanyWizard({
     } else {
       if (step === 1 && validateCompanyStep1()) setStep(2)
       else if (step === 2 && validateCompanyStep2()) setStep(3)
+    }
+  }
+
+  const handleFormSubmit = (e) => {
+    e.preventDefault()
+    if (step < finalStep) {
+      handleNext()
+    } else {
+      handleConfirm()
     }
   }
 
@@ -693,7 +851,14 @@ export default function AddCompanyWizard({
         if (e.target === e.currentTarget && !submitting) handleExplicitClose()
       }}
     >
-      <div className="sa-modal sa-modal-wide" role="dialog" aria-modal="true" aria-labelledby="sa-wizard-title">
+      <form
+        className="sa-modal sa-modal-wide"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="sa-wizard-title"
+        noValidate
+        onSubmit={handleFormSubmit}
+      >
         <div className="sa-modal-header sa-wizard-header">
           <h3 id="sa-wizard-title">
             {registrationType === 'individual' ? 'Add Individual Farm Owner' : 'Add Company'}
@@ -781,10 +946,18 @@ export default function AddCompanyWizard({
                     id="ind-name"
                     type="text"
                     value={individual.name}
-                    onChange={(e) => setIndividual((p) => ({ ...p, name: e.target.value }))}
+                    className={errors.indName ? 'sa-input-invalid' : ''}
+                    aria-invalid={Boolean(errors.indName)}
+                    onChange={(e) => {
+                      const nextVal = sanitizeCompanyNameInput(e.target.value)
+                      const next = { ...individual, name: nextVal }
+                      setIndividual(next)
+                      handleLiveValidation('indName', { individual: next }, nextVal)
+                    }}
+                    onBlur={() => handleBlurField('indName')}
                     placeholder="Full name"
                   />
-                  {errors.indName && <span className="sa-field-error">{errors.indName}</span>}
+                  {errors.indName && <span className="sa-field-error" role="alert">{errors.indName}</span>}
                 </div>
                 <div className="sa-field-compact">
                   <label htmlFor="ind-email">Email Address *</label>
@@ -792,10 +965,18 @@ export default function AddCompanyWizard({
                     id="ind-email"
                     type="email"
                     value={individual.email}
-                    onChange={(e) => setIndividual((p) => ({ ...p, email: e.target.value }))}
+                    className={errors.indEmail ? 'sa-input-invalid' : ''}
+                    aria-invalid={Boolean(errors.indEmail)}
+                    onChange={(e) => {
+                      const nextVal = sanitizeEmailInput(e.target.value)
+                      const next = { ...individual, email: nextVal }
+                      setIndividual(next)
+                      handleLiveValidation('indEmail', { individual: next }, nextVal, { debounce: true })
+                    }}
+                    onBlur={() => handleBlurField('indEmail')}
                     placeholder="owner@example.com"
                   />
-                  {errors.indEmail && <span className="sa-field-error">{errors.indEmail}</span>}
+                  {errors.indEmail && <span className="sa-field-error" role="alert">{errors.indEmail}</span>}
                 </div>
                 <div className="sa-field-compact">
                   <label htmlFor="ind-mobile">Mobile Number *</label>
@@ -803,10 +984,24 @@ export default function AddCompanyWizard({
                     id="ind-mobile"
                     type="tel"
                     value={individual.mobile}
-                    onChange={(e) => setIndividual((p) => ({ ...p, mobile: e.target.value }))}
+                    className={errors.indMobile ? 'sa-input-invalid' : ''}
+                    aria-invalid={Boolean(errors.indMobile)}
+                    onChange={(e) => {
+                      const res = sanitizeMobileInput(e.target.value, individual.mobile)
+                      if (res.blocked) return
+                      const next = { ...individual, mobile: res.value }
+                      setIndividual(next)
+                      if (res.invalidPaste) {
+                        clearFieldTimer('indMobile')
+                        updateErrorKey('indMobile', COMPANY_VALIDATION_MESSAGES.mobile)
+                      } else {
+                        handleLiveValidation('indMobile', { individual: next }, res.value, { debounce: true })
+                      }
+                    }}
+                    onBlur={() => handleBlurField('indMobile')}
                     placeholder="+91 90000 00000"
                   />
-                  {errors.indMobile && <span className="sa-field-error">{errors.indMobile}</span>}
+                  {errors.indMobile && <span className="sa-field-error" role="alert">{errors.indMobile}</span>}
                 </div>
                 <div className="sa-field-compact">
                   <label htmlFor="ind-alt">Alternative Contact (Optional)</label>
@@ -814,10 +1009,24 @@ export default function AddCompanyWizard({
                     id="ind-alt"
                     type="tel"
                     value={individual.altContact}
-                    onChange={(e) => setIndividual((p) => ({ ...p, altContact: e.target.value }))}
+                    className={errors.indAlt ? 'sa-input-invalid' : ''}
+                    aria-invalid={Boolean(errors.indAlt)}
+                    onChange={(e) => {
+                      const res = sanitizeMobileInput(e.target.value, individual.altContact)
+                      if (res.blocked) return
+                      const next = { ...individual, altContact: res.value }
+                      setIndividual(next)
+                      if (res.invalidPaste) {
+                        clearFieldTimer('indAlt')
+                        updateErrorKey('indAlt', COMPANY_VALIDATION_MESSAGES.mobile)
+                      } else {
+                        handleLiveValidation('indAlt', { individual: next }, res.value, { debounce: true })
+                      }
+                    }}
+                    onBlur={() => handleBlurField('indAlt')}
                     placeholder="Backup number"
                   />
-                  {errors.indAlt && <span className="sa-field-error">{errors.indAlt}</span>}
+                  {errors.indAlt && <span className="sa-field-error" role="alert">{errors.indAlt}</span>}
                 </div>
 
                 <PhotoSelector
@@ -834,7 +1043,15 @@ export default function AddCompanyWizard({
               <DetailedAddressFields
                 prefix="ind"
                 addr={individual}
-                onChange={(patch) => setIndividual((p) => ({ ...p, ...patch }))}
+                onChange={(patch) => {
+                  const next = { ...individual, ...patch }
+                  setIndividual(next)
+                  if ('pinCode' in patch) handleLiveValidation('indPin', { individual: next }, next.pinCode)
+                  if ('village' in patch) handleLiveValidation('indVillage', { individual: next }, next.village)
+                  if ('district' in patch) handleLiveValidation('indDistrict', { individual: next }, next.district)
+                  if ('state' in patch) handleLiveValidation('indState', { individual: next }, next.state)
+                }}
+                onBlurField={handleBlurField}
                 errors={errors}
                 status={indLookup.status}
                 postOffices={indLookup.postOffices}
@@ -915,10 +1132,18 @@ export default function AddCompanyWizard({
                     id="cw-name"
                     type="text"
                     value={company.name}
-                    onChange={(e) => setCompany((p) => ({ ...p, name: e.target.value }))}
+                    className={errors.companyName ? 'sa-input-invalid' : ''}
+                    aria-invalid={Boolean(errors.companyName)}
+                    onChange={(e) => {
+                      const nextVal = sanitizeCompanyNameInput(e.target.value)
+                      const next = { ...company, name: nextVal }
+                      setCompany(next)
+                      handleLiveValidation('companyName', { company: next }, nextVal)
+                    }}
+                    onBlur={() => handleBlurField('companyName')}
                     placeholder="e.g., Sunrise Agro Farms Pvt Ltd"
                   />
-                  {errors.companyName && <span className="sa-field-error">{errors.companyName}</span>}
+                  {errors.companyName && <span className="sa-field-error" role="alert">{errors.companyName}</span>}
                 </div>
                 <div className="sa-field-compact">
                   <label htmlFor="cw-regno">Company Registration No / CIN (Optional)</label>
@@ -936,10 +1161,18 @@ export default function AddCompanyWizard({
                     id="cw-email"
                     type="email"
                     value={company.email}
-                    onChange={(e) => setCompany((p) => ({ ...p, email: e.target.value }))}
-                    placeholder="contact@company.example"
+                    className={errors.companyEmail ? 'sa-input-invalid' : ''}
+                    aria-invalid={Boolean(errors.companyEmail)}
+                    onChange={(e) => {
+                      const nextVal = sanitizeEmailInput(e.target.value)
+                      const next = { ...company, email: nextVal }
+                      setCompany(next)
+                      handleLiveValidation('companyEmail', { company: next }, nextVal, { debounce: true })
+                    }}
+                    onBlur={() => handleBlurField('companyEmail')}
+                    placeholder="company@example.com"
                   />
-                  {errors.companyEmail && <span className="sa-field-error">{errors.companyEmail}</span>}
+                  {errors.companyEmail && <span className="sa-field-error" role="alert">{errors.companyEmail}</span>}
                 </div>
                 <div className="sa-field-compact">
                   <label htmlFor="cw-phone">Company Contact Number *</label>
@@ -947,17 +1180,39 @@ export default function AddCompanyWizard({
                     id="cw-phone"
                     type="tel"
                     value={company.phone}
-                    onChange={(e) => setCompany((p) => ({ ...p, phone: e.target.value }))}
+                    className={errors.companyPhone ? 'sa-input-invalid' : ''}
+                    aria-invalid={Boolean(errors.companyPhone)}
+                    onChange={(e) => {
+                      const res = sanitizeMobileInput(e.target.value, company.phone)
+                      if (res.blocked) return
+                      const next = { ...company, phone: res.value }
+                      setCompany(next)
+                      if (res.invalidPaste) {
+                        clearFieldTimer('companyPhone')
+                        updateErrorKey('companyPhone', COMPANY_VALIDATION_MESSAGES.mobile)
+                      } else {
+                        handleLiveValidation('companyPhone', { company: next }, res.value, { debounce: true })
+                      }
+                    }}
+                    onBlur={() => handleBlurField('companyPhone')}
                     placeholder="+91 90000 00000"
                   />
-                  {errors.companyPhone && <span className="sa-field-error">{errors.companyPhone}</span>}
+                  {errors.companyPhone && <span className="sa-field-error" role="alert">{errors.companyPhone}</span>}
                 </div>
               </div>
 
               <DetailedAddressFields
                 prefix="cmp"
                 addr={company}
-                onChange={(patch) => setCompany((p) => ({ ...p, ...patch }))}
+                onChange={(patch) => {
+                  const next = { ...company, ...patch }
+                  setCompany(next)
+                  if ('pinCode' in patch) handleLiveValidation('cmpPin', { company: next }, next.pinCode)
+                  if ('village' in patch) handleLiveValidation('cmpVillage', { company: next }, next.village)
+                  if ('district' in patch) handleLiveValidation('cmpDistrict', { company: next }, next.district)
+                  if ('state' in patch) handleLiveValidation('cmpState', { company: next }, next.state)
+                }}
+                onBlurField={handleBlurField}
                 errors={errors}
                 status={cmpLookup.status}
                 postOffices={cmpLookup.postOffices}
@@ -979,10 +1234,18 @@ export default function AddCompanyWizard({
                     id="ow-name"
                     type="text"
                     value={owner.name}
-                    onChange={(e) => setOwner((p) => ({ ...p, name: e.target.value }))}
+                    className={errors.ownerName ? 'sa-input-invalid' : ''}
+                    aria-invalid={Boolean(errors.ownerName)}
+                    onChange={(e) => {
+                      const nextVal = sanitizeCompanyNameInput(e.target.value)
+                      const next = { ...owner, name: nextVal }
+                      setOwner(next)
+                      handleLiveValidation('ownerName', { owner: next }, nextVal)
+                    }}
+                    onBlur={() => handleBlurField('ownerName')}
                     placeholder="Full name of primary Farm Owner"
                   />
-                  {errors.ownerName && <span className="sa-field-error">{errors.ownerName}</span>}
+                  {errors.ownerName && <span className="sa-field-error" role="alert">{errors.ownerName}</span>}
                 </div>
                 <div className="sa-field-compact">
                   <label htmlFor="ow-email">Email Address *</label>
@@ -990,10 +1253,18 @@ export default function AddCompanyWizard({
                     id="ow-email"
                     type="email"
                     value={owner.email}
-                    onChange={(e) => setOwner((p) => ({ ...p, email: e.target.value }))}
+                    className={errors.ownerEmail ? 'sa-input-invalid' : ''}
+                    aria-invalid={Boolean(errors.ownerEmail)}
+                    onChange={(e) => {
+                      const nextVal = sanitizeEmailInput(e.target.value)
+                      const next = { ...owner, email: nextVal }
+                      setOwner(next)
+                      handleLiveValidation('ownerEmail', { owner: next }, nextVal, { debounce: true })
+                    }}
+                    onBlur={() => handleBlurField('ownerEmail')}
                     placeholder="owner@company.example"
                   />
-                  {errors.ownerEmail && <span className="sa-field-error">{errors.ownerEmail}</span>}
+                  {errors.ownerEmail && <span className="sa-field-error" role="alert">{errors.ownerEmail}</span>}
                 </div>
                 <div className="sa-field-compact">
                   <label htmlFor="ow-mobile">Mobile Number *</label>
@@ -1001,10 +1272,24 @@ export default function AddCompanyWizard({
                     id="ow-mobile"
                     type="tel"
                     value={owner.mobile}
-                    onChange={(e) => setOwner((p) => ({ ...p, mobile: e.target.value }))}
+                    className={errors.ownerMobile ? 'sa-input-invalid' : ''}
+                    aria-invalid={Boolean(errors.ownerMobile)}
+                    onChange={(e) => {
+                      const res = sanitizeMobileInput(e.target.value, owner.mobile)
+                      if (res.blocked) return
+                      const next = { ...owner, mobile: res.value }
+                      setOwner(next)
+                      if (res.invalidPaste) {
+                        clearFieldTimer('ownerMobile')
+                        updateErrorKey('ownerMobile', COMPANY_VALIDATION_MESSAGES.mobile)
+                      } else {
+                        handleLiveValidation('ownerMobile', { owner: next }, res.value, { debounce: true })
+                      }
+                    }}
+                    onBlur={() => handleBlurField('ownerMobile')}
                     placeholder="+91 90000 00000"
                   />
-                  {errors.ownerMobile && <span className="sa-field-error">{errors.ownerMobile}</span>}
+                  {errors.ownerMobile && <span className="sa-field-error" role="alert">{errors.ownerMobile}</span>}
                 </div>
                 <div className="sa-field-compact">
                   <label htmlFor="ow-alt">Alternative Contact (Optional)</label>
@@ -1012,10 +1297,24 @@ export default function AddCompanyWizard({
                     id="ow-alt"
                     type="tel"
                     value={owner.altContact}
-                    onChange={(e) => setOwner((p) => ({ ...p, altContact: e.target.value }))}
+                    className={errors.ownerAlt ? 'sa-input-invalid' : ''}
+                    aria-invalid={Boolean(errors.ownerAlt)}
+                    onChange={(e) => {
+                      const res = sanitizeMobileInput(e.target.value, owner.altContact)
+                      if (res.blocked) return
+                      const next = { ...owner, altContact: res.value }
+                      setOwner(next)
+                      if (res.invalidPaste) {
+                        clearFieldTimer('ownerAlt')
+                        updateErrorKey('ownerAlt', COMPANY_VALIDATION_MESSAGES.mobile)
+                      } else {
+                        handleLiveValidation('ownerAlt', { owner: next }, res.value, { debounce: true })
+                      }
+                    }}
+                    onBlur={() => handleBlurField('ownerAlt')}
                     placeholder="Backup contact number"
                   />
-                  {errors.ownerAlt && <span className="sa-field-error">{errors.ownerAlt}</span>}
+                  {errors.ownerAlt && <span className="sa-field-error" role="alert">{errors.ownerAlt}</span>}
                 </div>
 
                 <PhotoSelector
@@ -1157,15 +1456,14 @@ export default function AddCompanyWizard({
           )}
 
           {step < finalStep ? (
-            <button type="button" className="sa-btn-accent" onClick={handleNext} disabled={submitting}>
+            <button type="submit" className="sa-btn-accent" disabled={submitting}>
               <span>Next</span>
               <ArrowRight size={14} aria-hidden="true" />
             </button>
           ) : (
             <button
-              type="button"
+              type="submit"
               className="sa-btn-accent"
-              onClick={handleConfirm}
               disabled={submitting || !isLive}
             >
               <Check size={14} aria-hidden="true" />
@@ -1173,7 +1471,7 @@ export default function AddCompanyWizard({
             </button>
           )}
         </div>
-      </div>
+      </form>
 
       {cameraTarget && (
         <CameraCaptureModal
