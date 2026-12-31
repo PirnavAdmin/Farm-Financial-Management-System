@@ -70,6 +70,42 @@ export function hasModuleViewPermission(moduleKey, userPermissions = null, role 
   return hasActionPermission(moduleKey, 'view', userPermissions, role, roles)
 }
 
+export function canView(moduleKey, { userPermissions = null, role = '', roles = [] } = {}) {
+  return hasActionPermission(moduleKey, 'view', userPermissions, role, roles)
+}
+
+export function canCreate(moduleKey, { userPermissions = null, role = '', roles = [] } = {}) {
+  return hasActionPermission(moduleKey, 'create', userPermissions, role, roles)
+}
+
+export function canEdit(moduleKey, { userPermissions = null, role = '', roles = [] } = {}) {
+  return hasActionPermission(moduleKey, 'edit', userPermissions, role, roles)
+}
+
+export function canDelete(moduleKey, { userPermissions = null, role = '', roles = [] } = {}) {
+  return hasActionPermission(moduleKey, 'delete', userPermissions, role, roles)
+}
+
+export function hasModuleAccess(
+  moduleKey,
+  { enabledModules = null, userPermissions = null, role = '', roles = [] } = {}
+) {
+  if (!moduleKey) return true
+  if (!isCompanyModuleEnabled(moduleKey, enabledModules)) return false
+  return hasModuleViewPermission(moduleKey, userPermissions, role, roles)
+}
+
+export function hasFarmAccess(farmId, allowedFarmIds = null, role = '', roles = []) {
+  if (hasFullAccessRole(role, roles)) return true
+  if (farmId === null || farmId === undefined || farmId === '') return false
+  if (!Array.isArray(allowedFarmIds)) {
+    // Fail-closed when authorized farm list is unavailable
+    return false
+  }
+  const target = String(farmId).trim()
+  return allowedFarmIds.some((id) => String(id).trim() === target)
+}
+
 export function isCompanyModuleEnabled(moduleKey, enabledModules = null) {
   if (!moduleKey) return true
   // `settings` is an app-level configuration module (not toggled in platform_modules)

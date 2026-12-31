@@ -1,53 +1,63 @@
-import React, { useState } from 'react'
+import React from 'react'
 import SuperAdminLayout from './SuperAdminLayout.jsx'
 import { SuperAdminPreviewProvider } from './SuperAdminPreviewContext.jsx'
 import SuperAdminDashboard from './pages/SuperAdminDashboard.jsx'
 import Companies from './pages/Companies.jsx'
-import SuperAdminUsers from './pages/SuperAdminUsers.jsx'
-import SuperAdminRoles from './pages/SuperAdminRoles.jsx'
-import ModuleManagement from './pages/ModuleManagement.jsx'
 import AgriculturalData from './pages/AgriculturalData.jsx'
 import Integrations from './pages/Integrations.jsx'
 import SystemMonitoring from './pages/SystemMonitoring.jsx'
 import SuperAdminAuditLogs from './pages/SuperAdminAuditLogs.jsx'
 import PlatformSettings from './pages/PlatformSettings.jsx'
 
+function OnboardingScopeNotice({ sectionLabel, onGoToRegistrations }) {
+  return (
+    <div className="sa-card sa-empty-state" role="alert">
+      <strong>Managed by Farm Owner</strong>
+      <span>
+        {sectionLabel} is managed directly by each account&apos;s Farm Owner inside their own workspace under Settings. Super Admin is focused on account onboarding and primary Farm Owner registration.
+      </span>
+      <button
+        type="button"
+        className="sa-btn-accent"
+        style={{ marginTop: 14 }}
+        onClick={onGoToRegistrations}
+      >
+        Go to Companies &amp; Individuals
+      </button>
+    </div>
+  )
+}
+
 export default function SuperAdminPortal({ active, onSelectScreen, onExitPreview }) {
-  const [usersCompanyId, setUsersCompanyId] = useState('All')
-  const [modulesCompanyId, setModulesCompanyId] = useState('')
-
-  const handleManageCompanyUsers = (companyId) => {
-    setUsersCompanyId(companyId ? String(companyId) : 'All')
-    onSelectScreen?.('SA_Users')
-  }
-
-  const handleManageCompanyModules = (companyId) => {
-    setModulesCompanyId(companyId ? String(companyId) : '')
-    onSelectScreen?.('SA_Modules')
-  }
-
   const handleSelectScreen = (screenKey) => {
-    if (screenKey === 'SA_Users' && active !== 'SA_Users') {
-      setUsersCompanyId('All')
-    }
     onSelectScreen?.(screenKey)
   }
 
   const renderScreen = () => {
     switch (active) {
       case 'SA_Companies':
+        return <Companies />
+      case 'SA_Users':
         return (
-          <Companies
-            onManageUsers={handleManageCompanyUsers}
-            onManageModules={handleManageCompanyModules}
+          <OnboardingScopeNotice
+            sectionLabel="Employee / User Management"
+            onGoToRegistrations={() => handleSelectScreen('SA_Companies')}
           />
         )
-      case 'SA_Users':
-        return <SuperAdminUsers key={usersCompanyId} initialCompanyId={usersCompanyId} />
       case 'SA_Roles':
-        return <SuperAdminRoles />
+        return (
+          <OnboardingScopeNotice
+            sectionLabel="Employee Roles & Permissions"
+            onGoToRegistrations={() => handleSelectScreen('SA_Companies')}
+          />
+        )
       case 'SA_Modules':
-        return <ModuleManagement key={modulesCompanyId || 'default'} initialCompanyId={modulesCompanyId} />
+        return (
+          <OnboardingScopeNotice
+            sectionLabel="Employee Module Access"
+            onGoToRegistrations={() => handleSelectScreen('SA_Companies')}
+          />
+        )
       case 'SA_AgriData':
         return <AgriculturalData />
       case 'SA_Integrations':

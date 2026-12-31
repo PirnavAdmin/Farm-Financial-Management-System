@@ -65,6 +65,9 @@ export function buildCompanyFriendlyError(err, action = 'load') {
     /MySqlRetryingExecutionStrategy/i.test(rawText) ||
     /user-initiated transactions/i.test(rawText)
   ) {
+    if (action === 'create_individual') {
+      return 'Unable to complete Individual Account registration. Please verify the account status before retrying.'
+    }
     if (action === 'create' || action === 'register') {
       return 'Unable to complete company registration. Please verify the company status before retrying.'
     }
@@ -103,6 +106,9 @@ export function buildCompanyFriendlyError(err, action = 'load') {
     return 'The backend server is currently offline or unreachable. Please try again once the server is running.'
   }
   if (status >= 500) {
+    if (action === 'create_individual') {
+      return 'Unable to complete Individual Account registration. Please verify the account status before retrying.'
+    }
     if (action === 'create' || action === 'register') {
       return 'Unable to complete company registration. Please verify the company status before retrying.'
     }
@@ -544,6 +550,7 @@ export function saveCompanyRegistrationDraft(draft) {
         : undefined,
       company: draft.company ? { ...draft.company } : undefined,
       owner: draft.owner ? { ...draft.owner, photoPreviewUrl: '' } : undefined,
+      farms: Array.isArray(draft.farms) ? draft.farms : [],
     }
     window.sessionStorage.setItem(SA_COMPANY_DRAFT_KEY, JSON.stringify(safeDraft))
   } catch {
