@@ -2179,6 +2179,8 @@ CREATE TABLE IF NOT EXISTS `rental_land_documents` (
     PRIMARY KEY (`Id`),
     KEY `IX_rental_land_documents_RentalLandId` (`RentalLandId`),
     CONSTRAINT `FK_rental_land_documents_rental_lands` FOREIGN KEY (`RentalLandId`) REFERENCES `rental_lands` (`Id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS `rental_land_crop_allocations` (
     `Id` INT NOT NULL AUTO_INCREMENT,
     `RentalLandId` INT NOT NULL,
