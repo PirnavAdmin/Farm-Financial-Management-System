@@ -2319,6 +2319,7 @@ CREATE TABLE IF NOT EXISTS `ai_pro_chat_messages` (
     `DataSource` VARCHAR(60) NULL,
     `IsLiveData` TINYINT(1) NOT NULL DEFAULT 1,
     `AttachmentName` VARCHAR(255) NULL,
+    `ImageUrl` LONGTEXT NULL,
     `HighlightsJson` LONGTEXT NULL,
     `ActionsJson` LONGTEXT NULL,
     `PendingActionJson` LONGTEXT NULL,
@@ -2330,6 +2331,7 @@ CREATE TABLE IF NOT EXISTS `ai_pro_chat_messages` (
     CONSTRAINT `FK_ai_pro_chat_messages_Conversation` FOREIGN KEY (`ConversationId`) REFERENCES `ai_pro_conversations` (`Id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
                 await context.Database.ExecuteSqlRawAsync(sql);
+                await EnsureColumnExistsAsync(context, "ai_pro_chat_messages", "ImageUrl", "ALTER TABLE `ai_pro_chat_messages` ADD COLUMN `ImageUrl` LONGTEXT NULL AFTER `AttachmentName`");
             }
             catch (Exception ex)
             {

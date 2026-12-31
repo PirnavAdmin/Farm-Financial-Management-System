@@ -56,6 +56,9 @@ namespace AgriMan.Unified.Api.Migrations.Farms
                     b.Property<string>("HighlightsJson")
                         .HasColumnType("longtext");
 
+                    b.Property<string>("ImageUrl")
+                        .HasColumnType("longtext");
+
                     b.Property<bool>("IsLiveData")
                         .HasColumnType("tinyint(1)");
 

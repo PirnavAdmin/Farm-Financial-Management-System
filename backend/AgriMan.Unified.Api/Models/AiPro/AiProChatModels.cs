@@ -60,6 +60,8 @@ public class AiProChatMessage
     [MaxLength(255)]
     public string? AttachmentName { get; set; }
 
+    public string? ImageUrl { get; set; }
+
     public string? HighlightsJson { get; set; }
 
     public string? ActionsJson { get; set; }

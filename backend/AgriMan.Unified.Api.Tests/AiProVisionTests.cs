@@ -469,6 +469,170 @@ public class AiProVisionTests : IDisposable
         Assert.DoesNotContain("Internal reasoning", response.Reply);
     }
 
+    [Fact]
+    public async Task GetStatusAsync_SupportsVisionReflectsLlmConfigured()
+    {
+        var prevAipro = Environment.GetEnvironmentVariable("AGRIMAN_AIPRO_API_KEY");
+        var prevGemini = Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+        var prevOpenAi = Environment.GetEnvironmentVariable("OPENAI_API_KEY");
+        Environment.SetEnvironmentVariable("AGRIMAN_AIPRO_API_KEY", null);
+        Environment.SetEnvironmentVariable("GEMINI_API_KEY", null);
+        Environment.SetEnvironmentVariable("OPENAI_API_KEY", null);
+
+        try
+        {
+            var unconfigured = CreateService(new Dictionary<string, string?>
+            {
+                ["AiPro:Provider"] = "Gemini",
+                ["AiPro:ApiKey"] = ""
+            }, new RecordingHttpHandler(HttpStatusCode.OK, "{}"));
+
+            var statusOff = await unconfigured.GetStatusAsync();
+            Assert.False(statusOff.LlmConfigured);
+            Assert.False(statusOff.SupportsVision);
+            Assert.DoesNotContain("vision", statusOff.Features);
+
+            var configured = CreateService(new Dictionary<string, string?>
+            {
+                ["AiPro:Provider"] = "Gemini",
+                ["AiPro:ApiKey"] = "configured-test-key"
+            }, new RecordingHttpHandler(HttpStatusCode.OK, "{}"));
+
+            var statusOn = await configured.GetStatusAsync();
+            Assert.True(statusOn.LlmConfigured);
+            Assert.True(statusOn.SupportsVision);
+            Assert.Contains("vision", statusOn.Features);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AGRIMAN_AIPRO_API_KEY", prevAipro);
+            Environment.SetEnvironmentVariable("GEMINI_API_KEY", prevGemini);
+            Environment.SetEnvironmentVariable("OPENAI_API_KEY", prevOpenAi);
+        }
+    }
+
+    [Fact]
+    public async Task PersistedImageUrl_ReturnedInConversationsListAndById_AndScopedByTenant()
+    {
+        var geminiResponse = JsonSerializer.Serialize(new
+        {
+            candidates = new[]
+            {
+                new { content = new { parts = new[] { new { text = "Healthy Cotton leaf." } } } }
+            }
+        });
+        var service = CreateService(new Dictionary<string, string?>
+        {
+            ["AiPro:Provider"] = "Gemini",
+            ["AiPro:ApiKey"] = "test-key"
+        }, new RecordingHttpHandler(HttpStatusCode.OK, geminiResponse));
+
+        _httpContextAccessor.HttpContext = new DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+            {
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, "10"),
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "Admin"),
+                new System.Security.Claims.Claim("TenantId", "tenant-a")
+            }, "TestAuth"))
+        };
+
+        var chatRes = await service.ChatAsync(new AiProChatRequest
+        {
+            ConversationId = "conv-img-persist-1",
+            Message = "Check this leaf",
+            Language = "en",
+            PersistHistory = true,
+            AttachmentName = "leaf.png",
+            AttachmentMimeType = "image/png",
+            AttachmentData = $"data:image/png;base64,{SamplePngBase64}"
+        });
+
+        var expectedDataUrl = $"data:image/png;base64,{SamplePngBase64}";
+        Assert.NotNull(chatRes.MessageId);
+
+        var list = await service.GetConversationsAsync();
+        var fromList = Assert.Single(list, c => c.Id == "conv-img-persist-1");
+        Assert.Equal(2, fromList.Messages.Count);
+        Assert.Equal(expectedDataUrl, fromList.Messages[0].ImageUrl);
+        Assert.Equal("leaf.png", fromList.Messages[0].AttachmentName);
+        Assert.Null(fromList.Messages[1].ImageUrl);
+
+        var byId = await service.GetConversationByIdAsync("conv-img-persist-1");
+        Assert.NotNull(byId);
+        Assert.Equal(expectedDataUrl, byId!.Messages[0].ImageUrl);
+        Assert.Null(byId.Messages[1].ImageUrl);
+
+        // Ensure another tenant cannot access persisted image
+        _httpContextAccessor.HttpContext = new DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+            {
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, "20"),
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "Admin"),
+                new System.Security.Claims.Claim("TenantId", "tenant-b")
+            }, "TestAuth"))
+        };
+        Assert.Empty(await service.GetConversationsAsync());
+        Assert.Null(await service.GetConversationByIdAsync("conv-img-persist-1"));
+    }
+
+    [Fact]
+    public async Task ImageAttachmentTopicOverride_AdvisoryPromptTaggedAdvisory_GreetingTaggedPest()
+    {
+        var prevAipro = Environment.GetEnvironmentVariable("AGRIMAN_AIPRO_API_KEY");
+        var prevGemini = Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+        var prevOpenAi = Environment.GetEnvironmentVariable("OPENAI_API_KEY");
+        Environment.SetEnvironmentVariable("AGRIMAN_AIPRO_API_KEY", null);
+        Environment.SetEnvironmentVariable("GEMINI_API_KEY", null);
+        Environment.SetEnvironmentVariable("OPENAI_API_KEY", null);
+
+        try
+        {
+            var service = CreateService(new Dictionary<string, string?>
+            {
+                ["AiPro:Provider"] = "Gemini",
+                ["AiPro:ApiKey"] = ""
+            }, new RecordingHttpHandler(HttpStatusCode.OK, "{}"));
+
+            var advisoryRes = await service.ChatAsync(new AiProChatRequest
+            {
+                Message = "Suggest care steps for this photo",
+                PersistHistory = false,
+                AttachmentName = "plant.png",
+                AttachmentMimeType = "image/png",
+                AttachmentData = SamplePngBase64
+            });
+            Assert.Equal("advisory", advisoryRes.Topic);
+
+            var greetingRes = await service.ChatAsync(new AiProChatRequest
+            {
+                Message = "Hi",
+                PersistHistory = false,
+                AttachmentName = "plant.png",
+                AttachmentMimeType = "image/png",
+                AttachmentData = SamplePngBase64
+            });
+            Assert.Equal("pest", greetingRes.Topic);
+
+            var emptyRes = await service.ChatAsync(new AiProChatRequest
+            {
+                Message = "",
+                PersistHistory = false,
+                AttachmentName = "plant.png",
+                AttachmentMimeType = "image/png",
+                AttachmentData = SamplePngBase64
+            });
+            Assert.Equal("pest", emptyRes.Topic);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AGRIMAN_AIPRO_API_KEY", prevAipro);
+            Environment.SetEnvironmentVariable("GEMINI_API_KEY", prevGemini);
+            Environment.SetEnvironmentVariable("OPENAI_API_KEY", prevOpenAi);
+        }
+    }
+
     private sealed class ThrowingHttpHandler : HttpMessageHandler
     {
         private readonly Exception _ex;

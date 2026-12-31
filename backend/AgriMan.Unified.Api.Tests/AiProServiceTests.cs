@@ -335,6 +335,8 @@ public class AiProServiceTests : IDisposable
         Assert.True(status.DatabaseConnected);
         Assert.True(status.SupportsTelugu);
         Assert.False(status.LlmConfigured);
+        Assert.False(status.SupportsVision);
+        Assert.DoesNotContain("vision", status.Features);
         Assert.Contains("conversation-history", status.Features);
         Assert.Contains("inline-actions", status.Features);
     }
@@ -395,6 +397,8 @@ public class AiProServiceTests : IDisposable
 
             var status = await service.GetStatusAsync();
             Assert.True(status.LlmConfigured);
+            Assert.True(status.SupportsVision);
+            Assert.Contains("vision", status.Features);
             Assert.Equal("OpenAI", status.LlmProvider);
 
             SetCaller(10, "tenant-a");

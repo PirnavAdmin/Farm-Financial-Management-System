@@ -732,7 +732,8 @@ export const aiProService = {
         }
         const res = await api.post('/api/ai-pro/chat', payload, { signal })
         const backendTopic = String(res.data?.topic || '').toLowerCase()
-        if (localTopic === 'advisory' && backendTopic !== 'advisory') {
+        const isAiLlmReply = String(res.data?.dataSource || '').startsWith('ai-')
+        if (localTopic === 'advisory' && backendTopic !== 'advisory' && !isAiLlmReply) {
           const advisoryFallback = await buildLiveChatFromExistingApis({ message, language: effectiveLang, attachmentName, variantIndex })
           return {
             ...res.data,
@@ -888,7 +889,7 @@ export const aiProService = {
                 ? new Date(m.createdAtUtc).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                 : '',
               isLiveData: m.isLiveData !== false,
-              imageUrl: null,
+              imageUrl: m.imageUrl || null,
               imageName: m.attachmentName || null,
               highlights: Array.isArray(m.highlights) ? m.highlights : [],
               actions: Array.isArray(m.actions) ? m.actions : [],

@@ -188,7 +188,14 @@ test('getConversations, deleteConversation, and submitMessageFeedback wire clean
           language: 'en',
           updatedAtUtc: '2026-12-23T06:00:00Z',
           messages: [
-            { id: 10, role: 'user', text: 'Show Cotton ROI', createdAtUtc: '2026-12-23T06:00:00Z' },
+            {
+              id: 10,
+              role: 'user',
+              text: 'Show Cotton ROI',
+              attachmentName: 'leaf.png',
+              imageUrl: 'data:image/png;base64,iVBORw0KGgo=',
+              createdAtUtc: '2026-12-23T06:00:00Z',
+            },
             {
               id: 11,
               role: 'assistant',
@@ -218,7 +225,10 @@ test('getConversations, deleteConversation, and submitMessageFeedback wire clean
     const convs = await aiProService.getConversations(20)
     assert.equal(convs.length, 1)
     assert.equal(convs[0].id, 'conv-srv-1')
+    assert.equal(convs[0].messages[0].imageName, 'leaf.png')
+    assert.equal(convs[0].messages[0].imageUrl, 'data:image/png;base64,iVBORw0KGgo=')
     assert.equal(convs[0].messages[1].serverMessageId, 11)
+    assert.equal(convs[0].messages[1].imageUrl, null)
     assert.equal(convs[0].messages[1].feedback, 'up')
 
     const fbOk = await aiProService.submitMessageFeedback(11, 'down')

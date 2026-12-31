@@ -68,6 +68,8 @@ public class AiProService : IAiProService
     }
 
     private const int MaxImageBytes = 10 * 1024 * 1024; // 10 MB decoded
+    private const string DefaultGeminiModel = "gemini-3.5-flash-lite";
+    private const string DefaultOpenAiModel = "gpt-4o-mini";
 
     private static readonly HashSet<string> AllowedImageMimeTypes = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -251,6 +253,21 @@ public class AiProService : IAiProService
         var llmConfigured = !string.IsNullOrWhiteSpace(llmConfig.ApiKey);
         var provider = llmConfigured ? llmConfig.Provider : "LiveDatabaseEngine";
 
+        var features = new List<string> { "chat" };
+        if (llmConfigured)
+        {
+            features.Add("vision");
+        }
+        features.AddRange(new[]
+        {
+            "intelligence",
+            "action-lookups",
+            "inline-actions",
+            "conversation-history",
+            "message-feedback",
+            "multi-tenant-scoping"
+        });
+
         return new AiProStatusResponse
         {
             Status = dbConnected ? "Online" : "Degraded",
@@ -258,20 +275,10 @@ public class AiProService : IAiProService
             Database = "agriman_db",
             DatabaseConnected = dbConnected,
             SupportsTelugu = true,
-            SupportsVision = true,
+            SupportsVision = llmConfigured,
             LlmConfigured = llmConfigured,
             LlmProvider = provider,
-            Features = new List<string>
-            {
-                "chat",
-                "vision",
-                "intelligence",
-                "action-lookups",
-                "inline-actions",
-                "conversation-history",
-                "message-feedback",
-                "multi-tenant-scoping"
-            },
+            Features = features,
             Timestamp = DateTime.UtcNow
         };
     }
@@ -290,7 +297,8 @@ public class AiProService : IAiProService
             throw new ArgumentException(attachment.Error ?? "Invalid image attachment.", nameof(request));
         }
 
-        var prompt = (request.Message ?? string.Empty).Trim();
+        var rawPrompt = (request.Message ?? string.Empty).Trim();
+        var prompt = rawPrompt;
         var hasTeluguChars = Regex.IsMatch(prompt, @"[\u0C00-\u0C7F]");
         var lang = hasTeluguChars || string.Equals(request.Language, "te", StringComparison.OrdinalIgnoreCase)
             ? "te"
@@ -333,11 +341,13 @@ public class AiProService : IAiProService
             .OrderByDescending(l => l.OutstandingPrincipal)
             .ToListAsync(cancellationToken);
 
-        var actionIntent = ParseChatActionIntent(prompt, cropProfitability.Crops.Select(c => c.Crop));
-        var topic = DetectTopic(prompt, cropProfitability.Crops.Select(c => c.Crop), actionIntent);
+        var actionIntent = ParseChatActionIntent(rawPrompt, cropProfitability.Crops.Select(c => c.Crop));
+        var topic = DetectTopic(rawPrompt, cropProfitability.Crops.Select(c => c.Crop), actionIntent);
         if (attachment.HasImage && (topic == "overview" || topic == "greeting"))
         {
-            topic = "pest";
+            topic = !string.IsNullOrWhiteSpace(rawPrompt) && IsImageAdvisoryPrompt(rawPrompt)
+                ? "advisory"
+                : "pest";
         }
 
         List<ExpenseTransaction>? scopedExpenses = null;
@@ -429,10 +439,15 @@ public class AiProService : IAiProService
 
         if (request.PersistHistory)
         {
+            var imageUrl = attachment.HasImage && attachment.IsValid && !string.IsNullOrWhiteSpace(attachment.Base64Data)
+                ? $"data:{attachment.MimeType ?? "image/jpeg"};base64,{attachment.Base64Data}"
+                : null;
+
             var savedMessageId = await TryPersistConversationTurnAsync(
                 response.ConversationId,
                 prompt,
                 request.AttachmentName,
+                imageUrl,
                 response,
                 scope,
                 cancellationToken);
@@ -897,6 +912,7 @@ public class AiProService : IAiProService
         string conversationId,
         string userPrompt,
         string? attachmentName,
+        string? imageUrl,
         AiProChatResponse assistantResponse,
         FinanceCallerScope scope,
         CancellationToken cancellationToken)
@@ -955,6 +971,7 @@ public class AiProService : IAiProService
                     ? $"[Attached: {attachmentName}]"
                     : userPrompt,
                 AttachmentName = attachmentName,
+                ImageUrl = imageUrl,
                 IsLiveData = true,
                 CreatedAtUtc = now
             };
@@ -1015,6 +1032,7 @@ public class AiProService : IAiProService
                     DataSource = m.DataSource,
                     IsLiveData = m.IsLiveData,
                     AttachmentName = m.AttachmentName,
+                    ImageUrl = m.ImageUrl,
                     Feedback = m.Feedback,
                     CreatedAtUtc = m.CreatedAtUtc,
                     Highlights = DeserializeOrDefault<List<AiProMetricHighlightDto>>(m.HighlightsJson) ?? new(),
@@ -1657,7 +1675,7 @@ public class AiProService : IAiProService
             {
                 var geminiModel = string.IsNullOrWhiteSpace(configuredModel) ||
                                   configuredModel.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase)
-                    ? "gemini-3.5-flash-lite"
+                    ? DefaultGeminiModel
                     : configuredModel;
                 var geminiUrl = ResolveGeminiEndpoint(configuredEndpoint, geminiModel);
 
@@ -1776,7 +1794,7 @@ public class AiProService : IAiProService
             var model = !string.IsNullOrWhiteSpace(configuredModel) &&
                         !configuredModel.StartsWith("gemini-", StringComparison.OrdinalIgnoreCase)
                 ? configuredModel
-                : "gpt-4o-mini";
+                : DefaultOpenAiModel;
 
             var messages = new List<object>
             {
@@ -2039,11 +2057,28 @@ public class AiProService : IAiProService
 
     private static bool IsAdvisoryQuestion(string lower)
     {
+        if (Regex.IsMatch(lower, @"\b(pest|disease|whitefly|bollworm|armyworm|thrips|blight|spray)\b|పురుగు|తెగులు") &&
+            !Regex.IsMatch(lower, @"\b(suggest|recommend|recommendation|tips|guide|how to prevent|prevent|schedule)\b|సూచించ|సలహా"))
+        {
+            return false;
+        }
+
         var hasQuestionCue = Regex.IsMatch(lower, @"\b(suggest|recommend|recommendation|advice|tips|guide|best|which|what|how to|when to|schedule|improve|control|prevent|reduce|increase|manage)\b|సూచించ|సలహా|ఎలా|ఏ పంట");
         var hasDataLookupCue = Regex.IsMatch(lower, @"\b(my|show|list|pnl|p&l|roi|balance|status|report|total|how much|add|record|create|enter|log)\b|నా\s|మొత్తం");
         var hasAgronomyTopic = Regex.IsMatch(lower, @"\b(winter|rabi|summer|zaid|kharif|monsoon|crop|crops|variety|seed|fertilizer|urea|dap|mop|potash|npk|soil|irrigat|water|drip|pest|disease|whitefly|bollworm|armyworm|thrips|blight|spray|harvest|storage|mandi|selling)\b|పంట|రబీ|ఖరీఫ్|ఎరువు|నీరు|పురుగు");
         return (hasQuestionCue && hasAgronomyTopic && !hasDataLookupCue) ||
                Regex.IsMatch(lower, @"\b(suggest|recommend)\b.*\b(crop|crops|winter|rabi|summer|kharif)\b");
+    }
+
+    private static bool IsImageAdvisoryPrompt(string rawPrompt)
+    {
+        var lower = rawPrompt.ToLowerInvariant();
+        if (Regex.IsMatch(lower, @"\b(pest|insect|bug|worm|caterpillar|whitefly|bollworm|armyworm|thrips|mite|aphid|disease|blight|spot|fungus|rot|wilt|virus|curl)\b|పురుగు|తెగులు"))
+        {
+            return false;
+        }
+
+        return Regex.IsMatch(lower, @"\b(suggest|recommend|recommendation|advice|tips|guide|how to|what to do|help with|treatment|treat|remedy|cure|care|prevent|improve|diagnose|identify|explain|what should)\b|సూచించ|సలహా|ఎలా|ఏమి చేయాలి");
     }
 
     private static string BuildAdvisoryReply(string prompt, string lang, AiProIntelligenceResponse intel, CropProfitabilityOverviewDto cropOverview)

@@ -94,6 +94,7 @@ public class AiProStoredMessageDto
     public string? DataSource { get; set; }
     public bool IsLiveData { get; set; } = true;
     public string? AttachmentName { get; set; }
+    public string? ImageUrl { get; set; }
     public string? Feedback { get; set; }
     public DateTime CreatedAtUtc { get; set; }
     public List<AiProMetricHighlightDto> Highlights { get; set; } = new();
@@ -125,7 +126,7 @@ public class AiProStatusResponse
     public string Database { get; set; } = "agriman_db";
     public bool DatabaseConnected { get; set; }
     public bool SupportsTelugu { get; set; } = true;
-    public bool SupportsVision { get; set; } = true;
+    public bool SupportsVision { get; set; } = false;
     public bool LlmConfigured { get; set; }
     public string LlmProvider { get; set; } = "LiveDatabaseEngine";
     public List<string> Features { get; set; } = new();
