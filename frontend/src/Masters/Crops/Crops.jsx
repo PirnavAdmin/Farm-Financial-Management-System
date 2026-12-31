@@ -1333,19 +1333,16 @@ const resolveCropVarietyDefaults = (crop) => {
 
   const availableFarms = useMemo(() => {
     const set = new Set();
-    safeCrops.forEach(c => {
-      if (c && c.farm && typeof c.farm === 'string' && c.farm !== 'Not assigned') set.add(c.farm.trim());
+    (Array.isArray(farmsList) ? farmsList : []).forEach(f => {
+      const name = f?.farmName || f?.name || f?.FarmName;
+      if (name && typeof name === 'string') set.add(name.trim());
     });
     safeSeasons.forEach(s => {
       if (s && s.farm && typeof s.farm === 'string') set.add(s.farm.trim());
       if (s && s.farmName && typeof s.farmName === 'string') set.add(s.farmName.trim());
     });
-    (Array.isArray(farmsList) ? farmsList : []).forEach(f => {
-      const name = f?.farmName || f?.name;
-      if (name && typeof name === 'string') set.add(name.trim());
-    });
     return Array.from(set).filter(Boolean);
-  }, [safeCrops, safeSeasons, farmsList]);
+  }, [safeSeasons, farmsList]);
 
   // Dynamic Tab Meta Information
   const tabMeta = {
@@ -2110,12 +2107,23 @@ const resolveCropVarietyDefaults = (crop) => {
           showToast(`Crop "${cropForm.cropName}" created successfully.`);
         }
       } else if (modalType === 'season') {
+        const trimmedSeasonCode = String(seasonForm.seasonCode || '').trim();
         const farmVal = (seasonForm.farm || seasonForm.farmName || '').trim();
         const cropVal = (seasonForm.crop || seasonForm.cropName || '').trim();
         const errors = {};
 
-        if (!seasonForm.seasonCode || !seasonForm.seasonCode.trim()) {
+        if (!trimmedSeasonCode) {
           errors.seasonCode = 'Season Record ID is required.';
+        } else {
+          const duplicateSeason = safeSeasons.find((s) => {
+            if (editingItem && (String(s.id) === String(editingItem.id) || (editingItem.seasonCode && String(s.seasonCode || '').trim().toLowerCase() === String(editingItem.seasonCode).trim().toLowerCase()))) {
+              return false;
+            }
+            return String(s.seasonCode || s.id || '').trim().toLowerCase() === trimmedSeasonCode.toLowerCase();
+          });
+          if (duplicateSeason) {
+            errors.seasonCode = `Season Record ID "${trimmedSeasonCode}" already exists. Please use a unique ID.`;
+          }
         }
         if (!farmVal) {
           errors.farm = 'Farm parcel selection is required.';
@@ -2157,8 +2165,8 @@ const resolveCropVarietyDefaults = (crop) => {
         }
         if (seasonForm.actualYield && String(seasonForm.actualYield).trim()) {
           const actYieldNum = parseLeadingNumber(seasonForm.actualYield);
-          if (actYieldNum !== null && actYieldNum < 0) {
-            errors.actualYield = 'Actual yield cannot be negative.';
+          if (actYieldNum === null || actYieldNum < 0) {
+            errors.actualYield = 'Enter a valid non-negative numeric actual yield (e.g. 135 Quintals).';
           }
         }
         if (seasonForm.actualRevenue && String(seasonForm.actualRevenue).trim()) {
@@ -2198,6 +2206,7 @@ const resolveCropVarietyDefaults = (crop) => {
 
         const recordToSave = {
           ...seasonForm,
+          seasonCode: trimmedSeasonCode,
           createdAt: editingItem ? (seasonForm.createdAt || seasonForm.CreatedAt) : new Date().toISOString(),
           farmId: resolvedFarmId,
           farm: resolvedFarmName,
@@ -2210,11 +2219,19 @@ const resolveCropVarietyDefaults = (crop) => {
           status: seasonForm.status || 'In Progress'
         };
         if (editingItem) {
-          await cropService.updateSeason(editingItem.id, recordToSave);
-          showToast(`Crop Season "${seasonForm.seasonCode || editingItem.id}" updated successfully.`);
+          const savedSeason = await cropService.updateSeason(editingItem.id, recordToSave);
+          showToast(
+            savedSeason?._savedLocally
+              ? `Crop Season "${trimmedSeasonCode}" saved locally (offline — pending server sync).`
+              : `Crop Season "${trimmedSeasonCode}" updated successfully.`
+          );
         } else {
-          await cropService.createSeason(recordToSave);
-          showToast(`Crop Season created for "${cropVal}".`);
+          const createdSeason = await cropService.createSeason(recordToSave);
+          showToast(
+            createdSeason?._savedLocally
+              ? `Crop Season "${trimmedSeasonCode}" saved locally (offline — pending server sync).`
+              : `Crop Season created for "${cropVal}".`
+          );
         }
       } else if (modalType === 'variety') {
         if (!varietyForm.varietyName || !varietyForm.varietyName.trim()) {
@@ -2371,8 +2388,12 @@ const resolveCropVarietyDefaults = (crop) => {
         await cropService.deleteCrop(item.id);
         showToast(`Crop "${item.cropName}" deleted.`);
       } else if (type === 'season') {
-        await cropService.deleteSeason(item.id);
-        showToast(`Season "${item.seasonCode}" removed.`);
+        const delRes = await cropService.deleteSeason(item.id);
+        showToast(
+          delRes?._savedLocally
+            ? `Season "${item.seasonCode}" removed locally (offline — pending server sync).`
+            : `Season "${item.seasonCode}" removed.`
+        );
       } else if (type === 'variety') {
         await cropService.deleteVariety(item.id);
         showToast(`Variety "${item.varietyName}" deleted.`);
@@ -3564,20 +3585,24 @@ const resolveCropVarietyDefaults = (crop) => {
                       value={seasonForm.crop || seasonForm.cropName || ''}
                       onChange={(e) => {
                         const selectedCrop = e.target.value;
+                        const isSameCrop = String(seasonForm.crop || '').trim().toLowerCase() === String(selectedCrop || '').trim().toLowerCase();
                         const matchCrop = safeCrops.find(
                           (c) => toPositiveInt(c.id) && String(c.cropName || c.name || '').trim().toLowerCase() === String(selectedCrop || '').trim().toLowerCase()
                         );
                         const matchVar = safeVarieties.find(
                           (v) => v.cropName?.trim().toLowerCase() === String(selectedCrop || '').trim().toLowerCase()
                         );
+                        const nextVariety = matchVar
+                          ? matchVar.varietyName
+                          : (isSameCrop ? (seasonForm.variety || '') : '');
                         setSeasonForm({
                           ...seasonForm,
                           cropId: matchCrop ? toPositiveInt(matchCrop.id) : '',
                           crop: selectedCrop,
                           cropName: selectedCrop,
-                          varietyId: matchVar ? toPositiveInt(matchVar.id) : null,
-                          variety: matchVar ? matchVar.varietyName : (seasonForm.variety || ''),
-                          varietyName: matchVar ? matchVar.varietyName : (seasonForm.variety || '')
+                          varietyId: matchVar ? toPositiveInt(matchVar.id) : (isSameCrop ? seasonForm.varietyId : null),
+                          variety: nextVariety,
+                          varietyName: nextVariety
                         });
                         if (seasonFormErrors.crop) setSeasonFormErrors((p) => ({ ...p, crop: null }));
                       }}
