@@ -1046,7 +1046,7 @@ export default function AddCompanyWizard({
                 onChange={(patch) => {
                   const next = { ...individual, ...patch }
                   setIndividual(next)
-                  if ('pinCode' in patch) handleLiveValidation('indPin', { individual: next }, next.pinCode)
+                  if ('pinCode' in patch) handleLiveValidation('indPin', { individual: next }, next.pinCode, { debounce: true })
                   if ('village' in patch) handleLiveValidation('indVillage', { individual: next }, next.village)
                   if ('district' in patch) handleLiveValidation('indDistrict', { individual: next }, next.district)
                   if ('state' in patch) handleLiveValidation('indState', { individual: next }, next.state)
@@ -1207,7 +1207,7 @@ export default function AddCompanyWizard({
                 onChange={(patch) => {
                   const next = { ...company, ...patch }
                   setCompany(next)
-                  if ('pinCode' in patch) handleLiveValidation('cmpPin', { company: next }, next.pinCode)
+                  if ('pinCode' in patch) handleLiveValidation('cmpPin', { company: next }, next.pinCode, { debounce: true })
                   if ('village' in patch) handleLiveValidation('cmpVillage', { company: next }, next.village)
                   if ('district' in patch) handleLiveValidation('cmpDistrict', { company: next }, next.district)
                   if ('state' in patch) handleLiveValidation('cmpState', { company: next }, next.state)

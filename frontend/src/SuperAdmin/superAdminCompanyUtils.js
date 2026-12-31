@@ -302,7 +302,7 @@ export function computeCompanyKpis({
 export const COMPANY_VALIDATION_MESSAGES = {
   companyName: 'Please enter a valid company name.',
   email: 'Please enter a valid email address.',
-  mobile: 'Please enter a valid 10-digit mobile number.',
+  mobile: 'Please enter a valid 10-digit Indian mobile number.',
   pinCode: 'Please enter a valid 6-digit PIN code.',
 }
 
@@ -343,15 +343,18 @@ export function normalizeIndianMobile(value) {
   if (!/^\+?[\d\s-]+$/.test(raw)) return null
   // '+' is only permitted as a single leading character
   if (raw.includes('+') && !raw.startsWith('+')) return null
+  let national = ''
   if (raw.startsWith('+')) {
     const withoutPlus = raw.slice(1).replace(/[\s-]/g, '')
     if (!/^91\d{10}$/.test(withoutPlus)) return null
-    return withoutPlus.slice(2)
+    national = withoutPlus.slice(2)
+  } else {
+    const digits = raw.replace(/[\s-]/g, '')
+    if (/^\d{10}$/.test(digits)) national = digits
+    else if (/^91\d{10}$/.test(digits)) national = digits.slice(2)
+    else return null
   }
-  const digits = raw.replace(/[\s-]/g, '')
-  if (/^\d{10}$/.test(digits)) return digits
-  if (/^91\d{10}$/.test(digits)) return digits.slice(2)
-  return null
+  return /^[6-9][0-9]{9}$/.test(national) ? national : null
 }
 
 export function isValidMobile(value) {
@@ -360,7 +363,7 @@ export function isValidMobile(value) {
 
 export function isValidPinCode(value) {
   const raw = String(value ?? '').trim()
-  return /^[1-9]\d{5}$/.test(raw)
+  return /^[1-9][0-9]{5}$/.test(raw)
 }
 
 export function sanitizeCompanyNameInput(value) {
@@ -401,6 +404,7 @@ export function sanitizeMobileInput(nextValue, prevValue = '') {
   const startsWithPlus = raw.startsWith('+')
   const digitsOnly = raw.replace(/\D/g, '')
   let maxDigits = 10
+  let nationalPart = digitsOnly
   if (startsWithPlus) {
     if (digitsOnly.length === 1 && digitsOnly !== '9') {
       return isMultiCharInsert
@@ -413,8 +417,17 @@ export function sanitizeMobileInput(nextValue, prevValue = '') {
         : { value: prev, invalidPaste: false, blocked: true }
     }
     maxDigits = 12
+    nationalPart = digitsOnly.length > 2 ? digitsOnly.slice(2) : ''
   } else if (digitsOnly.startsWith('91') && digitsOnly.length > 10) {
     maxDigits = 12
+    nationalPart = digitsOnly.slice(2)
+  }
+
+  // Block invalid starting digit (Indian mobile must start with 6, 7, 8, or 9)
+  if (nationalPart.length > 0 && !/^[6-9]/.test(nationalPart)) {
+    return isMultiCharInsert
+      ? { value: raw, invalidPaste: true, blocked: false }
+      : { value: prev, invalidPaste: false, blocked: true }
   }
 
   if (digitsOnly.length > maxDigits) {

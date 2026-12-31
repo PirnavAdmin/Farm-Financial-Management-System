@@ -58,7 +58,7 @@ function extractUserRoles(user, token) {
   return decodeJwtRoleClaims(token)
 }
 
-export default function SuperAdminLogin({ onLogin, onDirectAccess, onBackToHome, sessionNotice = '' }) {
+export default function SuperAdminLogin({ onLogin, onBackToHome, sessionNotice = '' }) {
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -214,17 +214,6 @@ export default function SuperAdminLogin({ onLogin, onDirectAccess, onBackToHome,
               <span>{busy ? 'Signing in...' : 'Sign In'}</span>
               {!busy && <ArrowRight size={20} aria-hidden="true" />}
             </button>
-
-            {import.meta.env?.DEV && onDirectAccess && (
-              <button
-                type="button"
-                className="sa-login-secondary-btn"
-                onClick={onDirectAccess}
-                disabled={busy}
-              >
-                Continue directly to Admin Panel
-              </button>
-            )}
           </div>
         </form>
 
