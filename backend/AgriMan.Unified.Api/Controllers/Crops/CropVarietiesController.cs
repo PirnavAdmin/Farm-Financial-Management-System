@@ -20,7 +20,7 @@ namespace FarmManagementApi.Controllers
             _context = context;
         }
 
-        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
         private static IQueryable<CropVariety> ApplyVarietyScope(IQueryable<CropVariety> query, FinanceCallerScope scope)
         {

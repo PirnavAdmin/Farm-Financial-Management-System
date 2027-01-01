@@ -29,7 +29,7 @@ public class RentalLandsController : ControllerBase
         _environment = environment;
     }
 
-    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
     private IQueryable<RentalLandRecord> ScopedRentals(FinanceCallerScope scope)
     {

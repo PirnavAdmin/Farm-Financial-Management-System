@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Text;
 using AgriMan.Api.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -79,7 +79,7 @@ namespace FarmManagementApi.Controllers
             return null;
         }
 
-        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
         private IQueryable<IncomeTransaction> ApplyIncomeScope(IQueryable<IncomeTransaction> query, FinanceCallerScope scope)
         {
@@ -88,14 +88,27 @@ namespace FarmManagementApi.Controllers
             if (!scope.IsAuthenticated)
                 return query;
 
-            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            if (!scope.IsPlatformAdmin)
             {
-                var tenantId = scope.TenantId;
-                query = query.Where(t => t.TenantId == tenantId);
+                if (!string.IsNullOrWhiteSpace(scope.TenantId))
+                {
+                    var tenantId = scope.TenantId;
+                    query = query.Where(t => t.TenantId == tenantId);
+                }
+                else
+                {
+                    query = query.Where(t => t.TenantId == null);
+                }
             }
-            else
+
+            if (scope.HasFarmRestriction)
             {
-                query = query.Where(t => t.TenantId == null);
+                var allowedNames = (scope.AllowedFarmNames ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase))
+                    .Select(n => n.ToLowerInvariant())
+                    .ToList();
+                return allowedNames.Count == 0
+                    ? query.Where(_ => false)
+                    : query.Where(t => allowedNames.Contains(t.Farm.ToLower()));
             }
 
             if (scope.RequiresOwnerFilter)
@@ -253,7 +266,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // POST: api/income/categories
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost("categories")]
         public async Task<IActionResult> CreateCategory([FromBody] IncomeCategory category)
         {
@@ -325,7 +338,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // PUT: api/income/categories/{id}
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPut("categories/{id}")]
         public async Task<IActionResult> UpdateCategory(int id, [FromBody] IncomeCategory updated)
         {
@@ -378,7 +391,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // DELETE: api/income/categories/{id}
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         [HttpDelete("categories/{id}")]
         public async Task<IActionResult> DeleteCategory(int id)
         {
@@ -933,7 +946,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // POST: api/income (Add Income)
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff,Farmer")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff,Farmer")]
         [HttpPost]
         public async Task<IActionResult> CreateIncome([FromBody] CreateIncomeTransactionDto dto)
         {
@@ -1080,7 +1093,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // PUT: api/income/{id}
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPut("{id:long}")]
         public async Task<IActionResult> UpdateIncome(long id, [FromBody] CreateIncomeTransactionDto dto)
         {
@@ -1351,7 +1364,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // POST: api/income/{id}/payments (Record incremental collection payment atomically)
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost("{id:long}/payments")]
         public async Task<IActionResult> RecordIncomePayment(long id, [FromBody] RecordIncomePaymentDto dto)
         {
@@ -1478,7 +1491,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // DELETE: api/income/{id}/payments/{paymentId} (Reverse an individual collection payment atomically)
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         [HttpDelete("{id:long}/payments/{paymentId:long}")]
         public async Task<IActionResult> DeleteIncomePayment(long id, long paymentId)
         {
@@ -1557,7 +1570,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // DELETE: api/income/{id} (Soft-delete & reverse any linked Bank/Cash collection atomically)
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         [HttpDelete("{id:long}")]
         public async Task<IActionResult> DeleteIncome(long id)
         {

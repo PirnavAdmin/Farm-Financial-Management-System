@@ -3,6 +3,7 @@ using AgriMan.Api.Data;
 using AgriMan.Api.DTOs;
 using AgriMan.Api.Models;
 using AgriMan.Api.Services;
+using FarmManagementApi.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -30,17 +31,20 @@ namespace AgriMan.Api.Controllers
         private readonly IPasswordHasher _passwordHasher;
         private readonly IAuditService _auditService;
         private readonly ILogger<UsersController> _logger;
+        private readonly FarmDbContext? _farmDb;
 
         public UsersController(
             ApplicationDbContext context,
             IPasswordHasher passwordHasher,
             IAuditService auditService,
-            ILogger<UsersController> logger)
+            ILogger<UsersController> logger,
+            FarmDbContext? farmDb = null)
         {
             _context = context;
             _passwordHasher = passwordHasher;
             _auditService = auditService;
             _logger = logger;
+            _farmDb = farmDb;
         }
 
         private bool IsCallerSuperAdmin()
@@ -61,9 +65,20 @@ namespace AgriMan.Api.Controllers
 
         private IQueryable<User> ScopedUsers()
         {
+            if (IsCallerSuperAdmin()) return _context.Users.AsQueryable();
             var tenantId = GetCallerTenantId();
-            var q = _context.Users.AsQueryable();
-            return string.IsNullOrWhiteSpace(tenantId) ? q : q.Where(u => u.TenantId == tenantId);
+            if (!string.IsNullOrWhiteSpace(tenantId))
+            {
+                return _context.Users.Where(u => u.TenantId == tenantId);
+            }
+            if (IsCallerAdmin())
+            {
+                // Legacy platform Administrator without a TenantId
+                return _context.Users.AsQueryable();
+            }
+            // Fail-closed: non-admin without TenantId can only see themselves
+            var callerId = GetCallerUserId();
+            return callerId.HasValue ? _context.Users.Where(u => u.Id == callerId.Value) : _context.Users.Where(_ => false);
         }
 
         private bool CanAssignPrivileged(IEnumerable<Role>? roles, IEnumerable<Permission>? permissions)
@@ -140,6 +155,7 @@ namespace AgriMan.Api.Controllers
                         .ThenInclude(r => r.RolePermissions)
                             .ThenInclude(rp => rp.Permission)
                 .Include(u => u.UserPermissions).ThenInclude(up => up.Permission)
+                .Include(u => u.FarmAssignments)
                 .AsQueryable();
 
             if (!string.IsNullOrWhiteSpace(search))
@@ -212,6 +228,7 @@ namespace AgriMan.Api.Controllers
                             .ThenInclude(rp => rp.Permission)
                 .Include(u => u.UserPermissions)
                     .ThenInclude(up => up.Permission)
+                .Include(u => u.FarmAssignments)
                 .FirstOrDefaultAsync(u => u.Id == id);
 
             if (user == null) return NotFound(new { message = $"User with ID {id} not found." });
@@ -242,10 +259,13 @@ namespace AgriMan.Api.Controllers
                 return BadRequest(new { message = $"Email '{dto.Email}' is already registered." });
             }
 
+            var callerTenant = GetCallerTenantId();
+            var effectiveTenant = IsCallerSuperAdmin() ? dto.TenantId?.Trim() : callerTenant;
+
             var rolesRequested = (dto.RoleId.HasValue && dto.RoleId.Value > 0) ||
                                  !string.IsNullOrWhiteSpace(dto.Role) ||
                                  (dto.Roles != null && dto.Roles.Count > 0);
-            var (resolvedRoles, unknownRoles) = await ResolveRolesAsync(dto.RoleId, dto.Role, dto.Roles);
+            var (resolvedRoles, unknownRoles) = await ResolveRolesAsync(dto.RoleId, dto.Role, dto.Roles, effectiveTenant);
             if (dto.RoleId.HasValue && dto.RoleId.Value <= 0 && !rolesRequested)
             {
                 return BadRequest(new { error = "INVALID_ROLES", message = "A valid positive RoleId is required." });
@@ -258,8 +278,8 @@ namespace AgriMan.Api.Controllers
             if (!rolesRequested)
             {
                 var defaultRole = await _context.Roles.AsNoTracking()
-                    .FirstOrDefaultAsync(r => r.Name == "Viewer")
-                    ?? await _context.Roles.AsNoTracking().FirstOrDefaultAsync(r => r.Name == "Field Staff");
+                    .FirstOrDefaultAsync(r => r.TenantId == null && r.Name == "Viewer")
+                    ?? await _context.Roles.AsNoTracking().FirstOrDefaultAsync(r => r.TenantId == null && r.Name == "Field Staff");
                 if (defaultRole != null) resolvedRoles.Add(defaultRole);
             }
 
@@ -274,14 +294,34 @@ namespace AgriMan.Api.Controllers
                 });
             }
 
+            var (resolvedDenyPermissions, unknownDenyPermissions) = await SettingsControllerHelper.ResolveStrictPermissionsAsync(
+                _context, null, dto.DenyPermissions);
+            if (unknownDenyPermissions.Count > 0)
+            {
+                return BadRequest(new
+                {
+                    error = "UNKNOWN_PERMISSIONS",
+                    message = $"Unknown deny permission(s): {string.Join(", ", unknownDenyPermissions)}. Permissions must exist in the system catalog."
+                });
+            }
+
             if (!CanAssignPrivileged(resolvedRoles, resolvedPermissions))
             {
                 return StatusCode(StatusCodes.Status403Forbidden, new { error = "PRIVILEGE_ESCALATION_BLOCKED", message = "You do not have permission to assign administrative roles or privileged permissions." });
             }
 
-            var callerTenant = GetCallerTenantId();
-            var effectiveTenant = IsCallerSuperAdmin() ? dto.TenantId?.Trim() : callerTenant;
+            var requestedFarmIds = (dto.FarmIds ?? dto.AllowedFarmIds)?.Where(fid => fid > 0).Distinct().OrderBy(fid => fid).ToList();
+            if (requestedFarmIds != null && requestedFarmIds.Count > 0)
+            {
+                var farmValidationError = await ValidateFarmsForTenantAsync(requestedFarmIds, effectiveTenant);
+                if (farmValidationError != null)
+                {
+                    return BadRequest(new { error = "INVALID_FARM_ASSIGNMENT", message = farmValidationError });
+                }
+            }
+
             var userCode = await GenerateUniqueUserCodeAsync();
+            var (actorIdForFarm, actorNameForAudit) = _auditService.GetActorFromPrincipal(User);
 
             var user = await SettingsControllerHelper.ExecuteInTransactionAsync(_context, async () =>
             {
@@ -310,9 +350,29 @@ namespace AgriMan.Api.Controllers
                     _context.UserRoles.Add(new UserRole { UserId = newUser.Id, RoleId = role.Id });
                 }
 
-                foreach (var perm in resolvedPermissions)
+                var denyIdSet = new HashSet<int>(resolvedDenyPermissions.Select(p => p.Id));
+                foreach (var perm in resolvedPermissions.Where(p => !denyIdSet.Contains(p.Id)))
                 {
-                    _context.UserPermissions.Add(new UserPermission { UserId = newUser.Id, PermissionId = perm.Id });
+                    _context.UserPermissions.Add(new UserPermission { UserId = newUser.Id, PermissionId = perm.Id, Effect = EffectivePermissionResolver.EffectAllow });
+                }
+                foreach (var perm in resolvedDenyPermissions)
+                {
+                    _context.UserPermissions.Add(new UserPermission { UserId = newUser.Id, PermissionId = perm.Id, Effect = EffectivePermissionResolver.EffectDeny });
+                }
+
+                if (requestedFarmIds != null && requestedFarmIds.Count > 0)
+                {
+                    foreach (var fid in requestedFarmIds)
+                    {
+                        _context.UserFarmAssignments.Add(new UserFarmAssignment
+                        {
+                            UserId = newUser.Id,
+                            FarmId = fid,
+                            TenantId = newUser.TenantId,
+                            AssignedByUserId = actorIdForFarm,
+                            AssignedAt = DateTime.UtcNow
+                        });
+                    }
                 }
 
                 await _context.SaveChangesAsync();
@@ -320,8 +380,7 @@ namespace AgriMan.Api.Controllers
             });
 
             var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
-            var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
-            await _auditService.LogActionAsync(actorId, actorName, "CREATE", "User", user.Id.ToString(), $"Created user {user.Name} ({user.Email}, {user.UserCode}).", ip);
+            await _auditService.LogActionAsync(actorIdForFarm, actorNameForAudit, "CREATE", "User", user.Id.ToString(), $"Created user {user.Name} ({user.Email}, {user.UserCode}).", ip);
 
             var created = await _context.Users
                 .AsNoTracking()
@@ -330,6 +389,7 @@ namespace AgriMan.Api.Controllers
                         .ThenInclude(r => r.RolePermissions)
                             .ThenInclude(rp => rp.Permission)
                 .Include(u => u.UserPermissions).ThenInclude(up => up.Permission)
+                .Include(u => u.FarmAssignments)
                 .FirstAsync(u => u.Id == user.Id);
 
             return CreatedAtAction(nameof(GetUserById), new { id = user.Id }, MapToUserListItem(created));
@@ -347,8 +407,12 @@ namespace AgriMan.Api.Controllers
         {
             if (dto == null) return BadRequest(new { message = "Update data is required." });
 
-            var exists = await ScopedUsers().AsNoTracking().AnyAsync(u => u.Id == id);
-            if (!exists) return NotFound(new { message = $"User with ID {id} not found." });
+            var existingTarget = await ScopedUsers().AsNoTracking().FirstOrDefaultAsync(u => u.Id == id);
+            if (existingTarget == null) return NotFound(new { message = $"User with ID {id} not found." });
+
+            var targetTenant = IsCallerSuperAdmin() && dto.TenantId != null
+                ? (string.IsNullOrWhiteSpace(dto.TenantId) ? null : dto.TenantId.Trim())
+                : existingTarget.TenantId;
 
             if (!string.IsNullOrWhiteSpace(dto.Email))
             {
@@ -364,7 +428,7 @@ namespace AgriMan.Api.Controllers
             var roleUpdateRequested = dto.RoleId.HasValue || !string.IsNullOrWhiteSpace(dto.Role) || dto.Roles != null;
             if (roleUpdateRequested)
             {
-                var (rolesMatched, unknownRoles) = await ResolveRolesAsync(dto.RoleId, dto.Role, dto.Roles);
+                var (rolesMatched, unknownRoles) = await ResolveRolesAsync(dto.RoleId, dto.Role, dto.Roles, targetTenant);
                 if (unknownRoles.Count > 0 || rolesMatched.Count == 0)
                 {
                     var detail = unknownRoles.Count > 0 ? string.Join(", ", unknownRoles) : "no valid roles matched";
@@ -374,6 +438,7 @@ namespace AgriMan.Api.Controllers
             }
 
             List<Permission>? resolvedPerms = null;
+            List<Permission>? resolvedDenyPerms = null;
             if (dto.Permissions != null)
             {
                 var (permsMatched, unknownPermissions) = await SettingsControllerHelper.ResolveStrictPermissionsAsync(
@@ -388,10 +453,37 @@ namespace AgriMan.Api.Controllers
                 }
                 resolvedPerms = permsMatched;
             }
+            if (dto.DenyPermissions != null)
+            {
+                var (denyMatched, unknownDeny) = await SettingsControllerHelper.ResolveStrictPermissionsAsync(
+                    _context, null, dto.DenyPermissions);
+                if (unknownDeny.Count > 0)
+                {
+                    return BadRequest(new
+                    {
+                        error = "UNKNOWN_PERMISSIONS",
+                        message = $"Unknown deny permission(s): {string.Join(", ", unknownDeny)}. Permissions must exist in the system catalog."
+                    });
+                }
+                resolvedDenyPerms = denyMatched;
+            }
 
             if (!CanAssignPrivileged(resolvedRoles, resolvedPerms))
             {
                 return StatusCode(StatusCodes.Status403Forbidden, new { error = "PRIVILEGE_ESCALATION_BLOCKED", message = "You do not have permission to assign administrative roles or privileged permissions." });
+            }
+
+            var farmUpdateRequested = dto.FarmIds != null || dto.AllowedFarmIds != null;
+            var requestedFarmIds = farmUpdateRequested
+                ? (dto.FarmIds ?? dto.AllowedFarmIds ?? new List<int>()).Where(fid => fid > 0).Distinct().OrderBy(fid => fid).ToList()
+                : null;
+            if (requestedFarmIds != null && requestedFarmIds.Count > 0)
+            {
+                var farmErr = await ValidateFarmsForTenantAsync(requestedFarmIds, targetTenant);
+                if (farmErr != null)
+                {
+                    return BadRequest(new { error = "INVALID_FARM_ASSIGNMENT", message = farmErr });
+                }
             }
 
             if (dto.IsActive.HasValue && !dto.IsActive.Value)
@@ -402,11 +494,14 @@ namespace AgriMan.Api.Controllers
                     return BadRequest(new { message = "Cannot deactivate the last active Administrator account." });
             }
 
+            var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
+
             var updatedUser = await SettingsControllerHelper.ExecuteInTransactionAsync(_context, async () =>
             {
                 var user = await ScopedUsers()
                     .Include(u => u.UserRoles)
                     .Include(u => u.UserPermissions)
+                    .Include(u => u.FarmAssignments)
                     .FirstAsync(u => u.Id == id);
 
                 if (!string.IsNullOrWhiteSpace(dto.Name)) user.Name = dto.Name.Trim();
@@ -433,12 +528,42 @@ namespace AgriMan.Api.Controllers
                     }
                 }
 
-                if (resolvedPerms != null)
+                if (resolvedPerms != null || resolvedDenyPerms != null)
                 {
+                    var currentAllows = resolvedPerms ?? user.UserPermissions
+                        .Where(up => !EffectivePermissionResolver.IsDenyEffect(up.Effect))
+                        .Select(up => new Permission { Id = up.PermissionId })
+                        .ToList();
+                    var currentDenies = resolvedDenyPerms ?? user.UserPermissions
+                        .Where(up => EffectivePermissionResolver.IsDenyEffect(up.Effect))
+                        .Select(up => new Permission { Id = up.PermissionId })
+                        .ToList();
+
                     _context.UserPermissions.RemoveRange(user.UserPermissions.ToList());
-                    foreach (var perm in resolvedPerms)
+                    var denySet = new HashSet<int>(currentDenies.Select(p => p.Id));
+                    foreach (var perm in currentAllows.Where(p => !denySet.Contains(p.Id)).GroupBy(p => p.Id).Select(g => g.First()))
                     {
-                        _context.UserPermissions.Add(new UserPermission { UserId = user.Id, PermissionId = perm.Id });
+                        _context.UserPermissions.Add(new UserPermission { UserId = user.Id, PermissionId = perm.Id, Effect = EffectivePermissionResolver.EffectAllow });
+                    }
+                    foreach (var perm in currentDenies.GroupBy(p => p.Id).Select(g => g.First()))
+                    {
+                        _context.UserPermissions.Add(new UserPermission { UserId = user.Id, PermissionId = perm.Id, Effect = EffectivePermissionResolver.EffectDeny });
+                    }
+                }
+
+                if (requestedFarmIds != null)
+                {
+                    _context.UserFarmAssignments.RemoveRange(user.FarmAssignments.ToList());
+                    foreach (var fid in requestedFarmIds)
+                    {
+                        _context.UserFarmAssignments.Add(new UserFarmAssignment
+                        {
+                            UserId = user.Id,
+                            FarmId = fid,
+                            TenantId = user.TenantId,
+                            AssignedByUserId = actorId,
+                            AssignedAt = DateTime.UtcNow
+                        });
                     }
                 }
 
@@ -447,7 +572,6 @@ namespace AgriMan.Api.Controllers
             });
 
             var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
-            var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
             await _auditService.LogActionAsync(actorId, actorName, "UPDATE", "User", updatedUser.Id.ToString(), $"Updated user {updatedUser.Name} ({updatedUser.Email}).", ip);
 
             var updated = await _context.Users
@@ -457,6 +581,7 @@ namespace AgriMan.Api.Controllers
                         .ThenInclude(r => r.RolePermissions)
                             .ThenInclude(rp => rp.Permission)
                 .Include(u => u.UserPermissions).ThenInclude(up => up.Permission)
+                .Include(u => u.FarmAssignments)
                 .FirstAsync(u => u.Id == updatedUser.Id);
 
             return Ok(MapToUserListItem(updated));
@@ -569,14 +694,14 @@ namespace AgriMan.Api.Controllers
         }
 
         /// <summary>
-        /// Get roles and direct/effective permissions assigned to a user
+        /// Get roles and direct/deny/effective permissions assigned to a user (tenant-scoped)
         /// </summary>
         [HttpGet("{id:int}/permissions")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> GetUserPermissions(int id)
         {
-            var user = await _context.Users
+            var user = await ScopedUsers()
                 .AsNoTracking()
                 .Include(u => u.UserRoles)
                     .ThenInclude(ur => ur.Role)
@@ -588,27 +713,36 @@ namespace AgriMan.Api.Controllers
 
             if (user == null) return NotFound(new { message = $"User with ID {id} not found." });
 
-            var directPermissions = user.UserPermissions.Select(up => up.Permission.Name).Distinct().OrderBy(p => p).ToList();
-            var rolePermissions = user.UserRoles
-                .SelectMany(ur => ur.Role.RolePermissions)
-                .Select(rp => rp.Permission.Name)
-                .Distinct()
-                .OrderBy(p => p)
+            var breakdown = EffectivePermissionResolver.Resolve(user, activeRolesOnly: true);
+            var overrides = user.UserPermissions
+                .Where(up => up.Permission != null)
+                .Select(up => new
+                {
+                    permissionId = up.PermissionId,
+                    permission = up.Permission.Name,
+                    effect = EffectivePermissionResolver.NormalizeEffect(up.Effect)
+                })
+                .OrderBy(o => o.permission)
                 .ToList();
-            var effectivePermissions = directPermissions.Concat(rolePermissions).Distinct().OrderBy(p => p).ToList();
 
             return Ok(new
             {
                 userId = user.Id,
-                directPermissions,
-                rolePermissions,
-                effectivePermissions,
-                permissions = effectivePermissions
+                directPermissions = breakdown.AllowPermissions,
+                allowPermissions = breakdown.AllowPermissions,
+                denyPermissions = breakdown.DenyPermissions,
+                deniedPermissions = breakdown.DenyPermissions,
+                rolePermissions = breakdown.RolePermissions,
+                effectivePermissions = breakdown.EffectivePermissions,
+                permissions = breakdown.EffectivePermissions,
+                overrides
             });
         }
 
         /// <summary>
-        /// Save / replace direct access permissions for a user (by PermissionIds or Permission names)
+        /// Save / replace direct Allow and Deny permission overrides for a user.
+        /// Deny overrides ALWAYS revoke inherited role permissions.
+        /// Supports legacy { permissions, permissionIds }, explicit { allowPermissions, denyPermissions }, and { overrides: [{ permission, effect }] }.
         /// </summary>
         [HttpPut("{id:int}/permissions")]
         [Authorize(Policy = "SettingsUsersEdit")]
@@ -618,47 +752,323 @@ namespace AgriMan.Api.Controllers
         public async Task<IActionResult> UpdateUserPermissions(int id, [FromBody] AssignUserPermissionsDto dto)
         {
             var user = await ScopedUsers()
+                .Include(u => u.UserRoles)
+                    .ThenInclude(ur => ur.Role)
+                        .ThenInclude(r => r.RolePermissions)
+                            .ThenInclude(rp => rp.Permission)
                 .Include(u => u.UserPermissions)
+                    .ThenInclude(up => up.Permission)
                 .FirstOrDefaultAsync(u => u.Id == id);
 
             if (user == null) return NotFound(new { message = $"User with ID {id} not found." });
 
-            var (resolvedPerms, unknownPermissions) = await SettingsControllerHelper.ResolveStrictPermissionsAsync(
-                _context, dto?.PermissionIds, dto?.Permissions);
-            if (unknownPermissions.Count > 0)
+            var allowIds = new List<int>();
+            var allowNames = new List<string>();
+            var denyIds = new List<int>();
+            var denyNames = new List<string>();
+
+            if (dto?.PermissionIds != null) allowIds.AddRange(dto.PermissionIds);
+            if (dto?.Permissions != null) allowNames.AddRange(dto.Permissions);
+            if (dto?.AllowPermissionIds != null) allowIds.AddRange(dto.AllowPermissionIds);
+            if (dto?.AllowPermissions != null) allowNames.AddRange(dto.AllowPermissions);
+            if (dto?.DenyPermissionIds != null) denyIds.AddRange(dto.DenyPermissionIds);
+            if (dto?.DenyPermissions != null) denyNames.AddRange(dto.DenyPermissions);
+
+            if (dto?.Overrides != null)
+            {
+                foreach (var ov in dto.Overrides)
+                {
+                    if (ov == null) continue;
+                    var isDeny = EffectivePermissionResolver.IsDenyEffect(ov.Effect);
+                    var ovName = !string.IsNullOrWhiteSpace(ov.Permission) ? ov.Permission : ov.Name;
+                    if (ov.PermissionId.HasValue && ov.PermissionId.Value > 0)
+                    {
+                        if (isDeny) denyIds.Add(ov.PermissionId.Value);
+                        else allowIds.Add(ov.PermissionId.Value);
+                    }
+                    else if (!string.IsNullOrWhiteSpace(ovName))
+                    {
+                        if (isDeny) denyNames.Add(ovName);
+                        else allowNames.Add(ovName);
+                    }
+                }
+            }
+
+            var (resolvedAllows, unknownAllows) = await SettingsControllerHelper.ResolveStrictPermissionsAsync(
+                _context, allowIds, allowNames);
+            if (unknownAllows.Count > 0)
             {
                 return BadRequest(new
                 {
                     error = "UNKNOWN_PERMISSIONS",
-                    message = $"Unknown permission(s): {string.Join(", ", unknownPermissions)}. Permissions must exist in the system catalog."
+                    message = $"Unknown permission(s): {string.Join(", ", unknownAllows)}. Permissions must exist in the system catalog."
                 });
             }
 
-            if (!CanAssignPrivileged(null, resolvedPerms))
+            var (resolvedDenies, unknownDenies) = await SettingsControllerHelper.ResolveStrictPermissionsAsync(
+                _context, denyIds, denyNames);
+            if (unknownDenies.Count > 0)
+            {
+                return BadRequest(new
+                {
+                    error = "UNKNOWN_PERMISSIONS",
+                    message = $"Unknown deny permission(s): {string.Join(", ", unknownDenies)}. Permissions must exist in the system catalog."
+                });
+            }
+
+            // Block privilege escalation only for Allow grants (always permit explicitly denying a permission)
+            if (!CanAssignPrivileged(null, resolvedAllows))
             {
                 return StatusCode(StatusCodes.Status403Forbidden, new { error = "PRIVILEGE_ESCALATION_BLOCKED", message = "You do not have permission to assign privileged permissions." });
             }
 
             _context.UserPermissions.RemoveRange(user.UserPermissions.ToList());
-            foreach (var perm in resolvedPerms)
+            var denyIdSet = new HashSet<int>(resolvedDenies.Select(p => p.Id));
+
+            foreach (var perm in resolvedAllows.Where(p => !denyIdSet.Contains(p.Id)))
             {
-                _context.UserPermissions.Add(new UserPermission { UserId = user.Id, PermissionId = perm.Id });
+                _context.UserPermissions.Add(new UserPermission
+                {
+                    UserId = user.Id,
+                    PermissionId = perm.Id,
+                    Effect = EffectivePermissionResolver.EffectAllow
+                });
+            }
+            foreach (var perm in resolvedDenies)
+            {
+                _context.UserPermissions.Add(new UserPermission
+                {
+                    UserId = user.Id,
+                    PermissionId = perm.Id,
+                    Effect = EffectivePermissionResolver.EffectDeny
+                });
             }
 
             user.UpdatedAt = DateTime.UtcNow;
             await _context.SaveChangesAsync();
 
+            var refreshed = await _context.Users
+                .AsNoTracking()
+                .Include(u => u.UserRoles).ThenInclude(ur => ur.Role).ThenInclude(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
+                .Include(u => u.UserPermissions).ThenInclude(up => up.Permission)
+                .FirstAsync(u => u.Id == user.Id);
+            var breakdown = EffectivePermissionResolver.Resolve(refreshed, activeRolesOnly: true);
+
             var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
             var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
-            await _auditService.LogActionAsync(actorId, actorName, "ASSIGN_PERMISSIONS", "User", user.Id.ToString(), $"Assigned {resolvedPerms.Count} direct permissions to {user.Email}.", ip);
+            await _auditService.LogActionAsync(
+                actorId,
+                actorName,
+                "ASSIGN_PERMISSIONS",
+                "User",
+                user.Id.ToString(),
+                $"Updated overrides for {user.Email}: {breakdown.AllowPermissions.Count} Allow, {breakdown.DenyPermissions.Count} Deny.",
+                ip);
 
             return Ok(new
             {
                 success = true,
                 userId = user.Id,
-                permissions = resolvedPerms.Select(p => p.Name).ToList(),
+                directPermissions = breakdown.AllowPermissions,
+                allowPermissions = breakdown.AllowPermissions,
+                denyPermissions = breakdown.DenyPermissions,
+                deniedPermissions = breakdown.DenyPermissions,
+                rolePermissions = breakdown.RolePermissions,
+                effectivePermissions = breakdown.EffectivePermissions,
+                permissions = breakdown.EffectivePermissions,
+                overrides = refreshed.UserPermissions
+                    .Where(up => up.Permission != null)
+                    .Select(up => new
+                    {
+                        permissionId = up.PermissionId,
+                        permission = up.Permission.Name,
+                        effect = EffectivePermissionResolver.NormalizeEffect(up.Effect)
+                    })
+                    .OrderBy(o => o.permission)
+                    .ToList(),
                 message = "User permissions updated successfully."
             });
+        }
+
+        /// <summary>
+        /// Get farms assigned to an employee within the caller's tenant scope
+        /// </summary>
+        [HttpGet("{id:int}/farms")]
+        [ProducesResponseType(typeof(UserFarmAssignmentsResponseDto), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> GetUserFarms(int id)
+        {
+            var user = await ScopedUsers()
+                .AsNoTracking()
+                .Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
+                .Include(u => u.FarmAssignments)
+                .FirstOrDefaultAsync(u => u.Id == id);
+
+            if (user == null) return NotFound(new { message = $"User with ID {id} not found." });
+
+            var roles = user.UserRoles.Where(ur => ur.Role != null).Select(ur => ur.Role.Name).Distinct().ToList();
+            var farmAccess = await UserFarmAccessResolver.ResolveAsync(_context, _farmDb, user, roles);
+            var assignmentTimes = user.FarmAssignments.ToDictionary(fa => fa.FarmId, fa => (DateTime?)fa.AssignedAt);
+
+            var farms = new List<AssignedFarmItemDto>();
+            if (_farmDb != null && farmAccess.AllowedFarmIds.Count > 0)
+            {
+                var farmRows = await _farmDb.Farms.AsNoTracking()
+                    .Where(f => farmAccess.AllowedFarmIds.Contains(f.Id))
+                    .OrderBy(f => f.FarmName)
+                    .ToListAsync();
+
+                farms = farmRows.Select(f => new AssignedFarmItemDto
+                {
+                    Id = f.Id,
+                    FarmId = f.Id,
+                    FarmName = f.FarmName,
+                    Village = f.Village,
+                    Mandal = f.Mandal,
+                    District = f.District,
+                    Status = f.Status,
+                    AssignedAt = assignmentTimes.GetValueOrDefault(f.Id)
+                }).ToList();
+            }
+
+            return Ok(new UserFarmAssignmentsResponseDto
+            {
+                UserId = user.Id,
+                TenantId = user.TenantId,
+                IsUnrestrictedOwner = farmAccess.IsUnrestrictedOwner || farmAccess.IsPlatformAdmin,
+                AllowedFarmIds = farmAccess.AllowedFarmIds,
+                Farms = farms
+            });
+        }
+
+        /// <summary>
+        /// Replace farm assignments for an employee (all farm IDs must belong to the employee's tenant)
+        /// </summary>
+        [HttpPut("{id:int}/farms")]
+        [Authorize(Policy = "SettingsUsersEdit")]
+        [ProducesResponseType(typeof(UserFarmAssignmentsResponseDto), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> AssignUserFarms(int id, [FromBody] AssignUserFarmsDto dto)
+        {
+            var user = await ScopedUsers()
+                .Include(u => u.FarmAssignments)
+                .FirstOrDefaultAsync(u => u.Id == id);
+
+            if (user == null) return NotFound(new { message = $"User with ID {id} not found." });
+
+            var requestedFarmIds = dto?.ResolvedFarmIds ?? new List<int>();
+            if (requestedFarmIds.Count > 0)
+            {
+                var err = await ValidateFarmsForTenantAsync(requestedFarmIds, user.TenantId);
+                if (err != null)
+                {
+                    return BadRequest(new { error = "INVALID_FARM_ASSIGNMENT", message = err });
+                }
+            }
+
+            var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
+            _context.UserFarmAssignments.RemoveRange(user.FarmAssignments.ToList());
+            foreach (var fid in requestedFarmIds)
+            {
+                _context.UserFarmAssignments.Add(new UserFarmAssignment
+                {
+                    UserId = user.Id,
+                    FarmId = fid,
+                    TenantId = user.TenantId,
+                    AssignedByUserId = actorId,
+                    AssignedAt = DateTime.UtcNow
+                });
+            }
+            user.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+            await _auditService.LogActionAsync(
+                actorId,
+                actorName,
+                "ASSIGN_FARMS",
+                "User",
+                user.Id.ToString(),
+                $"Assigned {requestedFarmIds.Count} farm(s) [{string.Join(", ", requestedFarmIds)}] to {user.Email}.",
+                ip);
+
+            return await GetUserFarms(id);
+        }
+
+        /// <summary>
+        /// Assign a single farm to an employee within the same tenant
+        /// </summary>
+        [HttpPost("{id:int}/farms/{farmId:int}")]
+        [Authorize(Policy = "SettingsUsersEdit")]
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> AddUserFarm(int id, int farmId)
+        {
+            if (farmId <= 0) return BadRequest(new { message = "A valid positive farmId is required." });
+
+            var user = await ScopedUsers()
+                .Include(u => u.FarmAssignments)
+                .FirstOrDefaultAsync(u => u.Id == id);
+            if (user == null) return NotFound(new { message = $"User with ID {id} not found." });
+
+            var err = await ValidateFarmsForTenantAsync(new List<int> { farmId }, user.TenantId);
+            if (err != null)
+            {
+                return BadRequest(new { error = "INVALID_FARM_ASSIGNMENT", message = err });
+            }
+
+            if (!user.FarmAssignments.Any(fa => fa.FarmId == farmId))
+            {
+                var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
+                _context.UserFarmAssignments.Add(new UserFarmAssignment
+                {
+                    UserId = user.Id,
+                    FarmId = farmId,
+                    TenantId = user.TenantId,
+                    AssignedByUserId = actorId,
+                    AssignedAt = DateTime.UtcNow
+                });
+                user.UpdatedAt = DateTime.UtcNow;
+                await _context.SaveChangesAsync();
+
+                var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+                await _auditService.LogActionAsync(actorId, actorName, "ASSIGN_FARM", "User", user.Id.ToString(), $"Assigned farm {farmId} to {user.Email}.", ip);
+            }
+
+            return await GetUserFarms(id);
+        }
+
+        /// <summary>
+        /// Remove a single farm assignment from an employee
+        /// </summary>
+        [HttpDelete("{id:int}/farms/{farmId:int}")]
+        [Authorize(Policy = "SettingsUsersEdit")]
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> RemoveUserFarm(int id, int farmId)
+        {
+            var user = await ScopedUsers()
+                .Include(u => u.FarmAssignments)
+                .FirstOrDefaultAsync(u => u.Id == id);
+            if (user == null) return NotFound(new { message = $"User with ID {id} not found." });
+
+            var existing = user.FarmAssignments.FirstOrDefault(fa => fa.FarmId == farmId);
+            if (existing == null)
+            {
+                return NotFound(new { message = $"Farm ID {farmId} is not assigned to user {id}." });
+            }
+
+            _context.UserFarmAssignments.Remove(existing);
+            user.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+            var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
+            await _auditService.LogActionAsync(actorId, actorName, "UNASSIGN_FARM", "User", user.Id.ToString(), $"Unassigned farm {farmId} from {user.Email}.", ip);
+
+            return await GetUserFarms(id);
         }
 
         /// <summary>
@@ -676,26 +1086,17 @@ namespace AgriMan.Api.Controllers
 
             if (user == null) return NotFound(new { message = $"User with ID {id} not found." });
 
-            var allRoles = await _context.Roles.AsNoTracking().ToListAsync();
-            var roles = new List<Role>();
-            var unknown = new List<string>();
-
+            var (roles, unknown) = await ResolveRolesAsync(null, null, dto?.Roles, user.TenantId);
             if (dto?.RoleIds != null && dto.RoleIds.Count > 0)
             {
+                var scopedRoles = await _context.Roles.AsNoTracking()
+                    .Where(r => r.TenantId == null || (user.TenantId != null && r.TenantId == user.TenantId))
+                    .ToListAsync();
                 foreach (var rid in dto.RoleIds.Distinct())
                 {
-                    var found = allRoles.FirstOrDefault(r => r.Id == rid);
+                    var found = scopedRoles.FirstOrDefault(r => r.Id == rid);
                     if (found != null) roles.Add(found);
                     else unknown.Add($"Id:{rid}");
-                }
-            }
-            if (dto?.Roles != null && dto.Roles.Count > 0)
-            {
-                foreach (var name in dto.Roles.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).Distinct(StringComparer.OrdinalIgnoreCase))
-                {
-                    var found = allRoles.FirstOrDefault(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-                    if (found != null) roles.Add(found);
-                    else unknown.Add(name);
                 }
             }
 
@@ -745,7 +1146,7 @@ namespace AgriMan.Api.Controllers
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> GetUserLoginHistory(int id, [FromQuery] int page = 1, [FromQuery] int pageSize = 15)
         {
-            if (!await _context.Users.AnyAsync(u => u.Id == id))
+            if (!await ScopedUsers().AnyAsync(u => u.Id == id))
             {
                 return NotFound(new { message = $"User with ID {id} not found." });
             }
@@ -797,7 +1198,7 @@ namespace AgriMan.Api.Controllers
         public async Task<IActionResult> UploadUserPhoto(int id)
         {
             const int MaxPhotoBytes = 5 * 1024 * 1024;
-            var user = await _context.Users.FindAsync(id);
+            var user = await ScopedUsers().FirstOrDefaultAsync(u => u.Id == id);
             if (user == null) return NotFound(new { message = $"User with ID {id} not found." });
 
             string? photoData = null;
@@ -866,7 +1267,7 @@ namespace AgriMan.Api.Controllers
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> DeleteUserPhoto(int id)
         {
-            var user = await _context.Users.FindAsync(id);
+            var user = await ScopedUsers().FirstOrDefaultAsync(u => u.Id == id);
             if (user == null) return NotFound(new { message = $"User with ID {id} not found." });
 
             user.ProfilePhoto = null;
@@ -888,23 +1289,12 @@ namespace AgriMan.Api.Controllers
                 .Distinct()
                 .ToList();
 
-            var directPerms = u.UserPermissions
-                .Where(up => up.Permission != null)
-                .Select(up => up.Permission.Name)
+            var breakdown = EffectivePermissionResolver.Resolve(u, activeRolesOnly: true);
+            var allowedFarmIds = u.FarmAssignments?
+                .Select(fa => fa.FarmId)
                 .Distinct()
-                .OrderBy(p => p)
-                .ToList();
-
-            var rolePerms = u.UserRoles
-                .Where(ur => ur.Role?.RolePermissions != null)
-                .SelectMany(ur => ur.Role.RolePermissions)
-                .Where(rp => rp.Permission != null)
-                .Select(rp => rp.Permission.Name)
-                .Distinct()
-                .OrderBy(p => p)
-                .ToList();
-
-            var effectivePermissions = directPerms.Concat(rolePerms).Distinct().OrderBy(p => p).ToList();
+                .OrderBy(fid => fid)
+                .ToList() ?? new List<int>();
 
             return new UserListItemDto
             {
@@ -915,10 +1305,12 @@ namespace AgriMan.Api.Controllers
                 MobileNumber = u.MobileNumber,
                 Role = roles.FirstOrDefault() ?? "User",
                 Roles = roles,
-                Permissions = directPerms,
-                DirectPermissions = directPerms,
-                RolePermissions = rolePerms,
-                EffectivePermissions = effectivePermissions,
+                Permissions = breakdown.AllowPermissions,
+                DirectPermissions = breakdown.AllowPermissions,
+                DeniedPermissions = breakdown.DenyPermissions,
+                RolePermissions = breakdown.RolePermissions,
+                EffectivePermissions = breakdown.EffectivePermissions,
+                AllowedFarmIds = allowedFarmIds,
                 IsActive = u.IsActive,
                 Status = u.IsActive ? "Active" : "Inactive",
                 LastLoginAt = u.LastLoginAt,
@@ -937,9 +1329,48 @@ namespace AgriMan.Api.Controllers
             };
         }
 
-        private async Task<(List<Role> Roles, List<string> Unknown)> ResolveRolesAsync(int? roleId, string? roleName, List<string>? roleNames)
+        private async Task<string?> ValidateFarmsForTenantAsync(List<int> farmIds, string? tenantId)
         {
-            var allRoles = await _context.Roles.AsNoTracking().ToListAsync();
+            if (_farmDb == null) return null;
+            var cleanedIds = farmIds.Where(fid => fid > 0).Distinct().ToList();
+            if (cleanedIds.Count == 0) return null;
+
+            var matchedFarms = await _farmDb.Farms.AsNoTracking()
+                .Where(f => cleanedIds.Contains(f.Id))
+                .Select(f => new { f.Id, f.TenantId })
+                .ToListAsync();
+
+            var missingIds = cleanedIds.Except(matchedFarms.Select(f => f.Id)).ToList();
+            if (missingIds.Count > 0)
+            {
+                return $"Farm ID(s) not found: {string.Join(", ", missingIds)}.";
+            }
+
+            if (!IsCallerSuperAdmin() || !string.IsNullOrWhiteSpace(tenantId))
+            {
+                var normalizedTenant = string.IsNullOrWhiteSpace(tenantId) ? null : tenantId.Trim();
+                var foreignIds = matchedFarms
+                    .Where(f => normalizedTenant != null
+                        ? !string.Equals(f.TenantId, normalizedTenant, StringComparison.OrdinalIgnoreCase)
+                        : !string.IsNullOrWhiteSpace(f.TenantId))
+                    .Select(f => f.Id)
+                    .ToList();
+
+                if (foreignIds.Count > 0)
+                {
+                    return $"Cross-tenant farm assignment denied for Farm ID(s): {string.Join(", ", foreignIds)}.";
+                }
+            }
+
+            return null;
+        }
+
+        private async Task<(List<Role> Roles, List<string> Unknown)> ResolveRolesAsync(int? roleId, string? roleName, List<string>? roleNames, string? tenantId = null)
+        {
+            var effectiveTenant = string.IsNullOrWhiteSpace(tenantId) ? null : tenantId.Trim();
+            var scopedRoles = await _context.Roles.AsNoTracking()
+                .Where(r => r.TenantId == null || (effectiveTenant != null && r.TenantId == effectiveTenant))
+                .ToListAsync();
             var resolved = new List<Role>();
             var unknown = new List<string>();
 
@@ -951,7 +1382,7 @@ namespace AgriMan.Api.Controllers
                 }
                 else
                 {
-                    var byId = allRoles.FirstOrDefault(r => r.Id == roleId.Value);
+                    var byId = scopedRoles.FirstOrDefault(r => r.Id == roleId.Value);
                     if (byId != null) resolved.Add(byId);
                     else unknown.Add($"Id:{roleId.Value}");
                 }
@@ -966,7 +1397,10 @@ namespace AgriMan.Api.Controllers
 
             foreach (var name in requestedNames.Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                var matched = allRoles.FirstOrDefault(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                // Prefer account-specific custom role over system template when both exist with same name
+                var matched = scopedRoles
+                    .OrderByDescending(r => r.TenantId != null)
+                    .FirstOrDefault(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
                 if (matched != null) resolved.Add(matched);
                 else unknown.Add(name);
             }

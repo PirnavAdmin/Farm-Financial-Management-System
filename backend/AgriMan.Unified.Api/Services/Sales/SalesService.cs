@@ -44,14 +44,27 @@ public class SalesService : ISalesService
     private static IQueryable<Sale> ApplySaleScope(IQueryable<Sale> query, FinanceCallerScope scope)
     {
         if (!scope.IsAuthenticated) return query;
-        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+        if (!scope.IsPlatformAdmin)
         {
-            var tid = scope.TenantId;
-            query = query.Where(s => s.TenantId == tid);
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                var tid = scope.TenantId;
+                query = query.Where(s => s.TenantId == tid);
+            }
+            else
+            {
+                query = query.Where(s => s.TenantId == null);
+            }
         }
-        else
+
+        if (scope.HasFarmRestriction)
         {
-            query = query.Where(s => s.TenantId == null);
+            var allowedNames = (scope.AllowedFarmNames ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase))
+                .Select(n => n.ToLowerInvariant())
+                .ToList();
+            return allowedNames.Count == 0
+                ? query.Where(_ => false)
+                : query.Where(s => allowedNames.Contains(s.Farm.ToLower()));
         }
 
         if (scope.RequiresOwnerFilter)

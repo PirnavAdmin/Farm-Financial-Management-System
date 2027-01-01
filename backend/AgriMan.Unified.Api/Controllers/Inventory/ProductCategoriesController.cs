@@ -60,7 +60,7 @@ public class ProductCategoriesController : ControllerBase
     /// <summary>
     /// Create a new product category.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPost]
     [ProducesResponseType(typeof(ProductCategoryDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -86,7 +86,7 @@ public class ProductCategoriesController : ControllerBase
     /// <summary>
     /// Update an existing product category.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPut("{id}")]
     [ProducesResponseType(typeof(ProductCategoryDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -117,7 +117,7 @@ public class ProductCategoriesController : ControllerBase
     /// <summary>
     /// Delete or deactivate a product category. Blocked if linked to active products.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
     [HttpDelete("{id}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

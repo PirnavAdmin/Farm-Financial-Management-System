@@ -29,7 +29,7 @@ public class InventoryService : IInventoryService
     }
 
     private FinanceCallerScope GetScope() =>
-        FinanceScopeResolver.FromPrincipal(_httpContextAccessor?.HttpContext?.User);
+        FinanceScopeResolver.FromHttpContext(_httpContextAccessor);
 
     private IQueryable<Products> ScopedProducts()
     {
@@ -40,7 +40,7 @@ public class InventoryService : IInventoryService
             return q.Where(p => p.TenantId == null || p.TenantId == scope.TenantId);
         if (scope.UserId.HasValue)
             return q.Where(p => p.OwnerUserId == null || p.OwnerUserId == scope.UserId.Value);
-        return q;
+        return q.Where(_ => false);
     }
 
     private IQueryable<Inventory> ScopedInventory()
@@ -52,7 +52,7 @@ public class InventoryService : IInventoryService
             return q.Where(i => i.TenantId == null || i.TenantId == scope.TenantId);
         if (scope.UserId.HasValue)
             return q.Where(i => i.OwnerUserId == null || i.OwnerUserId == scope.UserId.Value);
-        return q;
+        return q.Where(_ => false);
     }
 
     #region 1. Product Categories

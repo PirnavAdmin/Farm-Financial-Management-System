@@ -22,19 +22,30 @@ public class FarmsController : ControllerBase
         _logger = logger;
     }
 
-    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
     private static IQueryable<Farm> ApplyFarmScope(IQueryable<Farm> query, FinanceCallerScope scope)
     {
         if (!scope.IsAuthenticated) return query;
-        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+        if (!scope.IsPlatformAdmin)
         {
-            var tid = scope.TenantId;
-            query = query.Where(f => f.TenantId == tid);
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                var tid = scope.TenantId;
+                query = query.Where(f => f.TenantId == tid);
+            }
+            else
+            {
+                query = query.Where(f => f.TenantId == null);
+            }
         }
-        else
+
+        if (scope.HasFarmRestriction)
         {
-            query = query.Where(f => f.TenantId == null);
+            var allowedIds = scope.AllowedFarmIds!.ToList();
+            return allowedIds.Count == 0
+                ? query.Where(_ => false)
+                : query.Where(f => allowedIds.Contains(f.Id));
         }
 
         if (scope.RequiresOwnerFilter)
@@ -324,7 +335,7 @@ public class FarmsController : ControllerBase
     /// <summary>
     /// Creates a new Farm along with its initial land details in an atomic transaction
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff,Farmer")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff,Farmer")]
     [HttpPost]
     public async Task<ActionResult<FarmDetailDto>> CreateFarm([FromBody] CreateFarmRequest request)
     {
@@ -512,7 +523,7 @@ public class FarmsController : ControllerBase
     /// <summary>
     /// Deletes a Farm and cascaded land details and documents
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> DeleteFarm(int id)
     {

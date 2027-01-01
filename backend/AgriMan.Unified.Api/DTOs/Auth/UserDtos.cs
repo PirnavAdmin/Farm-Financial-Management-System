@@ -23,8 +23,10 @@ namespace AgriMan.Api.DTOs
         public List<string> Roles { get; set; } = new();
         public List<string> Permissions { get; set; } = new();
         public List<string> DirectPermissions { get; set; } = new();
+        public List<string> DeniedPermissions { get; set; } = new();
         public List<string> RolePermissions { get; set; } = new();
         public List<string> EffectivePermissions { get; set; } = new();
+        public List<int> AllowedFarmIds { get; set; } = new();
         public bool IsActive { get; set; } = true;
         public string Status { get; set; } = "Active";
         public DateTime? LastLoginAt { get; set; }
@@ -70,6 +72,9 @@ namespace AgriMan.Api.DTOs
         public List<string>? Roles { get; set; }
 
         public List<string>? Permissions { get; set; }
+        public List<string>? DenyPermissions { get; set; }
+        public List<int>? FarmIds { get; set; }
+        public List<int>? AllowedFarmIds { get; set; }
 
         public bool? IsActive { get; set; }
 
@@ -94,6 +99,9 @@ namespace AgriMan.Api.DTOs
         public string? Role { get; set; }
         public List<string>? Roles { get; set; }
         public List<string>? Permissions { get; set; }
+        public List<string>? DenyPermissions { get; set; }
+        public List<int>? FarmIds { get; set; }
+        public List<int>? AllowedFarmIds { get; set; }
         public bool? IsActive { get; set; }
         public string? TenantId { get; set; }
         public int? CompanyId { get; set; }
@@ -114,10 +122,60 @@ namespace AgriMan.Api.DTOs
         public List<string>? Roles { get; set; }
     }
 
+    public class PermissionOverrideDto
+    {
+        public int? PermissionId { get; set; }
+        public string? Permission { get; set; }
+        public string? Name { get; set; }
+        public string Effect { get; set; } = "Allow"; // "Allow" | "Deny"
+    }
+
     public class AssignUserPermissionsDto
     {
+        // Legacy additive Allow fields (kept for full backwards compatibility)
         public List<int>? PermissionIds { get; set; }
         public List<string>? Permissions { get; set; }
+
+        // Explicit Allow / Deny override fields
+        public List<int>? AllowPermissionIds { get; set; }
+        public List<string>? AllowPermissions { get; set; }
+        public List<int>? DenyPermissionIds { get; set; }
+        public List<string>? DenyPermissions { get; set; }
+        public List<PermissionOverrideDto>? Overrides { get; set; }
+    }
+
+    public class AssignUserFarmsDto
+    {
+        public List<int>? FarmIds { get; set; }
+        public List<int>? AllowedFarmIds { get; set; }
+
+        public List<int> ResolvedFarmIds =>
+            (FarmIds ?? AllowedFarmIds ?? new List<int>())
+                .Where(id => id > 0)
+                .Distinct()
+                .OrderBy(id => id)
+                .ToList();
+    }
+
+    public class AssignedFarmItemDto
+    {
+        public int Id { get; set; }
+        public int FarmId { get; set; }
+        public string FarmName { get; set; } = string.Empty;
+        public string Village { get; set; } = string.Empty;
+        public string Mandal { get; set; } = string.Empty;
+        public string District { get; set; } = string.Empty;
+        public string Status { get; set; } = "Active";
+        public DateTime? AssignedAt { get; set; }
+    }
+
+    public class UserFarmAssignmentsResponseDto
+    {
+        public int UserId { get; set; }
+        public string? TenantId { get; set; }
+        public bool IsUnrestrictedOwner { get; set; }
+        public List<int> AllowedFarmIds { get; set; } = new();
+        public List<AssignedFarmItemDto> Farms { get; set; } = new();
     }
 
     public class UploadUserPhotoDto

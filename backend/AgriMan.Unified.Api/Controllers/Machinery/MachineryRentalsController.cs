@@ -24,7 +24,7 @@ public class MachineryRentalsController : ControllerBase
         _bankAccountService = bankAccountService;
     }
 
-    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
     private IQueryable<MachineryRental> ScopedRentals(FinanceCallerScope scope)
     {

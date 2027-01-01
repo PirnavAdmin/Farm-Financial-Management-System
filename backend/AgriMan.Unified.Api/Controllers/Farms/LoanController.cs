@@ -87,7 +87,7 @@ namespace FarmManagementApi.Controllers
             return loan.Status;
         }
 
-        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
         private IQueryable<Loan> ApplyLoanScope(IQueryable<Loan> query, FinanceCallerScope scope)
         {
@@ -861,7 +861,7 @@ namespace FarmManagementApi.Controllers
 
         // POST: api/Loan
         [HttpPost]
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         public async Task<IActionResult> CreateLoan([FromBody] CreateLoanDto dto)
         {
             if (!ModelState.IsValid) return BadRequest(ModelState);
@@ -1053,7 +1053,7 @@ namespace FarmManagementApi.Controllers
 
         // PUT: api/Loan/{id}
         [HttpPut("{id}")]
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         public async Task<IActionResult> UpdateLoan(int id, [FromBody] UpdateLoanDto dto)
         {
             if (!ModelState.IsValid) return BadRequest(ModelState);
@@ -1221,7 +1221,7 @@ namespace FarmManagementApi.Controllers
 
         // DELETE: api/Loan/{id}
         [HttpDelete("{id}")]
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         public async Task<IActionResult> DeleteLoan(int id)
         {
             var scope = GetScope();
@@ -1289,7 +1289,7 @@ namespace FarmManagementApi.Controllers
 
         // POST: api/Loan/{loanId}/disbursements
         [HttpPost("{loanId}/disbursements")]
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         public async Task<IActionResult> RecordDisbursement(int loanId, [FromBody] RecordDisbursementDto dto)
         {
             if (!ModelState.IsValid) return BadRequest(ModelState);
@@ -1422,7 +1422,7 @@ namespace FarmManagementApi.Controllers
 
         // DELETE: api/Loan/{loanId}/disbursements/{disbursementId}
         [HttpDelete("{loanId}/disbursements/{disbursementId}")]
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         public async Task<IActionResult> DeleteDisbursement(int loanId, int disbursementId)
         {
             var scope = GetScope();
@@ -1544,7 +1544,7 @@ namespace FarmManagementApi.Controllers
 
         // POST: api/Loan/{loanId}/recalculate-schedule
         [HttpPost("{loanId}/recalculate-schedule")]
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         public async Task<IActionResult> RecalculateSchedule(int loanId)
         {
             var scope = GetScope();
@@ -1575,7 +1575,7 @@ namespace FarmManagementApi.Controllers
 
         // POST: api/Loan/{loanId}/payments
         [HttpPost("{loanId}/payments")]
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         public async Task<IActionResult> RecordPayment(int loanId, [FromBody] RecordLoanPaymentDto dto)
         {
             if (!ModelState.IsValid) return BadRequest(ModelState);
@@ -1800,7 +1800,7 @@ namespace FarmManagementApi.Controllers
 
         // DELETE: api/Loan/{loanId}/payments/{paymentId} (Reverse a loan payment atomically with Bank/Cash refund)
         [HttpDelete("{loanId:int}/payments/{paymentId:int}")]
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         public async Task<IActionResult> ReverseLoanPayment(int loanId, int paymentId)
         {
             var scope = GetScope();
@@ -1945,7 +1945,7 @@ namespace FarmManagementApi.Controllers
 
         // POST: api/Loan/{loanId}/close
         [HttpPost("{loanId}/close")]
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         public async Task<IActionResult> CloseLoan(int loanId, [FromBody] LoanClosureDto dto)
         {
             if (dto.FinalSettlementAmount < 0m)
@@ -2443,7 +2443,7 @@ namespace FarmManagementApi.Controllers
 
         // DELETE: api/Loan/{loanId}/documents/{docId}
         [HttpDelete("{loanId:int}/documents/{docId:int}")]
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         public async Task<IActionResult> DeleteDocument(int loanId, int docId)
         {
             var scope = GetScope();
@@ -2480,7 +2480,7 @@ namespace FarmManagementApi.Controllers
 
         // POST: api/Loan/{loanId}/documents
         [HttpPost("{loanId}/documents")]
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [Consumes("multipart/form-data")]
         [RequestSizeLimit(MaxDocumentSizeBytes)]
         public async Task<IActionResult> UploadDocument(int loanId, IFormFile file, [FromForm] string? documentType)

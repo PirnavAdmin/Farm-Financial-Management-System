@@ -117,7 +117,7 @@ public class SalesController : ControllerBase
     /// <summary>
     /// Sync or settle a receivable entry directly by Sales Number.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPut("receivables/{salesNo}")]
     [ProducesResponseType(typeof(ReceivableItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -150,7 +150,7 @@ public class SalesController : ControllerBase
     /// <summary>
     /// Create a new sales record with automatic Gross/Net calculation, SalesItems creation, and optional initial payment.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff,Farmer")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff,Farmer")]
     [HttpPost]
     [ProducesResponseType(typeof(SaleResponseDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -169,7 +169,7 @@ public class SalesController : ControllerBase
     /// <summary>
     /// Update an existing sales record and synchronize its SalesItems and PaymentStatus.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPut("{id:int}")]
     [ProducesResponseType(typeof(SaleResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -189,7 +189,7 @@ public class SalesController : ControllerBase
     /// <summary>
     /// Update the PaymentStatus of a sales record.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPatch("{id:int}/status")]
     [ProducesResponseType(typeof(SaleResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -209,7 +209,7 @@ public class SalesController : ControllerBase
     /// <summary>
     /// Delete a sales record along with its associated SalesItems and SalesPayments.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -245,7 +245,7 @@ public class SalesController : ControllerBase
     /// <summary>
     /// Add a line item to an existing sale and recalculate Gross/Net amounts.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff,Farmer")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff,Farmer")]
     [HttpPost("{id:int}/items")]
     [ProducesResponseType(typeof(SaleResponseDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -264,7 +264,7 @@ public class SalesController : ControllerBase
     /// <summary>
     /// Update a specific line item of a sale and recalculate Gross/Net amounts.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPut("{id:int}/items/{itemId:int}")]
     [ProducesResponseType(typeof(SaleResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -283,7 +283,7 @@ public class SalesController : ControllerBase
     /// <summary>
     /// Remove a line item from a sale and recalculate Gross/Net amounts.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
     [HttpDelete("{id:int}/items/{itemId:int}")]
     [ProducesResponseType(typeof(SaleResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -319,7 +319,7 @@ public class SalesController : ControllerBase
     /// <summary>
     /// Record a payment directly against a specific sale ID and automatically update PaymentStatus.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPost("{id:int}/payments")]
     [ProducesResponseType(typeof(SalesPaymentResponseDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

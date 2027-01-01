@@ -31,6 +31,10 @@ namespace AgriMan.Api.DTOs
         public string? Description { get; set; }
         public bool IsActive { get; set; } = true;
         public string Status => IsActive ? "Active" : "Inactive";
+        public string? TenantId { get; set; }
+        public bool IsSystemRole { get; set; }
+        public string Scope => string.IsNullOrWhiteSpace(TenantId) ? "System" : "Account";
+        public bool IsEditable { get; set; }
         public int UserCount { get; set; }
         public DateTime CreatedAt { get; set; }
         public List<string> Permissions { get; set; } = new();
@@ -46,6 +50,11 @@ namespace AgriMan.Api.DTOs
         public string? Description { get; set; }
 
         public bool IsActive { get; set; } = true;
+
+        /// <summary>
+        /// Optional tenant ID (Super Admin only). Ignored for tenant callers who always create roles inside their own tenant.
+        /// </summary>
+        public string? TenantId { get; set; }
 
         public List<int>? PermissionIds { get; set; }
         public List<string>? Permissions { get; set; }

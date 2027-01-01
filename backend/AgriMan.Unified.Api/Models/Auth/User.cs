@@ -78,6 +78,7 @@ namespace AgriMan.Api.Models
         // Navigation Properties
         public virtual ICollection<UserRole> UserRoles { get; set; } = new List<UserRole>();
         public virtual ICollection<UserPermission> UserPermissions { get; set; } = new List<UserPermission>();
+        public virtual ICollection<UserFarmAssignment> FarmAssignments { get; set; } = new List<UserFarmAssignment>();
         public virtual ICollection<LoginHistory> LoginHistories { get; set; } = new List<LoginHistory>();
         public virtual ICollection<RefreshToken> RefreshTokens { get; set; } = new List<RefreshToken>();
     }

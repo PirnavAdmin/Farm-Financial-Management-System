@@ -9,7 +9,7 @@ namespace AgriMan.Api.Services
 {
     public interface ITokenService
     {
-        (string Token, DateTime ExpiresAt) GenerateAccessToken(User user, List<string> roles, bool rememberMe);
+        (string Token, DateTime ExpiresAt) GenerateAccessToken(User user, List<string> roles, bool rememberMe, IEnumerable<int>? allowedFarmIds = null);
         string GenerateRefreshToken();
         string HashRefreshToken(string rawToken);
     }
@@ -25,7 +25,7 @@ namespace AgriMan.Api.Services
             _environment = environment;
         }
 
-        public (string Token, DateTime ExpiresAt) GenerateAccessToken(User user, List<string> roles, bool rememberMe)
+        public (string Token, DateTime ExpiresAt) GenerateAccessToken(User user, List<string> roles, bool rememberMe, IEnumerable<int>? allowedFarmIds = null)
         {
             var jwtKey = _configuration["Jwt:Key"] ?? Environment.GetEnvironmentVariable("AGRIMAN_JWT_KEY");
             if (string.IsNullOrWhiteSpace(jwtKey))
@@ -74,6 +74,17 @@ namespace AgriMan.Api.Services
                 var farmerIdStr = user.FarmerId.Value.ToString();
                 claims.Add(new Claim("FarmerId", farmerIdStr));
                 claims.Add(new Claim("farmer_id", farmerIdStr));
+            }
+
+            if (user.IsPrimaryOwner)
+            {
+                claims.Add(new Claim("is_primary_owner", "true"));
+            }
+
+            if (allowedFarmIds != null)
+            {
+                var idsCsv = string.Join(",", allowedFarmIds.Where(id => id > 0).Distinct().OrderBy(id => id));
+                claims.Add(new Claim("allowed_farm_ids", idsCsv));
             }
 
             foreach (var role in roles)

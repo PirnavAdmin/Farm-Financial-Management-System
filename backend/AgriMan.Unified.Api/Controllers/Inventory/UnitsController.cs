@@ -58,7 +58,7 @@ public class UnitsController : ControllerBase
     /// <summary>
     /// Create a new unit of measurement.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPost]
     [ProducesResponseType(typeof(UnitDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -84,7 +84,7 @@ public class UnitsController : ControllerBase
     /// <summary>
     /// Update an existing unit of measurement.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPut("{id}")]
     [ProducesResponseType(typeof(UnitDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -115,7 +115,7 @@ public class UnitsController : ControllerBase
     /// <summary>
     /// Delete or deactivate a unit. Blocked if linked to active products.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
     [HttpDelete("{id}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

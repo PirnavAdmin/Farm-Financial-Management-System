@@ -1,4 +1,4 @@
-﻿using FarmManagementApi.Data;
+using FarmManagementApi.Data;
 using FarmManagementApi.DTOs;
 using FarmManagementApi.Models;
 using FarmManagementApi.Services;
@@ -48,7 +48,7 @@ namespace FarmManagementApi.Controllers
             return Ok(new { nextNumber = next, purchaseNo = next });
         }
 
-        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
         private static IQueryable<Purchase> ApplyPurchaseScope(IQueryable<Purchase> query, FinanceCallerScope scope)
         {
@@ -145,7 +145,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // POST: api/purchases
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff,Farmer")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff,Farmer")]
         [HttpPost]
         public async Task<IActionResult> CreatePurchase([FromBody] CreatePurchaseDto dto)
         {
@@ -319,7 +319,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // PUT: api/purchases/5
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPut("{id:long}")]
         public async Task<IActionResult> UpdatePurchase(long id, [FromBody] UpdatePurchaseDto dto)
         {
@@ -538,7 +538,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // POST: api/purchases/5/payments
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost("{id:long}/payments")]
         public async Task<IActionResult> AddPayment(long id, [FromBody] AddPurchasePaymentDto dto)
         {
@@ -600,7 +600,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // DELETE: api/purchases/5
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         [HttpDelete("{id:long}")]
         public async Task<IActionResult> DeletePurchase(long id)
         {

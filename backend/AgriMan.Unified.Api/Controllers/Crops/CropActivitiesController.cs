@@ -28,19 +28,34 @@ namespace FarmManagementApi.Controllers
             _env = env;
         }
 
-        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
         private static IQueryable<CropActivity> ApplyActivityScope(IQueryable<CropActivity> query, FinanceCallerScope scope)
         {
             if (!scope.IsAuthenticated) return query;
-            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            if (!scope.IsPlatformAdmin)
             {
-                var tid = scope.TenantId;
-                query = query.Where(a => a.TenantId == tid);
+                if (!string.IsNullOrWhiteSpace(scope.TenantId))
+                {
+                    var tid = scope.TenantId;
+                    query = query.Where(a => a.TenantId == tid);
+                }
+                else
+                {
+                    query = query.Where(a => a.TenantId == null);
+                }
             }
-            else
+            if (scope.HasFarmRestriction)
             {
-                query = query.Where(a => a.TenantId == null);
+                var allowedIds = scope.AllowedFarmIds!.ToList();
+                var allowedNames = (scope.AllowedFarmNames ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase))
+                    .Select(n => n.ToLowerInvariant())
+                    .ToList();
+                if (allowedIds.Count == 0 && allowedNames.Count == 0)
+                    return query.Where(_ => false);
+                return query.Where(a =>
+                    (a.FarmId.HasValue && allowedIds.Contains(a.FarmId.Value)) ||
+                    (!a.FarmId.HasValue && allowedNames.Contains(a.Farm.ToLower())));
             }
             if (scope.RequiresOwnerFilter)
             {

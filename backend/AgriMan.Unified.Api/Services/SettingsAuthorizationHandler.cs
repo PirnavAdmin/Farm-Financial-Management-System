@@ -89,27 +89,9 @@ namespace AgriMan.Api.Services
                 return;
             }
 
-            var effectivePermissions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var up in user.UserPermissions)
-            {
-                if (up.Permission != null && !string.IsNullOrWhiteSpace(up.Permission.Name))
-                {
-                    effectivePermissions.Add(up.Permission.Name);
-                }
-            }
-
-            foreach (var role in activeRoles)
-            {
-                if (role.RolePermissions == null) continue;
-                foreach (var rp in role.RolePermissions)
-                {
-                    if (rp.Permission != null && !string.IsNullOrWhiteSpace(rp.Permission.Name))
-                    {
-                        effectivePermissions.Add(rp.Permission.Name);
-                    }
-                }
-            }
+            // Use centralized resolver enforcing explicit Deny overrides over inherited role permissions
+            var breakdown = EffectivePermissionResolver.Resolve(user, activeRolesOnly: true);
+            var effectivePermissions = new HashSet<string>(breakdown.EffectivePermissions, StringComparer.OrdinalIgnoreCase);
 
             if (requirement.AllowedPermissions.Any(effectivePermissions.Contains))
             {

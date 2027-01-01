@@ -19,6 +19,17 @@ namespace AgriMan.Api.Models
 
         public bool IsActive { get; set; } = true;
 
+        /// <summary>
+        /// Null for platform/system template roles shared across tenants; set to TenantId for account-specific custom roles.
+        /// </summary>
+        [MaxLength(64)]
+        public string? TenantId { get; set; }
+
+        /// <summary>
+        /// True for built-in platform template roles that tenant owners cannot mutate directly.
+        /// </summary>
+        public bool IsSystemRole { get; set; } = false;
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         // Navigation Properties

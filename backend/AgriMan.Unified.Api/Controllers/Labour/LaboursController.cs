@@ -20,7 +20,7 @@ namespace FarmManagementApi.Controllers
             _context = context;
         }
 
-        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
         internal static IQueryable<Labour> ApplyLabourScope(IQueryable<Labour> query, FinanceCallerScope scope)
         {
@@ -235,7 +235,7 @@ namespace FarmManagementApi.Controllers
         [HttpGet]
         public async Task<ActionResult<IEnumerable<LabourWorkType>>> GetWorkTypes()
         {
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var query = _context.LabourWorkTypes.AsNoTracking().AsQueryable();
             if (scope.IsAuthenticated)
             {
@@ -255,7 +255,7 @@ namespace FarmManagementApi.Controllers
         [HttpGet("{id}")]
         public async Task<ActionResult<LabourWorkType>> GetWorkType(ulong id)
         {
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var item = await _context.LabourWorkTypes.AsNoTracking().FirstOrDefaultAsync(w => w.Id == id);
             if (item == null) return NotFound();
             if (scope.IsAuthenticated && item.TenantId != null && !string.Equals(item.TenantId, scope.TenantId, StringComparison.OrdinalIgnoreCase))
@@ -272,7 +272,7 @@ namespace FarmManagementApi.Controllers
             if (workType.DefaultRate < 0)
                 return BadRequest(new { message = "DefaultRate cannot be negative." });
 
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             workType.Id = 0;
             if (string.IsNullOrWhiteSpace(workType.Code))
             {
@@ -297,7 +297,7 @@ namespace FarmManagementApi.Controllers
 
             var existing = await _context.LabourWorkTypes.FirstOrDefaultAsync(w => w.Id == id);
             if (existing == null) return NotFound();
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             if (!scope.CanAccessRecord(existing.OwnerUserId, null, existing.TenantId, forWrite: true))
                 return Forbid();
 
@@ -318,7 +318,7 @@ namespace FarmManagementApi.Controllers
         {
             var item = await _context.LabourWorkTypes.FindAsync(id);
             if (item == null) return NotFound();
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             if (!scope.CanAccessRecord(item.OwnerUserId, null, item.TenantId, forWrite: true))
                 return Forbid();
 
@@ -391,7 +391,7 @@ namespace FarmManagementApi.Controllers
         [HttpGet]
         public async Task<ActionResult<IEnumerable<LabourAttendance>>> GetAttendance([FromQuery] DateTime? date = null, [FromQuery] ulong? labourId = null)
         {
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var query = ApplyAttendanceScope(_context.LabourAttendances.AsNoTracking(), scope);
             if (date.HasValue)
             {
@@ -413,7 +413,7 @@ namespace FarmManagementApi.Controllers
         [HttpGet("{id}")]
         public async Task<ActionResult<LabourAttendance>> GetAttendanceById(ulong id)
         {
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var row = await ApplyAttendanceScope(_context.LabourAttendances.AsNoTracking(), scope)
                 .FirstOrDefaultAsync(a => a.Id == id);
             if (row == null) return NotFound();
@@ -426,7 +426,7 @@ namespace FarmManagementApi.Controllers
         [HttpPost]
         public async Task<ActionResult<LabourAttendance>> CreateAttendance([FromBody] LabourAttendance attendance)
         {
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             if (attendance.AttendanceDate == default)
                 return BadRequest(new { message = "AttendanceDate (or date) is required." });
             if (attendance.UnitsWorked < 0 || attendance.Rate < 0 || attendance.Amount < 0)
@@ -473,7 +473,7 @@ namespace FarmManagementApi.Controllers
             if (items == null || items.Count == 0)
                 return BadRequest(new { message = "At least one attendance entry is required." });
 
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var allowedLabours = await LaboursController.ApplyLabourScope(_context.Labours.AsNoTracking(), scope)
                 .ToDictionaryAsync(l => l.Id, l => l.LabourName);
 
@@ -545,7 +545,7 @@ namespace FarmManagementApi.Controllers
             if (attendance.UnitsWorked < 0 || attendance.Rate < 0 || attendance.Amount < 0)
                 return BadRequest(new { message = "UnitsWorked, Rate, and Amount cannot be negative." });
 
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var existing = await ApplyAttendanceScope(_context.LabourAttendances, scope)
                 .FirstOrDefaultAsync(a => a.Id == id);
             if (existing == null) return NotFound();
@@ -578,7 +578,7 @@ namespace FarmManagementApi.Controllers
         [HttpDelete("{id}")]
         public async Task<IActionResult> DeleteAttendance(ulong id)
         {
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var item = await ApplyAttendanceScope(_context.LabourAttendances, scope)
                 .FirstOrDefaultAsync(a => a.Id == id);
             if (item == null) return NotFound();
@@ -632,7 +632,7 @@ namespace FarmManagementApi.Controllers
         [HttpGet]
         public async Task<ActionResult<IEnumerable<LabourPayment>>> GetPayments()
         {
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var rows = await ApplyLabourPaymentScope(_context.LabourPayments.AsNoTracking(), scope)
                 .OrderByDescending(p => p.PaymentDate)
                 .ThenByDescending(p => p.Id)
@@ -649,7 +649,7 @@ namespace FarmManagementApi.Controllers
         [HttpGet("{id}")]
         public async Task<ActionResult<LabourPayment>> GetPaymentById(ulong id)
         {
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var row = await ApplyLabourPaymentScope(_context.LabourPayments.AsNoTracking(), scope)
                 .FirstOrDefaultAsync(p => p.Id == id);
             if (row == null) return NotFound();
@@ -667,7 +667,7 @@ namespace FarmManagementApi.Controllers
             if (payment.PeriodStart.HasValue && payment.PeriodEnd.HasValue && payment.PeriodStart.Value > payment.PeriodEnd.Value)
                 return BadRequest(new { message = "PeriodStart cannot be after PeriodEnd." });
 
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var labour = await LaboursController.ApplyLabourScope(_context.Labours.AsNoTracking(), scope)
                 .FirstOrDefaultAsync(l => l.Id == payment.LabourId);
             if (labour == null)
@@ -731,7 +731,7 @@ namespace FarmManagementApi.Controllers
             if (payment.PeriodStart.HasValue && payment.PeriodEnd.HasValue && payment.PeriodStart.Value > payment.PeriodEnd.Value)
                 return BadRequest(new { message = "PeriodStart cannot be after PeriodEnd." });
 
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var existing = await ApplyLabourPaymentScope(_context.LabourPayments, scope)
                 .FirstOrDefaultAsync(p => p.Id == id);
             if (existing == null) return NotFound();
@@ -818,7 +818,7 @@ namespace FarmManagementApi.Controllers
         [HttpDelete("{id}")]
         public async Task<IActionResult> DeletePayment(ulong id)
         {
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var item = await ApplyLabourPaymentScope(_context.LabourPayments, scope)
                 .FirstOrDefaultAsync(p => p.Id == id);
             if (item == null) return NotFound();

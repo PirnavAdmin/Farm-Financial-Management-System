@@ -121,7 +121,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Record a new outgoing payment. Completed payments automatically debit the linked bank/cash account.
         /// </summary>
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost]
         [ProducesResponseType(typeof(FinancePaymentResponseDto), StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -141,7 +141,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Update an existing payment record and synchronize bank balance deltas.
         /// </summary>
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPut("{id:int}")]
         [ProducesResponseType(typeof(FinancePaymentResponseDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -164,7 +164,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Transition payment status (Completed, Pending, Processing, Failed, Cancelled) with bank balance sync.
         /// </summary>
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPatch("{id:int}/status")]
         [ProducesResponseType(typeof(FinancePaymentResponseDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -184,7 +184,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Soft-cancel a payment with a cancellation reason, reversing any completed bank debit while preserving the audit trail.
         /// </summary>
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost("{id:int}/cancel")]
         [ProducesResponseType(typeof(FinancePaymentResponseDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -203,7 +203,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Permanently delete a payment record and reverse any completed bank debit.
         /// </summary>
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         [HttpDelete("{id:int}")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -332,7 +332,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Record a new incoming receipt. Completed receipts automatically credit the linked bank/cash account.
         /// </summary>
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost]
         [ProducesResponseType(typeof(FinanceReceiptResponseDto), StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -352,7 +352,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Update an existing receipt record and synchronize bank balance deltas.
         /// </summary>
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPut("{id:int}")]
         [ProducesResponseType(typeof(FinanceReceiptResponseDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -375,7 +375,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Transition receipt status (Completed, Pending, Processing, Failed, Cancelled) with bank balance sync.
         /// </summary>
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPatch("{id:int}/status")]
         [ProducesResponseType(typeof(FinanceReceiptResponseDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -395,7 +395,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Soft-cancel a receipt with a cancellation reason, reversing any completed bank credit while preserving the audit trail.
         /// </summary>
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost("{id:int}/cancel")]
         [ProducesResponseType(typeof(FinanceReceiptResponseDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -414,7 +414,7 @@ namespace FarmManagementApi.Controllers
         /// <summary>
         /// Permanently delete a receipt record and reverse any completed bank credit.
         /// </summary>
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         [HttpDelete("{id:int}")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]

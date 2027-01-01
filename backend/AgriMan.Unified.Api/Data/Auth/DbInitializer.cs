@@ -36,7 +36,7 @@ namespace AgriMan.Api.Data
 
                 var rolesToAdd = defaultRoles
                     .Where(r => !roleSet.Contains(r.Name.ToLower()))
-                    .Select(r => new Role { Name = r.Name, Description = r.Description })
+                    .Select(r => new Role { Name = r.Name, Description = r.Description, IsSystemRole = true, TenantId = null })
                     .ToList();
 
                 if (rolesToAdd.Count > 0)

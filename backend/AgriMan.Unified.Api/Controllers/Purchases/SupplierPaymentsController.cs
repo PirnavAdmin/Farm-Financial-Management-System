@@ -28,7 +28,7 @@ namespace FarmManagementApi.Controllers
             _bankAccountService = bankAccountService;
         }
 
-        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
         private static IQueryable<SupplierPayment> ApplyPaymentScope(IQueryable<SupplierPayment> query, FinanceCallerScope scope)
         {
@@ -139,7 +139,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // POST: api/SupplierPayments
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost]
         public async Task<IActionResult> CreatePayment([FromBody] CreateSupplierPaymentDto dto)
         {
@@ -247,7 +247,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // DELETE: api/SupplierPayments/5
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         [HttpDelete("{id:long}")]
         public async Task<IActionResult> DeletePayment(long id)
         {

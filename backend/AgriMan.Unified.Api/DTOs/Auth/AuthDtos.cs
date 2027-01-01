@@ -302,8 +302,11 @@ namespace AgriMan.Api.DTOs
         public DateTime? LastLoginAt { get; set; }
         public string Role => Roles.FirstOrDefault() ?? "User";
         public string PrimaryRole => Roles.FirstOrDefault() ?? "User";
+        public bool IsPrimaryOwner { get; set; }
         public List<string> Roles { get; set; } = new();
         public List<string> Permissions { get; set; } = new();
+        public List<string> DeniedPermissions { get; set; } = new();
+        public List<int> AllowedFarmIds { get; set; } = new();
         public List<string> EnabledModules { get; set; } = new();
     }
 

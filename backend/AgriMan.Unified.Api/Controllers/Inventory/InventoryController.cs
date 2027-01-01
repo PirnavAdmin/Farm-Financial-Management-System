@@ -29,7 +29,7 @@ public class InventoryController : ControllerBase
         _auditService = auditService;
     }
 
-    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
     private IQueryable<Products> ScopedProducts()
     {
@@ -40,7 +40,7 @@ public class InventoryController : ControllerBase
             return q.Where(p => p.TenantId == null || p.TenantId == scope.TenantId);
         if (scope.UserId.HasValue)
             return q.Where(p => p.OwnerUserId == null || p.OwnerUserId == scope.UserId.Value);
-        return q;
+        return q.Where(_ => false);
     }
 
     private IQueryable<Inventory> ScopedInventory()
@@ -52,7 +52,7 @@ public class InventoryController : ControllerBase
             return q.Where(i => i.TenantId == null || i.TenantId == scope.TenantId);
         if (scope.UserId.HasValue)
             return q.Where(i => i.OwnerUserId == null || i.OwnerUserId == scope.UserId.Value);
-        return q;
+        return q.Where(_ => false);
     }
 
     private IQueryable<InventoryTransaction> ScopedTransactions()
@@ -61,9 +61,19 @@ public class InventoryController : ControllerBase
         var q = _context.InventoryTransactions.AsQueryable();
         if (!scope.IsAuthenticated || scope.IsPlatformAdmin) return q;
         if (!string.IsNullOrWhiteSpace(scope.TenantId))
-            return q.Where(t => t.TenantId == null || t.TenantId == scope.TenantId);
-        if (scope.UserId.HasValue)
-            return q.Where(t => t.OwnerUserId == null || t.OwnerUserId == scope.UserId.Value);
+            q = q.Where(t => t.TenantId == null || t.TenantId == scope.TenantId);
+        else if (scope.UserId.HasValue)
+            q = q.Where(t => t.OwnerUserId == null || t.OwnerUserId == scope.UserId.Value);
+        else
+            return q.Where(_ => false);
+
+        if (scope.HasFarmRestriction)
+        {
+            var allowedIds = scope.AllowedFarmIds!.ToList();
+            return allowedIds.Count == 0
+                ? q.Where(_ => false)
+                : q.Where(t => !t.FarmId.HasValue || allowedIds.Contains(t.FarmId.Value));
+        }
         return q;
     }
 
@@ -76,7 +86,7 @@ public class InventoryController : ControllerBase
             return q.Where(a => a.TenantId == null || a.TenantId == scope.TenantId);
         if (scope.UserId.HasValue)
             return q.Where(a => a.OwnerUserId == null || a.OwnerUserId == scope.UserId.Value);
-        return q;
+        return q.Where(_ => false);
     }
 
     // =========================================================================
@@ -442,7 +452,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Receives goods into inventory, validates ProductId, updates stock balance, and auto-generates SIN-YYYY-NNN.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff")]
     [HttpPost("stock-in")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -553,7 +563,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Updates an existing Stock In transaction and recalculates affected product/location stock balances.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff")]
     [HttpPut("stock-in/{id:long}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -654,7 +664,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Deletes a Stock In transaction and deducts the previously added quantity from inventory.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
     [HttpDelete("stock-in/{id:long}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -794,7 +804,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Issues goods out of inventory with strict insufficient-stock validation and auto-generates SOUT-YYYY-NNN.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff")]
     [HttpPost("stock-out")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -909,7 +919,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Updates an existing Stock Out transaction, restoring the previous deduction before applying the updated deduction.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff")]
     [HttpPut("stock-out/{id:long}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -1011,7 +1021,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Deletes a Stock Out transaction and restores the issued quantity back into inventory.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
     [HttpDelete("stock-out/{id:long}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -1152,7 +1162,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Executes an atomic stock transfer between two locations with paired TransferOut and TransferIn ledger entries.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff")]
     [HttpPost("stock-transfer")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -1311,7 +1321,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Updates an existing paired Stock Transfer transaction and recalculates source and destination stock balances.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff")]
     [HttpPut("stock-transfer/{id:long}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -1490,7 +1500,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Deletes a paired Stock Transfer transaction and restores stock back from target location to source location.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
     [HttpDelete("stock-transfer/{id:long}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -1606,7 +1616,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Records physical inventory count reconciliation with product validation, automatic adjustment type computation, and atomic ledger sync.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff")]
     [HttpPost("stock-adjustment")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -1775,7 +1785,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Deletes a stock adjustment by its ID, reverses its stock delta, and removes the linked inventory ledger entry.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
     [HttpDelete("stock-adjustment/{id:int}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -2290,7 +2300,7 @@ public class InventoryController : ControllerBase
     /// <summary>
     /// Deletes an inventory transaction (StockIn, StockOut, Transfer, or Adjustment) and safely reverses stock balances.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
     [HttpDelete("transactions/{id:long}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

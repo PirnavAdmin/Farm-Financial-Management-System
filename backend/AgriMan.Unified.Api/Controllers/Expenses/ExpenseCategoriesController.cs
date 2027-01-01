@@ -37,7 +37,7 @@ public class ExpenseCategoriesController : ControllerBase
         await _auditService.LogActionAsync(actorId, actorName, action, "ExpenseCategory", entityId, details, ip);
     }
 
-    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
     private static IQueryable<ExpenseCategory> ApplyCategoryReadScope(IQueryable<ExpenseCategory> query, FinanceCallerScope scope)
     {
@@ -157,7 +157,7 @@ public class ExpenseCategoriesController : ControllerBase
     /// <summary>
     /// Create a new expense category.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPost]
     [ProducesResponseType(typeof(ExpenseCategoryDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -231,7 +231,7 @@ public class ExpenseCategoriesController : ControllerBase
     /// <summary>
     /// Update an existing expense category and synchronize denormalized category names on expenses.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPut("{id:int}")]
     [ProducesResponseType(typeof(ExpenseCategoryDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -342,7 +342,7 @@ public class ExpenseCategoriesController : ControllerBase
     /// <summary>
     /// Toggle active/inactive status of an expense category.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPatch("{id:int}/status")]
     [ProducesResponseType(typeof(ExpenseCategoryDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -382,7 +382,7 @@ public class ExpenseCategoriesController : ControllerBase
     /// <summary>
     /// Delete an expense category (blocks deletion if any active expenses reference it).
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

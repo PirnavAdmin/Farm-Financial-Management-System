@@ -80,7 +80,7 @@ namespace FarmManagementApi.Controllers
             return Ok(account);
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost]
         [ProducesResponseType(typeof(BankAccount), StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -93,7 +93,7 @@ namespace FarmManagementApi.Controllers
             return CreatedAtAction(nameof(GetBankAccount), new { id = data!.Id }, data);
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPut("{id:int}")]
         [ProducesResponseType(typeof(BankAccount), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -107,7 +107,7 @@ namespace FarmManagementApi.Controllers
             return Ok(data);
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         [HttpDelete("{id:int}")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -132,7 +132,7 @@ namespace FarmManagementApi.Controllers
             return Ok(modes);
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost("payment-modes")]
         [ProducesResponseType(typeof(PaymentMode), StatusCodes.Status201Created)]
         public async Task<ActionResult<PaymentMode>> CreatePaymentMode([FromBody] PaymentModeUpsertDto dto, CancellationToken ct = default)
@@ -143,7 +143,7 @@ namespace FarmManagementApi.Controllers
             return StatusCode(StatusCodes.Status201Created, data);
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPut("payment-modes/{id:int}")]
         [ProducesResponseType(typeof(PaymentMode), StatusCodes.Status200OK)]
         public async Task<ActionResult<PaymentMode>> UpdatePaymentMode(int id, [FromBody] PaymentModeUpsertDto dto, CancellationToken ct = default)
@@ -154,7 +154,7 @@ namespace FarmManagementApi.Controllers
             return Ok(data);
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         [HttpDelete("payment-modes/{id:int}")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         public async Task<IActionResult> DeletePaymentMode(int id, CancellationToken ct = default)
@@ -207,7 +207,7 @@ namespace FarmManagementApi.Controllers
             return File(bytes, "text/csv", $"bank_transactions_{DateTime.UtcNow:yyyyMMdd_HHmmss}.csv");
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         [HttpPost("transactions/{txId:int}/reverse")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         public async Task<IActionResult> ReverseTransaction(
@@ -239,7 +239,7 @@ namespace FarmManagementApi.Controllers
             return Ok(data);
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost("deposit")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -266,7 +266,7 @@ namespace FarmManagementApi.Controllers
             return Ok(new { message = "Transaction recorded successfully.", balance, transaction = tx });
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost("{id:int}/deposit")]
         [ProducesResponseType(typeof(BankAccountTransaction), StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -280,7 +280,7 @@ namespace FarmManagementApi.Controllers
             return StatusCode(StatusCodes.Status201Created, tx);
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost("withdraw")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -307,7 +307,7 @@ namespace FarmManagementApi.Controllers
             return Ok(new { message = "Transaction recorded successfully.", balance, transaction = tx });
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost("{id:int}/withdraw")]
         [ProducesResponseType(typeof(BankAccountTransaction), StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -321,7 +321,7 @@ namespace FarmManagementApi.Controllers
             return StatusCode(StatusCodes.Status201Created, tx);
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost("transfer")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -358,7 +358,7 @@ namespace FarmManagementApi.Controllers
             });
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost("transfers")]
         [ProducesResponseType(StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -387,7 +387,7 @@ namespace FarmManagementApi.Controllers
         // D. BANK RECONCILIATION
         // =====================================================================
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPatch("transactions/{txId:int}/reconcile")]
         [ProducesResponseType(typeof(BankAccountTransaction), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -404,7 +404,7 @@ namespace FarmManagementApi.Controllers
             return Ok(tx);
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost("{id:int}/reconcile")]
         [ProducesResponseType(typeof(BankReconciliationDto), StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -437,7 +437,7 @@ namespace FarmManagementApi.Controllers
             return Ok(list);
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPut("reconciliations/{reconId:int}")]
         [ProducesResponseType(typeof(BankReconciliationDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -449,7 +449,7 @@ namespace FarmManagementApi.Controllers
             return Ok(data);
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         [HttpDelete("reconciliations/{reconId:int}")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]

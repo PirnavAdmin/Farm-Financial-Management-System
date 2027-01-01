@@ -28,14 +28,14 @@ public class FarmDocumentsController : ControllerBase
         _env = env;
     }
 
-    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
     private async Task<Farm?> GetAuthorizedFarmAsync(int farmId, bool forWrite)
     {
         var scope = GetScope();
         var farm = await _context.Farms.AsNoTracking().FirstOrDefaultAsync(f => f.Id == farmId);
         if (farm == null) return null;
-        return scope.CanAccessRecord(farm.OwnerUserId, farm.FarmerId, farm.TenantId, forWrite: forWrite) ? farm : null;
+        return scope.CanAccessFarmRecord(farm.Id, farm.OwnerUserId, farm.FarmerId, farm.TenantId, forWrite: forWrite) ? farm : null;
     }
 
     private string GetSecureStorageDir()

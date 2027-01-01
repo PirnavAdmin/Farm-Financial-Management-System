@@ -116,7 +116,7 @@ public class ExpensesController : ControllerBase
         return null;
     }
 
-    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
     private IQueryable<ExpenseTransaction> ApplyBaseScope(IQueryable<ExpenseTransaction> query, FinanceCallerScope scope)
     {
@@ -125,14 +125,27 @@ public class ExpensesController : ControllerBase
         if (!scope.IsAuthenticated)
             return query;
 
-        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+        if (!scope.IsPlatformAdmin)
         {
-            var tenantId = scope.TenantId;
-            query = query.Where(t => t.TenantId == tenantId);
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                var tenantId = scope.TenantId;
+                query = query.Where(t => t.TenantId == tenantId);
+            }
+            else
+            {
+                query = query.Where(t => t.TenantId == null);
+            }
         }
-        else
+
+        if (scope.HasFarmRestriction)
         {
-            query = query.Where(t => t.TenantId == null);
+            var allowedNames = (scope.AllowedFarmNames ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase))
+                .Select(n => n.ToLowerInvariant())
+                .ToList();
+            return allowedNames.Count == 0
+                ? query.Where(_ => false)
+                : query.Where(t => allowedNames.Contains(t.Farm.ToLower()));
         }
 
         if (scope.RequiresOwnerFilter)
@@ -697,7 +710,7 @@ public class ExpensesController : ControllerBase
     /// <summary>
     /// Add a new Expense record (matches "Add Expenses record" modal UI).
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff,Farmer")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff,Farmer")]
     [HttpPost]
     [ProducesResponseType(typeof(ExpenseDetailResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -948,7 +961,7 @@ public class ExpensesController : ControllerBase
     /// <summary>
     /// Update an existing Expense record with optimistic concurrency, row locking, and Bank/Cash delta sync.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPut("{id:int}")]
     [ProducesResponseType(typeof(ExpenseDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -1454,7 +1467,7 @@ public class ExpensesController : ControllerBase
     /// <summary>
     /// Record an incremental payment against a Pending or Partially Paid Expense with Bank/Cash sync.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPost("{id:int}/payments")]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -1614,7 +1627,7 @@ public class ExpensesController : ControllerBase
     /// <summary>
     /// Reverse an individual expense payment with compensating Bank/Cash refund.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
     [HttpDelete("{id:int}/payments/{paymentId:int}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -1720,7 +1733,7 @@ public class ExpensesController : ControllerBase
     /// <summary>
     /// Upload a receipt attachment for an Expense (PDF, JPG, PNG, WEBP up to 10MB) with magic-byte verification.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff,Farmer")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff,Farmer")]
     [HttpPost("{id:int}/attachment")]
     [RequestSizeLimit(10 * 1024 * 1024)]
     public async Task<IActionResult> UploadAttachment(int id, IFormFile? file)
@@ -1841,7 +1854,7 @@ public class ExpensesController : ControllerBase
     /// <summary>
     /// Soft-delete (cancel &amp; archive) an Expense record and refund any linked Bank/Cash disbursement with rollback on failure.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

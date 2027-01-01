@@ -143,7 +143,7 @@ namespace FarmManagementApi.Controllers
             }
         }
 
-        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
         private IQueryable<CashAccount> ApplyCashScope(IQueryable<CashAccount> query, FinanceCallerScope scope)
         {
@@ -334,7 +334,7 @@ namespace FarmManagementApi.Controllers
             return Ok(txs);
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost]
         public async Task<ActionResult<CashAccount>> CreateCashAccount([FromBody] CashAccountUpsertRequest account)
         {
@@ -458,7 +458,7 @@ namespace FarmManagementApi.Controllers
                 onConflictExhausted: () => Conflict(new { message = "A cash account with this code already exists." }));
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPut("{id:int}")]
         public async Task<IActionResult> UpdateCashAccount(int id, [FromBody] CashAccountUpsertRequest updated)
         {
@@ -599,7 +599,7 @@ namespace FarmManagementApi.Controllers
                 maxAttempts: 5);
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPost("{id:int}/adjust")]
         public async Task<IActionResult> AdjustCashAccount(int id, [FromBody] CashAdjustmentRequest req)
         {
@@ -712,7 +712,7 @@ namespace FarmManagementApi.Controllers
             return adjustResult;
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         [HttpDelete("{id:int}")]
         public async Task<IActionResult> DeleteCashAccount(int id)
         {

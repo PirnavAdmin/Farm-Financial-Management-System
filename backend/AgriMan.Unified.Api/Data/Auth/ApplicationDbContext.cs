@@ -16,6 +16,7 @@ namespace AgriMan.Api.Data
         public DbSet<UserRole> UserRoles { get; set; } = null!;
         public DbSet<RolePermission> RolePermissions { get; set; } = null!;
         public DbSet<UserPermission> UserPermissions { get; set; } = null!;
+        public DbSet<UserFarmAssignment> UserFarmAssignments { get; set; } = null!;
         public DbSet<LoginHistory> LoginHistories { get; set; } = null!;
         public DbSet<PasswordReset> PasswordResets { get; set; } = null!;
         public DbSet<RefreshToken> RefreshTokens { get; set; } = null!;
@@ -59,10 +60,12 @@ namespace AgriMan.Api.Data
             {
                 entity.ToTable("roles");
                 entity.HasKey(e => e.Id);
-                entity.HasIndex(e => e.Name).IsUnique();
+                entity.HasIndex(e => new { e.Name, e.TenantId }).IsUnique();
                 entity.Property(e => e.Name).IsRequired().HasMaxLength(50);
                 entity.Property(e => e.Description).HasMaxLength(250);
                 entity.Property(e => e.IsActive).HasDefaultValue(true);
+                entity.Property(e => e.TenantId).HasMaxLength(64);
+                entity.Property(e => e.IsSystemRole).HasDefaultValue(false);
                 entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
             });
 
@@ -117,6 +120,7 @@ namespace AgriMan.Api.Data
                 entity.ToTable("user_permissions");
                 entity.HasKey(up => new { up.UserId, up.PermissionId });
                 entity.HasQueryFilter(up => !up.User.IsDeleted);
+                entity.Property(up => up.Effect).IsRequired().HasMaxLength(10).HasDefaultValue("Allow");
 
                 entity.HasOne(up => up.User)
                     .WithMany(u => u.UserPermissions)
@@ -126,6 +130,21 @@ namespace AgriMan.Api.Data
                 entity.HasOne(up => up.Permission)
                     .WithMany(p => p.UserPermissions)
                     .HasForeignKey(up => up.PermissionId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // UserFarmAssignment (Composite Key)
+            modelBuilder.Entity<UserFarmAssignment>(entity =>
+            {
+                entity.ToTable("user_farm_assignments");
+                entity.HasKey(ufa => new { ufa.UserId, ufa.FarmId });
+                entity.HasQueryFilter(ufa => !ufa.User.IsDeleted);
+                entity.Property(ufa => ufa.TenantId).HasMaxLength(64);
+                entity.Property(ufa => ufa.AssignedAt).HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+
+                entity.HasOne(ufa => ufa.User)
+                    .WithMany(u => u.FarmAssignments)
+                    .HasForeignKey(ufa => ufa.UserId)
                     .OnDelete(DeleteBehavior.Cascade);
             });
 
@@ -366,6 +385,16 @@ namespace AgriMan.Api.Data
                     `DetectedIssuesJson` LONGTEXT NULL,
                     `RecommendationsJson` LONGTEXT NULL,
                     `CreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
+                @"CREATE TABLE IF NOT EXISTS `user_farm_assignments` (
+                    `UserId` INT NOT NULL,
+                    `FarmId` INT NOT NULL,
+                    `TenantId` VARCHAR(64) NULL,
+                    `AssignedByUserId` INT NULL,
+                    `AssignedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`UserId`, `FarmId`),
+                    INDEX `IX_user_farm_assignments_TenantId_FarmId` (`TenantId`, `FarmId`),
+                    CONSTRAINT `fk_user_farm_assignments_user` FOREIGN KEY (`UserId`) REFERENCES `users` (`Id`) ON DELETE CASCADE
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"
             };
 
@@ -391,6 +420,9 @@ namespace AgriMan.Api.Data
                 ("login_history", "TenantId", "ALTER TABLE `login_history` ADD COLUMN `TenantId` VARCHAR(64) NULL"),
                 ("login_history", "CompanyName", "ALTER TABLE `login_history` ADD COLUMN `CompanyName` VARCHAR(150) NULL"),
                 ("roles", "IsActive", "ALTER TABLE `roles` ADD COLUMN `IsActive` TINYINT(1) NOT NULL DEFAULT 1"),
+                ("roles", "TenantId", "ALTER TABLE `roles` ADD COLUMN `TenantId` VARCHAR(64) NULL"),
+                ("roles", "IsSystemRole", "ALTER TABLE `roles` ADD COLUMN `IsSystemRole` TINYINT(1) NOT NULL DEFAULT 0"),
+                ("user_permissions", "Effect", "ALTER TABLE `user_permissions` ADD COLUMN `Effect` VARCHAR(10) NOT NULL DEFAULT 'Allow'"),
                 ("company_settings", "BusinessType", "ALTER TABLE `company_settings` ADD COLUMN `BusinessType` VARCHAR(100) NULL DEFAULT 'Agriculture'"),
                 ("company_settings", "Village", "ALTER TABLE `company_settings` ADD COLUMN `Village` VARCHAR(100) NULL"),
                 ("company_settings", "State", "ALTER TABLE `company_settings` ADD COLUMN `State` VARCHAR(100) NULL"),
@@ -431,6 +463,40 @@ namespace AgriMan.Api.Data
             catch
             {
                 // Ignore if already configured
+            }
+
+            // Migrate roles unique index from global (Name) to tenant-scoped (Name, TenantId)
+            try
+            {
+                await context.Database.ExecuteSqlRawAsync("UPDATE `roles` SET `IsSystemRole` = 1 WHERE `TenantId` IS NULL");
+
+                var oldRoleIdx = await context.Database
+                    .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'roles' AND INDEX_NAME = 'IX_roles_Name'")
+                    .ToListAsync();
+                if (oldRoleIdx.FirstOrDefault() > 0)
+                {
+                    await context.Database.ExecuteSqlRawAsync("ALTER TABLE `roles` DROP INDEX `IX_roles_Name`");
+                }
+
+                var legacyNameIdx = await context.Database
+                    .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'roles' AND INDEX_NAME = 'Name'")
+                    .ToListAsync();
+                if (legacyNameIdx.FirstOrDefault() > 0)
+                {
+                    await context.Database.ExecuteSqlRawAsync("ALTER TABLE `roles` DROP INDEX `Name`");
+                }
+
+                var newRoleIdx = await context.Database
+                    .SqlQuery<int>($"SELECT CAST(COUNT(*) AS SIGNED) AS Value FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'roles' AND INDEX_NAME = 'IX_roles_Name_TenantId'")
+                    .ToListAsync();
+                if (newRoleIdx.FirstOrDefault() == 0)
+                {
+                    await context.Database.ExecuteSqlRawAsync("ALTER TABLE `roles` ADD UNIQUE INDEX `IX_roles_Name_TenantId` (`Name`, `TenantId`)");
+                }
+            }
+            catch
+            {
+                // Ignore if index already updated
             }
         }
     }

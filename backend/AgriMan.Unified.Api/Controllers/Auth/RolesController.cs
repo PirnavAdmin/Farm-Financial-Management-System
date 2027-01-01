@@ -15,6 +15,11 @@ namespace AgriMan.Api.Controllers
     [Produces("application/json")]
     public class RolesController : ControllerBase
     {
+        private static readonly HashSet<string> ReservedPrivilegedRoleNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Super Admin", "SuperAdmin", "Administrator", "Admin"
+        };
+
         private readonly ApplicationDbContext _context;
         private readonly IAuditService _auditService;
 
@@ -24,31 +29,96 @@ namespace AgriMan.Api.Controllers
             _auditService = auditService;
         }
 
+        private bool IsCallerSuperAdmin()
+            => User?.IsInRole("Super Admin") == true || User?.IsInRole("SuperAdmin") == true;
+
+        private bool IsCallerPlatformAdmin()
+            => IsCallerSuperAdmin() ||
+               ((User?.IsInRole("Administrator") == true || User?.IsInRole("Admin") == true) && string.IsNullOrWhiteSpace(GetRawCallerTenantId()));
+
+        private string? GetRawCallerTenantId()
+        {
+            var tenantId = User?.FindFirst("TenantId")?.Value ?? User?.FindFirst("tenant_id")?.Value;
+            return string.IsNullOrWhiteSpace(tenantId) ? null : tenantId.Trim();
+        }
+
+        private string? GetCallerTenantId()
+            => IsCallerSuperAdmin() ? null : GetRawCallerTenantId();
+
+        private bool CanManageRole(Role role)
+        {
+            if (IsCallerPlatformAdmin()) return true;
+            var callerTenant = GetCallerTenantId();
+            if (string.IsNullOrWhiteSpace(callerTenant)) return false;
+            if (role.IsSystemRole || string.IsNullOrWhiteSpace(role.TenantId)) return false;
+            return string.Equals(role.TenantId, callerTenant, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private RoleResponseDto MapRoleResponse(Role r, string? callerTenant, bool isPlatformAdmin)
+        {
+            var userCount = r.UserRoles == null
+                ? 0
+                : (isPlatformAdmin || string.IsNullOrWhiteSpace(callerTenant)
+                    ? r.UserRoles.Count
+                    : r.UserRoles.Count(ur => ur.User != null && string.Equals(ur.User.TenantId, callerTenant, StringComparison.OrdinalIgnoreCase)));
+
+            return new RoleResponseDto
+            {
+                Id = r.Id,
+                Name = r.Name,
+                Description = r.Description,
+                IsActive = r.IsActive,
+                TenantId = r.TenantId,
+                IsSystemRole = r.IsSystemRole || string.IsNullOrWhiteSpace(r.TenantId),
+                IsEditable = isPlatformAdmin || (!r.IsSystemRole && !string.IsNullOrWhiteSpace(callerTenant) && string.Equals(r.TenantId, callerTenant, StringComparison.OrdinalIgnoreCase)),
+                UserCount = userCount,
+                CreatedAt = r.CreatedAt,
+                Permissions = r.RolePermissions
+                    .Where(rp => rp.Permission != null)
+                    .Select(rp => rp.Permission.Name)
+                    .OrderBy(p => p)
+                    .ToList()
+            };
+        }
+
         /// <summary>
-        /// Get all roles with assigned user counts and permissions
+        /// Get all roles visible to caller (platform admins see all; tenant accounts see system templates + their own custom roles)
         /// </summary>
         [HttpGet]
         [ProducesResponseType(typeof(List<RoleResponseDto>), StatusCodes.Status200OK)]
-        public async Task<IActionResult> GetRoles()
+        public async Task<IActionResult> GetRoles([FromQuery] string? tenantId = null)
         {
-            var roles = await _context.Roles
-                .AsNoTracking()
-                .Include(r => r.UserRoles)
-                .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
-                .OrderBy(r => r.Id)
-                .Select(r => new RoleResponseDto
-                {
-                    Id = r.Id,
-                    Name = r.Name,
-                    Description = r.Description,
-                    IsActive = r.IsActive,
-                    UserCount = r.UserRoles.Count,
-                    CreatedAt = r.CreatedAt,
-                    Permissions = r.RolePermissions.Select(rp => rp.Permission.Name).OrderBy(p => p).ToList()
-                })
-                .ToListAsync();
+            var isPlatformAdmin = IsCallerPlatformAdmin();
+            var callerTenant = GetCallerTenantId();
 
-            return Ok(roles);
+            var query = _context.Roles
+                .AsNoTracking()
+                .Include(r => r.UserRoles).ThenInclude(ur => ur.User)
+                .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
+                .AsQueryable();
+
+            if (isPlatformAdmin)
+            {
+                if (!string.IsNullOrWhiteSpace(tenantId))
+                {
+                    var tid = tenantId.Trim();
+                    query = query.Where(r => r.TenantId == null || r.TenantId == tid);
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(callerTenant))
+            {
+                query = query.Where(r => r.TenantId == null || r.TenantId == callerTenant);
+            }
+            else
+            {
+                // Fail-closed: non-admin without tenant sees only system template roles
+                query = query.Where(r => r.TenantId == null);
+            }
+
+            var roles = await query.OrderBy(r => r.TenantId != null).ThenBy(r => r.Id).ToListAsync();
+            var result = roles.Select(r => MapRoleResponse(r, callerTenant, isPlatformAdmin)).ToList();
+
+            return Ok(result);
         }
 
         /// <summary>
@@ -59,28 +129,28 @@ namespace AgriMan.Api.Controllers
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> GetRoleById(int id)
         {
+            var isPlatformAdmin = IsCallerPlatformAdmin();
+            var callerTenant = GetCallerTenantId();
+
             var role = await _context.Roles
                 .AsNoTracking()
-                .Include(r => r.UserRoles)
+                .Include(r => r.UserRoles).ThenInclude(ur => ur.User)
                 .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
                 .FirstOrDefaultAsync(r => r.Id == id);
 
             if (role == null) return NotFound(new { message = $"Role with ID {id} was not found." });
 
-            return Ok(new RoleResponseDto
+            if (!isPlatformAdmin && !string.IsNullOrWhiteSpace(role.TenantId) &&
+                !string.Equals(role.TenantId, callerTenant, StringComparison.OrdinalIgnoreCase))
             {
-                Id = role.Id,
-                Name = role.Name,
-                Description = role.Description,
-                IsActive = role.IsActive,
-                UserCount = role.UserRoles.Count,
-                CreatedAt = role.CreatedAt,
-                Permissions = role.RolePermissions.Select(rp => rp.Permission.Name).OrderBy(p => p).ToList()
-            });
+                return NotFound(new { message = $"Role with ID {id} was not found." });
+            }
+
+            return Ok(MapRoleResponse(role, callerTenant, isPlatformAdmin));
         }
 
         /// <summary>
-        /// Create a new role (with optional initial permissions)
+        /// Create a new role (tenant callers always create account-scoped custom roles inside their own tenant)
         /// </summary>
         [HttpPost]
         [Authorize(Policy = "SettingsRolesWrite")]
@@ -93,10 +163,38 @@ namespace AgriMan.Api.Controllers
                 return BadRequest(ModelState);
             }
 
-            var normalizedName = dto.Name.Trim().ToLower();
-            if (await _context.Roles.AnyAsync(r => r.Name.ToLower() == normalizedName))
+            var isPlatformAdmin = IsCallerPlatformAdmin();
+            var callerTenant = GetCallerTenantId();
+            var effectiveTenant = isPlatformAdmin
+                ? (string.IsNullOrWhiteSpace(dto.TenantId) ? null : dto.TenantId.Trim())
+                : callerTenant;
+
+            if (!isPlatformAdmin && string.IsNullOrWhiteSpace(effectiveTenant))
             {
-                return BadRequest(new { message = $"Role '{dto.Name}' already exists." });
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    error = "TENANT_REQUIRED",
+                    message = "An account TenantId is required to create custom roles."
+                });
+            }
+
+            var trimmedName = dto.Name.Trim();
+            if (!isPlatformAdmin && ReservedPrivilegedRoleNames.Contains(trimmedName))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    error = "PRIVILEGED_ROLE_NAME_RESERVED",
+                    message = $"Role name '{trimmedName}' is reserved for platform administrators."
+                });
+            }
+
+            var normalizedName = trimmedName.ToLower();
+            var duplicateExists = await _context.Roles.AnyAsync(r =>
+                r.Name.ToLower() == normalizedName &&
+                (effectiveTenant == null ? r.TenantId == null : r.TenantId == effectiveTenant));
+            if (duplicateExists)
+            {
+                return BadRequest(new { message = $"Role '{trimmedName}' already exists in this account." });
             }
 
             var (permissions, unknownPermissions) = await SettingsControllerHelper.ResolveStrictPermissionsAsync(
@@ -115,9 +213,11 @@ namespace AgriMan.Api.Controllers
             {
                 var newRole = new Role
                 {
-                    Name = dto.Name.Trim(),
+                    Name = trimmedName,
                     Description = dto.Description?.Trim(),
                     IsActive = dto.IsActive,
+                    TenantId = effectiveTenant,
+                    IsSystemRole = isPlatformAdmin && effectiveTenant == null,
                     CreatedAt = DateTime.UtcNow
                 };
 
@@ -138,7 +238,7 @@ namespace AgriMan.Api.Controllers
 
             var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
             var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
-            await _auditService.LogActionAsync(actorId, actorName, "CREATE", "Role", role.Id.ToString(), $"Created role '{role.Name}' with {permissions.Count} permissions.", ip);
+            await _auditService.LogActionAsync(actorId, actorName, "CREATE", "Role", role.Id.ToString(), $"Created role '{role.Name}' (scope: {role.TenantId ?? "System"}) with {permissions.Count} permissions.", ip);
 
             return CreatedAtAction(nameof(GetRoleById), new { id = role.Id }, new RoleResponseDto
             {
@@ -146,9 +246,119 @@ namespace AgriMan.Api.Controllers
                 Name = role.Name,
                 Description = role.Description,
                 IsActive = role.IsActive,
+                TenantId = role.TenantId,
+                IsSystemRole = role.IsSystemRole,
+                IsEditable = true,
                 UserCount = 0,
                 CreatedAt = role.CreatedAt,
                 Permissions = permissions.Select(p => p.Name).OrderBy(p => p).ToList()
+            });
+        }
+
+        /// <summary>
+        /// Clone a system template role (or own tenant role) into a new editable account-specific role.
+        /// </summary>
+        [HttpPost("{id:int}/clone")]
+        [Authorize(Policy = "SettingsRolesWrite")]
+        [ProducesResponseType(typeof(RoleResponseDto), StatusCodes.Status201Created)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> CloneRole(int id, [FromBody] CreateRoleDto? dto = null)
+        {
+            var isPlatformAdmin = IsCallerPlatformAdmin();
+            var callerTenant = GetCallerTenantId();
+            var effectiveTenant = isPlatformAdmin
+                ? (string.IsNullOrWhiteSpace(dto?.TenantId) ? callerTenant : dto!.TenantId!.Trim())
+                : callerTenant;
+
+            if (!isPlatformAdmin && string.IsNullOrWhiteSpace(effectiveTenant))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    error = "TENANT_REQUIRED",
+                    message = "An account TenantId is required to clone a role."
+                });
+            }
+
+            var source = await _context.Roles
+                .AsNoTracking()
+                .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
+                .FirstOrDefaultAsync(r => r.Id == id);
+
+            if (source == null || (!isPlatformAdmin && !string.IsNullOrWhiteSpace(source.TenantId) &&
+                !string.Equals(source.TenantId, callerTenant, StringComparison.OrdinalIgnoreCase)))
+            {
+                return NotFound(new { message = $"Role with ID {id} was not found." });
+            }
+
+            var targetName = !string.IsNullOrWhiteSpace(dto?.Name)
+                ? dto!.Name.Trim()
+                : $"{source.Name} (Custom)";
+
+            if (targetName.Length > 50)
+            {
+                targetName = targetName[..50].Trim();
+            }
+
+            if (!isPlatformAdmin && ReservedPrivilegedRoleNames.Contains(targetName))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    error = "PRIVILEGED_ROLE_NAME_RESERVED",
+                    message = $"Role name '{targetName}' is reserved for platform administrators."
+                });
+            }
+
+            var dup = await _context.Roles.AnyAsync(r =>
+                r.Name.ToLower() == targetName.ToLower() &&
+                (effectiveTenant == null ? r.TenantId == null : r.TenantId == effectiveTenant));
+            if (dup)
+            {
+                return BadRequest(new { message = $"Role '{targetName}' already exists in this account." });
+            }
+
+            var sourcePermIds = source.RolePermissions.Select(rp => rp.PermissionId).Distinct().ToList();
+            var cloned = await SettingsControllerHelper.ExecuteInTransactionAsync(_context, async () =>
+            {
+                var newRole = new Role
+                {
+                    Name = targetName,
+                    Description = !string.IsNullOrWhiteSpace(dto?.Description) ? dto!.Description.Trim() : source.Description,
+                    IsActive = dto?.IsActive ?? true,
+                    TenantId = effectiveTenant,
+                    IsSystemRole = false,
+                    CreatedAt = DateTime.UtcNow
+                };
+                _context.Roles.Add(newRole);
+                await _context.SaveChangesAsync();
+
+                foreach (var pid in sourcePermIds)
+                {
+                    _context.RolePermissions.Add(new RolePermission { RoleId = newRole.Id, PermissionId = pid });
+                }
+                if (sourcePermIds.Count > 0)
+                {
+                    await _context.SaveChangesAsync();
+                }
+
+                return newRole;
+            });
+
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+            var (actorId, actorName) = _auditService.GetActorFromPrincipal(User);
+            await _auditService.LogActionAsync(actorId, actorName, "CLONE", "Role", cloned.Id.ToString(), $"Cloned role '{source.Name}' to account role '{cloned.Name}' ({effectiveTenant}).", ip);
+
+            return CreatedAtAction(nameof(GetRoleById), new { id = cloned.Id }, new RoleResponseDto
+            {
+                Id = cloned.Id,
+                Name = cloned.Name,
+                Description = cloned.Description,
+                IsActive = cloned.IsActive,
+                TenantId = cloned.TenantId,
+                IsSystemRole = false,
+                IsEditable = true,
+                UserCount = 0,
+                CreatedAt = cloned.CreatedAt,
+                Permissions = source.RolePermissions.Where(rp => rp.Permission != null).Select(rp => rp.Permission.Name).OrderBy(p => p).ToList()
             });
         }
 
@@ -167,15 +377,43 @@ namespace AgriMan.Api.Controllers
                 return BadRequest(ModelState);
             }
 
-            var roleExists = await _context.Roles.AsNoTracking().AnyAsync(r => r.Id == id);
-            if (!roleExists) return NotFound(new { message = $"Role with ID {id} was not found." });
+            var isPlatformAdmin = IsCallerPlatformAdmin();
+            var callerTenant = GetCallerTenantId();
+
+            var existing = await _context.Roles.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id);
+            if (existing == null) return NotFound(new { message = $"Role with ID {id} was not found." });
+
+            if (!CanManageRole(existing))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    error = string.IsNullOrWhiteSpace(existing.TenantId) ? "GLOBAL_ROLE_READONLY" : "CROSS_TENANT_ROLE_FORBIDDEN",
+                    message = string.IsNullOrWhiteSpace(existing.TenantId)
+                        ? "System template roles cannot be modified by tenant accounts. Clone this role to create an account-specific copy."
+                        : "You do not have permission to modify roles belonging to another account."
+                });
+            }
 
             if (!string.IsNullOrWhiteSpace(dto.Name))
             {
-                var normalized = dto.Name.Trim().ToLower();
-                if (await _context.Roles.AnyAsync(r => r.Id != id && r.Name.ToLower() == normalized))
+                var trimmed = dto.Name.Trim();
+                if (!isPlatformAdmin && ReservedPrivilegedRoleNames.Contains(trimmed))
                 {
-                    return BadRequest(new { message = $"Another role named '{dto.Name}' already exists." });
+                    return StatusCode(StatusCodes.Status403Forbidden, new
+                    {
+                        error = "PRIVILEGED_ROLE_NAME_RESERVED",
+                        message = $"Role name '{trimmed}' is reserved for platform administrators."
+                    });
+                }
+
+                var normalized = trimmed.ToLower();
+                var dup = await _context.Roles.AnyAsync(r =>
+                    r.Id != id &&
+                    r.Name.ToLower() == normalized &&
+                    (existing.TenantId == null ? r.TenantId == null : r.TenantId == existing.TenantId));
+                if (dup)
+                {
+                    return BadRequest(new { message = $"Another role named '{trimmed}' already exists in this account." });
                 }
             }
 
@@ -198,7 +436,7 @@ namespace AgriMan.Api.Controllers
             var role = await SettingsControllerHelper.ExecuteInTransactionAsync(_context, async () =>
             {
                 var tracked = await _context.Roles
-                    .Include(r => r.UserRoles)
+                    .Include(r => r.UserRoles).ThenInclude(ur => ur.User)
                     .Include(r => r.RolePermissions)
                     .FirstAsync(r => r.Id == id);
 
@@ -229,20 +467,27 @@ namespace AgriMan.Api.Controllers
                 .OrderBy(p => p)
                 .ToListAsync();
 
+            var userCount = isPlatformAdmin || string.IsNullOrWhiteSpace(callerTenant)
+                ? role.UserRoles.Count
+                : role.UserRoles.Count(ur => ur.User != null && string.Equals(ur.User.TenantId, callerTenant, StringComparison.OrdinalIgnoreCase));
+
             return Ok(new RoleResponseDto
             {
                 Id = role.Id,
                 Name = role.Name,
                 Description = role.Description,
                 IsActive = role.IsActive,
-                UserCount = role.UserRoles.Count,
+                TenantId = role.TenantId,
+                IsSystemRole = role.IsSystemRole || string.IsNullOrWhiteSpace(role.TenantId),
+                IsEditable = true,
+                UserCount = userCount,
                 CreatedAt = role.CreatedAt,
                 Permissions = updatedPerms
             });
         }
 
         /// <summary>
-        /// Delete a role (blocked if users are currently assigned to it)
+        /// Delete a role (blocked if users are currently assigned to it or if caller does not own the role)
         /// </summary>
         [HttpDelete("{id:int}")]
         [Authorize(Policy = "SettingsRolesWrite")]
@@ -256,6 +501,17 @@ namespace AgriMan.Api.Controllers
                 .FirstOrDefaultAsync(r => r.Id == id);
 
             if (role == null) return NotFound(new { message = $"Role with ID {id} was not found." });
+
+            if (!CanManageRole(role))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    error = string.IsNullOrWhiteSpace(role.TenantId) ? "GLOBAL_ROLE_READONLY" : "CROSS_TENANT_ROLE_FORBIDDEN",
+                    message = string.IsNullOrWhiteSpace(role.TenantId)
+                        ? "System template roles cannot be deleted by tenant accounts."
+                        : "You do not have permission to delete roles belonging to another account."
+                });
+            }
 
             if (role.UserRoles.Count > 0)
             {
@@ -283,8 +539,19 @@ namespace AgriMan.Api.Controllers
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> AssignRolePermissions(int id, [FromBody] AssignRolePermissionsDto dto)
         {
-            var roleExists = await _context.Roles.AsNoTracking().AnyAsync(r => r.Id == id);
-            if (!roleExists) return NotFound(new { message = $"Role with ID {id} was not found." });
+            var existing = await _context.Roles.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id);
+            if (existing == null) return NotFound(new { message = $"Role with ID {id} was not found." });
+
+            if (!CanManageRole(existing))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    error = string.IsNullOrWhiteSpace(existing.TenantId) ? "GLOBAL_ROLE_READONLY" : "CROSS_TENANT_ROLE_FORBIDDEN",
+                    message = string.IsNullOrWhiteSpace(existing.TenantId)
+                        ? "System template roles cannot be modified by tenant accounts. Clone this role to customize permissions for your account."
+                        : "You do not have permission to modify roles belonging to another account."
+                });
+            }
 
             var (resolvedPerms, unknownPermissions) = await SettingsControllerHelper.ResolveStrictPermissionsAsync(
                 _context, dto?.PermissionIds, dto?.Permissions);
@@ -382,10 +649,10 @@ namespace AgriMan.Api.Controllers
         }
 
         /// <summary>
-        /// Create a new custom permission
+        /// Create a new custom permission (Platform Super Admin only)
         /// </summary>
         [HttpPost]
-        [Authorize(Policy = "SettingsRolesWrite")]
+        [Authorize(Policy = "SuperAdminOnly")]
         [ProducesResponseType(typeof(PermissionResponseDto), StatusCodes.Status201Created)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> CreatePermission([FromBody] CreatePermissionDto dto)

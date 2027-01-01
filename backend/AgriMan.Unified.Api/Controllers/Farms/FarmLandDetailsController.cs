@@ -20,7 +20,7 @@ public class FarmLandDetailsController : ControllerBase
         _context = context;
     }
 
-    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
     private IQueryable<FarmLandDetail> ScopedLands(FinanceCallerScope scope)
     {
@@ -31,14 +31,24 @@ public class FarmLandDetailsController : ControllerBase
             .AsQueryable();
 
         if (!scope.IsAuthenticated) return query;
-        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+        if (!scope.IsPlatformAdmin)
         {
-            var tid = scope.TenantId;
-            query = query.Where(ld => ld.Farm != null && ld.Farm.TenantId == tid);
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                var tid = scope.TenantId;
+                query = query.Where(ld => ld.Farm != null && ld.Farm.TenantId == tid);
+            }
+            else
+            {
+                query = query.Where(ld => ld.Farm != null && ld.Farm.TenantId == null);
+            }
         }
-        else
+        if (scope.HasFarmRestriction)
         {
-            query = query.Where(ld => ld.Farm != null && ld.Farm.TenantId == null);
+            var allowedIds = scope.AllowedFarmIds!.ToList();
+            return allowedIds.Count == 0
+                ? query.Where(_ => false)
+                : query.Where(ld => allowedIds.Contains(ld.FarmId));
         }
         if (scope.RequiresOwnerFilter)
         {

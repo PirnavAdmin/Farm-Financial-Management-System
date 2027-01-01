@@ -50,7 +50,7 @@ namespace FarmManagementApi.Controllers
             _logger = logger;
         }
 
-        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
         private IQueryable<Farm> ScopedFarms()
         {
@@ -58,9 +58,14 @@ namespace FarmManagementApi.Controllers
             var q = _farmDb.Farms.AsNoTracking().AsQueryable();
             if (!scope.IsAuthenticated || scope.IsPlatformAdmin) return q;
             if (!string.IsNullOrWhiteSpace(scope.TenantId))
-                q = q.Where(f => f.TenantId == null || f.TenantId == scope.TenantId);
+                q = q.Where(f => f.TenantId == scope.TenantId);
             else
                 q = q.Where(f => f.TenantId == null);
+            if (scope.HasFarmRestriction)
+            {
+                var allowedIds = scope.AllowedFarmIds!.ToList();
+                return allowedIds.Count == 0 ? q.Where(_ => false) : q.Where(f => allowedIds.Contains(f.Id));
+            }
             if (scope.RequiresOwnerFilter)
             {
                 if (scope.UserId.HasValue && scope.FarmerId.HasValue)
@@ -81,9 +86,16 @@ namespace FarmManagementApi.Controllers
             var q = _farmDb.Crops.AsNoTracking().AsQueryable();
             if (!scope.IsAuthenticated || scope.IsPlatformAdmin) return q;
             if (!string.IsNullOrWhiteSpace(scope.TenantId))
-                q = q.Where(c => c.TenantId == null || c.TenantId == scope.TenantId);
+                q = q.Where(c => c.TenantId == scope.TenantId);
+            else
+                q = q.Where(c => c.TenantId == null);
+            if (scope.HasFarmRestriction)
+            {
+                var allowedIds = scope.AllowedFarmIds!.ToList();
+                return allowedIds.Count == 0 ? q.Where(_ => false) : q.Where(c => c.FarmId.HasValue && allowedIds.Contains(c.FarmId.Value));
+            }
             if (scope.RequiresOwnerFilter && scope.UserId.HasValue)
-                q = q.Where(c => c.OwnerUserId == null || c.OwnerUserId == scope.UserId.Value);
+                q = q.Where(c => c.OwnerUserId == scope.UserId.Value);
             return q;
         }
 
@@ -96,6 +108,11 @@ namespace FarmManagementApi.Controllers
                 q = q.Where(s => s.TenantId == scope.TenantId);
             else
                 q = q.Where(s => s.TenantId == null);
+            if (scope.HasFarmRestriction)
+            {
+                var allowedNames = (scope.AllowedFarmNames ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Select(n => n.ToLowerInvariant()).ToList();
+                return allowedNames.Count == 0 ? q.Where(_ => false) : q.Where(s => allowedNames.Contains(s.Farm.ToLower()));
+            }
             if (scope.RequiresOwnerFilter)
                 q = scope.UserId.HasValue ? q.Where(s => s.OwnerUserId == scope.UserId.Value) : q.Where(_ => false);
             return q;
@@ -147,6 +164,11 @@ namespace FarmManagementApi.Controllers
                 q = q.Where(e => e.TenantId == scope.TenantId);
             else
                 q = q.Where(e => e.TenantId == null);
+            if (scope.HasFarmRestriction)
+            {
+                var allowedNames = (scope.AllowedFarmNames ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Select(n => n.ToLowerInvariant()).ToList();
+                return allowedNames.Count == 0 ? q.Where(_ => false) : q.Where(e => allowedNames.Contains(e.Farm.ToLower()));
+            }
             if (scope.RequiresOwnerFilter)
                 q = scope.UserId.HasValue ? q.Where(e => e.OwnerUserId == scope.UserId.Value) : q.Where(_ => false);
             return q;
@@ -158,11 +180,11 @@ namespace FarmManagementApi.Controllers
             var q = _farmDb.Inventory.AsNoTracking().AsQueryable();
             if (!scope.IsAuthenticated || scope.IsPlatformAdmin) return q;
             if (!string.IsNullOrWhiteSpace(scope.TenantId))
-                q = q.Where(i => i.TenantId == null || i.TenantId == scope.TenantId);
+                q = q.Where(i => i.TenantId == scope.TenantId);
             else
                 q = q.Where(i => i.TenantId == null);
             if (scope.RequiresOwnerFilter && scope.UserId.HasValue)
-                q = q.Where(i => i.OwnerUserId == null || i.OwnerUserId == scope.UserId.Value);
+                q = q.Where(i => i.OwnerUserId == scope.UserId.Value);
             return q;
         }
 

@@ -43,7 +43,7 @@ public class MarketPricesController : ControllerBase
     /// <summary>
     /// Force refresh today's crop market prices from live AGMARKNET feed / daily rates and persist in MySQL.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPost("refresh")]
     [HttpPost("/api/Sales/todays-price/refresh")]
     [ProducesResponseType(typeof(TodaysMarketPricesResponseDto), StatusCodes.Status200OK)]
@@ -61,7 +61,7 @@ public class MarketPricesController : ControllerBase
     /// <summary>
     /// Save or update a manual today's crop price override in MySQL.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPut]
     [HttpPost]
     [ProducesResponseType(typeof(MarketPriceRowDto), StatusCodes.Status200OK)]
@@ -82,7 +82,7 @@ public class MarketPricesController : ControllerBase
     /// <summary>
     /// Reset a manual crop price override for a date and restore live AGMARKNET / synced daily market rate.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpDelete("override")]
     [ProducesResponseType(typeof(MarketPriceRowDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

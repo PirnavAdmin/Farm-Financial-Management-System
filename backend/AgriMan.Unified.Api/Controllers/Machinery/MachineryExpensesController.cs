@@ -31,19 +31,29 @@ public class MachineryExpensesController : ControllerBase
         _bankAccountService = bankAccountService;
     }
 
-    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
     internal static IQueryable<MachineryExpense> ApplyExpenseScope(IQueryable<MachineryExpense> query, FinanceCallerScope scope)
     {
         if (!scope.IsAuthenticated) return query;
-        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+        if (!scope.IsPlatformAdmin)
         {
-            var tid = scope.TenantId;
-            query = query.Where(e => e.TenantId == tid);
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                var tid = scope.TenantId;
+                query = query.Where(e => e.TenantId == tid);
+            }
+            else
+            {
+                query = query.Where(e => e.TenantId == null);
+            }
         }
-        else
+        if (scope.HasFarmRestriction)
         {
-            query = query.Where(e => e.TenantId == null);
+            var allowedIds = scope.AllowedFarmIds!.ToList();
+            return allowedIds.Count == 0
+                ? query.Where(_ => false)
+                : query.Where(e => e.FarmId.HasValue && allowedIds.Contains(e.FarmId.Value));
         }
         if (scope.RequiresOwnerFilter)
         {

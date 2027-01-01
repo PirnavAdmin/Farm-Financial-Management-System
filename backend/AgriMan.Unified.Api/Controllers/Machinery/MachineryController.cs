@@ -53,7 +53,7 @@ public class MachineryController : ControllerBase
         _bankAccountService = bankAccountService;
     }
 
-    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
     internal static IQueryable<Models.Machinery> ApplyMachineryScope(IQueryable<Models.Machinery> query, FinanceCallerScope scope)
     {

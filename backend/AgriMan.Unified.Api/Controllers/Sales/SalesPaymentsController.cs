@@ -76,7 +76,7 @@ public class SalesPaymentsController : ControllerBase
     /// <summary>
     /// Record a new sales payment voucher and automatically recalculate the parent Sale PaymentStatus.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPost]
     [ProducesResponseType(typeof(SalesPaymentResponseDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -97,7 +97,7 @@ public class SalesPaymentsController : ControllerBase
     /// <summary>
     /// Update an existing payment voucher and recalculate the parent Sale PaymentStatus.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPut("{id:int}")]
     [ProducesResponseType(typeof(SalesPaymentResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -118,7 +118,7 @@ public class SalesPaymentsController : ControllerBase
     /// <summary>
     /// Delete a sales payment voucher and automatically recalculate the parent Sale PaymentStatus.
     /// </summary>
-    [Authorize(Roles = "Administrator,Admin,Manager")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

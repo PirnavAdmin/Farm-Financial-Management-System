@@ -20,19 +20,30 @@ public class FarmersController : ControllerBase
         _context = context;
     }
 
-    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+    private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
     private static IQueryable<Farmer> ApplyFarmerScope(IQueryable<Farmer> query, FinanceCallerScope scope)
     {
         if (!scope.IsAuthenticated) return query;
-        if (!string.IsNullOrWhiteSpace(scope.TenantId))
+        if (!scope.IsPlatformAdmin)
         {
-            var tid = scope.TenantId;
-            query = query.Where(f => f.TenantId == tid);
+            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            {
+                var tid = scope.TenantId;
+                query = query.Where(f => f.TenantId == tid);
+            }
+            else
+            {
+                query = query.Where(f => f.TenantId == null);
+            }
         }
-        else
+
+        if (scope.HasFarmRestriction)
         {
-            query = query.Where(f => f.TenantId == null);
+            var allowedIds = scope.AllowedFarmIds!.ToList();
+            return allowedIds.Count == 0
+                ? query.Where(_ => false)
+                : query.Where(f => f.Farms.Any(farm => allowedIds.Contains(farm.Id)));
         }
 
         if (scope.RequiresOwnerFilter)
@@ -237,7 +248,7 @@ public class FarmersController : ControllerBase
     }
 
     // POST: /api/Farmers
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPost]
     public async Task<ActionResult<FarmerDto>> CreateFarmer([FromBody] CreateFarmerDto dto)
     {
@@ -321,7 +332,7 @@ public class FarmersController : ControllerBase
     }
 
     // PUT: /api/Farmers/{id}
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPut("{id:int}")]
     public async Task<IActionResult> UpdateFarmer(int id, [FromBody] CreateFarmerDto dto)
     {
@@ -417,7 +428,7 @@ public class FarmersController : ControllerBase
     }
 
     // PATCH: /api/Farmers/{id}/status
-    [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
     [HttpPatch("{id:int}/status")]
     public async Task<IActionResult> UpdateStatus(int id, [FromBody] UpdateFarmerStatusDto dto)
     {
@@ -437,7 +448,7 @@ public class FarmersController : ControllerBase
     }
 
     // DELETE: /api/Farmers/{id}
-    [Authorize(Roles = "Administrator,Admin,Manager")]
+    [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> DeleteFarmer(int id)
     {

@@ -106,7 +106,10 @@ public class SuperAdminRolesController : ControllerBase
         }
 
         var decodedRole = Uri.UnescapeDataString(roleName).Trim();
-        var role = await _context.Roles.FirstOrDefaultAsync(r => r.Name.ToLower() == decodedRole.ToLower(), cancellationToken);
+        var role = await _context.Roles
+            .OrderBy(r => r.TenantId != null)
+            .FirstOrDefaultAsync(r => r.TenantId == null && r.Name.ToLower() == decodedRole.ToLower(), cancellationToken)
+            ?? await _context.Roles.FirstOrDefaultAsync(r => r.Name.ToLower() == decodedRole.ToLower(), cancellationToken);
         if (role == null)
         {
             return NotFound(new { message = $"Role '{decodedRole}' not found." });
@@ -166,7 +169,10 @@ public class SuperAdminRolesController : ControllerBase
         }
 
         var decodedRole = Uri.UnescapeDataString(roleName).Trim();
-        var role = await _context.Roles.FirstOrDefaultAsync(r => r.Name.ToLower() == decodedRole.ToLower(), cancellationToken);
+        var role = await _context.Roles
+            .OrderBy(r => r.TenantId != null)
+            .FirstOrDefaultAsync(r => r.TenantId == null && r.Name.ToLower() == decodedRole.ToLower(), cancellationToken)
+            ?? await _context.Roles.FirstOrDefaultAsync(r => r.Name.ToLower() == decodedRole.ToLower(), cancellationToken);
         if (role == null)
         {
             return NotFound(new { message = $"Role '{decodedRole}' not found." });

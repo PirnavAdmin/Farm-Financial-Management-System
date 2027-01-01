@@ -155,7 +155,11 @@ namespace AgriMan.Api.Controllers
                 var trimmed = tenantId.Trim();
                 return query.Where(a => a.TenantId == trimmed);
             }
-            return query;
+            var isPlatformAdmin = User?.IsInRole("Administrator") == true || User?.IsInRole("Admin") == true;
+            if (isPlatformAdmin) return query;
+            // Fail-closed: non-admin without tenant sees only their own audit events
+            var idClaim = User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            return int.TryParse(idClaim, out var uid) ? query.Where(a => a.ActorUserId == uid) : query.Where(_ => false);
         }
 
         private IQueryable<Models.AuditLog> BuildFilteredQuery(

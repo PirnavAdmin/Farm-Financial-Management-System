@@ -6,6 +6,7 @@ using AgriMan.Api.DTOs;
 using AgriMan.Api.Models;
 using AgriMan.Api.Services;
 using AgriMan.Unified.Api.Data.SuperAdmin;
+using FarmManagementApi.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -29,6 +30,7 @@ namespace AgriMan.Api.Controllers
         private readonly IWebHostEnvironment _environment;
         private readonly IConfiguration _configuration;
         private readonly ILogger<AuthController> _logger;
+        private readonly FarmDbContext? _farmDb;
 
         public AuthController(
             ApplicationDbContext context,
@@ -39,7 +41,8 @@ namespace AgriMan.Api.Controllers
             IWebHostEnvironment environment,
             IConfiguration configuration,
             ILogger<AuthController> logger,
-            ISmsService? smsService = null)
+            ISmsService? smsService = null,
+            FarmDbContext? farmDb = null)
         {
             _context = context;
             _passwordHasher = passwordHasher;
@@ -50,6 +53,7 @@ namespace AgriMan.Api.Controllers
             _configuration = configuration;
             _logger = logger;
             _smsService = smsService;
+            _farmDb = farmDb;
         }
 
         /// <summary>
@@ -283,10 +287,16 @@ namespace AgriMan.Api.Controllers
             await _auditService.LogActionAsync(user.Id, user.Name, "LOGIN", "User", user.Id.ToString(), $"User {user.Email} signed in.", ip);
 
             var permissions = GetEffectivePermissions(user);
+            var deniedPermissions = GetDeniedPermissions(user);
+            var farmAccess = await UserFarmAccessResolver.ResolveAsync(_context, _farmDb, user, roles);
 
-            var (token, expiresAt) = _tokenService.GenerateAccessToken(user, roles, request.RememberMe);
+            var (token, expiresAt) = _tokenService.GenerateAccessToken(
+                user,
+                roles,
+                request.RememberMe,
+                farmAccess.IsFarmRestricted ? farmAccess.AllowedFarmIds : null);
             var refreshToken = await IssueRefreshTokenAsync(user.Id, request.RememberMe);
-            var userInfo = BuildUserInfo(user, roles, permissions);
+            var userInfo = BuildUserInfo(user, roles, permissions, deniedPermissions, farmAccess.AllowedFarmIds);
             userInfo.EnabledModules = await SuperAdminModuleCatalog.GetEffectiveEnabledModulesAsync(_context, user);
 
             return Ok(new AuthResponseDto
@@ -390,10 +400,16 @@ namespace AgriMan.Api.Controllers
             storedToken.IsRevoked = true;
             storedToken.RevokedAt = DateTime.UtcNow;
             var permissions = GetEffectivePermissions(user);
+            var deniedPermissions = GetDeniedPermissions(user);
+            var farmAccess = await UserFarmAccessResolver.ResolveAsync(_context, _farmDb, user, roles);
 
-            var (accessToken, expiresAt) = _tokenService.GenerateAccessToken(user, roles, rememberMe: storedToken.RememberMe);
+            var (accessToken, expiresAt) = _tokenService.GenerateAccessToken(
+                user,
+                roles,
+                rememberMe: storedToken.RememberMe,
+                farmAccess.IsFarmRestricted ? farmAccess.AllowedFarmIds : null);
             var newRefreshToken = await IssueRefreshTokenAsync(user.Id, storedToken.RememberMe, storedToken.TokenFamilyId);
-            var userInfo = BuildUserInfo(user, roles, permissions);
+            var userInfo = BuildUserInfo(user, roles, permissions, deniedPermissions, farmAccess.AllowedFarmIds);
             userInfo.EnabledModules = await SuperAdminModuleCatalog.GetEffectiveEnabledModulesAsync(_context, user);
 
             return Ok(new AuthResponseDto
@@ -499,7 +515,9 @@ namespace AgriMan.Api.Controllers
 
             var roles = user.UserRoles.Where(ur => ur.Role != null).Select(ur => ur.Role.Name).Distinct().ToList();
             var permissions = GetEffectivePermissions(user);
-            var userInfo = BuildUserInfo(user, roles, permissions);
+            var deniedPermissions = GetDeniedPermissions(user);
+            var farmAccess = await UserFarmAccessResolver.ResolveAsync(_context, _farmDb, user, roles);
+            var userInfo = BuildUserInfo(user, roles, permissions, deniedPermissions, farmAccess.AllowedFarmIds);
             userInfo.EnabledModules = await SuperAdminModuleCatalog.GetEffectiveEnabledModulesAsync(_context, user);
 
             return Ok(new AuthResponseDto
@@ -543,11 +561,14 @@ namespace AgriMan.Api.Controllers
             await _auditService.LogActionAsync(user.Id, user.Name, "UPDATE", "User", user.Id.ToString(), "User updated own profile.", ip);
 
             var roles = user.UserRoles.Where(ur => ur.Role != null).Select(ur => ur.Role.Name).Distinct().ToList();
+            var farmAccess = await UserFarmAccessResolver.ResolveAsync(_context, _farmDb, user, roles);
+            var updatedUserInfo = BuildUserInfo(user, roles, GetEffectivePermissions(user), GetDeniedPermissions(user), farmAccess.AllowedFarmIds);
+            updatedUserInfo.EnabledModules = await SuperAdminModuleCatalog.GetEffectiveEnabledModulesAsync(_context, user);
             return Ok(new AuthResponseDto
             {
                 Success = true,
                 Message = "Profile updated successfully.",
-                User = BuildUserInfo(user, roles, GetEffectivePermissions(user))
+                User = updatedUserInfo
             });
         }
 
@@ -1027,21 +1048,17 @@ namespace AgriMan.Api.Controllers
         }
 
         private static List<string> GetEffectivePermissions(User user)
-        {
-            var rolePermissions = user.UserRoles
-                .Where(ur => ur.Role != null)
-                .SelectMany(ur => ur.Role.RolePermissions)
-                .Where(rp => rp.Permission != null)
-                .Select(rp => rp.Permission.Name);
+            => EffectivePermissionResolver.Resolve(user, activeRolesOnly: true).EffectivePermissions;
 
-            var directPermissions = user.UserPermissions
-                .Where(up => up.Permission != null)
-                .Select(up => up.Permission.Name);
+        private static List<string> GetDeniedPermissions(User user)
+            => EffectivePermissionResolver.Resolve(user, activeRolesOnly: true).DenyPermissions;
 
-            return rolePermissions.Concat(directPermissions).Distinct().OrderBy(p => p).ToList();
-        }
-
-        private static UserInfoDto BuildUserInfo(User user, List<string> roles, List<string> permissions)
+        private static UserInfoDto BuildUserInfo(
+            User user,
+            List<string> roles,
+            List<string> permissions,
+            List<string>? deniedPermissions = null,
+            List<int>? allowedFarmIds = null)
         {
             return new UserInfoDto
             {
@@ -1055,9 +1072,12 @@ namespace AgriMan.Api.Controllers
                 CompanyId = user.CompanyId,
                 FarmerId = user.FarmerId,
                 IsActive = user.IsActive,
+                IsPrimaryOwner = user.IsPrimaryOwner,
                 LastLoginAt = user.LastLoginAt,
                 Roles = roles,
-                Permissions = permissions
+                Permissions = permissions,
+                DeniedPermissions = deniedPermissions ?? new List<string>(),
+                AllowedFarmIds = allowedFarmIds ?? new List<int>()
             };
         }
 

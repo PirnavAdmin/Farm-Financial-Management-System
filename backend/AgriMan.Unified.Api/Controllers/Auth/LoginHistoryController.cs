@@ -46,6 +46,12 @@ namespace AgriMan.Api.Controllers
                     var trimmedTenant = tenantId.Trim();
                     query = query.Where(l => l.TenantId == trimmedTenant);
                 }
+                else if (User?.IsInRole("Administrator") != true && User?.IsInRole("Admin") != true)
+                {
+                    // Fail-closed: non-admin without tenant sees only own login history
+                    var idClaim = User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+                    query = int.TryParse(idClaim, out var uid) ? query.Where(l => l.UserId == uid) : query.Where(_ => false);
+                }
             }
 
             if (userId.HasValue)

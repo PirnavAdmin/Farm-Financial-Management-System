@@ -25,7 +25,7 @@ namespace FarmManagementApi.Controllers
             _context = context;
         }
 
-        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
         private static IQueryable<SupplierTransaction> ApplyTransactionScope(IQueryable<SupplierTransaction> query, FinanceCallerScope scope)
         {
@@ -147,7 +147,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // POST: api/SupplierTransactions
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff,Farmer")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff,Farmer")]
         [HttpPost]
         public async Task<IActionResult> CreateTransaction([FromBody] CreateSupplierTransactionDto dto)
         {
@@ -240,7 +240,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // DELETE: api/SupplierTransactions/5
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         [HttpDelete("{id:long}")]
         public async Task<IActionResult> DeleteTransaction(long id)
         {

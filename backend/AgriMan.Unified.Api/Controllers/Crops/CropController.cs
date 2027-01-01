@@ -19,17 +19,32 @@ namespace FarmManagementApi.Controllers
             _context = context;
         }
 
-        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
         private static IQueryable<Crop> ApplyCropReadScope(IQueryable<Crop> query, FinanceCallerScope scope)
         {
             if (!scope.IsAuthenticated) return query;
-            if (!string.IsNullOrWhiteSpace(scope.TenantId))
+            if (!scope.IsPlatformAdmin)
             {
-                var tid = scope.TenantId;
-                return query.Where(c => c.TenantId == null || c.TenantId == tid);
+                if (!string.IsNullOrWhiteSpace(scope.TenantId))
+                {
+                    var tid = scope.TenantId;
+                    query = query.Where(c => c.TenantId == null || c.TenantId == tid);
+                }
+                else
+                {
+                    query = query.Where(c => c.TenantId == null);
+                }
             }
-            return query.Where(c => c.TenantId == null);
+            if (scope.HasFarmRestriction)
+            {
+                var allowedIds = scope.AllowedFarmIds!.ToList();
+                // Allow global unattached crop master catalog entries (FarmId == null && TenantId == null); strictly restrict farm-bound crops
+                query = allowedIds.Count == 0
+                    ? query.Where(c => c.FarmId == null && c.TenantId == null)
+                    : query.Where(c => (c.FarmId == null && c.TenantId == null) || (c.FarmId.HasValue && allowedIds.Contains(c.FarmId.Value)));
+            }
+            return query;
         }
 
         [HttpGet]
@@ -48,7 +63,7 @@ namespace FarmManagementApi.Controllers
             return crop;
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff,Farmer")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff,Farmer")]
         [HttpPost]
         public async Task<ActionResult<Crop>> CreateCrop([FromBody] CropUpsertDto dto)
         {
@@ -93,7 +108,7 @@ namespace FarmManagementApi.Controllers
             return CreatedAtAction(nameof(GetCrop), new { id = crop.Id }, crop);
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPut("{id}")]
         public async Task<IActionResult> UpdateCrop(int id, [FromBody] CropUpsertDto dto)
         {
@@ -197,7 +212,7 @@ namespace FarmManagementApi.Controllers
             public string? Description { get; set; }
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         [HttpDelete("{id}")]
         public async Task<IActionResult> DeleteCrop(int id)
         {
@@ -212,7 +227,7 @@ namespace FarmManagementApi.Controllers
             return NoContent();
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPatch("{id}/status")]
         public async Task<IActionResult> UpdateStatus(int id, [FromBody] string status)
         {
@@ -243,7 +258,7 @@ namespace FarmManagementApi.Controllers
         [HttpGet]
         public async Task<ActionResult<IEnumerable<CropCategory>>> GetCategories()
         {
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var query = _context.CropCategories.AsNoTracking().AsQueryable();
             if (scope.IsAuthenticated)
             {
@@ -263,7 +278,7 @@ namespace FarmManagementApi.Controllers
         [HttpGet("{id:int}")]
         public async Task<ActionResult<CropCategory>> GetCategory(int id)
         {
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var cat = await _context.CropCategories.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id);
             if (cat == null) return NotFound();
             if (scope.IsAuthenticated && cat.TenantId != null && !string.Equals(cat.TenantId, scope.TenantId, StringComparison.OrdinalIgnoreCase))
@@ -277,7 +292,7 @@ namespace FarmManagementApi.Controllers
         {
             if (string.IsNullOrWhiteSpace(category?.CategoryName))
                 return BadRequest(new { message = "CategoryName is required." });
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             category.Id = 0;
             category.CategoryName = category.CategoryName.Trim();
             category.Status = string.IsNullOrWhiteSpace(category.Status) ? "Active" : category.Status.Trim();
@@ -292,7 +307,7 @@ namespace FarmManagementApi.Controllers
         [HttpPut("{id:int}")]
         public async Task<IActionResult> UpdateCategory(int id, [FromBody] CropCategory dto)
         {
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var existing = await _context.CropCategories.FirstOrDefaultAsync(c => c.Id == id);
             if (existing == null) return NotFound();
             if (!scope.CanAccessRecord(existing.OwnerUserId, null, existing.TenantId, forWrite: true))
@@ -310,7 +325,7 @@ namespace FarmManagementApi.Controllers
         [HttpDelete("{id:int}")]
         public async Task<IActionResult> DeleteCategory(int id)
         {
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var existing = await _context.CropCategories.FirstOrDefaultAsync(c => c.Id == id);
             if (existing == null) return NotFound();
             if (!scope.CanAccessRecord(existing.OwnerUserId, null, existing.TenantId, forWrite: true))
@@ -381,7 +396,7 @@ namespace FarmManagementApi.Controllers
         [HttpGet]
         public async Task<ActionResult<IEnumerable<CropSeason>>> GetSeasons()
         {
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             return await ApplySeasonScope(_context.CropSeasons.Include(s => s.Farm).Include(s => s.Crop), scope)
                 .OrderByDescending(s => s.Id)
                 .ToListAsync();
@@ -390,7 +405,7 @@ namespace FarmManagementApi.Controllers
         [HttpGet("{id:int}")]
         public async Task<ActionResult<CropSeason>> GetSeason(int id)
         {
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var season = await ApplySeasonScope(_context.CropSeasons.Include(s => s.Farm).Include(s => s.Crop).AsNoTracking(), scope)
                 .FirstOrDefaultAsync(s => s.Id == id);
             if (season == null) return NotFound();
@@ -410,7 +425,7 @@ namespace FarmManagementApi.Controllers
             if (season.FarmId <= 0)
                 return BadRequest(new { message = "Please select a valid farm (FarmId must be greater than zero)." });
 
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var farm = await _context.Farms.AsNoTracking().FirstOrDefaultAsync(f => f.Id == season.FarmId);
             if (farm == null)
                 return BadRequest(new { message = $"Farm with ID {season.FarmId} does not exist." });
@@ -445,7 +460,7 @@ namespace FarmManagementApi.Controllers
             if ((season.ExpectedYield ?? 0) < 0 || (season.ActualYield ?? 0) < 0 || (season.ExpectedRevenue ?? 0) < 0 || (season.ActualRevenue ?? 0) < 0)
                 return BadRequest(new { message = "Yield and revenue values cannot be negative." });
 
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var existing = await ApplySeasonScope(_context.CropSeasons.Include(s => s.Farm), scope)
                 .FirstOrDefaultAsync(s => s.Id == id);
             if (existing == null) return NotFound();
@@ -488,11 +503,11 @@ namespace FarmManagementApi.Controllers
             return Ok(existing);
         }
 
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         [HttpDelete("{id}")]
         public async Task<IActionResult> DeleteSeason(int id)
         {
-            var scope = FinanceScopeResolver.FromPrincipal(User);
+            var scope = FinanceScopeResolver.FromHttpContext(HttpContext);
             var item = await ApplySeasonScope(_context.CropSeasons.Include(s => s.Farm), scope)
                 .FirstOrDefaultAsync(s => s.Id == id);
             if (item == null) return NotFound();

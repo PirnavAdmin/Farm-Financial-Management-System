@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -25,7 +25,7 @@ namespace FarmManagementApi.Controllers
             _context = context;
         }
 
-        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromPrincipal(User);
+        private FinanceCallerScope GetScope() => FinanceScopeResolver.FromHttpContext(HttpContext);
 
         private static IQueryable<Supplier> ApplySupplierScope(IQueryable<Supplier> query, FinanceCallerScope scope)
         {
@@ -300,7 +300,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // POST: api/suppliers
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant,Field Staff,Farmer")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant,Field Staff,Farmer")]
         [HttpPost]
         public async Task<IActionResult> CreateSupplier([FromBody] CreateSupplierDto dto)
         {
@@ -389,7 +389,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // PUT: api/suppliers/5
-        [Authorize(Roles = "Administrator,Admin,Manager,Accountant")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager,Accountant")]
         [HttpPut("{id:long}")]
         public async Task<IActionResult> UpdateSupplier(long id, [FromBody] CreateSupplierDto dto)
         {
@@ -467,7 +467,7 @@ namespace FarmManagementApi.Controllers
         }
 
         // DELETE: api/suppliers/5
-        [Authorize(Roles = "Administrator,Admin,Manager")]
+        [Authorize(Roles = "Super Admin,SuperAdmin,Administrator,Admin,Farm Owner,Farm Manager,Manager")]
         [HttpDelete("{id:long}")]
         public async Task<IActionResult> DeleteSupplier(long id)
         {
